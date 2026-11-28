@@ -318,6 +318,7 @@ const challengeRoute = {
 const runChallenge = async (
   patch: Record<string, unknown>,
   reply = 'Fair point: I am revising his card.',
+  morePeers: PlayerProfile[] = [],
 ): Promise<{ reply: string; updated?: PlayerProfile }> => {
   calls = [];
   route = challengeRoute;
@@ -326,7 +327,7 @@ const runChallenge = async (
   let updated: PlayerProfile | undefined;
   try {
     const answer = await quietly(() =>
-      sendMessageToAI(PUSHBACK, debateHistory, undefined, [LEVEL_RONALDINHO, SALAH], [], {
+      sendMessageToAI(PUSHBACK, debateHistory, undefined, [LEVEL_RONALDINHO, SALAH, ...morePeers], [], {
         challengeCardKey: getCardKey(LEVEL_RONALDINHO),
         onDossierUpdated: (p: PlayerProfile) => {
           updated = p;
@@ -421,6 +422,37 @@ await test('a second round that still states another Overall has the number put 
   const { updated, reply } = await runChallenge({ targetPlayerName: 'Ronaldinho', overall: 96, potential: 96, peerPlacement: NO_PLACEMENT });
   assert.equal(updated?.ratings.overall, 95);
   assert.equal(reply, 'Revised: the card now reads **95**, and his 95 Overall reflects it.');
+});
+
+await test('comparisons that contradict each other take the best fit, never the number the challenge proposed', async () => {
+  const second: PlayerProfile = {
+    ...SALAH,
+    basicInfo: { ...SALAH.basicInfo, name: 'Peer Winger' },
+    ratings: { overall: 93, potential: 93 },
+  };
+  // Better than the 95 and not as good as the 93: 92 and 96 each keep one, so the lower, though 96 was proposed.
+  comparisonReply = [
+    { peer: 'P1', judgment: 'better', reason: 'His dribbling took two men out of every attack the peer only finished.' },
+    { peer: 'P2', judgment: 'not_as_good', reason: 'The peer threatened the space behind far more often.' },
+  ];
+  retryReply = 'Weighed again, the card reads **92**: it cannot sit above Salah and below the other winger at once.';
+  retryPatch = { targetPlayerName: 'Ronaldinho', overall: 92, potential: 92, peerPlacement: NO_PLACEMENT };
+  const { updated, reply } = await runChallenge(
+    { targetPlayerName: 'Ronaldinho', overall: 96, potential: 96, peerPlacement: { betterThan: ['Mohamed Salah'], levelWith: [], notAsGoodAs: [] } },
+    'The card moves to **96**.',
+    [second],
+  );
+  assert.equal(challengeCalls().length, 2);
+  const retry = challengeCalls()[1].prompt;
+  assert.match(retry, /No single Overall agrees with all of those comparisons; 92 agrees with the most/);
+  assert.match(retry, /- better than Mohamed Salah \(2017-18\): [^\\]* \(the card's Overall doesn't honour this one\) \(95 Overall\)/);
+  assert.match(retry, /the card will show 92/);
+  assert.match(retry, /saying plainly where one doesn't fit that number/);
+  assert.equal(updated?.ratings.overall, 92);
+  assert.deepEqual(updated?.peerPlacement, { betterThan: [], levelWith: [], notAsGoodAs: ['Peer Winger (2017-18)'] });
+  assert.deepEqual(updated?.peerComparisons?.map((c) => [c.peer, c.kept]), [['Mohamed Salah (2017-18)', false], ['Peer Winger (2017-18)', undefined]]);
+  assert.match(reply, /reads \*\*92\*\*/);
+  assert.doesNotMatch(reply, /96/);
 });
 
 await test('with no comparison to go on, the placement the challenge gave places the Overall, and the reply matches the card', async () => {

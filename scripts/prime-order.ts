@@ -121,7 +121,7 @@ export function primeOrderMarkdown(args: { rows: PrimeOrderRow[]; today: string;
         ? [
             `### ${r.player}`,
             '',
-            ...(r.draft.comparisons.length ? r.draft.comparisons.map((c) => `- ${WORDS[c.judgment]} ${c.peer}: ${c.reason}`) : ['- No comparison stood.']),
+            ...(r.draft.comparisons.length ? r.draft.comparisons.map((c) => `- ${WORDS[c.judgment]} ${c.peer}: ${c.reason}${c.kept === false ? ' (not honoured)' : ''}`) : ['- No comparison stood.']),
             ...(r.draft.verdict ? ['', `Confidence: ${r.draft.verdict}`] : []),
             '',
           ]

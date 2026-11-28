@@ -3,7 +3,7 @@ import type { PeerComparison, PeerJudgment, PlayerProfile } from '../types';
 import { ATTRIBUTE_LABELS, GK_ATTRIBUTE_LABELS, RATING_TIERS } from '../constants/ratingTiers';
 import { generateStructured } from './aiClient';
 import { getCardKey } from './dossierCards';
-import { describePeer, placementRange, type ResolvedPlacement } from './ratingPlacement';
+import { applyResolvedPlacement, describePeer, placementRange, type ResolvedPlacement } from './ratingPlacement';
 import { formatComparisonLines } from './peerComparisonText';
 import { OFF_FOOTBALL_LABEL, offFootballReason, type OffFootballKind } from './reasonCheck';
 
@@ -14,7 +14,9 @@ import { OFF_FOOTBALL_LABEL, offFootballReason, type OffFootballKind } from './r
  * judgment is of the footballers and never of where their cards sit. Code checks every reason
  * (`reasonCheck.ts`), sends the ones that rest on availability, team success or fame back once, and
  * drops any still flagged; the comparisons that stand become the placement, and
- * `placementRange` turns them into the Overall range the card is written within.
+ * `placementRange` turns them into the Overall range the card is written within. When they can't
+ * all hold at once on the peers' published Overalls, code takes the Overall that agrees with the
+ * most of them (`bestFit`), and the card records the ones it doesn't honour.
  */
 
 /** How long one comparison call may take before the rating goes on without it. */
@@ -253,23 +255,123 @@ export function comparisonRange(compared: ComparedPeer[]): { min: number; max: n
   return compared.length ? placementRange(placementFromComparisons(compared)) : null;
 }
 
-/** The comparisons as the card stores them. */
-export const toStoredComparisons = (compared: ComparedPeer[]): PeerComparison[] =>
-  compared.map((c) => ({ peer: describePeer(c.peer), peerKey: getCardKey(c.peer), judgment: c.judgment, reason: c.reason }));
+/** How far past the lowest and highest peer a best fit looks, and the scale's ends it stays within. */
+const BEST_FIT_REACH = 3;
+const SCALE = { min: 1, max: 99 };
+
+/** How many points an Overall misses a judgment against a peer's Overall by; 0 when it agrees. */
+function missBy(judgment: PeerJudgment, overall: number, peer: number): number {
+  if (judgment === 'better') return Math.max(0, peer + 1 - overall);
+  if (judgment === 'not_as_good') return Math.max(0, overall - peer + 1);
+  return Math.abs(overall - peer);
+}
+
+/** Whether an Overall agrees with a judgment: better is strictly above the peer's, not as good strictly below, level equal. */
+export const agreesWith = (judgment: PeerJudgment, overall: number, peer: number): boolean => missBy(judgment, overall, peer) === 0;
+
+/**
+ * For comparisons that can't all hold at once: every integer from just below the lowest peer to
+ * just above the highest is scored, and the one that agrees with the most comparisons wins. A tie
+ * goes to the smallest total distance by which the broken ones miss, then to the middle of what's
+ * left (the lower of two middles). No rating the model proposed has a say.
+ */
+export function bestFit(compared: ComparedPeer[]): { overall: number; broken: ComparedPeer[] } | null {
+  if (compared.length === 0) return null;
+  const peers = compared.map((c) => c.peer.ratings.overall);
+  const from = Math.max(SCALE.min, Math.min(...peers) - BEST_FIT_REACH);
+  const to = Math.min(SCALE.max, Math.max(...peers) + BEST_FIT_REACH);
+  const scored = Array.from({ length: to - from + 1 }, (_, i) => {
+    const overall = from + i;
+    const misses = compared.map((c) => missBy(c.judgment, overall, c.peer.ratings.overall));
+    return { overall, broken: misses.filter((m) => m > 0).length, distance: misses.reduce((n, m) => n + m, 0) };
+  });
+  const fewest = Math.min(...scored.map((s) => s.broken));
+  const mostKept = scored.filter((s) => s.broken === fewest);
+  const nearest = Math.min(...mostKept.map((s) => s.distance));
+  const left = mostKept.filter((s) => s.distance === nearest);
+  const overall = left[Math.floor((left.length - 1) / 2)].overall;
+  return { overall, broken: compared.filter((c) => !agreesWith(c.judgment, overall, c.peer.ratings.overall)) };
+}
+
+export interface ComparisonFit {
+  /** The Overalls the card may show: the range, or the best fit alone. */
+  min: number;
+  max: number;
+  /** The comparisons no Overall in it honours; empty unless they contradict each other. */
+  broken: ComparedPeer[];
+}
+
+/** What the comparisons let the card show; null only when nobody was compared. */
+export function fitComparisons(compared: ComparedPeer[]): ComparisonFit | null {
+  const range = comparisonRange(compared);
+  if (range) return { ...range, broken: [] };
+  const best = bestFit(compared);
+  return best && { min: best.overall, max: best.overall, broken: best.broken };
+}
+
+/** The comparisons as the card stores them; the ones its Overall doesn't honour are marked. */
+export const toStoredComparisons = (compared: ComparedPeer[], broken: ComparedPeer[] = []): PeerComparison[] =>
+  compared.map((c) => ({
+    peer: describePeer(c.peer),
+    peerKey: getCardKey(c.peer),
+    judgment: c.judgment,
+    reason: c.reason,
+    ...(broken.includes(c) ? { kept: false as const } : {}),
+  }));
+
+/** How every mixed note opens, on cards rated before the best fit too. */
+const MIXED_NOTE_OPENING = 'His head-to-head comparisons with the closest peers were mixed';
+
+const listed = (names: string[]): string =>
+  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+
+/** The confidence verdict with the note on its comparisons replaced: which ones the Overall doesn't honour, or none. */
+export function withMixedNote(verdict: string, total: number, broken: ComparedPeer[]): string {
+  const at = verdict.indexOf(MIXED_NOTE_OPENING);
+  const base = (at >= 0 ? verdict.slice(0, at) : verdict).trim();
+  if (broken.length === 0) return base;
+  const note = `${MIXED_NOTE_OPENING}: this Overall doesn't honour ${broken.length} of the ${total}, ${
+    broken.length === 1 ? 'the one' : 'those'
+  } with ${listed(broken.map((c) => describePeer(c.peer)))}.`;
+  return `${base} ${note}`.trim();
+}
+
+/**
+ * Holds a card to its comparisons: the Overall moves into what they allow (the best fit when they
+ * contradict each other), its placement is the comparisons that Overall honours, so it never
+ * contradicts the card, and the verdict names any it doesn't. A historical card keeps Potential
+ * equal to Overall. Null when nobody was compared.
+ */
+export function holdToComparisons(profile: PlayerProfile, compared: ComparedPeer[], isHistorical: boolean): PlayerProfile | null {
+  const fit = fitComparisons(compared);
+  if (!fit) return null;
+  const overall = Math.min(fit.max, Math.max(fit.min, profile.ratings.overall));
+  const kept = compared.filter((c) => !fit.broken.includes(c));
+  const placed = applyResolvedPlacement({ ...profile, ratings: { ...profile.ratings, overall } }, placementFromComparisons(kept), isHistorical);
+  if (!placed) return null;
+  return {
+    ...placed,
+    peerComparisons: toStoredComparisons(compared, fit.broken),
+    ...(placed.confidence
+      ? { confidence: { ...placed.confidence, verdict: withMixedNote(placed.confidence.verdict ?? '', compared.length, fit.broken) } }
+      : {}),
+  };
+}
 
 export { formatComparisonLines } from './peerComparisonText';
 
 /**
  * What synthesis is told: the comparisons, and the range they allow as a constraint, or, when they
- * contradict each other, that the placement was mixed.
+ * contradict each other, the one Overall that agrees with the most of them.
  */
 export function buildComparisonsBlock(compared: ComparedPeer[]): string {
-  if (compared.length === 0) return '';
-  const lines = formatComparisonLines(toStoredComparisons(compared)).map((l) => `- ${l}`).join('\n');
-  const range = comparisonRange(compared);
-  const rule = range
-    ? `These head-to-head comparisons were made before any rating was in view. Together with the peers' Overalls they allow an Overall from ${range.min} to ${range.max}${range.min === range.max ? ' exactly' : ''}. Write the card within that range: \`ratings.overall\` inside it, the \`calibration.tierBand\` that holds it, and \`calibration.peerPlacement\` repeating these comparisons (better than in betterThan, level with in levelWith, not as good as in notAsGoodAs, names as written before the colon).`
-    : 'These head-to-head comparisons were made before any rating was in view, and the peers\' Overalls leave no single range that agrees with all of them. Place him by your own judgment against <calibrated_peer_ledger>, and say in `confidence.verdict` that his placement among the closest peers was mixed.';
+  const fit = fitComparisons(compared);
+  if (!fit) return '';
+  const lines = formatComparisonLines(toStoredComparisons(compared, fit.broken)).map((l) => `- ${l}`).join('\n');
+  const repeat = '(better than in betterThan, level with in levelWith, not as good as in notAsGoodAs, names as written before the colon)';
+  const rule = fit.broken.length === 0
+    ? `These head-to-head comparisons were made before any rating was in view. Together with the peers' Overalls they allow an Overall from ${fit.min} to ${fit.max}${fit.min === fit.max ? ' exactly' : ''}. Write the card within that range: \`ratings.overall\` inside it, the \`calibration.tierBand\` that holds it, and \`calibration.peerPlacement\` repeating these comparisons ${repeat}.`
+    : `These head-to-head comparisons were made before any rating was in view, and the peers' Overalls leave no single range that agrees with all of them. ${fit.min} agrees with the most. Write the card at ${fit.min} exactly: \`ratings.overall\` ${fit.min}, the \`calibration.tierBand\` that holds it, and \`calibration.peerPlacement\` repeating only the comparisons that Overall honours ${repeat}, leaving out the ones marked as not honoured. \`confidence.verdict\` needn't mention those: the card adds that itself.`;
   return `
 <peer_comparisons>
 ${rule}
@@ -277,7 +379,5 @@ ${lines}
 </peer_comparisons>`;
 }
 
-/** A sentence the confidence verdict carries when the comparisons were mixed and the model didn't say so. */
-export const MIXED_PLACEMENT_NOTE = 'His head-to-head comparisons with the closest peers were mixed, so his placement among them is less certain.';
-
+/** Whether a verdict says the comparisons were mixed: the card's note, or the words older cards carry. */
 export const saysMixed = (verdict: string | undefined): boolean => /\bmixed\b|\bcontradict|\bsplit\b/i.test(verdict ?? '');

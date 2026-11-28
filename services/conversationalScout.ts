@@ -65,15 +65,16 @@ import { expandTables, gateFigureFindings, gateUnsupportedFigures, type FigureCl
 import { figureBudget, formatDebateBriefForWriter, runDebateResearch, type DebateBrief } from './debateBrief';
 import { standingsFor, type CardStanding } from './debateConsistency';
 import { liveDebateRecords, liveEraSnapshots } from './eraSnapshots';
-import { applyResolvedPlacement, placeRevisedOverall } from './ratingPlacement';
+import { placeRevisedOverall } from './ratingPlacement';
 import {
   comparePeers,
-  comparisonRange,
+  fitComparisons,
   formatComparisonLines,
-  placementFromComparisons,
+  holdToComparisons,
   serializePeerForComparison,
   toStoredComparisons,
   type ComparedPeer,
+  type ComparisonFit,
 } from './peerComparison';
 
 /**
@@ -678,23 +679,28 @@ The user is challenging, questioning, or requesting an adjustment to the dossier
 </instructions>`;
 
 /**
- * What a challenge's second round is told when the Overall it proposed falls outside the range its
- * head-to-head comparisons allow: the comparisons with their reasons, the range, and the Overall
- * the card will show, so the reply is written for that number.
+ * What a challenge's second round is told when the Overall it proposed isn't one its head-to-head
+ * comparisons allow: the comparisons with their reasons, the range (or the best fit, when they
+ * contradict each other), and the Overall the card will show, so the reply is written for that
+ * number.
  */
 export function comparisonCheckBlock(
   compared: ComparedPeer[],
-  range: { min: number; max: number },
+  fit: ComparisonFit,
   proposed: number,
   placed: number,
 ): string {
-  const lines = formatComparisonLines(toStoredComparisons(compared))
+  const mixed = fit.broken.length > 0;
+  const allowed = mixed
+    ? `No single Overall agrees with all of those comparisons; ${fit.min} agrees with the most, and doesn't honour the ones marked.`
+    : `Those comparisons allow an Overall from ${fit.min} to ${fit.max}.`;
+  const lines = formatComparisonLines(toStoredComparisons(compared, fit.broken))
     .map((l, i) => `- ${l} (${compared[i].peer.ratings.overall} Overall)`)
     .join('\n');
   return `<peer_comparisons>
 Judged head to head against his closest peers, with the user's argument in view and no rating shown, he was:
 ${lines}
-Those comparisons allow an Overall from ${range.min} to ${range.max}. Your dossierPatch set ${proposed}; the card will show ${placed}. Answer again in full: set \`dossierPatch.overall\` to ${placed} and \`dossierPatch.peerPlacement\` to these comparisons, and write \`replyProse\` for ${placed}, explaining where he now stands from these comparisons. It states no other Overall for him.
+${allowed} Your dossierPatch set ${proposed}; the card will show ${placed}. Answer again in full: set \`dossierPatch.overall\` to ${placed} and \`dossierPatch.peerPlacement\` to ${mixed ? 'the comparisons that Overall honours' : 'these comparisons'}, and write \`replyProse\` for ${placed}, explaining where he now stands from these comparisons${mixed ? " and saying plainly where one doesn't fit that number" : ''}. It states no other Overall for him.
 </peer_comparisons>`;
 }
 
@@ -721,7 +727,9 @@ const challengeContext = (message: string, card: PlayerProfile): string =>
   [
     `The user's argument: ${message}`,
     card.peerComparisons?.length
-      ? `His card's earlier comparisons:\n${formatComparisonLines(card.peerComparisons).map((l) => `- ${l}`).join('\n')}`
+      ? `His card's earlier comparisons:\n${formatComparisonLines(card.peerComparisons.map(({ kept: _kept, ...c }) => c))
+          .map((l) => `- ${l}`)
+          .join('\n')}`
       : '',
   ]
     .filter(Boolean)
@@ -847,7 +855,7 @@ ${challengeInstructions()}
       if (revisedTarget !== targetDossier && proposed !== targetDossier.ratings.overall) {
         // A moved Overall is judged head to head against the closest peers, with the user's
         // argument in view and no number shown, and the card shows the Overall those comparisons
-        // allow (services/peerComparison.ts).
+        // allow, or the best fit when they contradict each other (services/peerComparison.ts).
         const comparison = await comparePeers({
           subjectName: targetDossier.basicInfo.name,
           subjectEvidence: challengeSubject(targetDossier, groundingNotes),
@@ -855,18 +863,18 @@ ${challengeInstructions()}
           peers: closestPeers,
           context: challengeContext(message, targetDossier),
         });
-        const range = comparisonRange(comparison.compared);
-        if (range) {
-          const nearest = (n: number) => Math.min(range.max, Math.max(range.min, n));
+        const fit = fitComparisons(comparison.compared);
+        if (fit) {
+          const nearest = (n: number) => Math.min(fit.max, Math.max(fit.min, n));
           const placed = nearest(proposed);
           if (placed !== proposed) {
             // The reply argued for a number the comparisons don't allow. One more round writes it
             // for the number the card will show, so the reply and the card agree.
             console.warn(
-              `[ChallengePlacement] ${targetDossier.basicInfo.name}: proposed ${proposed}, comparisons allow ${range.min}-${range.max}; asking again for ${placed}`,
+              `[ChallengePlacement] ${targetDossier.basicInfo.name}: proposed ${proposed}, comparisons allow ${fit.min}-${fit.max}${fit.broken.length ? ' (best fit)' : ''}; asking again for ${placed}`,
             );
             try {
-              const retry = await askChallenge(`${challengePrompt}\n${comparisonCheckBlock(comparison.compared, range, proposed, placed)}`);
+              const retry = await askChallenge(`${challengePrompt}\n${comparisonCheckBlock(comparison.compared, fit, proposed, placed)}`);
               const again = patchOf(retry);
               if (again !== targetDossier && retry.replyProse?.trim()) {
                 result = retry;
@@ -878,15 +886,15 @@ ${challengeInstructions()}
             }
             reply = alignStatedOverall(alignStatedOverall(reply, revisedTarget.ratings.overall, placed), proposed, placed);
           }
-          const held = applyResolvedPlacement(
+          const held = holdToComparisons(
             { ...revisedTarget, ratings: { ...revisedTarget.ratings, overall: placed } },
-            placementFromComparisons(comparison.compared),
+            comparison.compared,
             isPrimeCard(targetDossier),
           );
-          if (held) revisedTarget = { ...held, peerComparisons: toStoredComparisons(comparison.compared) };
+          if (held) revisedTarget = held;
         } else {
-          // No comparison stood, or they contradict each other: the model's own placement places
-          // the Overall, as a rating's does (`ratingPlacement.ts`).
+          // No comparison stood: the model's own placement places the Overall, as a rating's
+          // does (`ratingPlacement.ts`).
           const placement = placeRevisedOverall(targetDossier, revisedTarget, result.dossierPatch?.peerPlacement, placementLedger);
           revisedTarget = placement.profile;
           reply = alignStatedOverall(reply, placement.proposed, placement.placed);
