@@ -712,7 +712,7 @@ async function main() {
     assert.doesNotMatch(card.confidence?.verdict ?? '', /mixed/);
   });
 
-  await test('comparisons that contradict each other leave the placement to synthesis, and the verdict says it was mixed', async () => {
+  await test('comparisons that contradict each other are written at the best fit, and the verdict names the one it breaks', async () => {
     const peers = [await peerPrime('Peer Maestro', 92, '2008-10'), await peerPrime('Peer Pivot', 90, '2011-13')];
     scenario = {
       status: 'RETIRED',
@@ -724,12 +724,20 @@ async function main() {
       },
     };
     const card = await rate('rerate prime Andrés Iniesta', [await ownPrime(), ...peers]);
-    assert.match(synthesisPrompt(), /<peer_comparisons>[\s\S]*leave no single range/);
-    // The model's own placement (better than the 90) holds the fake's 91.
-    assert.equal(card.ratings.overall, 91);
-    assert.deepEqual(card.peerPlacement?.betterThan, ['Peer Pivot (2011-13)']);
-    assert.equal(card.peerComparisons?.length, 2);
-    assert.match(card.confidence?.verdict ?? '', /^The sample is deep\. His head-to-head comparisons with the closest peers were mixed/);
+    // Better than a 92 and not as good as a 90: 89 and 93 each keep one and miss by as much, so the lower.
+    assert.match(synthesisPrompt(), /<peer_comparisons>[\s\S]*leave no single range[\s\S]*Write the card at 89 exactly/);
+    assert.doesNotMatch(synthesisPrompt(), /by your own judgment/);
+    // Neither the fake's 91 nor the model's own placement (better than the 90) has a say.
+    assert.deepEqual(card.ratings, { overall: 89, potential: 89 });
+    assert.deepEqual(card.peerPlacement, { betterThan: [], levelWith: [], notAsGoodAs: ['Peer Pivot (2011-13)'] });
+    assert.deepEqual(
+      card.peerComparisons?.map((c) => [c.peer, c.kept]),
+      [['Peer Maestro (2008-10)', false], ['Peer Pivot (2011-13)', undefined]],
+    );
+    assert.equal(
+      card.confidence?.verdict,
+      "The sample is deep. His head-to-head comparisons with the closest peers were mixed: this Overall doesn't honour 1 of the 2, the one with Peer Maestro (2008-10).",
+    );
   });
 
   await test('a reason that rests on an injury is sent back, and a pair still flagged is not counted', async () => {
@@ -831,6 +839,48 @@ async function main() {
     assert.match(synthesisPrompt(), /2008-09 Barcelona 26 apps/);
     assert.match(synthesisPrompt(), /settle facts, not how good he is/);
     assert.match(synthesisPrompt(), /choose the seasons when he played his best football/);
+  });
+
+  // Last: it gives the shared cache a client, and the pool it loads stays in memory.
+  await test("a review draft's note reaches synthesis and never the head-to-head comparison", async () => {
+    const { draftPrimeRerate } = await import('../services/geminiService');
+    const { useServerSupabase } = await import('../services/dossierCache');
+    const cards = [await ownPrime(), await peerPrime('Peer Maestro', 92, '2008-10')];
+    const rows = cards.map((card) => ({ player_data: card, updated_at: new Date(card.createdAt!).toISOString() }));
+    // Every player_profiles read answers with the two cards; nothing is written, since the draft is held.
+    const query = (table: string): any => {
+      const answer = { data: table === 'player_profiles' ? rows : [], error: null };
+      const chain: any = new Proxy(
+        {},
+        {
+          get: (_t, key) =>
+            key === 'then'
+              ? (resolve: (v: unknown) => void) => resolve(answer)
+              : key === 'maybeSingle' || key === 'single'
+                ? async () => ({ data: null, error: null })
+                : () => chain,
+        },
+      );
+      return chain;
+    };
+    useServerSupabase({ from: query, rpc: async () => ({ data: null, error: null }) });
+    scenario = {
+      status: 'RETIRED',
+      search: () => '- Summary of the player.',
+      comparisons: { 'Peer Maestro': { judgment: 'better', reason: 'He found the pass between the lines a beat earlier.' } },
+    };
+    calls = [];
+    quiet();
+    try {
+      await draftPrimeRerate('Andrés Iniesta', 'This rating reviews the published card. Newer cards judged him a better footballer than his Overall allows.');
+    } finally {
+      loud();
+      useServerSupabase(null);
+    }
+    assert.equal(comparisonCalls().length, 1);
+    assert.match(comparisonCalls()[0].prompt, /Andrés Iniesta/);
+    assert.doesNotMatch(comparisonCalls()[0].prompt, /This rating reviews|Newer cards judged/);
+    assert.match(synthesisPrompt(), /This rating reviews the published card\. Newer cards judged him/);
   });
 
   console.log(`${passes} passed, ${failures} failed`);

@@ -49,16 +49,8 @@ import {
   todayIso,
   toBasePlayerSlug,
 } from './dossierCards';
-import { applyPeerPlacement, applyResolvedPlacement } from './ratingPlacement';
-import {
-  MIXED_PLACEMENT_NOTE,
-  buildComparisonsBlock,
-  comparisonRange,
-  placementFromComparisons,
-  saysMixed,
-  toStoredComparisons,
-  type ComparedPeer,
-} from './peerComparison';
+import { applyPeerPlacement } from './ratingPlacement';
+import { buildComparisonsBlock, holdToComparisons, type ComparedPeer } from './peerComparison';
 
 const OUTFIELD_ATTRIBUTES_SCHEMA = {
   type: Type.OBJECT,
@@ -1057,7 +1049,8 @@ export interface SynthesizeDossierParams {
   /**
    * The head-to-head comparisons with the closest peers, made before any number was in view
    * (services/peerComparison.ts). When they allow a range, the card is written within it and they
-   * are its placement; when they contradict each other, the model places him as before.
+   * are its placement; when they contradict each other, it is written at the Overall that agrees
+   * with the most of them, and the ones that Overall honours are its placement.
    */
   peerComparisons?: ComparedPeer[];
   priorTrajectoryBlock?: string;
@@ -1123,7 +1116,7 @@ ${params.savedDossiersBlock}
 ${temporalRules}
 - In <factual_foundation>, the live feed entries (his live season record, his club's live data and the club situation worked out from it) and his career record settle the facts they cover: his club, how often and where he has played, his numbers and his honours. A web entry that contradicts them describes another time. Lookups listed as not found, not covered or failed are unknowns: never fill them from memory, and list the ones the rating depends on in \`confidence.dataGaps\`.
 - Those records settle facts, not how good he is. The tier, Overall, peer placement and every attribute are your scouting judgment of his football: his technique, decisions, movement, physical and mental qualities, and how he shapes matches, as an expert watching him play would judge them. Numbers and honours are evidence for that judgment, read against his role, team, league and minutes, never a formula for it, and a fuller record is no reason to lean on figures more. Where the figures and the football point different ways, the football decides, and the card says why. For a prime or era window, the record shows when he played and what he produced; choose the seasons when he played his best football, which his output may or may not track.
-- Complete the \`calibration\` block first: choose the exact \`tierBand\` from Section III by how good a footballer this version of the player is (positional rank and honours are evidence, not the criterion), name 1-2 positional peers in \`peerBenchmark\`, fill \`peerPlacement\` (from <peer_comparisons> when it gives a range, otherwise against <calibrated_peer_ledger>), and identify \`signatureSpikes\` and \`genuineFlaws\`.
+- Complete the \`calibration\` block first: choose the exact \`tierBand\` from Section III by how good a footballer this version of the player is (positional rank and honours are evidence, not the criterion), name 1-2 positional peers in \`peerBenchmark\`, fill \`peerPlacement\` (from <peer_comparisons> when it is there, otherwise against <calibrated_peer_ledger>), and identify \`signatureSpikes\` and \`genuineFlaws\`.
 - Ensure \`ratings.overall\` sits inside the integer range of your chosen \`calibration.tierBand\` and agrees with \`calibration.peerPlacement\`.
 - \`scoutingDebate\`, \`version.peakContext\` and \`confidence.verdict\` argue his football. Matches or minutes missed, injuries, durability, the trophies and results his team won, and fame are never a case for a higher or lower rating; a thin sample belongs in \`confidence.grade\` and \`confidence.sampleSize\`.
 - Make the 25 attributes reflect a realistic, spiky scouting profile where \`signatureSpikes\` are high and \`genuineFlaws\` stay low.${
@@ -1184,23 +1177,10 @@ ${temporalRules}
     // Enforce calibration invariants deterministically in 0ms
     profile = enforceCalibrationInvariants(raw, profile, params.isHistorical);
     // The Overall agrees with who was the better footballer: the head-to-head comparisons when
-    // they allow a range, else the model's own placement.
-    const compared = params.peerComparisons ?? [];
-    const placed = comparisonRange(compared)
-      ? applyResolvedPlacement(profile, placementFromComparisons(compared), params.isHistorical)
-      : null;
+    // any stand, else the model's own placement.
     profile =
-      placed ??
+      holdToComparisons(profile, params.peerComparisons ?? [], params.isHistorical) ??
       applyPeerPlacement(profile, raw.calibration?.peerPlacement, params.peerLedgerCards ?? [], params.isHistorical);
-    if (compared.length > 0) {
-      profile = { ...profile, peerComparisons: toStoredComparisons(compared) };
-      if (!placed && profile.confidence && !saysMixed(profile.confidence.verdict)) {
-        profile.confidence = {
-          ...profile.confidence,
-          verdict: `${profile.confidence.verdict.trim()} ${MIXED_PLACEMENT_NOTE}`.trim(),
-        };
-      }
-    }
 
     const effectiveVerifiedFacts = resolveEffectiveVerifiedFacts(
       raw,

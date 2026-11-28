@@ -2,8 +2,9 @@
 /**
  * Offline checks for comparison-first rating (services/peerComparison.ts, services/reasonCheck.ts):
  * peers shown with no number, reasons that rest on availability, team success or fame sent back
- * once and dropped if still flagged, and the comparisons turned into a range. Gemini is faked at
- * the fetch layer.
+ * once and dropped if still flagged, and the comparisons turned into a range, or, when they
+ * contradict each other, the best fit the card is held to, with the ones it doesn't honour marked
+ * and named. Gemini is faked at the fetch layer.
  *
  * Usage:
  *   npx tsx scripts/test-peer-comparison.ts
@@ -31,15 +32,22 @@ globalThis.fetch = (async (input: any, init?: any) => {
 
 const { offFootballReason } = await import('../services/reasonCheck');
 const {
+  bestFit,
   buildComparisonsBlock,
   comparePeers,
   comparisonRange,
+  fitComparisons,
+  formatComparisonLines,
+  holdToComparisons,
+  saysMixed,
+  withMixedNote,
   placementFromComparisons,
   scrubRatingNumbers,
   serializePeerForComparison,
   toStoredComparisons,
 } = await import('../services/peerComparison');
 const { CALIBRATION_EPOCH_MS } = await import('../services/dossierCache');
+const { placementRange, resolvePlacement } = await import('../services/ratingPlacement');
 
 let passes = 0;
 let failures = 0;
@@ -203,6 +211,110 @@ await test('the comparisons become the placement and the range; a contradictory 
   assert.match(mixed, /confidence\.verdict/);
   assert.doesNotMatch(mixed, /allow an Overall from/);
   assert.equal(buildComparisonsBlock([]), '');
+});
+
+// --- Best fit -------------------------------------------------------------------------------------
+
+type Judgment = 'better' | 'level' | 'not_as_good';
+const against = (judgment: Judgment, overall: number, name = `Peer ${judgment} ${overall}`) => ({
+  peer: prime(name, overall, '2008-10'),
+  judgment,
+  reason: 'r',
+});
+
+/** Not as good as five peers at 90 to 92, and level with one at 91. */
+const FIVE_ABOVE = () => [
+  against('not_as_good', 92, 'Ada Vale'),
+  against('not_as_good', 92, 'Bo Lindt'),
+  against('not_as_good', 91, 'Cy Moran'),
+  against('not_as_good', 90, 'Di Serra'),
+  against('not_as_good', 90, 'Ed Novak'),
+  against('level', 91, 'Fy Okafor'),
+];
+
+await test('best fit: not as good as five at 90 to 92 and level with one at 91 is 89, breaking only the level one', () => {
+  const compared = FIVE_ABOVE();
+  assert.equal(comparisonRange(compared), null);
+  const fit = bestFit(compared)!;
+  assert.equal(fit.overall, 89);
+  assert.deepEqual(fit.broken.map((c) => c.peer.basicInfo.name), ['Fy Okafor']);
+  assert.deepEqual(fitComparisons(compared), { min: 89, max: 89, broken: fit.broken });
+});
+
+await test('best fit: the most comparisons kept wins, even far from a majority of the numbers', () => {
+  // Better than three at 93 and not as good as two at 90: 94 keeps three.
+  const fit = bestFit([against('better', 93, 'A'), against('better', 93, 'B'), against('better', 93, 'C'), against('not_as_good', 90, 'D'), against('not_as_good', 90, 'E')])!;
+  assert.equal(fit.overall, 94);
+  assert.deepEqual(fit.broken.map((c) => c.peer.basicInfo.name), ['D', 'E']);
+});
+
+await test('best fit: a tie goes to the smallest total distance by which the broken ones miss, then to the middle of what is left', () => {
+  // 91, 92 and 93 each keep one; the broken ones miss 92 by two points in all, the others by three.
+  assert.equal(bestFit([against('better', 92), against('not_as_good', 92), against('level', 92)])!.overall, 92);
+  // Level with 90, 93 and 94: each keeps one, and 93 misses the other two by the least.
+  assert.equal(bestFit([against('level', 90), against('level', 93), against('level', 94)])!.overall, 93);
+  // 89 to 93 each keep two and miss by six: the middle one.
+  const run = [against('better', 88), against('not_as_good', 94), against('better', 93), against('not_as_good', 89)];
+  assert.equal(comparisonRange(run), null);
+  assert.equal(bestFit(run)!.overall, 91);
+  // Two left, nothing between them to choose: the lower, whatever order the comparisons come in.
+  const two = [against('better', 93), against('not_as_good', 91)];
+  assert.equal(bestFit(two)!.overall, 90);
+  assert.equal(bestFit([...two].reverse())!.overall, 90);
+});
+
+await test('best fit stays on the scale', () => {
+  assert.equal(bestFit([against('better', 99), against('level', 98), against('better', 98)])!.overall, 99);
+  assert.equal(bestFit([]), null);
+  assert.equal(fitComparisons([]), null);
+});
+
+await test("a mixed card shows the best fit whatever the model rated, with a placement that agrees with it", () => {
+  const compared = FIVE_ABOVE();
+  const library = compared.map((c) => c.peer);
+  const subject = prime('Subject Player', 91, '2005-07', {
+    confidence: { grade: 'A', sampleSize: 'Three seasons', dataGaps: [], verdict: 'The sample is deep.' },
+  } as Partial<PlayerProfile>);
+  // 93 and 91 satisfy different comparisons; neither sways it.
+  for (const rated of [80, 89, 91, 93, 99]) {
+    const held = holdToComparisons({ ...subject, ratings: { overall: rated, potential: rated } }, compared, true)!;
+    assert.deepEqual(held.ratings, { overall: 89, potential: 89 }, `rated ${rated}`);
+    assert.deepEqual(held.peerPlacement?.levelWith, []);
+    assert.deepEqual(held.peerPlacement?.betterThan, []);
+    assert.deepEqual(held.peerPlacement?.notAsGoodAs, ['Ada Vale', 'Bo Lindt', 'Cy Moran', 'Di Serra', 'Ed Novak'].map((n) => `${n} (2008-10)`));
+    const range = placementRange(resolvePlacement(held.peerPlacement, library, held))!;
+    assert.ok(range.min <= 89 && 89 <= range.max, 'the stored placement never contradicts the card');
+    assert.deepEqual(held.peerComparisons?.map((c) => c.kept), [undefined, undefined, undefined, undefined, undefined, false]);
+    assert.equal(
+      held.confidence?.verdict,
+      "The sample is deep. His head-to-head comparisons with the closest peers were mixed: this Overall doesn't honour 1 of the 6, the one with Fy Okafor (2008-10).",
+    );
+  }
+  assert.equal(holdToComparisons(subject, [], true), null);
+});
+
+await test('the note names every broken comparison, replaces an earlier one, and goes when the comparisons agree', () => {
+  const broken = [against('better', 92, 'Ada Vale'), against('level', 91, 'Bo Lindt'), against('better', 93, 'Cy Moran')];
+  const note = withMixedNote('The sample is deep.', 6, broken);
+  assert.equal(note, "The sample is deep. His head-to-head comparisons with the closest peers were mixed: this Overall doesn't honour 3 of the 6, those with Ada Vale (2008-10), Bo Lindt (2008-10) and Cy Moran (2008-10).");
+  const old = 'The sample is deep. His head-to-head comparisons with the closest peers were mixed, so his placement among them is less certain.';
+  assert.equal(withMixedNote(old, 6, broken.slice(0, 2)), "The sample is deep. His head-to-head comparisons with the closest peers were mixed: this Overall doesn't honour 2 of the 6, those with Ada Vale (2008-10) and Bo Lindt (2008-10).");
+  assert.equal(withMixedNote(old, 6, []), 'The sample is deep.');
+  assert.ok(saysMixed(old), 'a card rated before the best fit still reads as mixed');
+  assert.ok(saysMixed(note));
+  assert.ok(!saysMixed('The sample is deep.'));
+});
+
+await test('synthesis is told the best fit as the exact Overall, and which comparisons it leaves out; chat reads the same marks', () => {
+  const block = buildComparisonsBlock(FIVE_ABOVE());
+  assert.match(block, /leave no single range that agrees with all of them\. 89 agrees with the most\. Write the card at 89 exactly/);
+  assert.match(block, /`ratings\.overall` 89/);
+  assert.match(block, /repeating only the comparisons that Overall honours/);
+  assert.doesNotMatch(block, /by your own judgment|allow an Overall from/);
+  assert.match(block, /- level with Fy Okafor \(2008-10\): r \(the card's Overall doesn't honour this one\)/);
+  assert.equal(block.match(/doesn't honour this one/g)?.length, 1);
+  const lines = formatComparisonLines(toStoredComparisons(FIVE_ABOVE()));
+  assert.ok(lines.every((l) => !l.includes('honour')), 'older and unmarked comparisons read as before');
 });
 
 console.log(`\n${passes} passed, ${failures} failed`);

@@ -344,6 +344,11 @@ const rateDossier = async (params: {
    * none of the player's own cards in view, so no earlier rating of his anchors it. Set with `hold`.
    */
   blind?: boolean;
+  /**
+   * The task the head-to-head comparison reads when `message` carries more than the version being
+   * rated: a review's reason and evidence reach synthesis, never the comparison.
+   */
+  comparisonTask?: string;
 }): Promise<string | PlayerProfile> => {
   const { message, route, context, savedDossiers, imageData, options, perf, blind } = params;
   const {
@@ -743,7 +748,7 @@ const rateDossier = async (params: {
   const comparison = await comparePeers({
     subjectName: subjectName || grounding.apiPlayer?.name || 'the player',
     subjectEvidence: grounding.foundationText,
-    task: message,
+    task: params.comparisonTask ?? message,
     peers: closestPeers,
   });
   perf('peer comparison');
@@ -1071,7 +1076,7 @@ export const draftPrimeRerate = async (name: string, reviewNote: string): Promis
   const route: TurnRoute = { ...routeForRating(request), rerate: true };
   await fetchSupabaseCalibratedPool();
   const context = buildTurnContext(message, route, [], []);
-  return rateDossier({ message, route, context, savedDossiers: [], perf: createPerfLogger(), hold: true });
+  return rateDossier({ message, route, context, savedDossiers: [], perf: createPerfLogger(), hold: true, comparisonTask: ratingTask(request) });
 };
 
 /**

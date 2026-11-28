@@ -153,6 +153,11 @@ export interface PeerComparison {
   judgment: PeerJudgment;
   /** One sentence of football reasoning. */
   reason: string;
+  /**
+   * False when the comparisons contradicted each other and the card's Overall, the best fit,
+   * doesn't honour this one. Absent otherwise, and on cards rated before the best fit.
+   */
+  kept?: false;
 }
 
 export interface PlayerProfile {
@@ -191,7 +196,8 @@ export interface PlayerProfile {
   peerPlacement?: PeerPlacement;
   /**
    * The head-to-head comparisons the placement came from (services/peerComparison.ts), each with
-   * its reason, kept also when they were mixed. Absent on cards rated before comparisons.
+   * its reason, all of them also when they were mixed (see `kept`). Absent on cards rated before
+   * comparisons.
    */
   peerComparisons?: PeerComparison[];
   /** Evidence grade and sample size evaluation */

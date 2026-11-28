@@ -60,17 +60,50 @@ writes within: the Overall goes inside the range, and `calibration.peerPlacement
 comparisons. Code then holds the card to the range and records the comparisons as the card's
 `peerPlacement`, whatever the model filled.
 
-When the comparisons contradict each other there is no range. Synthesis then rates as it does today
-(its own placement against the ledger, held by `applyPeerPlacement`), and the confidence verdict
-says the head-to-head placement was mixed. When the call fails, times out or no peer survives,
-synthesis rates as today with no note.
+When the comparisons contradict each other there is no range, and the card is written at the best
+fit (below). When the call fails, times out or no peer survives, synthesis places him itself
+against the ledger (`applyPeerPlacement`), with no note.
 
 The comparisons are stored on the card as `peerComparisons` (optional, so old cards still read),
 each with the peer, the judgment and the reason, also when they were mixed. Chat reads them in the
 card's history block. Card review's prime drafts get the comparison step through `draftPrimeRerate`
-(`services/geminiService.ts`), which runs `rateDossier`; `services/cardReview.ts` is left alone
-while the ledger-quarantine change is in flight, so the reviewer's own card description
-(`describeCard`) doesn't quote the comparisons yet.
+(`services/geminiService.ts`), which runs `rateDossier`. The comparison reads only the task that
+names the version: the review's reason and evidence reach synthesis alone, since a note saying
+which way other cards judged him, or quoting Overalls, would lean a comparison meant to be blind.
+The reviewer's own card description (`describeCard`) doesn't quote the comparisons.
+
+### Best fit
+
+The first live check came out mixed on three of five. A mixed card then fell back to the model's
+own placement, chosen with every peer's Overall in view: the path comparison-first exists to
+remove. Code now chooses the number (`bestFit`, approved 2026-11-28):
+
+- Score every integer from the lowest peer Overall less 3 to the highest plus 3, within 1 to 99:
+  better means strictly above that peer's Overall, not as good strictly below, level equal.
+- Take the one that agrees with the most comparisons. Break a tie by the smallest total distance
+  by which the broken ones miss, then take the middle of what's left (the lower of two middles).
+  The model's own number never breaks a tie.
+
+A set that only integers can't separate (better than a 91, not as good as a 92) is still a range,
+as before. Synthesis is told the best fit as the exact Overall, the way a range is passed.
+`holdToComparisons` records as `peerPlacement` only the comparisons the number honours, so the
+placement never contradicts the card, marks the others `kept: false` in `peerComparisons`, and
+ends the confidence verdict with how many the number doesn't honour and with whom, in place of any
+earlier mixed note. `saysMixed` still reads the generic note on cards rated before.
+
+### Contradicted peers
+
+A broken comparison is also evidence about the peer, often one whose number was set the old way.
+Card review counts them across served cards (`findContradictedPeers`): only a comparison marked
+`kept: false`, made by a card rated after the peer's, against a peer still served under the same
+key, that today's two Overalls still disagree with. Its direction says whether the peer was judged
+a better or a worse footballer than his Overall allows. Two different cards in one direction list
+him. A listed prime can be reviewed (opening kind `comparisons`, after a record or a placement
+contradiction and before a disagreement count, under the existing `guardDraft` rules); a listed
+current card waits for its window and is queued for that day. The planner reads counts and names,
+and the review's evidence gives no card's rating or reasons: reasons sit in a table browsers can
+write, and a rating shouldn't read another card's number as its reason. The list clears itself
+when the peer is re-rated, since the cards that broke it are then older than it.
 
 ### Availability out of every field
 
@@ -95,8 +128,10 @@ Code derives the range:
 - It's outside: the card takes the range's nearest value, and one more challenge call is told the
   comparisons, the range and the Overall the card will show, and writes the reply for that number.
   If that reply still states another Overall for the player, code replaces the number in place.
-- The comparisons contradict each other or the call fails: the model's own placement places the
-  Overall, as before (`placeRevisedOverall`), and the reply's number is aligned the same way.
+- The comparisons contradict each other: the card takes the best fit the same way, never the
+  model's number, and the rewrite is told which comparisons it doesn't honour and to say so.
+- The call fails or no reason stands: the model's own placement places the Overall, as before
+  (`placeRevisedOverall`), and the reply's number is aligned the same way.
 
 The reply never states an Overall the card won't show. The appended "the card's placement ... holds
 this version at" sentence and `placementCheckBlock` are gone.
@@ -141,7 +176,7 @@ npx tsx scripts/eval-prime-order.ts --players "Name One,Name Two,Name Three,Name
 The script reads the shared cards through the read-only client, runs `draftPrimeRerate` for each
 player (a rerate with his own cards out of view, held, never published), and writes a report under
 `docs/superpowers/evals/reports/` with each player's published Overall, the new Overall, the range
-and every comparison with its reason.
+and every comparison with its reason, marking the ones a best fit doesn't honour.
 
 | | Calls | Input tokens | Output tokens (thinking included) | Grounded searches | Cost |
 | --- | --- | --- | --- | --- | --- |
@@ -157,7 +192,7 @@ Prices are the evals' placeholders ($0.50 per million input tokens, $3.00 per mi
 $0.014 per search); confirm them on the billing page.
 
 **Reading it.** The check passes when the comparisons' reasons are football (no availability, team
-success or fame survives), each Overall sits inside its range, and the order of the five matches
-the order their comparisons give. A card whose comparisons were mixed says so in its confidence
-verdict. If the order still looks wrong to you, read the reasons: a wrong reason points at the
+success or fame survives), each Overall sits inside its range or at its best fit, and the order of
+the five matches the order their comparisons give. A card whose comparisons were mixed names the
+ones it doesn't honour in its confidence verdict. If the order still looks wrong to you, read the reasons: a wrong reason points at the
 comparison prompt, a right reason with a wrong number points at the range.
