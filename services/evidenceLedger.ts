@@ -20,7 +20,8 @@ export type EvidenceKind =
   | 'identity'
   | 'scout_note'
   | 'card_review'
-  | 'team_strength';
+  | 'team_strength'
+  | 'observation';
 
 /** Facts are the present (who plays, results, transfers, dates); analysis is read against them. */
 export type ResearchStage = 'facts' | 'analysis';
@@ -157,6 +158,7 @@ const KIND_NAMES: Record<EvidenceKind, string> = {
   scout_note: "The scout's note (a web search run between conversations)",
   card_review: "The scout's card review (a re-rating, with why it was opened)",
   team_strength: 'Team strength (an Elo rating computed by code from ESPN results)',
+  observation: "Observation (a journalist's or analyst's own words about how he plays, verbatim; paraphrase it)",
 };
 
 const GAP_HEADINGS: Record<GapStatus, string> = {

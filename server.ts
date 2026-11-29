@@ -37,6 +37,14 @@ import { KB_GLOBAL_PER_DAY, KB_PER_DAY, KB_PER_MINUTE, whoIsHandler } from "./se
 import { createTeamStrengthJob } from "./services/kb/teamStrengthBuild";
 import { memoryTeamStrengthStore, supabaseTeamStrengthStore } from "./services/kb/teamStrengthStore";
 import { TEAM_STRENGTH_LIMITS, createTeamStrengthReader, teamStrengthHandler } from "./services/kb/teamStrengthRoute";
+import { citedLinksFromBody, requestsGrounding } from "./services/kb/citations";
+import { createPageFetcher, isPrivateAddress } from "./services/kb/observationsFetch";
+import { createObservationsJob } from "./services/kb/observationsJob";
+import { createObservationsStore, memoryObservationsDb, supabaseObservationsDb } from "./services/kb/observationsStore";
+import { OBSERVATIONS_LIMITS, observationsHandler } from "./services/kb/observationsRoute";
+import { subjectKey } from "./services/kb/observations";
+import { setGroundingSink } from "./services/aiClient";
+import { lookup as dnsLookup } from "dns/promises";
 
 /** The site's own hosts, allowed as `Origin` on the Gemini proxy beside the request's own host. */
 const PROXY_SITE_ORIGINS = ["futbolpedia.org", "www.futbolpedia.org", "futbolpedia.ai.studio", "localhost:3000"];
@@ -885,6 +893,71 @@ async function startServer() {
     }),
   );
 
+  // The knowledge base's observations (services/kb/observations*.ts): what journalists and analysts
+  // wrote about how a player plays, kept as short verbatim excerpts. The articles come from a short
+  // allowlist of publishers' public football feeds (services/kb/observationFeeds.ts), read at most
+  // every few hours with conditional GETs; the publisher domains the app's own grounded searches cite
+  // (the server's, and the browser's as they pass through the Gemini proxy below) only order which
+  // feeds are read first. No search is added and no model is called. Everything is read politely
+  // (robots.txt and AI opt-outs respected, one request at a time per site, a daily cap), and code
+  // keeps only sentences that name a player with a card and speak to how he plays. Stored in
+  // `kb_observations` with the secret key (nothing is written until the table exists, or while the
+  // database is over 300 MB); without the key, in this process's memory.
+  const observationsStore = createObservationsStore(secretClient ? supabaseObservationsDb(secretClient) : memoryObservationsDb());
+  const observationsJob = createObservationsJob({
+    fetcher: createPageFetcher({
+      get: async (url, { headers, timeoutMs, maxBytes }) => {
+        try {
+          const res = await axios.get(url, {
+            headers,
+            timeout: timeoutMs,
+            maxRedirects: 0,
+            maxContentLength: maxBytes,
+            responseType: "text",
+            transformResponse: (d) => d,
+            validateStatus: () => true,
+          });
+          const out: Record<string, string> = {};
+          for (const [k, v] of Object.entries(res.headers ?? {})) if (v != null) out[k.toLowerCase()] = Array.isArray(v) ? v.join(", ") : String(v);
+          return { status: res.status, headers: out, body: typeof res.data === "string" ? res.data : "" };
+        } catch (e: any) {
+          if (/maxContentLength/i.test(String(e?.message))) throw Object.assign(new Error("too large"), { code: "TOO_LARGE" });
+          throw e;
+        }
+      },
+      hostAllowed: async (host) => {
+        const addresses = await dnsLookup(host, { all: true });
+        return addresses.length > 0 && addresses.every((a) => !isPrivateAddress(a.address));
+      },
+      cache: diskStore(path.join(process.cwd(), ".cache", "kb-observations")),
+    }),
+    store: observationsStore,
+    cache: diskStore(path.join(process.cwd(), ".cache", "kb-observations")),
+    subjects: async () => {
+      const { fetchCardIndex } = await import("./services/dossierCache");
+      const names = new Map<string, string>();
+      for (const card of await fetchCardIndex()) {
+        const name = card.basicInfo?.name?.trim();
+        if (name && subjectKey(name)) names.set(subjectKey(name), name);
+      }
+      return [...names.entries()].map(([key, name]) => ({ key, name }));
+    },
+  });
+  observationsJob.start();
+  setGroundingSink((links) => observationsJob.noteCited(links));
+  const observationsSalt = randomBytes(16).toString("hex");
+  app.get(
+    "/api/kb/observations",
+    observationsHandler<express.Request>({
+      store: observationsStore,
+      limiter: createProxyLimiter(OBSERVATIONS_LIMITS),
+      sourceOf: (req) => {
+        const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",").map((s) => s.trim()).filter(Boolean).pop() ?? "";
+        return createHash("sha256").update(`${observationsSalt}|${forwarded}|${req.socket.remoteAddress ?? ""}`).digest("hex").slice(0, 16);
+      },
+    }),
+  );
+
   app.get("/api/predictions/club", async (req, res) => {
     const name = liveQuery(req.query.name);
     if (!name) return res.status(400).json({ error: "Missing club" });
@@ -1110,6 +1183,25 @@ async function startServer() {
         validateStatus: () => true,
       });
       if (response.status >= 400) console.warn(`[gemini-proxy] ${decision.model}: Google answered ${response.status}`);
+      // A grounded answer names the pages it cites: their publishers are tallied, to order which
+      // observation feeds are read first. Only the links are read, from a copy capped at 1 MB; the
+      // answer passes through unchanged.
+      if (response.status < 400 && requestsGrounding(req.body)) {
+        const copy: Buffer[] = [];
+        let size = 0;
+        response.data.on("data", (chunk: Buffer) => {
+          if (size < 1_000_000) copy.push(chunk);
+          size += chunk.length;
+        });
+        response.data.on("end", () => {
+          try {
+            const links = citedLinksFromBody(Buffer.concat(copy).toString("utf8"));
+            if (links.length) observationsJob.noteCited(links);
+          } catch {
+            // A body that can't be read is skipped; the answer has already gone to the browser.
+          }
+        });
+      }
       res.status(response.status);
       const forward = ["content-type", "x-goog-safety-encoding", "cache-control"];
       forward.forEach(h => { if (response.headers[h]) res.setHeader(h, response.headers[h]); });
