@@ -14,6 +14,8 @@ import {
 } from './dossierResearch';
 import { formWindowFor, todayIso } from './dossierCards';
 import type { EvidenceLedger } from './evidenceLedger';
+import { cardIdentityOf, resolveCardEntity } from './kb/cardIdentity';
+import type { KbResolution } from './kb/identity';
 import type { FutbolpediaVerifiedFacts } from './profileManagerGrounding';
 import { formatRecentTeamBlock, type TeamAbsence, type TeamLineup } from './teamLineups';
 
@@ -391,9 +393,36 @@ export interface PlayerIdentity {
   noSuchPlayer?: boolean;
   /** The name is a coach's, executive's or pundit's who never played professionally. */
   neverPlayed?: boolean;
+  /**
+   * What answered: Wikidata alone, Wikidata's names with the search's status, or the search. A
+   * card named from Wikidata keeps the name already on the player's cards (`rateDossier`).
+   */
+  source?: IdentitySource;
+  wikidataId?: string;
+  /** Wikidata's other names for him that his cards may be under, looked up beside the two above. */
+  aliases?: string[];
 }
 
+export type IdentitySource = 'wikidata' | 'wikidata+search' | 'search';
+
 const identityCache = new Map<string, Promise<PlayerIdentity>>();
+
+/** A name the knowledge base doesn't hold is a Wikidata search and one query; past this the search answers. */
+const KB_IDENTITY_TIMEOUT_MS = 10_000;
+
+/** The knowledge base's route (`/api/kb/who-is`); null when it refuses, fails or is too slow. */
+async function askKnowledgeBase(name: string, hint?: string): Promise<KbResolution | null> {
+  try {
+    const res = await fetch(`/api/kb/who-is?${new URLSearchParams({ name, ...(hint ? { hint } : {}) })}`, {
+      signal: AbortSignal.timeout(KB_IDENTITY_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as KbResolution;
+    return data && typeof data.status === 'string' ? data : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Reads the status check's answer; anything without a clear ACTIVE or RETIRED is 'unknown'. */
 export function parseCareerStatus(text: string): CareerStatus {
@@ -444,53 +473,90 @@ export function groundingShowsRetirement(
     !/\bcame out of retirement|un-?retire/i.test(text);
 }
 
+/** The grounded search behind `getPlayerIdentity`: one focused Flash call. Throws when the call fails. */
+async function searchPlayerIdentity(playerName: string): Promise<PlayerIdentity> {
+  const { month, year } = getCurrentSeasonInfo();
+  const res = await getAi().models.generateContent({
+    model: FLASH_MODEL,
+    contents: `As of ${month} ${year}, is the footballer ${playerName} still playing professionally, or has he retired from playing? Only playing in matches counts: a former player who now coaches, manages, owns a club or works in any other role has RETIRED. Also give the name football coverage commonly calls him by and his full name. Reply on one line, exactly: STATUS: <ACTIVE, RETIRED or UNKNOWN> | KNOWN AS: <name> | FULL NAME: <name>. Write UNKNOWN for anything you cannot tell. If the name is a coach, manager, executive or pundit who never played professionally, reply exactly: STATUS: NOT A PLAYER | KNOWN AS: <name> | FULL NAME: <name>. The name may come straight from a chat message and carry stray words around it (a greeting, filler, a request, a version word such as prime or peak); answer about the footballer it names. If no footballer goes by that name or anything close to it, reply exactly: STATUS: NONE. Never answer with a different footballer.`,
+    config: {
+      ...samplingFor(FLASH_MODEL, 0),
+      // Thinking tokens count against this budget, so leave room beyond the one-line answer.
+      maxOutputTokens: outputCap(FLASH_MODEL, 512),
+      tools: [{ googleSearch: {} }],
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+    },
+  });
+  return parsePlayerIdentity(res.text ?? '');
+}
+
+const describeIdentity = (identity: PlayerIdentity): string =>
+  identity.noSuchPlayer
+    ? 'no such footballer'
+    : identity.neverPlayed
+      ? 'never played professionally'
+      : `${identity.status}, known as ${identity.knownAs ?? '?'} (${identity.fullName ?? '?'})`;
+
 /**
- * Who the footballer behind a typed name is, from one focused grounded search: the name he is
- * commonly known by and his full name, so every way of naming him finds the same card, and
- * whether he still plays professionally. A dossier on a retired player with no timeframe rates his
- * prime, since he has no current form to rate. Anything short of a clear status is 'unknown',
- * which callers treat as active.
+ * Who the footballer behind a typed name is: the name he is commonly known by and his full name,
+ * so every way of naming him finds the same card, and whether he still plays professionally. A
+ * dossier on a retired player with no timeframe rates his prime, since he has no current form to
+ * rate. Anything short of a clear status is 'unknown', which callers treat as active.
+ *
+ * The knowledge base answers first (`services/kb/cardIdentity.ts`, Wikidata through
+ * `/api/kb/who-is`), at no model cost: when one footballer has the name (or, for a name several
+ * share, the one the `hint` fits, a club or a season), his names come from Wikidata, and so does
+ * his status when his club spells settle it. A status they don't settle comes from the grounded
+ * search, and a name Wikidata can't settle goes to the search as before. Each answer logs which
+ * path gave it.
  */
-export function getPlayerIdentity(playerName: string): Promise<PlayerIdentity> {
-  const key = playerName.trim().toLowerCase();
+export function getPlayerIdentity(playerName: string, hint = ''): Promise<PlayerIdentity> {
+  const key = `${playerName.trim().toLowerCase()}#${hint.trim().toLowerCase()}`;
   const unknown: PlayerIdentity = { status: 'unknown', knownAs: null, fullName: null };
-  if (!key) return Promise.resolve(unknown);
+  if (!playerName.trim()) return Promise.resolve(unknown);
   const cached = identityCache.get(key);
   if (cached) return cached;
-  const { month, year } = getCurrentSeasonInfo();
-  const job = getAi()
-    .models.generateContent({
-      model: FLASH_MODEL,
-      contents: `As of ${month} ${year}, is the footballer ${playerName} still playing professionally, or has he retired from playing? Only playing in matches counts: a former player who now coaches, manages, owns a club or works in any other role has RETIRED. Also give the name football coverage commonly calls him by and his full name. Reply on one line, exactly: STATUS: <ACTIVE, RETIRED or UNKNOWN> | KNOWN AS: <name> | FULL NAME: <name>. Write UNKNOWN for anything you cannot tell. If the name is a coach, manager, executive or pundit who never played professionally, reply exactly: STATUS: NOT A PLAYER | KNOWN AS: <name> | FULL NAME: <name>. The name may come straight from a chat message and carry stray words around it (a greeting, filler, a request, a version word such as prime or peak); answer about the footballer it names. If no footballer goes by that name or anything close to it, reply exactly: STATUS: NONE. Never answer with a different footballer.`,
-      config: {
-        ...samplingFor(FLASH_MODEL, 0),
-        // Thinking tokens count against this budget, so leave room beyond the one-line answer.
-        maxOutputTokens: outputCap(FLASH_MODEL, 512),
-        tools: [{ googleSearch: {} }],
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      },
-    })
-    .then((res): PlayerIdentity => {
-      const identity = parsePlayerIdentity(res.text ?? '');
+  const job = (async (): Promise<PlayerIdentity> => {
+    const kb = await resolveCardEntity(playerName, hint, askKnowledgeBase);
+    if ('entity' in kb) {
+      const wd = cardIdentityOf(kb.entity, new Date().getUTCFullYear());
+      if (wd.status) {
+        const identity: PlayerIdentity = { status: wd.status, knownAs: wd.knownAs, fullName: wd.fullName, aliases: wd.aliases, source: 'wikidata', wikidataId: wd.wikidataId };
+        console.info(`[PlayerIdentity] ${playerName}: wikidata ${wd.wikidataId} (${wd.statusWhy}), ${describeIdentity(identity)}`);
+        return identity;
+      }
+      // Wikidata names him but can't say whether he still plays: the search settles the status,
+      // and only the status (Wikidata has already found a footballer by this name).
+      const searched = await searchPlayerIdentity(playerName).catch((e): PlayerIdentity => {
+        console.warn(`[PlayerIdentity] Status check failed for ${playerName}:`, e);
+        return unknown;
+      });
+      const identity: PlayerIdentity = {
+        status: searched.status,
+        knownAs: wd.knownAs,
+        fullName: wd.fullName ?? searched.fullName,
+        aliases: wd.aliases,
+        source: 'wikidata+search',
+        wikidataId: wd.wikidataId,
+        ...(searched.neverPlayed ? { neverPlayed: true } : {}),
+      };
       if (identity.status === 'unknown' && !identity.neverPlayed) identityCache.delete(key);
-      console.info(
-        identity.noSuchPlayer
-          ? `[PlayerIdentity] ${playerName}: no such footballer`
-          : identity.neverPlayed
-            ? `[PlayerIdentity] ${playerName}: never played professionally`
-          : `[PlayerIdentity] ${playerName}: ${identity.status}, known as ${identity.knownAs ?? '?'} (${identity.fullName ?? '?'})`,
-      );
+      console.info(`[PlayerIdentity] ${playerName}: wikidata+search, names from ${wd.wikidataId}, status from the search (${wd.statusWhy}), ${describeIdentity(identity)}`);
       return identity;
-    })
-    .catch((e): PlayerIdentity => {
-      console.warn(`[PlayerIdentity] Check failed for ${playerName}:`, e);
-      identityCache.delete(key);
-      return unknown;
-    });
+    }
+    const identity: PlayerIdentity = { ...(await searchPlayerIdentity(playerName)), source: 'search' };
+    if (identity.status === 'unknown' && !identity.neverPlayed) identityCache.delete(key);
+    console.info(`[PlayerIdentity] ${playerName}: search (${kb.reason}), ${describeIdentity(identity)}`);
+    return identity;
+  })().catch((e): PlayerIdentity => {
+    console.warn(`[PlayerIdentity] Check failed for ${playerName}:`, e);
+    identityCache.delete(key);
+    return unknown;
+  });
   identityCache.set(key, job);
   return job;
 }
 
 /** Whether a player still plays professionally (see getPlayerIdentity). */
-export const getCareerStatus = (playerName: string): Promise<CareerStatus> =>
-  getPlayerIdentity(playerName).then((identity) => identity.status);
+export const getCareerStatus = (playerName: string, hint = ''): Promise<CareerStatus> =>
+  getPlayerIdentity(playerName, hint).then((identity) => identity.status);

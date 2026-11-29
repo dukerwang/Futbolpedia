@@ -151,8 +151,9 @@ rated.
 ## Phases
 
 1. **Identity.** `kb_entities`, Wikidata resolution and the crosswalk, `who_is` in the chat loop.
-   Wiring into card naming waits until the current-form window PR merges, since both touch
-   `services/groundingService.ts`.
+   Card naming (`getPlayerIdentity`) asks it first since 2026-11-29 (`services/kb/cardIdentity.ts`):
+   names from Wikidata when one player has the name, the status when his club spells settle it,
+   and the grounded search for whatever they don't. A Wikidata name never renames a player's cards.
 2. **Appearances and player seasons.** ESPN box scores in the sweep, Wikipedia for earlier
    seasons, `player_record` and `position_percentiles`.
 3. **Timeline.** `player_timeline`. Team strength (`team_strength`) is built alongside phase 1,
