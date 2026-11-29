@@ -27,6 +27,8 @@ import { CALIBRATION_EPOCH_MS } from '../services/dossierCache';
 import { buildLockedDossiersBlock, buildSavedDossiersBlock } from '../services/dossierContext';
 import { challengeInstructions, initiativeRules, stageInstructions } from '../services/conversationalScout';
 import { CHAT_DECLARATIONS, DEFAULT_RESEARCH_BUDGET, chatInstructions, researchRules } from '../services/chatTurn';
+import { RATER_BUDGET, RATER_DECLARATIONS } from '../services/agenticRater';
+import { raterRules } from '../prompts/raterPrompt';
 import { readDebateBrief } from '../services/debateBrief';
 import { formatSituation } from '../services/situationSnapshot';
 import { formatBriefForWriter, type ResearchBrief } from '../services/researchAgent';
@@ -177,6 +179,8 @@ const pathOutputs = (): Record<string, string> => {
   out.gaffaReasoning = GAFFA_MANAGER_REASONING;
   out.initiativeTools = JSON.stringify([ASK_USER_DECLARATION, PREPARE_CLUB_DECLARATION, OFFER_RATING_DECLARATION]);
   out.chatTools = JSON.stringify(CHAT_DECLARATIONS);
+  out.raterRules = raterRules({ seconds: RATER_BUDGET.ms / 1000, lookups: RATER_BUDGET.lookups, searches: RATER_BUDGET.searches, rounds: RATER_BUDGET.rounds });
+  out.raterTools = JSON.stringify(RATER_DECLARATIONS);
   return out;
 };
 
@@ -220,6 +224,9 @@ const PINS: Record<string, string> = {
   "gaffaReasoning": '328d7195266c84a6668fe3c348e8d46a7259b4021de9f17ed849d45c466db63f',
   "initiativeTools": '1773e9ace68a304ee5d48177ea35393c9d5b7acd446ea92b81b98a6817820612',
   "chatTools": 'fa0d0b3df5ded0d6313737d96d057f6f7e01dedb19fe7900234bec75d04c4fa7', // the who_is, team_strength, player_record, position_percentiles and player_timeline declarations (2026-11-27-football-knowledge-base-design.md)
+  // 2026-11-29: the agentic rater's tools and budget (phase 4 of 2026-11-27-football-knowledge-base-design.md).
+  "raterRules": '6e15b3e002f516e7de16142a3060aca7401506f1e54b7b7122ff98c3be422b56',
+  "raterTools": '4d06376fcffc1d6d58c345899f4d516026e70136cb85eae0bebc3a1afc398300',
 };
 
 await test('every path builds the instructions it always did', () => {

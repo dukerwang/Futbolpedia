@@ -80,9 +80,30 @@ const pastSeasons = createHistoryFootball({
   currentSeasonStart: () => getRealWorldFootballSeason().seasonStartYear,
 });
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+// The rater's free knowledge base tools: identities and timelines from Wikidata, kept in memory for
+// the run (no model call). The match records and team strength need stored tables, so they answer
+// as unavailable here.
+const wikidataJson = async (url: string, { headers, timeoutMs }: { headers: Record<string, string>; timeoutMs: number }) => {
+  const res = await realFetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+};
+const { createKbStore } = await import('../services/kb/store');
+const kb = createKbStore({ getJson: wikidataJson, db: null });
+const { createTimelineStore, memoryKbEventsDb } = await import('../services/kb/timelineStore');
+const timeline = createTimelineStore({ kb, getJson: wikidataJson, db: memoryKbEventsDb() });
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = typeof input === 'string' ? input : input?.url ?? String(input);
   if (url.startsWith('/api/history/player')) return json(await pastSeasons.playerCareer(new URL(url, 'http://local').searchParams.get('name') ?? ''));
+  if (url.startsWith('/api/kb/who-is?')) {
+    const u = new URL(url, 'http://local');
+    return json((await kb.whoIs(u.searchParams.get('name') ?? '', u.searchParams.get('hint') ?? '')).result);
+  }
+  if (url.startsWith('/api/kb/timeline?')) {
+    const u = new URL(url, 'http://local');
+    const q = (k: string) => u.searchParams.get(k) ?? '';
+    return json(await timeline.timeline(q('player'), { hint: q('hint'), from: q('from'), to: q('to') }));
+  }
   if (url.startsWith('/api/')) return json({ error: 'not available in the eval runner' }, 404);
   return realFetch(input, init);
 }) as typeof fetch;

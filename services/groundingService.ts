@@ -154,6 +154,19 @@ export const buildSquadTurnoverQuery = (clubLabel: string, year: number): string
 
 const ANTI_GAME_FILTER ='-site:futbin.com -site:sofifa.com -site:fifaindex.com -site:futwiz.com';
 
+/** API-Football's bio record as the card reads it: authoritative for age, nationality, height, weight and registered club. */
+export function deterministicBioBlock(apiPlayer: ApiFootballPlayerFactSheet): string {
+  const { year } = getCurrentSeasonInfo();
+  return `<deterministic_bio_record>
+Authoritative API-Football record for ${apiPlayer.name}:
+- Age: ${apiPlayer.age ?? 'verify from search'}
+- Nationality: ${apiPlayer.nationality ?? 'verify from search'}
+- Height: ${apiPlayer.height ?? 'verify from search'}
+- Weight: ${apiPlayer.weight ?? 'verify from search'}
+- Registered Club: ${apiPlayer.currentClub ?? 'verify from search'} (update only if search confirms a more recent ${year} transfer/loan)
+</deterministic_bio_record>`;
+}
+
 /**
  * A dossier's grounding: the chat research's live feeds, history routes and dated web searches,
  * filed in an evidence ledger (`dossierResearch.ts`), plus API-Football's bio record for a current
@@ -224,16 +237,7 @@ export async function gatherPlayerGrounding(params: {
     ledger: { ...research.ledger, entries: research.ledger.entries.filter((e) => e.kind !== 'career_record') },
   });
 
-  const verifiedFactsBlock = apiPlayer
-    ? `<deterministic_bio_record>
-Authoritative API-Football record for ${apiPlayer.name}:
-- Age: ${apiPlayer.age ?? 'verify from search'}
-- Nationality: ${apiPlayer.nationality ?? 'verify from search'}
-- Height: ${apiPlayer.height ?? 'verify from search'}
-- Weight: ${apiPlayer.weight ?? 'verify from search'}
-- Registered Club: ${apiPlayer.currentClub ?? 'verify from search'} (update only if search confirms a more recent ${year} transfer/loan)
-</deterministic_bio_record>`
-    : '';
+  const verifiedFactsBlock = apiPlayer ? deterministicBioBlock(apiPlayer) : '';
 
   return {
     foundationText,

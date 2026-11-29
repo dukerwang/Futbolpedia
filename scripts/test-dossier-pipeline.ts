@@ -111,7 +111,15 @@ function fakeProfile(prompt: string) {
   };
 }
 
+/** Requests from the agentic rater's loop (they declare `submit_card`); this file tests the fixed pipeline it falls back to. */
+let raterRequests = 0;
+
 function geminiReply(body: any): string {
+  // The rater's loop gets no call back, so the rating falls back to the pipeline these tests check.
+  if (JSON.stringify(body.tools ?? []).includes('submit_card')) {
+    raterRequests++;
+    return '';
+  }
   const prompt = textOf(body);
   const structured = JSON.stringify(body).includes('responseSchema') || JSON.stringify(body).includes('responseJsonSchema');
   calls.push({ prompt, maxOutputTokens: body.generationConfig?.maxOutputTokens, structured });
