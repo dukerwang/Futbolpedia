@@ -26,6 +26,9 @@ export interface KbEntityRow {
   label: string;
   aliases: string[];
   birth_date: string | null;
+  /** Added after the table (20261129120000_kb_entity_full_name.sql); missing on older rows. */
+  full_name?: string | null;
+  died?: boolean | null;
   nationality: string[];
   positions: string[];
   wikipedia_title: string | null;
@@ -69,7 +72,15 @@ export function supabaseKbDb(client: any, warn: (message: string) => void = cons
       return data ?? [];
     },
     async writeEntities(rows) {
-      const { error } = await client.from('kb_entities').upsert(rows, { onConflict: 'wikidata_id' });
+      let { error } = await client.from('kb_entities').upsert(rows, { onConflict: 'wikidata_id' });
+      // Before the full-name migration is applied the table has no full_name or died column, so
+      // the rows are written without them rather than not at all.
+      if (error && /full_name|died/.test(error.message ?? '')) {
+        ({ error } = await client.from('kb_entities').upsert(
+          rows.map(({ full_name, died, ...rest }) => rest),
+          { onConflict: 'wikidata_id' },
+        ));
+      }
       check('entity write', error);
     },
     async writeLookup(row) {
@@ -85,6 +96,8 @@ export const entityToRow = (e: KbEntity): KbEntityRow => ({
   label: e.label,
   aliases: e.aliases,
   birth_date: e.birthDate,
+  full_name: e.fullName,
+  died: e.died,
   nationality: e.nationality,
   positions: e.positions,
   wikipedia_title: e.wikipediaTitle,
@@ -100,6 +113,8 @@ export const rowToEntity = (r: KbEntityRow): KbEntity => ({
   label: r.label,
   aliases: r.aliases ?? [],
   birthDate: r.birth_date,
+  fullName: r.full_name ?? null,
+  died: r.died === true,
   nationality: r.nationality ?? [],
   positions: r.positions ?? [],
   wikipediaTitle: r.wikipedia_title,

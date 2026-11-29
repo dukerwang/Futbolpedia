@@ -81,6 +81,7 @@ interface Scenario {
 let scenario: Scenario = { status: 'RETIRED', search: () => '' };
 let geminiPrompts: string[] = [];
 let apiFootballCalls = 0;
+let kbLookups = 0;
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: any, init?: any) => {
@@ -104,6 +105,11 @@ globalThis.fetch = (async (input: any, init?: any) => {
       { status: 200, headers: { 'Content-Type': 'application/json' } },
     );
   }
+  // The knowledge base's identity lookup has nothing here, so the search answers, as before it existed.
+  if (url.startsWith('/api/kb/who-is')) {
+    kbLookups++;
+    return new Response('{}', { status: 404 });
+  }
   if (url.startsWith('/api/')) {
     apiFootballCalls++;
     return new Response('{}', { status: 404 });
@@ -116,6 +122,7 @@ let failures = 0;
 async function test(name: string, fn: () => Promise<void>): Promise<void> {
   geminiPrompts = [];
   apiFootballCalls = 0;
+  kbLookups = 0;
   writes = [];
   try {
     await fn();
@@ -251,6 +258,7 @@ async function main() {
     assert.equal(card.ratings.overall, 97);
     assert.equal(geminiPrompts.length, 1, 'the identity check alone');
     assert.equal(apiFootballCalls, 0);
+    assert.equal(kbLookups, 1, 'the knowledge base is asked first');
     assert.equal(writes.length, 0, 'no second card');
   });
 
