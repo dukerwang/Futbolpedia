@@ -42,15 +42,16 @@ alter table public.kb_events enable row level security;
 create policy "Public read" on public.kb_events for select using (true);
 
 -- The database's size, so the knowledge base's writers can stop before the Free plan fills up.
--- Only the server's secret key (service_role) may call it. Phase 2's migration defines the same
--- function; `create or replace` lets either apply first.
+-- Only the server's secret key (service_role) may call it. Phase 2's migration
+-- (20261129120000_kb_appearances.sql) defines it identically, so this `create or replace` changes nothing.
 create or replace function public.kb_database_bytes()
 returns bigint
 language sql
+stable
 security definer
 set search_path = ''
 as $$
-  select pg_database_size(current_database());
+  select pg_catalog.pg_database_size(pg_catalog.current_database());
 $$;
 
 revoke all on function public.kb_database_bytes() from public;

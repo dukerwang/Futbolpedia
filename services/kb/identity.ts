@@ -41,6 +41,7 @@ export const WD = {
   subclassOf: 'P279',
   birthDate: 'P569',
   deathDate: 'P570',
+  birthName: 'P1477',
   citizenship: 'P27',
   sportCountry: 'P1532', // country for sport
   country: 'P17',
@@ -80,6 +81,10 @@ export interface KbEntity {
   aliases: string[];
   /** YYYY-MM-DD, or YYYY-MM or YYYY where Wikidata knows no more. */
   birthDate: string | null;
+  /** A player's birth name, only when Wikidata gives one in English or one in Latin script. */
+  fullName: string | null;
+  /** Wikidata gives a date of death. */
+  died: boolean;
   /** A player's sporting nationality (else citizenship); a club's country. */
   nationality: string[];
   positions: string[];
@@ -310,6 +315,7 @@ WHERE {
     UNION { BIND("article" AS ?field) ?article schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?value . }
     UNION { BIND("birth" AS ?field) ?item p:${WD.birthDate} ?birth . ?birth a wikibase:BestRank ; psv:${WD.birthDate} ?node . ?node wikibase:timeValue ?value ; wikibase:timePrecision ?precision . }
     UNION { BIND("death" AS ?field) ?item wdt:${WD.deathDate} ?value . }
+    UNION { BIND("birthName" AS ?field) ?item wdt:${WD.birthName} ?value . }
     UNION {
       VALUES (?property ?field) { (wdt:${WD.sportCountry} "sportCountry") (wdt:${WD.citizenship} "citizenship") (wdt:${WD.country} "country") (wdt:${WD.position} "position") }
       ?item ?property ?value .
@@ -385,6 +391,23 @@ function birthDateOf(time: string, precision: string): string | null {
 }
 
 const unique = (list: string[]): string[] => [...new Set(list.filter(Boolean))];
+
+const LATIN_NAME = /^[\p{Script=Latin}][\p{Script=Latin}\p{M} '’.-]*$/u;
+const MAX_FULL_NAME = 120;
+
+/**
+ * A birth name Wikidata settles: the English one, else the only one in Latin script (spellings
+ * that differ only by accents count as one). Several, or none, is no answer.
+ */
+export function fullNameOf(rows: { value: string; lang: string }[]): string | null {
+  const usable = rows.map((r) => ({ ...r, value: r.value.trim() })).filter((r) => r.value && r.value.length <= MAX_FULL_NAME && LATIN_NAME.test(r.value));
+  const english = unique(usable.filter((r) => r.lang === 'en').map((r) => r.value));
+  if (english.length === 1) return english[0];
+  if (english.length > 1) return null;
+  const byFold = new Map<string, string>();
+  for (const r of usable) if (!byFold.has(foldWords(r.value).join(' '))) byFold.set(foldWords(r.value).join(' '), r.value);
+  return byFold.size === 1 ? [...byFold.values()][0] : null;
+}
 
 /** The English label, else the multilingual one; `rows` are one item's label rows. */
 const labelOf = (rows: Row[]): string => (rows.find((r) => r.lang === 'en') ?? rows[0])?.value ?? '';
@@ -469,6 +492,8 @@ export function parseIdentityRows(json: unknown, now: Date): { found: RankedEnti
           .sort()
           .slice(0, MAX_ALIASES),
         birthDate: kind === 'player' ? birthDate : null,
+        fullName: kind === 'player' ? fullNameOf(of('birthName')) : null,
+        died: kind === 'player' && of('death').length > 0,
         nationality,
         positions: kind === 'player' ? unique(of('position').map((r) => r.valueLabel)).sort() : [],
         currentClub:

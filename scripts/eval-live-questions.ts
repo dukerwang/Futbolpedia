@@ -252,6 +252,31 @@ const kb = createKbStore({
   },
   db: null,
 });
+// The knowledge base's match records, in memory for the run: a tool that misses reads its club's
+// season in progress from ESPN through the same pacer as the server; there is no backfill.
+const { createEspnPacer } = await import('../services/kb/espnPacer');
+const { memoryAppearanceStore } = await import('../services/kb/appearancesStore');
+const { createAppearanceFill } = await import('../services/kb/appearancesFill');
+const { createKbRecords } = await import('../services/kb/records');
+const evalAppearances = memoryAppearanceStore();
+const evalFill = createAppearanceFill({
+  pacer: createEspnPacer({
+    getJson: async (url) => {
+      const res = await realFetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Futbolpedia-eval/3.5)', Accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+      return res.json();
+    },
+  }),
+  store: evalAppearances,
+  teams: () => live.teams(),
+});
+const evalRecords = createKbRecords({
+  store: evalAppearances,
+  teams: () => live.teams(),
+  identity: async (name, hint) => (await kb.whoIs(name, hint)).result,
+  fillClub: (club, deadline) => evalFill.fillClub(club, deadline),
+  wikipedia: (name, title) => pastSeasons.playerArticle(name, title),
+});
 // The timeline, read the same way: Wikidata on demand, kept in memory for the run (no FPL watch).
 const { createTimelineStore, memoryKbEventsDb } = await import('../services/kb/timelineStore');
 const timeline = createTimelineStore({
@@ -265,6 +290,12 @@ const timeline = createTimelineStore({
 });
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = typeof input === 'string' ? input : input?.url ?? String(input);
+  if (url.startsWith('/api/kb/player-record?') || url.startsWith('/api/kb/position-percentiles?')) {
+    const u = new URL(url, 'http://local');
+    const q = (k: string) => u.searchParams.get(k) ?? '';
+    if (u.pathname === '/api/kb/player-record') return json(await evalRecords.playerRecord({ player: q('player'), club: q('club'), from: q('from'), to: q('to'), competition: q('competition') }));
+    return json(await evalRecords.positionPercentiles({ player: q('player'), club: q('club'), window: q('window'), metrics: q('metrics') }));
+  }
   if (url.startsWith('/api/live/')) {
     const u = new URL(url, 'http://local');
     const name = u.searchParams.get('name') ?? '';

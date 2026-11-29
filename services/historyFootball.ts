@@ -360,6 +360,23 @@ export function formatClubSeasonPage(page: WikiPage, club: string): string {
   return clip(parts.join('\n\n'));
 }
 
+/**
+ * A player article's career statistics tables: the club one (by season, with appearances) and the
+ * international one. The knowledge base reads the club grid into season rows.
+ */
+export function careerStatsGrids(html: string): { club: TableCell[][] | null; country: TableCell[][] | null } {
+  const sections = pageSections(html);
+  const statsAt = sections.findIndex((s) => /career statistics|statistics/i.test(s.title) && s.level === 2);
+  if (statsAt < 0) return { club: null, country: null };
+  // The statistics section's own tables and those under its h3 subsections, up to the next h2.
+  const next = sections.findIndex((s, i) => i > statsAt && s.level === 2);
+  const block = sections.slice(statsAt, next < 0 ? undefined : next);
+  const grids = block.flatMap((s) => elements(s.html, 'table', /class="[^"]*\bwikitable\b/i).map((t) => parseTableGrid(t.html)));
+  const club = grids.find((g) => /\bseason\b/.test(headerText(g)) && /\bapps\b/.test(headerText(g))) ?? null;
+  const country = grids.find((g) => g !== club && /\b(national team|year)\b/.test(headerText(g)) && /\bapps\b/.test(headerText(g))) ?? null;
+  return { club, country };
+}
+
 /** Infobox lines worth keeping for a player: identity, position, and the career rows. */
 const PLAYER_BOX_SKIP = /^(Current team|Number|Height|Place of birth|Medal record|Signature)\b/i;
 
@@ -371,17 +388,9 @@ export function formatPlayerPage(page: WikiPage): string {
   const box = labelCareerLines(infoboxLines(page.html).filter((l) => !PLAYER_BOX_SKIP.test(l)));
   if (box.length) parts.push(`Career (infobox):\n${box.map((l) => `- ${l}`).join('\n')}`);
   const sections = pageSections(page.html);
-  const statsAt = sections.findIndex((s) => /career statistics|statistics/i.test(s.title) && s.level === 2);
-  if (statsAt >= 0) {
-    // The statistics section's own tables and those under its h3 subsections, up to the next h2.
-    const next = sections.findIndex((s, i) => i > statsAt && s.level === 2);
-    const block = sections.slice(statsAt, next < 0 ? undefined : next);
-    const grids = block.flatMap((s) => elements(s.html, 'table', /class="[^"]*\bwikitable\b/i).map((t) => ({ section: s.title, grid: parseTableGrid(t.html) })));
-    const club = grids.find((g) => /\bseason\b/.test(headerText(g.grid)) && /\bapps\b/.test(headerText(g.grid)));
-    if (club) parts.push(`Club appearances and goals by season (Wikipedia career statistics):\n${formatTable(club.grid, 40)}`);
-    const country = grids.find((g) => g !== club && /\b(national team|year)\b/.test(headerText(g.grid)) && /\bapps\b/.test(headerText(g.grid)));
-    if (country) parts.push(`International appearances and goals:\n${formatTable(country.grid, 25)}`);
-  }
+  const { club, country } = careerStatsGrids(page.html);
+  if (club) parts.push(`Club appearances and goals by season (Wikipedia career statistics):\n${formatTable(club, 40)}`);
+  if (country) parts.push(`International appearances and goals:\n${formatTable(country, 25)}`);
   const honoursAt = sections.findIndex((s) => /^honours?$/i.test(s.title) && s.level === 2);
   if (honoursAt >= 0) {
     const next = sections.findIndex((s, i) => i > honoursAt && s.level === 2);
@@ -694,20 +703,31 @@ export function createHistoryFootball(options: {
     });
   }
 
+  /** A footballer's article, by its title when known, else by searching his name. */
+  async function playerArticle(name: string, title?: string | null): Promise<{ page: WikiPage } | { status: LiveStatus; reason: string }> {
+    let pick = title ?? null;
+    if (!pick) {
+      const hits = await wikiSearch(`${name} footballer`);
+      if (!hits) return { status: 'failed', reason: "Wikipedia didn't answer" };
+      pick = pickPlayerTitle(hits, name);
+    }
+    const page = pick ? await wikiPage(pick) : null;
+    if (!page) return { status: pick ? 'failed' : 'empty', reason: pick ? "Wikipedia didn't return the article" : 'no Wikipedia article found' };
+    if (!/class="[^"]*\binfobox\b/i.test(page.html) || !/senior career|position/i.test(page.html.slice(0, 200_000))) {
+      return { status: 'empty', reason: `"${page.title}" isn't a footballer's article` };
+    }
+    return { page };
+  }
+
   /** A player's career from his Wikipedia article: clubs, appearances and goals by season, caps, honours. */
   async function playerCareer(name: string): Promise<HistoryResult> {
     return remembered(historyKey('player', name), PLAYER_REFRESH_MS, async () => {
-      const hits = await wikiSearch(`${name} footballer`);
-      if (!hits) return { found: false, status: 'failed', reason: "Wikipedia didn't answer", missing: [] };
-      const title = pickPlayerTitle(hits, name);
-      const page = title ? await wikiPage(title) : null;
-      if (!page) return { found: false, status: title ? 'failed' : 'empty', reason: title ? "Wikipedia didn't return the article" : 'no Wikipedia article found', missing: [] };
-      if (!/class="[^"]*\binfobox\b/i.test(page.html) || !/senior career|position/i.test(page.html.slice(0, 200_000))) {
-        return { found: false, status: 'empty', reason: `"${page.title}" isn't a footballer's article`, missing: [] };
-      }
+      const article = await playerArticle(name);
+      if (!('page' in article)) return { found: false, status: article.status, reason: article.reason, missing: [] };
+      const { page } = article;
       return { found: true, title: page.title, text: formatPlayerPage(page), sources: [pageUrl(page.title)], missing: [] };
     });
   }
 
-  return { clubSeason, playerCareer };
+  return { clubSeason, playerCareer, playerArticle };
 }

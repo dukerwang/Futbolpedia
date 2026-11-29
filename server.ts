@@ -39,6 +39,12 @@ import { timelineHandler } from "./services/kb/timelineRoute";
 import { createTeamStrengthJob } from "./services/kb/teamStrengthBuild";
 import { memoryTeamStrengthStore, supabaseTeamStrengthStore } from "./services/kb/teamStrengthStore";
 import { TEAM_STRENGTH_LIMITS, createTeamStrengthReader, teamStrengthHandler } from "./services/kb/teamStrengthRoute";
+import { createEspnPacer } from "./services/kb/espnPacer";
+import { memoryAppearanceStore, supabaseAppearanceStore } from "./services/kb/appearancesStore";
+import { createAppearanceFill } from "./services/kb/appearancesFill";
+import { createKbRecords } from "./services/kb/records";
+import { RECORD_LIMITS, recordsHandlers } from "./services/kb/recordsRoute";
+import { ceilingFromEnv, createSizeGuard, megabytes } from "./services/kb/sizeGuard";
 
 /** The site's own hosts, allowed as `Origin` on the Gemini proxy beside the request's own host. */
 const PROXY_SITE_ORIGINS = ["futbolpedia.org", "www.futbolpedia.org", "futbolpedia.ai.studio", "localhost:3000"];
@@ -899,6 +905,55 @@ async function startServer() {
       return createHash("sha256").update(`${strengthSalt}|${forwarded}|${req.socket.remoteAddress ?? ""}`).digest("hex").slice(0, 16);
     }),
   );
+
+  // The knowledge base's match records (services/kb/): every player's box score in each finished
+  // match of the leagues and competitions in scope, read by code from ESPN's match summaries, and
+  // his career table from Wikipedia for earlier seasons. No model calls. All ESPN fetching goes
+  // through a pacer slower than team strength's backfill, with its own daily caps and the same
+  // pause when ESPN stops answering. The hourly fill runs only with the secret key, since a fill
+  // into memory would be lost on restart; without it a tool that misses still reads one club
+  // through into memory.
+  const kbCacheDir = path.join(process.cwd(), ".cache", "kb-appearances");
+  const appearancePacer = createEspnPacer({
+    getJson: async (url) => {
+      const res = await axios.get(url, {
+        timeout: 20_000,
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; Futbolpedia/3.0)", Accept: "application/json" },
+      });
+      return res.data;
+    },
+    cache: diskStore(kbCacheDir),
+  });
+  const appearanceStore = secretClient ? supabaseAppearanceStore(secretClient) : memoryAppearanceStore();
+  // Supabase's free plan goes read-only past 500 MB, so the records write nothing past this ceiling.
+  const kbCeiling = ceilingFromEnv(process.env.KB_DB_CEILING_BYTES);
+  console.log(`[startup] knowledge base write ceiling: ${megabytes(kbCeiling)} MB`);
+  const kbSizeGuard = createSizeGuard({ read: () => appearanceStore.databaseBytes(), ceiling: kbCeiling });
+  const appearanceFill = createAppearanceFill({
+    pacer: appearancePacer,
+    store: appearanceStore,
+    guard: kbSizeGuard,
+    teams: () => live.teams(),
+    priorityClubs: async () => (await snapshots.listStored(14 * 24 * 60 * 60 * 1000).catch(() => [])).map((s) => s.club),
+    cache: diskStore(kbCacheDir),
+  });
+  if (secretClient) appearanceFill.start();
+  else console.log("[kb] appearances: no SUPABASE_SECRET_KEY, so the hourly fill is off; tools read clubs through into memory");
+  const kbRecords = createKbRecords({
+    store: appearanceStore,
+    teams: () => live.teams(),
+    identity: async (name, hint) => (await kb.whoIs(name, hint)).result,
+    fillClub: (club, deadline) => appearanceFill.fillClub(club, deadline),
+    wikipedia: (name, title) => history.playerArticle(name, title),
+    guard: kbSizeGuard,
+  });
+  const recordsSalt = randomBytes(16).toString("hex");
+  const records = recordsHandlers(kbRecords, createProxyLimiter(RECORD_LIMITS), (req) => {
+    const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",").map((s: string) => s.trim()).filter(Boolean).pop() ?? "";
+    return createHash("sha256").update(`${recordsSalt}|${forwarded}|${req.socket.remoteAddress ?? ""}`).digest("hex").slice(0, 16);
+  });
+  app.get("/api/kb/player-record", records.playerRecord);
+  app.get("/api/kb/position-percentiles", records.positionPercentiles);
 
   app.get("/api/predictions/club", async (req, res) => {
     const name = liveQuery(req.query.name);
