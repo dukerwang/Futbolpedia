@@ -14,6 +14,7 @@ import {
   KB_USER_AGENT,
   chooseEntity,
   currentClubOf,
+  fullNameOf,
   parseHint,
   resolveIdentity,
   type KbEntity,
@@ -21,7 +22,20 @@ import {
   type KbResolution,
   type KbSpell,
 } from '../services/kb/identity';
-import { KB_CONCURRENCY, KB_NOT_FOUND_MS, KB_REFRESH_MS, createKbStore, supabaseKbDb, type KbDb, type KbEntityRow, type KbLookupRow } from '../services/kb/store';
+import { KB_CONCURRENCY, KB_NOT_FOUND_MS, KB_REFRESH_MS, createKbStore, rowToEntity, supabaseKbDb, type KbDb, type KbEntityRow, type KbLookupRow } from '../services/kb/store';
+import {
+  RECENT_MOVE_YEARS,
+  RETIRED_AFTER_YEARS,
+  RETIRED_MIN_AGE,
+  SETTLED_ACTIVE_AGE,
+  MAX_CARD_ALIASES,
+  cardAliasesOf,
+  cardIdentityOf,
+  careerStatusOf,
+  knownAsOf,
+  resolveCardEntity,
+  type WhoIsLookup,
+} from '../services/kb/cardIdentity';
 import { whoIsHandler } from '../services/kb/route';
 import { createProxyLimiter } from '../services/geminiProxy';
 import { liveToolset, type LiveGet, type ResearchToolset } from '../services/researchTools';
@@ -122,7 +136,9 @@ await test('the identity carries what the knowledge base joins on, and no statis
   ]);
   assert.ok(!p.spells.some((s) => /national/i.test(s.club)), 'national teams are not clubs');
   assert.equal(p.fetchedAt, new Date(NOW).toISOString());
-  assert.deepEqual(Object.keys(p).sort(), ['aliases', 'birthDate', 'currentClub', 'externalIds', 'fetchedAt', 'id', 'kind', 'label', 'nationality', 'positions', 'spells', 'wikipediaTitle'].sort());
+  assert.deepEqual(Object.keys(p).sort(), ['aliases', 'birthDate', 'currentClub', 'died', 'externalIds', 'fetchedAt', 'fullName', 'id', 'kind', 'label', 'nationality', 'positions', 'spells', 'wikipediaTitle'].sort());
+  // The recording predates the birth-name read, so it has none, and neither player has died.
+  assert.deepEqual([p.fullName, p.died], [null, false]);
 });
 
 await test('a club resolves from its short name', async () => {
@@ -148,6 +164,7 @@ await test('a resolution is one search and one query, named, timed, with only it
   assert.match(sparql, /wdt:P106 wd:Q937857/);
   assert.match(sparql, /wdt:P31\/wdt:P279\* wd:Q476028/);
   assert.doesNotMatch(sparql, /P1350|P1351/, 'appearance and goal counts are never read');
+  assert.match(sparql, /wdt:P1477 \?value/, 'the birth name is read');
   for (const r of wikidata.requests) {
     assert.equal(r.headers['User-Agent'], KB_USER_AGENT);
     assert.ok(r.timeoutMs > 0 && r.timeoutMs <= 15_000);
@@ -169,7 +186,7 @@ await test('a failing or odd source is a failed lookup, and an empty search asks
 
 const made = (id: string, label: string, extra: Partial<KbEntity> = {}) => ({
   sitelinks: 1,
-  entity: { id, kind: 'player', label, aliases: [], birthDate: null, nationality: [], positions: [], currentClub: null, spells: [], wikipediaTitle: null, externalIds: {}, fetchedAt: '', ...extra } as KbEntity,
+  entity: { id, kind: 'player', label, aliases: [], birthDate: null, fullName: null, died: false, nationality: [], positions: [], currentClub: null, spells: [], wikipediaTitle: null, externalIds: {}, fetchedAt: '', ...extra } as KbEntity,
 });
 const choose = (query: string, found: ReturnType<typeof made>[], hint = '', truncated = false) =>
   chooseEntity(query, found, parseHint(hint), new Map(), { truncated, thisYear: 2026 });
@@ -361,6 +378,144 @@ await test('the migration lets anyone read identities, nobody but the server wri
   }
   assert.equal(sql.match(/enable row level security/g)?.length, 2);
   assert.deepEqual(sql.match(/create policy .*/g), ['create policy "Public read" on public.kb_entities for select using (true);']);
+  const later = readFileSync(new URL('../supabase/migrations/20261129130000_kb_entity_full_name.sql', import.meta.url), 'utf8');
+  assert.match(later, /add column if not exists full_name text/);
+  assert.match(later, /add column if not exists died boolean not null default false/);
+  assert.doesNotMatch(later, /create policy|grant /i, 'the new columns change no access');
+});
+
+await test('a birth name and a death are kept with the entity and its row, and read back from older rows as none', async () => {
+  // The recorded answer with rows Wikidata would add for a birth name and a death (made up here).
+  const bind = (field: string, value: string, lang = '') => ({
+    item: { type: 'uri', value: `http://www.wikidata.org/entity/${OLD}` },
+    kind: { type: 'literal', value: 'player' },
+    field: { type: 'literal', value: field },
+    value: { type: 'literal', value, ...(lang ? { 'xml:lang': lang } : {}) },
+  });
+  const sparql = { results: { bindings: [...nuno.sparql.results.bindings, bind('birthName', 'Nuno Miguel Mendes', 'pt'), bind('death', '2024-01-01T00:00:00Z')] } };
+  const old = resolved(await resolve('Nuno Mendes', 'born 1978', { search: nuno.search, sparql }));
+  assert.deepEqual([old.fullName, old.died], ['Nuno Miguel Mendes', true]);
+  const { db, entities } = memoryDb();
+  await createKbStore({ getJson: fakeWikidata({ search: nuno.search, sparql }).getJson, db, now: () => NOW }).whoIs('Nuno Mendes', 'born 1978');
+  assert.deepEqual([entities.get(OLD)!.full_name, entities.get(OLD)!.died], ['Nuno Miguel Mendes', true]);
+  const { full_name, died, ...older } = entities.get(OLD)!;
+  assert.deepEqual([full_name, died], ['Nuno Miguel Mendes', true]);
+  const read = rowToEntity(older as KbEntityRow);
+  assert.deepEqual([read.fullName, read.died], [null, false]);
+});
+
+await test('only one birth name Wikidata settles is kept: the English one, else the one in Latin script', () => {
+  assert.equal(fullNameOf([{ value: 'Arthur Antunes Coimbra', lang: 'pt' }]), 'Arthur Antunes Coimbra');
+  assert.equal(fullNameOf([{ value: 'Pedro González López', lang: 'es' }, { value: 'Pedro Gonzalez Lopez', lang: 'ca' }]), 'Pedro González López', 'accents alone make no second name');
+  assert.equal(fullNameOf([{ value: 'Alpha Beta', lang: 'pt' }, { value: 'Gamma Delta', lang: 'es' }]), null, 'two names settle nothing');
+  assert.equal(fullNameOf([{ value: 'Alpha Beta', lang: 'pt' }, { value: 'Gamma Delta', lang: 'en' }]), 'Gamma Delta');
+  assert.equal(fullNameOf([{ value: 'Сергей Иванов', lang: 'ru' }]), null, 'another script is not a name a card goes under');
+  assert.equal(fullNameOf([]), null);
+});
+
+await test('before the full-name migration is applied, entities are still written without its columns', async () => {
+  const upserts: any[][] = [];
+  const client = {
+    from: () => ({
+      upsert: async (rows: any[]) => {
+        upserts.push(rows);
+        return upserts.length === 1 ? { error: { code: 'PGRST204', message: "Could not find the 'died' column of 'kb_entities' in the schema cache" } } : { error: null };
+      },
+    }),
+  };
+  const warnings: string[] = [];
+  const row = { wikidata_id: YOUNG, label: 'Nuno Mendes', full_name: null, died: false } as unknown as KbEntityRow;
+  await supabaseKbDb(client, (m) => warnings.push(m)).writeEntities([row]);
+  assert.equal(upserts.length, 2);
+  assert.deepEqual(Object.keys(upserts[1][0]).sort(), ['label', 'wikidata_id']);
+  assert.deepEqual(warnings, []);
+});
+
+// --- Card naming ------------------------------------------------------------------------------
+
+const THIS_YEAR = new Date(NOW).getUTCFullYear();
+const spell = (club: string, start: number | null, end: number | null, loan = false): KbSpell => ({ teamId: `Q${club.length}`, club, start, end, ...(loan ? { loan: true } : {}) });
+const player = (extra: Partial<KbEntity>): KbEntity => made('Q9', 'Test Player', extra).entity;
+
+await test("a card's names come from the Wikipedia title, without its disambiguation, and the birth name", async () => {
+  const young = cardIdentityOf(resolved(await resolve('Nuno Mendes', 'PSG')), THIS_YEAR);
+  assert.deepEqual(young, {
+    wikidataId: YOUNG,
+    knownAs: 'Nuno Mendes',
+    fullName: null,
+    aliases: ['Nuno Alexandre Tavares Mendes'],
+    status: 'active',
+    statusWhy: 'at Paris Saint-Germain FC, born 2002',
+  });
+  assert.equal(knownAsOf({ label: 'Rodrigo Hernández Cascante', wikipediaTitle: 'Rodri (footballer, born 1996)' }), 'Rodri');
+  assert.equal(knownAsOf({ label: 'Zico', wikipediaTitle: null }), 'Zico', 'no article: the label');
+  assert.equal(knownAsOf({ label: 'x'.repeat(61), wikipediaTitle: null }), null);
+  assert.equal(cardIdentityOf(player({ fullName: 'Test Full Player' }), THIS_YEAR).fullName, 'Test Full Player');
+});
+
+await test('a few short Latin-script aliases of two words or more are names his cards may be under', () => {
+  const aliases = cardAliasesOf(
+    {
+      label: 'Kbname',
+      aliases: ['Kbname', 'KBNAME JR', 'Kbname Jr', 'Kb', 'Кбнейм Джуниор', 'Someone Kbname Da Silva Santos Junior Long', 'Other Words', 'Kbname Da Silva', 'Kbname Júnior', 'Kbname Junior', 'Kbname Full Birth'],
+    },
+    'Kbname',
+    'Kbname Full Birth',
+  );
+  // Sharing a word with the known-as name first, then the shorter; one word, the full name, another
+  // script, an over-long name and a second spelling are left out.
+  assert.deepEqual(aliases, ['KBNAME JR', 'Kbname Júnior', 'Kbname Da Silva', 'Other Words']);
+  assert.equal(aliases.length, MAX_CARD_ALIASES);
+  assert.deepEqual(cardAliasesOf({ label: 'Solo', aliases: [] }, 'Solo', null), []);
+});
+
+await test('club spells settle a career only when they leave no doubt', async () => {
+  const status = (extra: Partial<KbEntity>) => careerStatusOf(player(extra), THIS_YEAR).status;
+  const born = (age: number) => `${THIS_YEAR - age}-03-01`;
+  // Retired: recorded, every spell closed long ago.
+  assert.deepEqual(careerStatusOf(resolved(await resolve('Nuno Mendes', 'born 1978')), THIS_YEAR), { status: 'retired', why: 'no club since 2011, born 1978' });
+  assert.equal(status({ died: true }), 'retired', 'a death settles it, with nothing else known');
+  assert.equal(status({ birthDate: born(36), spells: [spell('Old Club', 2010, THIS_YEAR - RETIRED_AFTER_YEARS)] }), 'retired');
+  // Active: a current club at a playing age, or one he joined lately at any age.
+  assert.equal(status({ birthDate: born(SETTLED_ACTIVE_AGE), currentClub: 'Now FC', spells: [spell('Now FC', 2015, null)] }), 'active');
+  assert.equal(status({ birthDate: born(39), currentClub: 'Now FC', spells: [spell('Old Club', 2005, 2023), spell('Now FC', THIS_YEAR - RECENT_MOVE_YEARS, null)] }), 'active');
+  // Not settled, so the search answers.
+  assert.equal(status({ birthDate: born(39), currentClub: 'Now FC', spells: [spell('Now FC', 2019, null)] }), null, 'an old open spell may never have been closed');
+  assert.equal(status({ birthDate: born(36), spells: [spell('Old Club', 2010, THIS_YEAR - 1)] }), null, 'a club only last year may be a gap between clubs');
+  assert.equal(status({ birthDate: born(RETIRED_MIN_AGE - 2), spells: [spell('Old Club', 2015, 2020)] }), null, 'too young to call it a finished career');
+  assert.equal(status({ birthDate: born(70), spells: [spell('Old Club', null, null)] }), null, 'a spell with no years says nothing');
+  assert.equal(status({ birthDate: null, currentClub: 'Now FC', spells: [spell('Now FC', 2024, null)] }), null, 'no birth year');
+  assert.equal(status({ birthDate: born(25) }), null, 'no club spells');
+});
+
+await test('a shared name is asked again with the hint, and anything short of one player is a reason', async () => {
+  const wikidata = fakeWikidata(nuno);
+  const store = createKbStore({ getJson: wikidata.getJson, db: null, now: () => NOW });
+  const asked: string[] = [];
+  const lookUp: WhoIsLookup = async (name, hint) => {
+    asked.push(`${name}#${hint ?? ''}`);
+    return (await store.whoIs(name, hint)).result;
+  };
+  const hinted = await resolveCardEntity('Nuno Mendes', '2023-24', lookUp);
+  assert.equal('entity' in hinted && hinted.entity.id, YOUNG);
+  assert.deepEqual(asked, ['Nuno Mendes#', 'Nuno Mendes#2023-24']);
+  asked.length = 0;
+  const bare = await resolveCardEntity('Nuno Mendes', '', lookUp);
+  assert.match('reason' in bare ? bare.reason : '', /^Wikidata ambiguous: several people/);
+  assert.deepEqual(asked, ['Nuno Mendes#'], 'no hint, one lookup');
+  // A hint that fits nobody leaves the name unsettled.
+  assert.ok('reason' in (await resolveCardEntity('Nuno Mendes', 'Chelsea', lookUp)));
+  // A name the bare lookup settles is never asked with the hint, which could only unsettle it.
+  asked.length = 0;
+  const one: WhoIsLookup = async (name, hint) => (asked.push(`${name}#${hint ?? ''}`), { status: 'resolved', entity: player({ spells: [spell('A', 2020, null)] }) });
+  assert.ok('entity' in (await resolveCardEntity('Test Player', 'Chelsea', one)));
+  assert.deepEqual(asked, ['Test Player#']);
+  const club = await resolveCardEntity('PSG', '', async () => ({ status: 'resolved', entity: { ...player({}), kind: 'club' } }));
+  assert.deepEqual(club, { reason: 'Wikidata names a club' });
+  assert.deepEqual(await resolveCardEntity('Test Player', '', async () => ({ status: 'resolved', entity: player({}) })), { reason: 'Wikidata lists no club spells' });
+  assert.deepEqual(await resolveCardEntity('Test Player', '', async () => null), { reason: 'the knowledge base did not answer' });
+  assert.deepEqual(await resolveCardEntity('Test Player', '', async () => Promise.reject(new Error('down'))), { reason: 'the knowledge base did not answer' });
+  assert.match((await resolveCardEntity('Zzyzx', '', async () => ({ status: 'not_found', reason: 'nothing' }))  as any).reason, /^Wikidata not found/);
 });
 
 // --- The route --------------------------------------------------------------------------------

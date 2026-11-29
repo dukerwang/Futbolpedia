@@ -373,13 +373,16 @@ const rateDossier = async (params: {
   let isHistorical = route.isHistorical;
   const season = route.requestedSeason ?? null;
   let era = season ? null : route.requestedEra ?? null;
+  // What the request says about which player a shared name means (a club era, a season), read
+  // only when the knowledge base finds several footballers by the name.
+  const identityHint = [season, era].filter(Boolean).join(', ');
   // An era named after the club he plays for now is his current form, unless he has retired.
   if (era && primaryPlayer && !imageData) {
     const apiPlayer = await fetchApiFootballPlayer(primaryPlayer);
     if (
       apiPlayer?.currentClub &&
       isSameClub(apiPlayer.currentClub, era) &&
-      (await getCareerStatus(primaryPlayer)) !== 'retired'
+      (await getCareerStatus(primaryPlayer, identityHint)) !== 'retired'
     ) {
       perf('era at his current club: rating current form');
       era = null;
@@ -397,10 +400,12 @@ const rateDossier = async (params: {
     (identityPromise ??=
       imageData || !primaryPlayer
         ? Promise.resolve({ status: 'unknown', knownAs: null, fullName: null })
-        : getPlayerIdentity(primaryPlayer));
+        : getPlayerIdentity(primaryPlayer, identityHint));
+  // Every name his cards may be under: the known-as and full names, and Wikidata's aliases when
+  // it named him (its article title can differ from the name on his cards).
   const identityNames = async (): Promise<(string | null)[]> => {
-    const { knownAs, fullName } = await loadIdentity();
-    return [knownAs, fullName];
+    const { knownAs, fullName, aliases = [] } = await loadIdentity();
+    return [knownAs, fullName, ...aliases];
   };
   const careerStatusPromise =
     !isHistorical && !season && !route.wantsCurrentForm && !imageData && primaryPlayer
@@ -598,9 +603,18 @@ const rateDossier = async (params: {
           : `Studying ${subjectName || 'player'}...`,
   );
 
+  // A name from Wikidata never renames a player who already has cards: the new card takes the
+  // name on his newest card, and his challenges are read under it. A name from the search is used
+  // as it always was.
+  const fromWikidata = identity.source === 'wikidata' || identity.source === 'wikidata+search';
+  const priorDossiersPromise = loadAllPriorDossiers();
+  const cardNamePromise = fromWikidata
+    ? priorDossiersPromise.then((prior) => prior.at(-1)?.basicInfo.name || identity.knownAs)
+    : Promise.resolve(identity.knownAs);
+
   // Prior cards and the career status check run alongside grounding, so active players wait
   // for nothing.
-  let [grounding, priorDossiers, challengeRows, careerStatus] = await Promise.all([
+  let [grounding, priorDossiers, challengeRows, careerStatus, cardName] = await Promise.all([
     gatherPlayerGrounding({
       playerName: subjectName,
       rawMessage: message,
@@ -608,10 +622,16 @@ const rateDossier = async (params: {
       season,
       era,
     }),
-    loadAllPriorDossiers(),
-    fetchRevisionsForPlayer(subjectName),
+    priorDossiersPromise,
+    fromWikidata
+      ? cardNamePromise.then((name) => fetchRevisionsForPlayer(name || subjectName))
+      : fetchRevisionsForPlayer(subjectName),
     careerStatusPromise,
+    cardNamePromise,
   ]);
+  if (fromWikidata && cardName && cardName !== identity.knownAs) {
+    perf(`kept the name on his cards (${cardName}) over Wikidata's (${identity.knownAs ?? 'none'})`);
+  }
   perf('hybrid grounding');
 
   // The typed name may not be the card's ("neymar" for "Neymar Jr"), so the archive lookup
@@ -646,6 +666,7 @@ const rateDossier = async (params: {
           rawSlug,
           identity.knownAs,
           identity.fullName,
+          ...(identity.aliases ?? []),
           grounding.apiPlayer?.name,
         );
     if (primeCard && !hasRevisionConsensus(await fetchRevisionsForCard(primeCard))) {
@@ -690,7 +711,7 @@ const rateDossier = async (params: {
     : buildLockedDossiersBlock(freshReferencedDossiers);
   // A re-rating starts from scratch: the player's own earlier cards never anchor it.
   const ownSlugs = new Set(
-    [primaryPlayer, subjectName, identity.fullName, canonicalName].map((n) => toBasePlayerSlug(n ?? '')),
+    [primaryPlayer, subjectName, cardName, identity.fullName, canonicalName, ...(identity.aliases ?? [])].map((n) => toBasePlayerSlug(n ?? '')),
   );
   const synthesisPeerLedgerOptions = {
     ...peerLedgerOptions,
@@ -768,7 +789,7 @@ const rateDossier = async (params: {
     priorTrajectoryBlock,
     requestedSeason: season,
     requestedEra: era,
-    cardName: identity.knownAs,
+    cardName,
   });
   perf('calibrated synthesis');
 

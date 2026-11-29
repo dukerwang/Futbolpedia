@@ -13,6 +13,7 @@ import { ATTRIBUTE_KEYS } from '../constants/ratingTiers';
 
 process.env.API_KEY = 'offline-test-key';
 import type { ClubManagerServer } from '../services/clubManagerServer';
+import type { KbEntity, KbResolution } from '../services/kb/identity';
 
 interface Scenario {
   /** Reply text for the "still playing professionally?" check. */
@@ -35,6 +36,8 @@ interface Scenario {
   /** What /api/live/player and /api/history/player answer; unset, they 404. */
   livePlayer?: { found: true; name: string; team: string; text: string };
   career?: { found: true; title: string; text: string; sources: string[]; missing: [] };
+  /** What the knowledge base's /api/kb/who-is answers, by name and hint; unset, it 404s. */
+  kb?: (name: string, hint: string) => KbResolution | Promise<KbResolution>;
 }
 
 interface GeminiCall {
@@ -45,6 +48,8 @@ interface GeminiCall {
 
 let scenario: Scenario = { status: 'ACTIVE', search: () => '' };
 let calls: GeminiCall[] = [];
+/** Each /api/kb/who-is request, as "name#hint". */
+let kbAsked: string[] = [];
 
 const textOf = (body: any): string =>
   JSON.stringify([body.contents ?? '', body.systemInstruction ?? '']);
@@ -175,6 +180,11 @@ globalThis.fetch = (async (input: any, init?: any) => {
   if (url.startsWith('/api/live/player') && scenario.livePlayer) {
     return new Response(JSON.stringify(scenario.livePlayer), { status: 200 });
   }
+  if (url.startsWith('/api/kb/who-is') && scenario.kb) {
+    const params = new URL(url, 'http://local').searchParams;
+    kbAsked.push(`${params.get('name')}#${params.get('hint') ?? ''}`);
+    return new Response(JSON.stringify(await scenario.kb(params.get('name') ?? '', params.get('hint') ?? '')), { status: 200 });
+  }
   if (url.startsWith('/api/history/player') && scenario.career) {
     return new Response(JSON.stringify(scenario.career), { status: 200 });
   }
@@ -184,8 +194,12 @@ globalThis.fetch = (async (input: any, init?: any) => {
 
 let passes = 0;
 let failures = 0;
+/** What the pipeline logged with console.info while quiet. */
+const infos: string[] = [];
 async function test(name: string, fn: () => Promise<void>): Promise<void> {
   calls = [];
+  kbAsked = [];
+  infos.length = 0;
   try {
     await fn();
     passes++;
@@ -207,7 +221,7 @@ async function main() {
   const info = console.info;
   const quiet = () => {
     console.log = () => {};
-    console.info = () => {};
+    console.info = (...args: unknown[]) => void infos.push(args.map(String).join(' '));
   };
   const loud = () => {
     console.log = log;
@@ -881,6 +895,146 @@ async function main() {
     assert.match(comparisonCalls()[0].prompt, /Andrés Iniesta/);
     assert.doesNotMatch(comparisonCalls()[0].prompt, /This rating reviews|Newer cards judged/);
     assert.match(synthesisPrompt(), /This rating reviews the published card\. Newer cards judged him/);
+  });
+
+  // --- Card naming from the knowledge base ---------------------------------------------------
+  // Each name below is used once: identities are cached for the process.
+  const THIS_YEAR = new Date().getUTCFullYear();
+  const kbPlayer = (id: string, label: string, extra: Partial<KbEntity>): KbEntity => ({
+    id,
+    kind: 'player',
+    label,
+    aliases: [],
+    birthDate: null,
+    fullName: null,
+    died: false,
+    nationality: [],
+    positions: [],
+    currentClub: null,
+    spells: [],
+    wikipediaTitle: null,
+    externalIds: {},
+    fetchedAt: new Date().toISOString(),
+    ...extra,
+  });
+  const identityLog = () => infos.filter((line) => line.startsWith('[PlayerIdentity]'));
+
+  await test('a player Wikidata settles is named and sent to his prime with no status search', async () => {
+    scenario = {
+      // The search would say otherwise; it is never asked.
+      status: 'STATUS: ACTIVE | KNOWN AS: Someone Else | FULL NAME: UNKNOWN',
+      search: () => '- Summary of the player.',
+      name: 'Kb Retired Maestro Full',
+      kb: () => ({
+        status: 'resolved',
+        entity: kbPlayer('Q101', 'Kb Retired Maestro Full', {
+          wikipediaTitle: 'Kb Retired Maestro (footballer)',
+          fullName: 'Kb Retired Maestro Luján',
+          birthDate: '1984-05-11',
+          spells: [{ teamId: 'Q1', club: 'Old Club', start: 2002, end: THIS_YEAR - 3 }],
+        }),
+      }),
+    };
+    const card = await rate('Rate Kb Retired Maestro');
+    assert.equal(statusCalls().length, 0, 'no grounded identity search');
+    assert.deepEqual(kbAsked, ['Kb Retired Maestro#']);
+    assert.match(synthesisPrompt(), /HISTORICAL \/ PRIME/);
+    assert.match(synthesisPrompt(), /`basicInfo\.name` = \\"Kb Retired Maestro\\"/);
+    assert.equal(card.basicInfo.name, 'Kb Retired Maestro');
+    assert.equal(card.version?.type, 'prime');
+    assert.deepEqual(identityLog(), [
+      `[PlayerIdentity] Kb Retired Maestro: wikidata Q101 (no club since ${THIS_YEAR - 3}, born 1984), retired, known as Kb Retired Maestro (Kb Retired Maestro Luján)`,
+    ]);
+  });
+
+  await test("Wikidata's names with the search's status when his club spells don't settle it", async () => {
+    scenario = {
+      status: 'STATUS: ACTIVE | KNOWN AS: Another Name | FULL NAME: Kb Veteran Full Name',
+      search: () => '- Regular starter this season.',
+      name: 'Another Name',
+      kb: () => ({
+        status: 'resolved',
+        entity: kbPlayer('Q102', 'Kb Veteran Striker', {
+          birthDate: `${THIS_YEAR - 38}-01-01`,
+          currentClub: 'Now FC',
+          spells: [{ teamId: 'Q2', club: 'Now FC', start: THIS_YEAR - 6, end: null }],
+        }),
+      }),
+    };
+    const card = await rate('Rate Kb Veteran Striker');
+    assert.equal(statusCalls().length, 1);
+    assert.match(synthesisPrompt(), /CURRENT FORM DATED CARD/);
+    assert.equal(card.basicInfo.name, 'Kb Veteran Striker', "the names stay Wikidata's");
+    assert.equal(card.version?.type, 'current');
+    assert.match(identityLog()[0] ?? '', /^\[PlayerIdentity\] Kb Veteran Striker: wikidata\+search, names from Q102, status from the search \(at Now FC since \d{4}, born \d{4}\), active, known as Kb Veteran Striker \(Kb Veteran Full Name\)$/);
+  });
+
+  await test("a name two players share goes to the search, unless the request's season picks one", async () => {
+    const { readFileSync } = await import('node:fs');
+    const { createKbStore } = await import('../services/kb/store');
+    const nuno = JSON.parse(readFileSync(new URL('./fixtures/kb/nuno-mendes.json', import.meta.url), 'utf8'));
+    const store = createKbStore({ getJson: async (url) => (url.includes('wbsearchentities') ? nuno.search : nuno.sparql), db: null });
+    const kb = async (name: string, hint: string) => (await store.whoIs(name, hint)).result;
+    scenario = { status: 'STATUS: ACTIVE | KNOWN AS: Nuno Mendes | FULL NAME: UNKNOWN', search: () => '- Summary.', name: 'Nuno Mendes', kb, route: { intent: 'single_dossier', targetPlayers: ['Nuno Mendes'] } };
+    await rate('Rate Nuno Mendes');
+    assert.deepEqual(kbAsked, ['Nuno Mendes#'], 'no hint to ask again with');
+    assert.equal(statusCalls().length, 1, 'the search answers');
+    assert.match(identityLog()[0] ?? '', /^\[PlayerIdentity\] Nuno Mendes: search \(Wikidata ambiguous: several people or clubs fit the name\), active, known as Nuno Mendes/);
+
+    calls = [];
+    kbAsked = [];
+    infos.length = 0;
+    const card = await rate('Rate Nuno Mendes 2023-24');
+    assert.deepEqual(kbAsked, ['Nuno Mendes#', 'Nuno Mendes#2023-24']);
+    assert.equal(statusCalls().length, 0);
+    assert.match(synthesisPrompt(), /SEASON DATED CARD/);
+    assert.equal(card.basicInfo.name, 'Nuno Mendes');
+    assert.match(identityLog()[0] ?? '', /^\[PlayerIdentity\] Nuno Mendes: wikidata Q96396963 \(at Paris Saint-Germain FC, born 2002\), active/);
+  });
+
+  await test('a name from Wikidata never renames his cards: a new card takes the name they carry', async () => {
+    const { sanitizeProfileData } = await import('../services/dossierSynthesizer');
+    const { CALIBRATION_EPOCH_MS } = await import('../services/dossierStore');
+    const prime: PlayerProfile = {
+      ...sanitizeProfileData({
+        basicInfo: { name: 'Kbname Jr', age: 25, nationality: 'Brazil', club: 'Old Club', position: 'Left Winger' },
+        ratings: { overall: 92, potential: 92 },
+      }),
+      evaluationDate: '2017-05-27',
+      createdAt: CALIBRATION_EPOCH_MS + 1,
+      version: { id: 'kbname-jr-prime-2017-05-27', type: 'prime', label: 'Prime Zenith (2015-17)', evaluationDate: '2017-05-27', seasonOrEra: '2015-17' },
+    };
+    scenario = {
+      status: 'STATUS: ACTIVE | KNOWN AS: Kbname Jr | FULL NAME: UNKNOWN',
+      search: () => '- Regular starter this season.',
+      name: 'Kbname',
+      kb: () => ({
+        status: 'resolved',
+        entity: kbPlayer('Q103', 'Kbname', {
+          wikipediaTitle: 'Kbname',
+          birthDate: `${THIS_YEAR - 34}-02-05`,
+          currentClub: 'Now FC',
+          spells: [{ teamId: 'Q3', club: 'Now FC', start: THIS_YEAR - 1, end: null }],
+        }),
+      }),
+    };
+    const card = await rate('Rate Kbname', [prime]);
+    assert.equal(statusCalls().length, 0);
+    assert.match(synthesisPrompt(), /CURRENT FORM DATED CARD/);
+    assert.match(synthesisPrompt(), /`basicInfo\.name` = \\"Kbname Jr\\"/);
+    assert.equal(card.basicInfo.name, 'Kbname Jr');
+  });
+
+  await test('with no knowledge base answer, the search names him as it always did', async () => {
+    scenario = {
+      status: 'STATUS: RETIRED | KNOWN AS: Kbless Legend | FULL NAME: Kbless Legend Full',
+      search: () => '- Summary of the player.',
+      name: 'Kbless Typed',
+    };
+    const card = await rate('Rate Kbless Typed');
+    assert.equal(statusCalls().length, 1);
+    assert.equal(card.basicInfo.name, 'Kbless Legend');
+    assert.match(identityLog()[0] ?? '', /^\[PlayerIdentity\] Kbless Typed: search \(the knowledge base did not answer\), retired, known as Kbless Legend \(Kbless Legend Full\)$/);
   });
 
   console.log(`${passes} passed, ${failures} failed`);
