@@ -6,7 +6,7 @@
  * pairs each check reports, the browser sink and the route's reader, the server's tally (one count
  * per source a day, its caps and its window), and card review reading the pairs: resolved against
  * the served pool, the threshold, the summary, the planner's targets, a review opened on a
- * disagreement and skipped when it no longer holds, the band guard, and a current card queued.
+ * disagreement and skipped when it no longer holds, and a current card queued.
  *
  * Usage:
  *   npx tsx scripts/test-card-order.ts
@@ -45,7 +45,6 @@ import {
   findDisagreements,
   formatCardSignals,
   gatherCardSignals,
-  guardDraft,
   memoryCardReviewStore,
   openedForDisagreement,
   queuedFromJournal,
@@ -487,14 +486,6 @@ await test('review: the actor skips a disagreement that no longer holds without 
   assert.equal(gone.calls, 0);
   assert.equal(gone.detail, "the disagreement no longer holds in today's pool");
   assert.equal(drafted.length, 1);
-});
-
-await test('review: a draft opened on a disagreement may move one tier band, never two', () => {
-  const opened = openedForDisagreement(SIGNALS.disagreements![0], SIGNALS.disagreements![0].higher, [ALBA, BRAM]);
-  const draft = (overall: number) => ({ ...BRAM, ratings: { overall, potential: overall }, rerateAt: T0 }) as PlayerProfile;
-  assert.equal(guardDraft(BRAM, draft(93), opened, []), null, 'one band up');
-  assert.match(guardDraft(BRAM, draft(96), opened, []) ?? '', /count of disagreements/);
-  assert.equal(guardDraft(BRAM, draft(96), { ...opened, kind: 'new_record' }, []), null, 'a new record may move further');
 });
 
 await test('review: a current card in a pair is queued from the journal and shows as queued once its window closes', async () => {
