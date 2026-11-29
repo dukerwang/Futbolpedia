@@ -7,6 +7,7 @@ import {
   STAT_WORDS,
   addUp,
   competitionFilter,
+  counted,
   competitionLabel,
   findConflicts,
   mainLeague,
@@ -317,11 +318,11 @@ const KEEPER: StatKey[] = ['saves', 'goals_conceded', 'shots_faced', 'yellow_car
 
 /** "30 appearances (26 starts), 2410 minutes, 9 goals, 4 assists, ...": each figure beside its noun. */
 export function describeTotals(t: Totals, keeper: boolean): string {
-  const parts = [`${t.appearances} appearance${t.appearances === 1 ? '' : 's'} (${t.starts} start${t.starts === 1 ? '' : 's'})`];
-  if (t.minutes || !t.minutesUnknown) parts.push(`${t.minutes} minutes${t.minutesUnknown ? ` (minutes unknown in ${t.minutesUnknown} appearances)` : ''}`);
+  const parts = [`${counted(t.appearances, 'appearances')} (${counted(t.starts, 'starts')})`];
+  if (t.minutes || !t.minutesUnknown) parts.push(`${t.minutes} minutes${t.minutesUnknown ? ` (minutes unknown in ${counted(t.minutesUnknown, 'appearances')})` : ''}`);
   if (t.boxScores) {
-    for (const k of keeper ? KEEPER : OUTFIELD) parts.push(`${t.stats[k]} ${STAT_WORDS[k]}`);
-    if (t.boxScores < t.appearances) parts.push(`(figures from the ${t.boxScores} appearances with a box score)`);
+    for (const k of keeper ? KEEPER : OUTFIELD) parts.push(counted(t.stats[k], STAT_WORDS[k]));
+    if (t.boxScores < t.appearances) parts.push(`(figures from the ${counted(t.boxScores, 'appearances')} with a box score)`);
   } else parts.push('no box score');
   return parts.join(', ');
 }
@@ -356,7 +357,7 @@ function formatPlayerRecord(r: {
   if (r.window) lines.push(`Window: ${r.window.label}${r.window.label.includes(r.window.from) ? '' : ` (${r.window.from} to ${r.window.to})`}${r.competition ? `, ${r.competition}` : ''}.`);
   if (r.appearances.length) {
     const all = addUp(r.appearances);
-    lines.push(`${r.window ? 'In the window' : 'Stored matches'}, all competitions listed: ${describeTotals(all, keeper)}.`);
+    lines.push(`${r.window ? 'In the window' : 'Stored matches'}, all competitions: ${describeTotals(all, keeper)}.`);
     const p90 = describePer90(all, keeper);
     if (p90) lines.push(p90);
     // Season by season and competition by competition.
@@ -372,18 +373,28 @@ function formatPlayerRecord(r: {
   if (r.firstStored) lines.push(`His stored matches run from ${r.firstStored} to ${r.lastStored}. They cover the leagues and competitions in scope from the last three seasons, read as the store fills.`);
   if (r.fill?.status === 'partial') lines.push(`${r.fill.left} of his club's finished matches this season are still being read, so this season's figures are incomplete.`);
   if (r.wikiRows.length) {
-    lines.push(`Seasons from Wikipedia's career table (appearances and goals only):`);
-    // A cup he never played in that season adds a line and no fact worth reading.
-    const rows = r.wikiRows
-      .filter((row) => row.competition === 'league' || (row.stats.appearances?.value ?? 0) > 0)
-      .sort((a, b) => b.season.localeCompare(a.season) || a.competition.localeCompare(b.competition));
-    for (const row of rows.slice(0, MAX_LINES)) {
-      const apps = row.stats.appearances?.value;
-      const goals = row.stats.goals?.value;
-      const comp = row.competition === 'league' ? `league${row.division ? ` (${row.division})` : ''}` : row.competition.replace(/_/g, ' ');
-      lines.push(`- ${row.season}, ${row.club}${row.loan ? ' (loan)' : ''}, ${comp}: ${apps} appearances${goals !== undefined ? `, ${goals} goals` : ''} [read ${row.readOn}].`);
+    lines.push(`Seasons from Wikipedia's career table (appearances and goals only), read ${r.wikiRows[0].readOn}:`);
+    // One line per season and club; a cup he never played in that season adds nothing.
+    const bySeason = new Map<string, KbPlayerSeason[]>();
+    for (const row of r.wikiRows) {
+      if (row.competition !== 'league' && !(row.stats.appearances?.value > 0)) continue;
+      const key = `${row.season}|${row.club}|${row.loan ? 'loan' : ''}`;
+      bySeason.set(key, [...(bySeason.get(key) ?? []), row]);
     }
-    if (rows.length > MAX_LINES) lines.push(`(${rows.length - MAX_LINES} more season lines)`);
+    const order = ['league', 'national_cup', 'league_cup', 'continental', 'other'];
+    const seasons = [...bySeason.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+    for (const [key, list] of seasons.slice(0, MAX_LINES)) {
+      const [season, club, loan] = key.split('|');
+      const parts = list
+        .sort((a, b) => order.indexOf(a.competition) - order.indexOf(b.competition))
+        .map((row) => {
+          const name = row.competition === 'league' ? `league${row.division ? ` (${row.division})` : ''}` : row.competition.replace(/_/g, ' ');
+          const goals = row.stats.goals?.value;
+          return `${name} ${counted(row.stats.appearances.value, 'appearances')}${goals !== undefined ? `, ${counted(goals, 'goals')}` : ''}`;
+        });
+      lines.push(`- ${season}, ${club}${loan ? ' (loan)' : ''}: ${parts.join('; ')}.`);
+    }
+    if (seasons.length > MAX_LINES) lines.push(`(${seasons.length - MAX_LINES} more seasons)`);
   } else if (r.wikiNote) lines.push(`No Wikipedia seasons: ${r.wikiNote}.`);
   for (const c of r.conflicts.slice(0, 6)) {
     lines.push(`Sources disagree on ${c.field} for ${c.season}, ${c.club}: ${c.valueA} from ${c.sourceA}, ${c.valueB} from ${c.sourceB}. Both are kept.`);

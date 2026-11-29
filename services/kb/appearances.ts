@@ -53,6 +53,16 @@ export const STAT_WORDS: Record<StatKey, string> = {
   shots_faced: 'shots faced',
 };
 
+/** A count with its noun, singular for one: "1 goal", "3 shots on target". */
+export function counted(n: number, plural: string): string {
+  if (n !== 1) return `${n} ${plural}`;
+  // The noun is the first word ending in s: "shots on target", "yellow cards".
+  const words = plural.split(' ');
+  const at = words.findIndex((w) => /s$/.test(w));
+  if (at >= 0) words[at] = words[at].replace(/s$/, '');
+  return `1 ${words.join(' ')}`;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Matches and appearances
 

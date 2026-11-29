@@ -15,6 +15,7 @@ import {
   POOL_MIN_MINUTES,
   addUp,
   competitionFilter,
+  counted,
   eventMinute,
   findConflicts,
   parseCareerTable,
@@ -326,6 +327,7 @@ await test('percentiles: among his group only, the pool held to its minutes, tie
   assert.deepEqual(parseMetrics('Goals, shots on target, save percentage, nonsense'), ['goals', 'shots_on_target', 'save_share']);
   assert.deepEqual(parseMetrics(['assists', 'Fouls won']), ['assists', 'fouls_suffered']);
   assert.equal(parseMetrics('nothing here'), null);
+  assert.deepEqual([counted(1, 'goals'), counted(1, 'shots on target'), counted(1, 'offsides'), counted(2, 'goals'), counted(0, 'yellow cards')], ['1 goal', '1 shot on target', '1 offside', '2 goals', '0 yellow cards']);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -619,12 +621,12 @@ await test("player_record: a window's totals from the box scores, earlier season
   if ('reason' in career) return;
   assert.deepEqual([career.player.espnId, career.player.wikipediaTitle, career.player.wikidataId], ['238262', 'Declan Rice', 'Q19629546']);
   assert.deepEqual(wikiAsked, ['Declan Rice'], "the identity's article, not a search");
-  assert.match(career.text, /Stored matches, all competitions listed: 1 appearance \(1 start\), 90 minutes, 0 goals, 0 assists, 1 shots/);
+  assert.match(career.text, /Stored matches, all competitions: 1 appearance \(1 start\), 90 minutes, 0 goals, 0 assists, 1 shot, 0 shots on target, 2 fouls committed, 0 fouls suffered, 0 offsides, 1 yellow card, 0 red cards\./);
   assert.match(career.text, /- 2026-27, Arsenal, Premier League: 1 appearance/);
   assert.match(career.text, /No per-90 figures: fewer than 450 minutes with box scores/);
-  assert.match(career.text, /Seasons from Wikipedia's career table[\s\S]*- 2024-25, Arsenal, league \(Premier League\): 35 appearances, 4 goals \[read 2026-11-29\]/);
-  assert.ok(!/2026-27, Arsenal, league \(Premier League\): 10 appearances/.test(career.text), 'a season the box scores hold is not repeated from Wikipedia');
-  assert.ok(!/national cup: 0 appearances/.test(career.text), 'a cup he never played in that season adds no line');
+  assert.match(career.text, /Seasons from Wikipedia's career table \(appearances and goals only\), read 2026-11-29:[\s\S]*- 2024-25, Arsenal: league \(Premier League\) 35 appearances, 4 goals; national cup 1 appearance, 0 goals; league cup 3 appearances, 1 goal; continental 13 appearances, 4 goals\./);
+  assert.ok(!/- 2026-27, Arsenal: league/.test(career.text), 'a season the box scores hold is not repeated from Wikipedia');
+  assert.ok(!/national cup 0 appearances/.test(career.text), 'a cup he never played in that season adds no line');
   assert.match(career.text, /no expected goals, passing, carrying, pressing or defensive actions/);
   assert.deepEqual(career.sources, ['ESPN match summaries (box scores)', 'https://en.wikipedia.org/wiki/Declan_Rice']);
   // Kept: the second read doesn't ask Wikipedia again.
@@ -637,7 +639,7 @@ await test("player_record: a window's totals from the box scores, earlier season
     assert.ok(!/Seasons from Wikipedia/.test(window.text), 'a window the box scores cover needs no Wikipedia');
   }
   const past = await records.playerRecord({ player: 'Declan Rice', from: '2019-20', to: '2019-20' });
-  assert.ok(!('reason' in past) && /- 2019-20, West Ham United, league \(Premier League\): 38 appearances, 1 goals/.test(past.text));
+  assert.ok(!('reason' in past) && /- 2019-20, West Ham United: league \(Premier League\) 38 appearances, 1 goal; national cup 2 appearances, 0 goals\./.test(past.text));
   const cup = await records.playerRecord({ player: 'Declan Rice', from: '2026-11-01', competition: 'cup' });
   assert.ok('reason' in cup && /no stored matches for Declan Rice in 2026-11-01 to 2026-11-29/.test(cup.reason));
 });
