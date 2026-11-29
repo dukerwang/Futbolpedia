@@ -7,6 +7,9 @@ import {
   STAT_WORDS,
   addUp,
   competitionFilter,
+  entriesFromSeasons,
+  placeEntries,
+  totalsFromSeasons,
   counted,
   competitionLabel,
   findConflicts,
@@ -30,6 +33,9 @@ import {
 import type { AppearanceStore, StoredPlayer } from './appearancesStore';
 import type { DemandFill } from './appearancesFill';
 import type { KbEntity, KbResolution } from './identity';
+import type { SizeGuard } from './sizeGuard';
+import { KEEP_SEASONS_BACK } from './appearancesFill';
+import { competitionKind, seasonLabel, seasonOfDate } from './teamStrength';
 
 /**
  * What `player_record` and `position_percentiles` read: the stored appearances and season rows,
@@ -78,9 +84,14 @@ export interface RecordsDeps {
   fillClub?: (club: EspnTeam, deadline: number) => Promise<DemandFill>;
   /** A footballer's Wikipedia article, by title when known. */
   wikipedia?: (name: string, title: string | null) => Promise<{ page: WikiPage } | { status: LiveStatus; reason: string }>;
+  /** The database ceiling: over it, nothing read through is written (it is still answered). */
+  guard?: SizeGuard;
   now?: () => number;
   demandMs?: number;
 }
+
+/** The first day whose matches are kept row by row: the start of the season before the one in progress. */
+export const keptFrom = (today: string): string => `${seasonOfDate(today) - KEEP_SEASONS_BACK}-07-01`;
 
 const sameClub = (query: string, club: string) => nameScore(query, [club]) > 0 || nameScore(club, [query]) > 0;
 const round = (n: number, places = 2) => Number(n.toFixed(places));
@@ -90,6 +101,7 @@ export function createKbRecords(deps: RecordsDeps) {
   const now = deps.now ?? Date.now;
   const today = () => new Date(now()).toISOString().slice(0, 10);
   const pools = new Map<string, { until: number; rows: Promise<KbAppearance[]> }>();
+  const mayWrite = async () => !deps.guard || (await deps.guard.check()).ok;
 
   /** Stored players by any of these names, those whose name doesn't fit left out. */
   async function stored(names: string[]): Promise<StoredPlayer[]> {
@@ -181,7 +193,7 @@ export function createKbRecords(deps: RecordsDeps) {
     const grid = careerStatsGrids(article.page.html).club;
     const rows = grid ? parseCareerTable(grid, article.page.title, today(), today()) : null;
     if (!rows) return { rows: held, title: article.page.title, note: `"${article.page.title}" has no club career table` };
-    await store.writeSeasons(rows).catch(() => {});
+    if (await mayWrite()) await store.writeSeasons(rows).catch(() => {});
     return { rows, title: article.page.title };
   }
 
@@ -204,28 +216,36 @@ export function createKbRecords(deps: RecordsDeps) {
     const wiki = wantsWiki ? await wikiSeasons(player, r.searchable) : { rows: [] as KbPlayerSeason[], title: player.wikipediaTitle };
     if (wiki.title) player.wikipediaTitle = wiki.title;
     const storedSeasons = new Set(own.map((a) => a.season));
-    const wikiRows = wiki.rows.filter((row) => {
-      if (storedSeasons.has(row.season)) return false;
+    const overlaps = (season: string) => {
       if (!window) return true;
-      const dates = seasonDates(row.season);
+      const dates = seasonDates(season);
       return Boolean(dates && dates.to >= window.from && dates.from <= window.to);
-    });
+    };
+    // Older seasons whose matches are no longer kept count whole, from their season totals.
+    const espnRows = player.espnId ? await store.readSeasons({ espnId: player.espnId }) : [];
+    const wholeSeasons = espnRows.filter(
+      (row) => row.source === 'espn' && !storedSeasons.has(row.season) && overlaps(row.season) && (!filter || filter({ competition: row.competition, kind: competitionKind(row.competition) ?? 'league' })),
+    );
+    const espnSeasons = new Set(espnRows.map((row) => row.season));
+    const wikiRows = wiki.rows.filter((row) => !storedSeasons.has(row.season) && !espnSeasons.has(row.season) && overlaps(row.season));
     // Conflicts: settled ESPN league seasons against Wikipedia's same seasons.
     let conflicts: KbConflict[] = [];
     if (player.espnId && wiki.rows.length) {
-      const espnRows = await store.readSeasons({ espnId: player.espnId });
       const found = findConflicts(espnRows, wiki.rows, day);
-      if (found.length) await store.writeConflicts(found).catch(() => {});
+      if (found.length && (await mayWrite())) await store.writeConflicts(found).catch(() => {});
       conflicts = [...found, ...(await store.readConflicts([`espn:${player.espnId}`]).catch(() => [] as KbConflict[]))].filter(
         (c, i, all) => all.findIndex((d) => d.field === c.field && d.season === c.season && d.club === c.club && d.sourceB.split(' (read')[0] === c.sourceB.split(' (read')[0]) === i,
       );
     }
-    if (!inWindow.length && !wikiRows.length) {
+    if (!inWindow.length && !wholeSeasons.length && !wikiRows.length) {
       const why = window ? `no stored matches for ${player.name} in ${window.label}` : `no stored matches or career table for ${player.name}`;
-      return { found: false, status: 'empty', reason: `${why}${fill?.status === 'partial' ? ` (${fill.left} of his club's matches this season are still being read)` : ''}` };
+      return { found: false, status: 'empty', reason: `${why}${fill?.status === 'partial' ? ` (${fill.left} of his club's matches this season are still being read)` : ''}${fill?.status === 'failed' && fill.reason ? ` (${fill.reason})` : ''}` };
     }
-    const text = formatPlayerRecord({ player, window, competition: args.competition, appearances: inWindow, firstStored, lastStored: own[own.length - 1]?.date ?? null, wikiRows, wikiNote: wiki.note, conflicts, fill, today: day });
-    const sources = [...(inWindow.length ? ['ESPN match summaries (box scores)'] : []), ...(wikiRows.length && player.wikipediaTitle ? [`https://en.wikipedia.org/wiki/${encodeURIComponent(player.wikipediaTitle.replace(/ /g, '_'))}`] : [])];
+    const text = formatPlayerRecord({ player, window, competition: args.competition, appearances: inWindow, firstStored, lastStored: own[own.length - 1]?.date ?? null, wholeSeasons, wikiRows, wikiNote: wiki.note, conflicts, fill, today: day });
+    const sources = [
+      ...(inWindow.length || wholeSeasons.length ? ['ESPN match summaries (box scores)'] : []),
+      ...(wikiRows.length && player.wikipediaTitle ? [`https://en.wikipedia.org/wiki/${encodeURIComponent(player.wikipediaTitle.replace(/ /g, '_'))}`] : []),
+    ];
     return { found: true, player, text, sources };
   }
 
@@ -251,11 +271,24 @@ export function createKbRecords(deps: RecordsDeps) {
     if ('found' in r) return r;
     const { player, fill } = r;
     if (!player.espnId) return { found: false, status: 'empty', reason: `no stored matches for ${player.name}; percentiles need his league matches` };
+    const metrics = parseMetrics(args.metrics);
+    const wholeSeason = /^\d{4}(-\d{2})?$/.test(window.label);
+    // Matches before the season before the one in progress are kept only as season totals.
+    if (window.from < keptFrom(day)) {
+      if (!wholeSeason) return { found: false, status: 'empty', reason: `match-by-match rows cover ${seasonLabel(seasonOfDate(day) - KEEP_SEASONS_BACK)} onward; for an older season give it as YYYY-YY` };
+      const mine = (await store.readSeasons({ espnId: player.espnId })).filter((row) => row.source === 'espn' && row.season === window.label && competitionKind(row.competition) === 'league');
+      const league = [...mine].sort((a, b) => (b.stats.minutes?.value ?? 0) - (a.stats.minutes?.value ?? 0))[0]?.competition;
+      if (!league) return { found: false, status: 'empty', reason: `no stored league season for ${player.name} in ${window.label}` };
+      const [rows, matches] = await Promise.all([store.competitionSeasons(league, window.label), store.competitionMatches(league, window.from, window.to)]);
+      const reading = placeEntries(player.espnId, entriesFromSeasons(rows), league, metrics);
+      if ('reason' in reading) return { found: false, status: 'empty', reason: `${player.name}, ${competitionLabel(league)}, ${window.label}: ${reading.reason}` };
+      return { found: true, player, text: formatPercentiles({ player, window, reading, matches, fill, fromSeasons: true }), sources: ['ESPN match summaries (box scores)'] };
+    }
     const own = await store.playerAppearances(player.espnId, window.from, window.to);
     const league = mainLeague(own);
     if (!league) return { found: false, status: 'empty', reason: `no stored league matches for ${player.name} in ${window.label}` };
     const [rows, matches] = await Promise.all([pool(league, window), store.competitionMatches(league, window.from, window.to)]);
-    const reading = placeAmongPeers(player.espnId, rows, parseMetrics(args.metrics));
+    const reading = placeAmongPeers(player.espnId, rows, metrics);
     if ('reason' in reading) return { found: false, status: 'empty', reason: `${player.name}, ${competitionLabel(league)}, ${window.label}: ${reading.reason}` };
     const text = formatPercentiles({ player, window, reading, matches, fill });
     return { found: true, player, text, sources: ['ESPN match summaries (box scores)'] };
@@ -343,6 +376,7 @@ function formatPlayerRecord(r: {
   appearances: KbAppearance[];
   firstStored: string | null;
   lastStored: string | null;
+  wholeSeasons: KbPlayerSeason[];
   wikiRows: KbPlayerSeason[];
   wikiNote?: string;
   conflicts: KbConflict[];
@@ -370,7 +404,18 @@ function formatPlayerRecord(r: {
     }
     if (ordered.length > MAX_LINES - 8) lines.push(`(${ordered.length - (MAX_LINES - 8)} more season and competition lines)`);
   }
-  if (r.firstStored) lines.push(`His stored matches run from ${r.firstStored} to ${r.lastStored}. They cover the leagues and competitions in scope from the last three seasons, read as the store fills.`);
+  if (r.firstStored) lines.push(`His stored matches run from ${r.firstStored} to ${r.lastStored}. Matches are kept one by one for the season in progress and the one before it, in the leagues and competitions in scope, read as the store fills.`);
+  if (r.wholeSeasons.length) {
+    const keeperSeasons = r.wholeSeasons.some((row) => row.position === 'goalkeeper');
+    lines.push(`Whole seasons from season totals (added up by code from ESPN box scores; a window counts each of these seasons whole, not match by match):`);
+    const rows = [...r.wholeSeasons].sort((a, b) => b.season.localeCompare(a.season) || a.competition.localeCompare(b.competition));
+    for (const row of rows.slice(0, MAX_LINES)) {
+      const t = totalsFromSeasons([row]);
+      const p90 = describePer90(t, keeperSeasons);
+      lines.push(`- ${row.season}, ${row.club}, ${competitionLabel(row.competition)}: ${describeTotals(t, keeperSeasons)}.${p90 && t.per90Minutes >= PER90_MIN_MINUTES ? ` ${p90}` : ''}`);
+    }
+    if (rows.length > MAX_LINES) lines.push(`(${rows.length - MAX_LINES} more season lines)`);
+  }
   if (r.fill?.status === 'partial') lines.push(`${r.fill.left} of his club's finished matches this season are still being read, so this season's figures are incomplete.`);
   if (r.wikiRows.length) {
     lines.push(`Seasons from Wikipedia's career table (appearances and goals only), read ${r.wikiRows[0].readOn}:`);
@@ -417,12 +462,12 @@ function metricLine(m: { metric: PercentileMetric; value: number; percentile: nu
   return `- ${word[0].toUpperCase()}${word.slice(1)} per 90: ${m.value.toFixed(2)}, ${ordinal(m.percentile)} percentile (pool median ${m.poolMedian.toFixed(2)} ${word} per 90).`;
 }
 
-function formatPercentiles(r: { player: RecordPlayer; window: DateWindow; reading: Exclude<ReturnType<typeof placeAmongPeers>, { reason: string }>; matches: number; fill: DemandFill | null }): string {
+function formatPercentiles(r: { player: RecordPlayer; window: DateWindow; reading: Exclude<ReturnType<typeof placeAmongPeers>, { reason: string }>; matches: number; fill: DemandFill | null; fromSeasons?: boolean }): string {
   const { player, reading } = r;
   const league = competitionLabel(reading.competition);
   const lines = [
     `${player.name}${player.club ? ` (${player.club})` : ''}, ${reading.group} by his starting positions, ${league}, ${r.window.label}${r.window.label.includes(r.window.from) ? '' : ` (${r.window.from} to ${r.window.to})`}: ${reading.minutes} minutes in ${reading.matches} league matches.`,
-    `Compared with ${reading.pool} other ${reading.group}s who played at least ${POOL_MIN_MINUTES} league minutes in the ${r.matches} ${league} matches stored for the window. A percentile is the share of those players with a lower figure, ties counting half; it ranks the figure and says nothing about whether more is better.`,
+    `Compared with ${reading.pool} other ${reading.group}s who played at least ${POOL_MIN_MINUTES} league minutes in the ${r.matches} ${league} matches stored for the window${r.fromSeasons ? ', read from the season totals code added up from those matches (each player placed by his usual position that season)' : ''}. A percentile is the share of those players with a lower figure, ties counting half; it ranks the figure and says nothing about whether more is better.`,
     ...reading.places.map(metricLine),
     'Box scores only: no expected goals, passing, carrying, pressing or defensive actions. If the league\'s matches for the window aren\'t all stored yet, the pool is smaller than the league.',
   ];

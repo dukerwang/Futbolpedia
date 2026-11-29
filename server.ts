@@ -42,6 +42,7 @@ import { memoryAppearanceStore, supabaseAppearanceStore } from "./services/kb/ap
 import { createAppearanceFill } from "./services/kb/appearancesFill";
 import { createKbRecords } from "./services/kb/records";
 import { RECORD_LIMITS, recordsHandlers } from "./services/kb/recordsRoute";
+import { ceilingFromEnv, createSizeGuard, megabytes } from "./services/kb/sizeGuard";
 
 /** The site's own hosts, allowed as `Origin` on the Gemini proxy beside the request's own host. */
 const PROXY_SITE_ORIGINS = ["futbolpedia.org", "www.futbolpedia.org", "futbolpedia.ai.studio", "localhost:3000"];
@@ -909,9 +910,14 @@ async function startServer() {
     cache: diskStore(kbCacheDir),
   });
   const appearanceStore = secretClient ? supabaseAppearanceStore(secretClient) : memoryAppearanceStore();
+  // Supabase's free plan goes read-only past 500 MB, so the records write nothing past this ceiling.
+  const kbCeiling = ceilingFromEnv(process.env.KB_DB_CEILING_BYTES);
+  console.log(`[startup] knowledge base write ceiling: ${megabytes(kbCeiling)} MB`);
+  const kbSizeGuard = createSizeGuard({ read: () => appearanceStore.databaseBytes(), ceiling: kbCeiling });
   const appearanceFill = createAppearanceFill({
     pacer: appearancePacer,
     store: appearanceStore,
+    guard: kbSizeGuard,
     teams: () => live.teams(),
     priorityClubs: async () => (await snapshots.listStored(14 * 24 * 60 * 60 * 1000).catch(() => [])).map((s) => s.club),
     cache: diskStore(kbCacheDir),
@@ -924,6 +930,7 @@ async function startServer() {
     identity: async (name, hint) => (await kb.whoIs(name, hint)).result,
     fillClub: (club, deadline) => appearanceFill.fillClub(club, deadline),
     wikipedia: (name, title) => history.playerArticle(name, title),
+    guard: kbSizeGuard,
   });
   const recordsSalt = randomBytes(16).toString("hex");
   const records = recordsHandlers(kbRecords, createProxyLimiter(RECORD_LIMITS), (req) => {

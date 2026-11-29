@@ -219,7 +219,7 @@ const PINS: Record<string, string> = {
   "need": 'bfcc163544f552921dc2f6bc26d47395d640d53326a93625400fe469ec06a718',
   "gaffaReasoning": '328d7195266c84a6668fe3c348e8d46a7259b4021de9f17ed849d45c466db63f',
   "initiativeTools": '1773e9ace68a304ee5d48177ea35393c9d5b7acd446ea92b81b98a6817820612',
-  "chatTools": 'cf4ee5ed28a728811d96d888a6720225ac65963c1c6da9954ac2e0db6de18d6a', // the who_is, team_strength, player_record and position_percentiles declarations (2026-11-27-football-knowledge-base-design.md)
+  "chatTools": 'c399d8d9fc2330c5d9816bc4a0ff0e921e62cacd63f014e6ae10a990f85a4662', // the who_is, team_strength, player_record and position_percentiles declarations (2026-11-27-football-knowledge-base-design.md)
 };
 
 await test('every path builds the instructions it always did', () => {

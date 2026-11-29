@@ -3,6 +3,7 @@ import type { PermanentStore } from '../historyFootball';
 import { parseListedMatches, parseMatchSummary, seasonRowsFrom, SEASON_SETTLE_DAYS, type ListedMatch } from './appearances';
 import type { AppearanceStore } from './appearancesStore';
 import type { EspnPacer, Lane } from './espnPacer';
+import { createSizeGuard, type SizeGuard } from './sizeGuard';
 import { parseSeasonClubs, seasonEndDate, seasonLabel, seasonOfDate } from './teamStrength';
 
 /**
@@ -18,10 +19,24 @@ import { parseSeasonClubs, seasonEndDate, seasonLabel, seasonOfDate } from './te
  *   a covered league. A club's schedule gives its matches in every competition; a match two clubs
  *   in scope played is read once.
  * A tool that misses reads one club's season in progress through on the demand lane (`fillClub`).
+ *
+ * Per-match rows are kept for the season in progress and the one before it (`KEEP_SEASONS_BACK`),
+ * which the 12-month window and percentiles read. An older club season's rows are deleted once it
+ * is whole and frozen into season rows; its matches stay marked as read. An older match is still
+ * written whole first, because each club's half is added up when that club's season is whole: its
+ * opponent's half waits for the opponent, so at most about half a league season waits at a time.
+ *
+ * Nothing is written while the database is over the ceiling (`sizeGuard.ts`), read before each
+ * pass and again every `CEILING_RECHECK` matches; over it, a pass only prunes club seasons already
+ * frozen. When the size can't be read, nothing is written or deleted.
  * All fetching goes through the pacer (`espnPacer.ts`), which keeps the live chat's ESPN feeds
  * clear. A settled season's schedules, club lists and the matches it skipped are kept on disk.
  */
 
+/** Seasons before the one in progress whose per-match rows are kept. */
+export const KEEP_SEASONS_BACK = 1;
+/** Matches written between two readings of the database size. */
+export const CEILING_RECHECK = 200;
 /** Days of scoreboards a tick looks back over, yesterday included. */
 export const RECENT_DAYS = 7;
 /** Seasons before the one in progress that are read match by match. */
@@ -55,7 +70,11 @@ export interface FillSummary {
   failed: number;
   seasonRows: number;
   clubSeasons: number;
-  halted: 'budget' | 'paused' | null;
+  /** Per-match rows deleted from club seasons older than the two kept. */
+  pruned: number;
+  halted: 'budget' | 'paused' | 'full' | null;
+  /** Why nothing was written, when the database is over its ceiling or its size can't be read. */
+  stopped?: string;
   seconds: number;
 }
 
@@ -87,10 +106,13 @@ export function createAppearanceFill(options: {
   /** Settled seasons' schedules and club lists, and the matches skipped for good. */
   cache?: PermanentStore;
   leagues?: LiveLeague[];
+  /** The database ceiling; by default the store's size against `KB_DB_CEILING_BYTES`. */
+  guard?: SizeGuard;
   now?: () => number;
   log?: (line: string) => void;
 }) {
   const { pacer, store, cache } = options;
+  const guard = options.guard ?? createSizeGuard({ read: () => store.databaseBytes(), now: options.now });
   const now = options.now ?? Date.now;
   const log = options.log ?? ((line: string) => console.log(line));
   const leagues = (options.leagues ?? LIVE_LEAGUES).filter((l) => l.clubs);
@@ -117,7 +139,7 @@ export function createAppearanceFill(options: {
     await cache?.set(key, { value, until }).catch(() => {});
   }
 
-  type Halt = 'budget' | 'paused';
+  type Halt = 'budget' | 'paused' | 'full';
   /** A fetch through the pacer: the JSON, a halt, or null when it failed. */
   async function fetchJson(url: string, lane: Lane): Promise<any | { halt: Halt } | null> {
     const res = await pacer.get(url, lane);
@@ -134,11 +156,20 @@ export function createAppearanceFill(options: {
     failed: number;
     /** Club seasons a read touched: `${clubId}|${label}`. */
     touched: Set<string>;
+    /** Why writing stopped mid-pass. */
+    stopped?: string;
   }
   const newCounts = (): Counts => ({ matches: 0, appearances: 0, skipped: 0, failed: 0, touched: new Set() });
+  /** Matches written since the size was last read, by this process. */
+  let sinceCheck = 0;
 
   /** Reads one match into the store. False when the fill has to stop. */
-  async function readMatch(listed: ListedMatch, lane: Lane, counts: Counts, labels?: Set<string>): Promise<Halt | 'ok'> {
+  /**
+   * Reads one match into the store. Only the halves of clubs in `scope` are kept: a cup tie against
+   * a club outside the covered leagues keeps ours alone, since nobody would ever add up the other
+   * half or prune it. A null scope keeps both.
+   */
+  async function readMatch(listed: ListedMatch, lane: Lane, counts: Counts, scope: Set<string> | null, labels?: Set<string>): Promise<Halt | 'ok'> {
     const json = await fetchJson(`${ESPN_SITE}/all/summary?event=${listed.id}`, lane);
     if (halted(json)) return json.halt;
     if (json === null) {
@@ -154,9 +185,18 @@ export function createAppearanceFill(options: {
       await keep(`kb-app:skip:v1:${listed.id}`, reading.skipped, permanent ? null : /not finished/.test(reading.skipped) ? 3 * HOUR_MS : DAY_MS);
       return 'ok';
     }
-    await store.writeMatch(reading.match, reading.appearances, today());
+    if (++sinceCheck >= CEILING_RECHECK) {
+      sinceCheck = 0;
+      const size = await guard.check(true);
+      if (!size.ok) {
+        counts.stopped = size.reason;
+        return 'full';
+      }
+    }
+    const rows = scope ? reading.appearances.filter((a) => scope.has(a.clubId)) : reading.appearances;
+    await store.writeMatch({ ...reading.match, appearances: rows.length }, rows, today());
     counts.matches++;
-    counts.appearances += reading.appearances.length;
+    counts.appearances += rows.length;
     labels?.add(reading.match.season);
     counts.touched.add(`${reading.match.homeId}|${reading.match.season}`);
     counts.touched.add(`${reading.match.awayId}|${reading.match.season}`);
@@ -204,6 +244,37 @@ export function createAppearanceFill(options: {
     return ids;
   }
 
+  /**
+   * The clubs in scope for a season: every club in a covered league's standings that season, plus
+   * ESPN's current club lists for the season in progress. Null when a list couldn't be read, so
+   * nothing is dropped on a partial reading; a halt when the fill has to stop.
+   */
+  async function scopeFor(back: number): Promise<Set<string> | null | { halt: Halt }> {
+    const ids = new Set<string>();
+    let whole = true;
+    for (const league of leagues) {
+      const n = currentSeasonNumber(league.slug, today()) - back;
+      const listed = await seasonClubs(league.slug, n, seasonNumberSettled(league.slug, n, today()));
+      if (halted(listed)) return listed;
+      if (listed === null) whole = false;
+      else listed.forEach((id) => ids.add(id));
+    }
+    if (back === 0) (await options.teams().catch(() => [] as EspnTeam[])).forEach((t) => ids.add(t.id));
+    return whole ? ids : null;
+  }
+
+  /** Deletes an older club season's per-match rows, once; its season rows are already frozen. */
+  async function prune(clubId: string, labels: Iterable<string>): Promise<number> {
+    let n = 0;
+    for (const label of labels) {
+      const key = `kb-app:pruned:v1:${clubId}:${label}`;
+      if (await kept(key)) continue;
+      n += await store.deleteClubSeason(clubId, label);
+      await keep(key, true, null);
+    }
+    return n;
+  }
+
   /** The clubs to read first, with their leagues: those asked about, newest first, then the snapshot clubs. */
   async function firstClubs(): Promise<{ id: string; league: string }[]> {
     const names = (await options.priorityClubs?.().catch(() => [] as string[])) ?? [];
@@ -225,21 +296,49 @@ export function createAppearanceFill(options: {
     let halt: Halt | null = null;
     let seasonRows = 0;
     let clubSeasons = 0;
+    let pruned = 0;
     const day = today();
     const finish = async (): Promise<FillSummary> => {
       // Seasons in progress the scoreboards or demand touched are added up so far.
-      for (const key of counts.touched) {
-        const [clubId, label] = key.split('|');
-        if (!(await kept(`kb-app:complete:v1:${clubId}:${label}`))) seasonRows += await addUpClubSeason(clubId, label, false);
+      if (halt !== 'full') {
+        for (const key of counts.touched) {
+          const [clubId, label] = key.split('|');
+          if (!(await kept(`kb-app:complete:v1:${clubId}:${label}`))) seasonRows += await addUpClubSeason(clubId, label, false);
+        }
       }
-      const out: FillSummary = { matches: counts.matches, appearances: counts.appearances, skipped: counts.skipped, failed: counts.failed, seasonRows, clubSeasons, halted: halt, seconds: Math.round((now() - started) / 1000) };
+      const out: FillSummary = { matches: counts.matches, appearances: counts.appearances, skipped: counts.skipped, failed: counts.failed, seasonRows, clubSeasons, pruned, halted: halt, ...(counts.stopped ? { stopped: counts.stopped } : {}), seconds: Math.round((now() - started) / 1000) };
+      const why = halt === 'budget' ? "today's backfill requests are spent" : halt === 'paused' ? 'ESPN stopped answering' : halt === 'full' ? counts.stopped : null;
       log(
-        `[kb] appearances: ${out.matches} matches read (${out.appearances} appearances, ${out.skipped} skipped, ${out.failed} failed), ${out.clubSeasons} club seasons whole, ${out.seasonRows} season rows, ${out.seconds} s${halt ? `; stopped: ${halt === 'budget' ? "today's backfill requests are spent" : 'ESPN stopped answering'}` : ''}`,
+        `[kb] appearances: ${out.matches} matches read (${out.appearances} appearances, ${out.skipped} skipped, ${out.failed} failed), ${out.clubSeasons} club seasons whole, ${out.seasonRows} season rows, ${out.pruned} old match rows pruned, ${out.seconds} s${why ? `; stopped: ${why}` : ''}`,
       );
       return out;
     };
 
+    // 0. The ceiling. Over it, only club seasons already frozen are pruned; unreadable, nothing at all.
+    const size = await guard.check(true);
+    sinceCheck = 0;
+    if (!size.ok) {
+      if (size.bytes !== null) {
+        for (let back = KEEP_SEASONS_BACK + 1; back <= SEASONS_BACK; back++) {
+          for (const league of leagues) {
+            const n = currentSeasonNumber(league.slug, day) - back;
+            const label = seasonNumberLabel(league.slug, n);
+            for (const clubId of ((await kept(`kb-app:clubs:v1:${league.slug}:${n}`)) as string[] | undefined) ?? []) {
+              if (await kept(`kb-app:complete:v1:${clubId}:${label}`)) pruned += await prune(clubId, [label]);
+            }
+          }
+        }
+      }
+      log(`[kb] appearances: stopped, ${size.reason}${pruned ? `; ${pruned} old match rows pruned` : ''}`);
+      return { matches: 0, appearances: 0, skipped: 0, failed: 0, seasonRows: 0, clubSeasons: 0, pruned, halted: 'full', stopped: size.reason, seconds: Math.round((now() - started) / 1000) };
+    }
+
     // 1. The recent days' scoreboards.
+    const nowScope = await scopeFor(0);
+    if (halted(nowScope)) {
+      halt = nowScope.halt;
+      return finish();
+    }
     const recent = Array.from({ length: RECENT_DAYS }, (_, i) => addDays(day, -(i + 1))).reverse();
     for (const date of recent) {
       for (const slug of boards) {
@@ -260,7 +359,7 @@ export function createAppearanceFill(options: {
           if (list.every((m) => m.completed)) await keep(key, list, date < addDays(day, -2) ? null : DAY_MS);
         }
         for (const m of await unread(list)) {
-          const r = await readMatch(m, 'backfill', counts);
+          const r = await readMatch(m, 'backfill', counts, nowScope);
           if (r !== 'ok') {
             halt = r;
             return finish();
@@ -271,11 +370,16 @@ export function createAppearanceFill(options: {
 
     // 2. Club seasons, newest first, clubs asked about first.
     /** Reads one club season; returns why the fill has to stop, or null. */
-    const clubSeason = async (clubId: string, league: string, back: number): Promise<Halt | null> => {
+    const clubSeason = async (clubId: string, league: string, back: number, scope: Set<string> | null): Promise<Halt | null> => {
       const n = currentSeasonNumber(league, day) - back;
       const settled = seasonNumberSettled(league, n, day);
       const label = seasonNumberLabel(league, n);
-      if (await kept(`kb-app:complete:v1:${clubId}:${label}`)) return null;
+      const old = back > KEEP_SEASONS_BACK;
+      if (await kept(`kb-app:complete:v1:${clubId}:${label}`)) {
+        // Whole and frozen before it aged out of the kept seasons: its matches can go now.
+        if (old) pruned += await prune(clubId, [label]);
+        return null;
+      }
       const list = await schedule(clubId, n, settled, 'backfill');
       if (halted(list)) return list.halt;
       if (list === null) {
@@ -286,25 +390,33 @@ export function createAppearanceFill(options: {
       // The season labels its matches carry: the number's own, and any other a summary gave.
       const labels = new Set([label]);
       for (const m of todo) {
-        const r = await readMatch(m, 'backfill', counts, labels);
+        const r = await readMatch(m, 'backfill', counts, scope && new Set([...scope, clubId]), labels);
         if (r !== 'ok') return r;
       }
       // Whole when nothing finished is left unread; a settled one is then kept for good.
       if ((await unread(list)).length) return null;
       if (settled) {
+        // Its halves read in earlier passes, perhaps for the opponent, may carry another label.
+        for (const l of await store.clubSeasonLabels(clubId, list.map((m) => m.id))) labels.add(l);
         for (const l of labels) {
           seasonRows += await addUpClubSeason(clubId, l, true);
           counts.touched.delete(`${clubId}|${l}`);
         }
         await keep(`kb-app:complete:v1:${clubId}:${label}`, true, null);
         clubSeasons++;
+        if (old) pruned += await prune(clubId, labels);
       } else if (todo.length) counts.touched.add(`${clubId}|${label}`);
       return null;
     };
     const priority = await firstClubs();
     for (let back = 0; back <= SEASONS_BACK; back++) {
+      const scope = back === 0 ? nowScope : await scopeFor(back);
+      if (halted(scope)) {
+        halt = scope.halt;
+        return finish();
+      }
       for (const club of priority) {
-        halt = await clubSeason(club.id, club.league, back);
+        halt = await clubSeason(club.id, club.league, back, scope);
         if (halt) return finish();
       }
       for (const league of leagues) {
@@ -317,7 +429,7 @@ export function createAppearanceFill(options: {
         if (listed === null) counts.failed++;
         for (const clubId of listed ?? []) {
           if (priority.some((c) => c.id === clubId)) continue;
-          halt = await clubSeason(clubId, league.slug, back);
+          halt = await clubSeason(clubId, league.slug, back, scope);
           if (halt) return finish();
         }
       }
@@ -364,22 +476,28 @@ export function createAppearanceFill(options: {
    */
   async function fillClub(club: EspnTeam, deadline: number): Promise<DemandFill> {
     prioritize(club);
+    const size = await guard.check();
+    if (!size.ok) return { read: 0, left: 0, status: 'failed', reason: `no new matches are being stored (${size.reason})` };
     const day = today();
     const n = currentSeasonNumber(club.league, day);
     const list = await schedule(club.id, n, false, 'demand');
-    if (halted(list)) return { read: 0, left: 0, status: 'failed', reason: list.halt === 'budget' ? "today's reads are spent" : 'ESPN is not answering' };
+    if (halted(list)) return { read: 0, left: 0, status: 'failed', reason: list.halt === 'budget' ? "today's reads are spent" : list.halt === 'full' ? 'no new matches are being stored' : 'ESPN is not answering' };
     if (list === null) return { read: 0, left: 0, status: 'failed', reason: "ESPN's schedule didn't answer" };
     const todo = (await unread(list)).sort((a, b) => b.date.localeCompare(a.date));
     const counts = newCounts();
+    // ESPN's current club lists and the club itself; a demand read never waits for standings.
+    const teams = await options.teams().catch(() => [] as EspnTeam[]);
+    const scope = teams.length ? new Set([...teams.map((t) => t.id), club.id]) : null;
     let read = 0;
     for (let i = 0; i < Math.min(todo.length, DEMAND_MATCHES); i += 3) {
       if (now() >= deadline) break;
       const batch = todo.slice(i, Math.min(i + 3, DEMAND_MATCHES));
-      const results = await Promise.all(batch.map((m) => readMatch(m, 'demand', counts)));
+      const results = await Promise.all(batch.map((m) => readMatch(m, 'demand', counts, scope)));
       read += batch.length;
       if (results.some((r) => r !== 'ok')) break;
     }
     const label = seasonNumberLabel(club.league, n);
+    if (counts.stopped) return { read: counts.matches, left: Math.max(0, todo.length - read), status: 'failed', reason: `no new matches are being stored (${counts.stopped})` };
     if (counts.matches) await addUpClubSeason(club.id, label, false);
     for (const key of counts.touched) {
       const [clubId, l] = key.split('|');
@@ -401,7 +519,7 @@ export function createAppearanceFill(options: {
     };
   }
 
-  return { tick, start, prioritize, fillClub };
+  return { tick, start, prioritize, fillClub, guard };
 }
 
 export type AppearanceFill = ReturnType<typeof createAppearanceFill>;

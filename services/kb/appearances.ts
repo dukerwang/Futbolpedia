@@ -97,7 +97,6 @@ export interface KbAppearance {
   kind: CompetitionKind;
   clubId: string;
   club: string;
-  opponent: string;
   home: boolean;
   started: boolean;
   /** ESPN's slot (G, CD-L, AM-R, F; D, M, F in older seasons); a substitute takes the slot of the player he replaced. */
@@ -272,7 +271,6 @@ export function parseMatchSummary(json: any, matchId: string): SummaryReading {
         kind,
         clubId,
         club,
-        opponent: isHome ? away : home,
         home: isHome,
         started,
         slot: slotOf(pid),
@@ -492,6 +490,8 @@ export interface KbPlayerSeason {
   competition: string;
   division: string | null;
   loan: boolean;
+  /** His usual group in those matches (ESPN rows), so a season can be placed among peers once its matches are pruned. */
+  position: PositionGroup | null;
   stats: Record<string, SourcedValue>;
   source: 'espn' | 'wikipedia';
   readOn: string;
@@ -537,6 +537,7 @@ export function seasonRowsFrom(rows: KbAppearance[], readOn: string, today: stri
       competition: first.competition,
       division: null,
       loan: false,
+      position: usualGroup(list),
       stats,
       source: 'espn' as const,
       readOn,
@@ -621,6 +622,7 @@ export function parseCareerTable(grid: TableCell[][], title: string, readOn: str
         competition: group,
         division: division && division !== '—' && division !== '–' ? division : null,
         loan,
+        position: null,
         stats,
         source: 'wikipedia',
         readOn,
@@ -758,30 +760,69 @@ export interface PercentileReading {
 
 const metricValue = (t: Totals, m: PercentileMetric): number | null => (m === 'save_share' ? saveShare(t) : per90(t, m));
 
+/** A player's figures in a competition and window, with the group he played in. */
+export interface PeerEntry {
+  id: string;
+  group: PositionGroup | null;
+  totals: Totals;
+}
+
 /**
- * Where his per-90 figures sit among the other players in his group with `POOL_MIN_MINUTES` in the
- * same competition over the same rows. `rows` are every stored appearance in that competition
- * and window; his own are the ones with his id. Null when he or the pool is too thin.
+ * ESPN season rows as totals. A row carries minutes only when every match's minutes were known,
+ * and figures only when every match had a box score, so per-90s divide by the minutes of the rows
+ * that have both.
  */
-export function placeAmongPeers(
-  playerId: string,
-  rows: KbAppearance[],
-  metrics: PercentileMetric[] | null,
-): PercentileReading | { reason: string } {
+export function totalsFromSeasons(rows: KbPlayerSeason[]): Totals {
+  const t: Totals = { appearances: 0, starts: 0, minutes: 0, minutesUnknown: 0, boxScores: 0, stats: zeroStats(), per90Minutes: 0, per90Stats: zeroStats(), first: null, last: null };
+  for (const r of rows) {
+    const apps = r.stats.appearances?.value ?? 0;
+    t.appearances += apps;
+    t.starts += r.stats.starts?.value ?? 0;
+    const minutes = r.stats.minutes?.value;
+    if (minutes === undefined) t.minutesUnknown += apps;
+    else t.minutes += minutes;
+    const hasStats = STAT_KEYS.every((k) => r.stats[k] !== undefined);
+    if (!hasStats) continue;
+    t.boxScores += apps;
+    for (const k of STAT_KEYS) t.stats[k] += r.stats[k].value;
+    if (minutes !== undefined) {
+      t.per90Minutes += minutes;
+      for (const k of STAT_KEYS) t.per90Stats[k] += r.stats[k].value;
+    }
+  }
+  return t;
+}
+
+/** Each player's entry from his appearances: one entry per ESPN player id. */
+export function entriesFromAppearances(rows: KbAppearance[]): PeerEntry[] {
   const byPlayer = new Map<string, KbAppearance[]>();
   for (const r of rows) byPlayer.set(r.playerId, [...(byPlayer.get(r.playerId) ?? []), r]);
-  const own = byPlayer.get(playerId) ?? [];
-  if (!own.length) return { reason: 'no stored matches for him in that competition and window' };
-  const group = usualGroup(own);
+  return [...byPlayer.entries()].map(([id, list]) => ({ id, group: usualGroup(list), totals: addUp(list) }));
+}
+
+/** Each player's entry from ESPN season rows (one competition and season): his group from the row with most minutes. */
+export function entriesFromSeasons(rows: KbPlayerSeason[]): PeerEntry[] {
+  const byPlayer = new Map<string, KbPlayerSeason[]>();
+  for (const r of rows) if (r.source === 'espn' && r.espnId) byPlayer.set(r.espnId, [...(byPlayer.get(r.espnId) ?? []), r]);
+  return [...byPlayer.entries()].map(([id, list]) => {
+    const main = [...list].sort((a, b) => (b.stats.minutes?.value ?? 0) - (a.stats.minutes?.value ?? 0))[0];
+    return { id, group: main.position, totals: totalsFromSeasons(list) };
+  });
+}
+
+/**
+ * Where his per-90 figures sit among the other players in his group with `POOL_MIN_MINUTES` in the
+ * same competition and window. `entries` are every player's figures there; his own is the one with
+ * his id. A reason when he or the pool is too thin.
+ */
+export function placeEntries(playerId: string, entries: PeerEntry[], competition: string, metrics: PercentileMetric[] | null): PercentileReading | { reason: string } {
+  const own = entries.find((e) => e.id === playerId);
+  if (!own || !own.totals.appearances) return { reason: 'no stored matches for him in that competition and window' };
+  const { group } = own;
   if (!group) return { reason: 'his position could not be told from the stored lineups' };
-  const mine = addUp(own);
+  const mine = own.totals;
   if (mine.per90Minutes < PER90_MIN_MINUTES) return { reason: `too few minutes with box scores (${mine.per90Minutes}; at least ${PER90_MIN_MINUTES} are needed)` };
-  const peers: Totals[] = [];
-  for (const [pid, list] of byPlayer) {
-    if (pid === playerId || usualGroup(list) !== group) continue;
-    const t = addUp(list);
-    if (t.per90Minutes >= POOL_MIN_MINUTES) peers.push(t);
-  }
+  const peers = entries.filter((e) => e.id !== playerId && e.group === group && e.totals.per90Minutes >= POOL_MIN_MINUTES).map((e) => e.totals);
   if (peers.length < MIN_POOL) return { reason: `only ${peers.length} other ${group}s have ${POOL_MIN_MINUTES} minutes in the stored matches (at least ${MIN_POOL} are needed)` };
   const wanted = (metrics?.length ? metrics : defaultMetrics(group)).filter((m, i, all) => all.indexOf(m) === i);
   const places: MetricPlace[] = [];
@@ -795,7 +836,13 @@ export function placeAmongPeers(
     const mid = values.length % 2 ? values[(values.length - 1) / 2] : (values[values.length / 2 - 1] + values[values.length / 2]) / 2;
     places.push({ metric, value, percentile: Math.round(((below + level / 2) / values.length) * 100), poolMedian: mid });
   }
-  return { group, competition: own[0].competition, minutes: mine.minutes, matches: own.length, pool: peers.length, places };
+  return { group, competition, minutes: mine.minutes, matches: mine.appearances, pool: peers.length, places };
+}
+
+/** `placeEntries` over a competition's stored appearances in a window. */
+export function placeAmongPeers(playerId: string, rows: KbAppearance[], metrics: PercentileMetric[] | null): PercentileReading | { reason: string } {
+  const competition = rows.find((r) => r.playerId === playerId)?.competition ?? rows[0]?.competition ?? '';
+  return placeEntries(playerId, entriesFromAppearances(rows), competition, metrics);
 }
 
 /** The competition in which he played the most league minutes in these rows. */

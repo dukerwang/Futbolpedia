@@ -1,4 +1,5 @@
-import { nameKey, type BoxStats, type KbAppearance, type KbConflict, type KbMatch, type KbPlayerSeason, STAT_KEYS } from './appearances';
+import { nameKey, type BoxStats, type KbAppearance, type KbConflict, type KbMatch, type KbPlayerSeason, type PositionGroup, STAT_KEYS } from './appearances';
+import { competitionKind } from './teamStrength';
 
 /**
  * Where appearances, player seasons and conflicts are kept: the `kb_matches`, `kb_appearances`,
@@ -6,6 +7,10 @@ import { nameKey, type BoxStats, type KbAppearance, type KbConflict, type KbMatc
  * key writes them), or this process's memory without the key. A match counts as read only once
  * its `kb_matches` row is written, after its appearances, so a half-written match is read again.
  * A frozen season row is never rewritten (the table's trigger skips it; memory does the same).
+ *
+ * Per-match rows are kept for the season in progress and the one before it; an older club season's
+ * rows are deleted once its season rows are frozen (`deleteClubSeason`), and its `kb_matches`
+ * markers stay so no match is read again. `databaseBytes` is what the fill's ceiling reads.
  */
 
 export interface StoredPlayer {
@@ -26,14 +31,22 @@ export interface AppearanceStore {
   playerAppearances(playerId: string, from?: string, to?: string): Promise<KbAppearance[]>;
   competitionAppearances(competition: string, from: string, to: string): Promise<KbAppearance[]>;
   clubSeasonAppearances(clubId: string, season: string): Promise<KbAppearance[]>;
-  /** Players whose stored name holds every word of `name`, most recent first. */
+  /** Players whose stored name holds every word of `name`, in the per-match rows and the ESPN season rows, most recent first. */
   findPlayers(name: string): Promise<StoredPlayer[]>;
+  /** The season labels a club's stored rows carry for these matches. */
+  clubSeasonLabels(clubId: string, matchIds: string[]): Promise<Set<string>>;
   /** Stored matches in a competition between two days. */
   competitionMatches(competition: string, from: string, to: string): Promise<number>;
   readSeasons(keys: { espnId?: string | null; wikipediaTitle?: string | null }): Promise<KbPlayerSeason[]>;
   writeSeasons(rows: KbPlayerSeason[]): Promise<void>;
   writeConflicts(rows: KbConflict[]): Promise<void>;
   readConflicts(playerKeys: string[]): Promise<KbConflict[]>;
+  /** ESPN season rows of one competition and season, for percentiles once its matches are pruned. */
+  competitionSeasons(competition: string, season: string): Promise<KbPlayerSeason[]>;
+  /** Deletes a club season's per-match rows, in batches; returns how many went. */
+  deleteClubSeason(clubId: string, season: string): Promise<number>;
+  /** The database's size in bytes; null when it can't be read. Memory has no database: 0. */
+  databaseBytes(): Promise<number | null>;
 }
 
 const seasonKey = (r: KbPlayerSeason) => `${r.playerKey}|${r.season}|${r.club}|${r.competition}`;
@@ -44,6 +57,29 @@ const holdsWords = (stored: string, name: string) => {
   const have = stored.split(' ');
   return want.length > 0 && want.every((w) => have.includes(w));
 };
+
+/** ESPN season rows as stored players, dated by their season's end, for players whose matches are pruned. */
+function playersFromSeasons(rows: KbPlayerSeason[], name: string): StoredPlayer[] {
+  const by = new Map<string, StoredPlayer>();
+  for (const r of rows) {
+    if (r.source !== 'espn' || !r.espnId || !holdsWords(nameKey(r.name), name)) continue;
+    const last = seasonEnd(r.season);
+    const held = by.get(r.espnId);
+    const apps = r.stats.appearances?.value ?? 0;
+    if (!held) by.set(r.espnId, { id: r.espnId, name: r.name, club: r.club, clubId: '', last, appearances: apps });
+    else {
+      held.appearances += apps;
+      if (last > held.last) Object.assign(held, { name: r.name, club: r.club, last });
+    }
+  }
+  return [...by.values()];
+}
+
+const seasonEnd = (season: string): string => (/^\d{4}$/.test(season) ? `${season}-12-31` : `${Number(season.slice(0, 4)) + 1}-06-30`);
+
+/** Both lists by player, the per-match one winning: it names his latest club. */
+const mergePlayers = (matches: StoredPlayer[], seasons: StoredPlayer[]): StoredPlayer[] =>
+  [...matches, ...seasons.filter((p) => !matches.some((m) => m.id === p.id))].sort((a, b) => b.last.localeCompare(a.last));
 
 function playersFrom(rows: KbAppearance[], name: string): StoredPlayer[] {
   const by = new Map<string, StoredPlayer>();
@@ -59,7 +95,7 @@ function playersFrom(rows: KbAppearance[], name: string): StoredPlayer[] {
   return [...by.values()].sort((a, b) => b.last.localeCompare(a.last));
 }
 
-export function memoryAppearanceStore(): AppearanceStore {
+export function memoryAppearanceStore(options: { bytes?: () => number | null } = {}): AppearanceStore {
   const matches = new Map<string, KbMatch>();
   const appearances = new Map<string, KbAppearance>();
   const seasons = new Map<string, KbPlayerSeason>();
@@ -77,7 +113,8 @@ export function memoryAppearanceStore(): AppearanceStore {
     playerAppearances: async (playerId, from, to) => all().filter((r) => r.playerId === playerId && inWindow(r.date, from, to)).sort((a, b) => a.date.localeCompare(b.date)),
     competitionAppearances: async (competition, from, to) => all().filter((r) => r.competition === competition && inWindow(r.date, from, to)),
     clubSeasonAppearances: async (clubId, season) => all().filter((r) => r.clubId === clubId && r.season === season),
-    findPlayers: async (name) => playersFrom(all(), name),
+    findPlayers: async (name) => mergePlayers(playersFrom(all(), name), playersFromSeasons([...seasons.values()], name)),
+    clubSeasonLabels: async (clubId, ids) => new Set(all().filter((r) => r.clubId === clubId && ids.includes(r.matchId)).map((r) => r.season)),
     competitionMatches: async (competition, from, to) => [...matches.values()].filter((m) => m.competition === competition && inWindow(m.date, from, to)).length,
     async readSeasons({ espnId, wikipediaTitle }) {
       return [...seasons.values()].filter((r) => (espnId && r.espnId === espnId) || (wikipediaTitle && r.wikipediaTitle === wikipediaTitle));
@@ -93,6 +130,13 @@ export function memoryAppearanceStore(): AppearanceStore {
       for (const c of rows) conflicts.set(conflictKey(c), c);
     },
     readConflicts: async (keys) => [...conflicts.values()].filter((c) => keys.includes(c.playerKey)),
+    competitionSeasons: async (competition, season) => [...seasons.values()].filter((r) => r.source === 'espn' && r.competition === competition && r.season === season),
+    async deleteClubSeason(clubId, season) {
+      let n = 0;
+      for (const [k, r] of appearances) if (r.clubId === clubId && r.season === season && appearances.delete(k)) n++;
+      return n;
+    },
+    databaseBytes: async () => (options.bytes ? options.bytes() : 0),
   };
 }
 
@@ -103,6 +147,8 @@ export function memoryAppearanceStore(): AppearanceStore {
 const BATCH = 1_000;
 /** Pages a single read may take, so a careless call can't read the whole table. */
 const MAX_PAGES = 40;
+/** Matches per delete when a club season is pruned (about 15 rows each). */
+const PRUNE_BATCH = 40;
 
 const appearanceRow = (r: KbAppearance, readOn: string) => ({
   espn_player_id: r.playerId,
@@ -112,16 +158,13 @@ const appearanceRow = (r: KbAppearance, readOn: string) => ({
   played_on: r.date,
   season: r.season,
   competition: r.competition,
-  competition_kind: r.kind,
   club_id: r.clubId,
   club: r.club.slice(0, 120),
-  opponent: r.opponent.slice(0, 120),
   home: r.home,
   started: r.started,
   slot: r.slot ? r.slot.slice(0, 10) : null,
   minutes: r.minutes,
   ...Object.fromEntries(STAT_KEYS.map((k) => [k, r.stats ? r.stats[k] : null])),
-  source: 'espn',
   read_on: readOn,
 });
 
@@ -134,10 +177,9 @@ const fromAppearanceRow = (row: any): KbAppearance => {
     date: String(row.played_on).slice(0, 10),
     season: String(row.season),
     competition: String(row.competition),
-    kind: row.competition_kind,
+    kind: competitionKind(String(row.competition)) ?? 'league',
     clubId: String(row.club_id),
     club: String(row.club),
-    opponent: String(row.opponent),
     home: Boolean(row.home),
     started: Boolean(row.started),
     slot: row.slot ?? null,
@@ -168,6 +210,7 @@ const matchRow = (m: KbMatch, readOn: string) => ({
 const seasonRow = (r: KbPlayerSeason) => ({
   player_key: r.playerKey.slice(0, 320),
   player_name: r.name.slice(0, 120),
+  name_key: nameKey(r.name).slice(0, 120),
   espn_player_id: r.espnId,
   wikipedia_title: r.wikipediaTitle,
   season: r.season,
@@ -175,13 +218,21 @@ const seasonRow = (r: KbPlayerSeason) => ({
   competition: r.competition.slice(0, 80),
   division: r.division ? r.division.slice(0, 120) : null,
   loan: r.loan,
-  stats: r.stats,
+  position: r.position,
+  // A row never mixes sources: every figure was read from its row's source on its row's day, so
+  // the table keeps the numbers alone and the row's `source` and `read_on` say where each came from.
+  stats: Object.fromEntries(Object.entries(r.stats).map(([k, v]) => [k, v.value])),
   source: r.source,
   read_on: r.readOn,
   frozen: r.frozen,
 });
 
-const fromSeasonRow = (row: any): KbPlayerSeason => ({
+const fromSeasonRow = (row: any): KbPlayerSeason => {
+  const readOn = String(row.read_on).slice(0, 10);
+  const stats = Object.fromEntries(
+    Object.entries(row.stats ?? {}).map(([k, v]: [string, any]) => [k, typeof v === 'object' && v ? v : { value: Number(v), source: row.source, read_on: readOn }]),
+  );
+  return {
   playerKey: String(row.player_key),
   name: String(row.player_name),
   espnId: row.espn_player_id ?? null,
@@ -191,11 +242,13 @@ const fromSeasonRow = (row: any): KbPlayerSeason => ({
   competition: String(row.competition),
   division: row.division ?? null,
   loan: Boolean(row.loan),
-  stats: row.stats ?? {},
+  position: (row.position ?? null) as PositionGroup | null,
+  stats,
   source: row.source,
-  readOn: String(row.read_on).slice(0, 10),
+  readOn,
   frozen: Boolean(row.frozen),
-});
+  };
+};
 
 const conflictRow = (c: KbConflict) => ({
   player_key: c.playerKey.slice(0, 320),
@@ -295,10 +348,20 @@ export function supabaseAppearanceStore(client: any): AppearanceStore {
             .limit(BATCH),
           'name read',
         ) ?? [];
-      return playersFrom(
-        rows.map((r) => ({ playerId: String(r.espn_player_id), name: r.player_name, club: r.club, clubId: String(r.club_id), date: String(r.played_on).slice(0, 10) }) as KbAppearance),
-        name,
+      const fromSeasons: any[] =
+        must(await client.from('kb_player_seasons').select('*').eq('source', 'espn').ilike('name_key', `%${longest}%`).limit(BATCH), 'season name read') ?? [];
+      return mergePlayers(
+        playersFrom(rows.map((r) => ({ playerId: String(r.espn_player_id), name: r.player_name, club: r.club, clubId: String(r.club_id), date: String(r.played_on).slice(0, 10) }) as KbAppearance), name),
+        playersFromSeasons(fromSeasons.map(fromSeasonRow), name),
       );
+    },
+    async clubSeasonLabels(clubId, ids) {
+      const labels = new Set<string>();
+      for (let i = 0; i < ids.length; i += 200) {
+        const rows: any[] = must(await client.from('kb_appearances').select('season').eq('club_id', clubId).in('match_id', ids.slice(i, i + 200)).limit(BATCH), 'label read') ?? [];
+        rows.forEach((r) => labels.add(String(r.season)));
+      }
+      return labels;
     },
     async competitionMatches(competition, from, to) {
       const { count, error } = await client.from('kb_matches').select('match_id', { count: 'exact', head: true }).eq('competition', competition).gte('played_on', from).lte('played_on', to);
@@ -320,6 +383,29 @@ export function supabaseAppearanceStore(client: any): AppearanceStore {
     async readConflicts(keys) {
       if (!keys.length) return [];
       return (must(await client.from('kb_conflicts').select('*').in('player_key', keys).limit(200), 'conflict read') ?? []).map(fromConflictRow);
+    },
+    async competitionSeasons(competition, season) {
+      const rows = await paged(() => client.from('kb_player_seasons').select('*').eq('source', 'espn').eq('competition', competition).eq('season', season).order('player_key').order('club'), 'season pool read');
+      return rows.map(fromSeasonRow);
+    },
+    async deleteClubSeason(clubId, season) {
+      // The match ids first, then the rows a batch of matches at a time, so no delete is large.
+      const ids: string[] = [];
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const rows: any[] = must(await client.from('kb_appearances').select('match_id').eq('club_id', clubId).eq('season', season).order('match_id').range(page * BATCH, page * BATCH + BATCH - 1), 'prune read') ?? [];
+        rows.forEach((r) => ids.push(String(r.match_id)));
+        if (rows.length < BATCH) break;
+      }
+      const matches = [...new Set(ids)];
+      for (let i = 0; i < matches.length; i += PRUNE_BATCH) {
+        must(await client.from('kb_appearances').delete().eq('club_id', clubId).eq('season', season).in('match_id', matches.slice(i, i + PRUNE_BATCH)), 'prune');
+      }
+      return ids.length;
+    },
+    async databaseBytes() {
+      const { data, error } = await client.rpc('kb_database_bytes');
+      const bytes = Number(data);
+      return error || !Number.isFinite(bytes) || bytes <= 0 ? null : bytes;
     },
   };
 }

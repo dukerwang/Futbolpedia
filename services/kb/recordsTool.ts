@@ -12,7 +12,7 @@ import type { RecordResult } from './records';
 export const PLAYER_RECORD_DECLARATION: FunctionDeclaration = {
   name: 'player_record',
   description:
-    "A player's match record, added up by code from ESPN's match box scores: appearances, starts, minutes, goals, assists, shots, shots on target, fouls committed and suffered, offsides, cards, and for goalkeepers saves, goals conceded and shots faced, by season and competition, with per-90 figures for a window. Match-level records cover the leagues and competitions in scope from the last three seasons and fill as the store is read; seasons before them come from Wikipedia's career table (appearances and goals only). Where sources disagree it gives both. It has no expected goals, passing, carrying, pressing or defensive actions, and minutes leave out added time. A name that fits more than one player returns the candidates. Free.",
+    "A player's match record, added up by code from ESPN's match box scores: appearances, starts, minutes, goals, assists, shots, shots on target, fouls committed and suffered, offsides, cards, and for goalkeepers saves, goals conceded and shots faced, by season and competition, with per-90 figures. What a window is built from depends on its seasons: in the season in progress and the one before it, match by match, so a window can start and end on any day; in the season before those, from whole-season totals code added up from the same box scores, so such a season counts whole; earlier still, from Wikipedia's career table (appearances and goals only). The leagues and competitions in scope fill as the store is read. Where sources disagree it gives both. It has no expected goals, passing, carrying, pressing or defensive actions, and minutes leave out added time. A name that fits more than one player returns the candidates. Free.",
   parameters: {
     type: Type.OBJECT,
     properties: {
@@ -29,13 +29,13 @@ export const PLAYER_RECORD_DECLARATION: FunctionDeclaration = {
 export const POSITION_PERCENTILES_DECLARATION: FunctionDeclaration = {
   name: 'position_percentiles',
   description:
-    "Where a player's per-90 box-score figures sit among the other players at his position (told from his starting slots) in his league over a window, computed by code from the stored matches: each figure per 90 minutes, its percentile and the pool's median, with the pool's size and how many league matches it rests on. Box scores only (goals, assists, shots, shots on target, fouls, offsides, cards; for goalkeepers saves, goals conceded, shots faced and save share), with no expected goals, passing, carrying or defensive actions. A percentile ranks a figure without saying whether more is better. The pool covers only stored matches, so a league not fully read gives a smaller one. Free.",
+    "Where a player's per-90 box-score figures sit among the other players at his position (told from his starting slots) in his league over a window, computed by code: each figure per 90 minutes, its percentile and the pool's median, with the pool's size and how many league matches it rests on. The 12 months to today, a day range, or the season in progress or the one before it are built from the stored matches one by one; an older season, given whole as YYYY-YY, from each player's season totals that code added up from those matches. Box scores only (goals, assists, shots, shots on target, fouls, offsides, cards; for goalkeepers saves, goals conceded, shots faced and save share), with no expected goals, passing, carrying or defensive actions. A percentile ranks a figure without saying whether more is better. The pool covers only stored matches, so a league not fully read gives a smaller one. Free.",
   parameters: {
     type: Type.OBJECT,
     properties: {
       player: { type: Type.STRING, description: "The player's name." },
       club: { type: Type.STRING, description: 'His club, to tell players who share a name apart.' },
-      window: { type: Type.STRING, description: 'A season (YYYY-YY) or two days (YYYY-MM-DD to YYYY-MM-DD). Left out, the 12 months to today.' },
+      window: { type: Type.STRING, description: 'A season (YYYY-YY) or two days (YYYY-MM-DD to YYYY-MM-DD), the days only within the season in progress and the one before it. Left out, the 12 months to today.' },
       metrics: { type: Type.STRING, description: 'Figures to place, separated by commas (goals, assists, shots, shots on target, fouls committed, fouls suffered, offsides, yellow cards, saves, goals conceded, shots faced, save share). Left out, the usual ones for his position.' },
     },
     required: ['player'],

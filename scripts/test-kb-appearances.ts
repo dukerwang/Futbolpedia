@@ -36,7 +36,8 @@ import {
   type ParsedSummary,
 } from '../services/kb/appearances';
 import { memoryAppearanceStore, supabaseAppearanceStore, type AppearanceStore } from '../services/kb/appearancesStore';
-import { createAppearanceFill, currentSeasonNumber, seasonNumberLabel, seasonNumberSettled } from '../services/kb/appearancesFill';
+import { KEEP_SEASONS_BACK, createAppearanceFill, currentSeasonNumber, seasonNumberLabel, seasonNumberSettled } from '../services/kb/appearancesFill';
+import { KB_DB_CEILING_BYTES, ceilingFromEnv, createSizeGuard } from '../services/kb/sizeGuard';
 import { PAUSE_AFTER, PAUSE_MS, createEspnPacer } from '../services/kb/espnPacer';
 import { createKbRecords, parseMetrics, readPercentileWindow } from '../services/kb/records';
 import { recordsHandlers } from '../services/kb/recordsRoute';
@@ -90,7 +91,7 @@ await test('a current summary: the match, everyone who played, and nobody who st
   assert.equal(p.appearances.filter((a) => a.started).length, 22);
   assert.ok(!p.appearances.some((a) => a.name === 'William Saliba'), 'an unused substitute has no row');
   const eze = row(p, 'Eberechi Eze');
-  assert.deepEqual([eze.started, eze.slot, eze.minutes, eze.stats!.goals, eze.stats!.shots, eze.stats!.shots_on_target, eze.club, eze.opponent, eze.home], [true, 'AM-L', 70, 1, 2, 2, 'Arsenal', 'Newcastle United', false]);
+  assert.deepEqual([eze.started, eze.slot, eze.minutes, eze.stats!.goals, eze.stats!.shots, eze.stats!.shots_on_target, eze.club, eze.home], [true, 'AM-L', 70, 1, 2, 2, 'Arsenal', false]);
   assert.equal(row(p, 'Kai Havertz').stats!.assists, 1);
   assert.equal(row(p, 'Malick Thiaw').minutes, 90);
 });
@@ -186,7 +187,6 @@ const app = (over: Partial<KbAppearance> = {}): KbAppearance => ({
   kind: 'league',
   clubId: '359',
   club: 'Arsenal',
-  opponent: 'Hull City',
   home: true,
   started: true,
   slot: 'F',
@@ -279,6 +279,7 @@ await test("conflicts: a settled ESPN league season against Wikipedia's, both va
     competition: 'eng.1',
     division: null,
     loan: false,
+    position: 'midfielder',
     stats: { appearances: { value: apps, source: 'espn', read_on: '2026-09-01' }, goals: { value: 4, source: 'espn', read_on: '2026-09-01' } },
     source: 'espn',
     readOn: '2026-09-01',
@@ -437,6 +438,10 @@ function fakeSupabase(answer: (table: string, ops: any[]) => { data?: any; error
       );
       return q;
     },
+    async rpc(name: string) {
+      calls.push({ table: `rpc:${name}`, ops: [] });
+      return answer(`rpc:${name}`, []);
+    },
   };
   return { client, calls };
 }
@@ -460,7 +465,8 @@ await test('the Supabase store: appearances written before the match row, reads 
   const written = calls[0].ops.find((o) => o[0] === 'upsert');
   assert.equal(written[2].onConflict, 'espn_player_id,match_id');
   const eze = written[1].find((r: any) => r.player_name === 'Eberechi Eze');
-  assert.deepEqual([eze.name_key, eze.minutes, eze.goals, eze.slot, eze.source, eze.read_on], ['eberechi eze', 70, 1, 'AM-L', 'espn', TODAY]);
+  assert.deepEqual([eze.name_key, eze.minutes, eze.goals, eze.slot, eze.read_on], ['eberechi eze', 70, 1, 'AM-L', TODAY]);
+  assert.ok(!('opponent' in eze) && !('competition_kind' in eze) && !('source' in eze), 'what kb_matches or the table already says is not repeated per row');
   const rows = await store.playerAppearances('238262');
   assert.equal(rows.length, 1000, 'a short second page ends the read');
   assert.equal(pages.kb_appearances, 2);
@@ -547,8 +553,14 @@ await test('the fill stops when the day is spent and carries on later; settled s
   });
   const done = await everton.tick();
   assert.equal(done!.clubSeasons >= 1, true);
-  const martyn = await store.readSeasons({ espnId: (await store.findPlayers('Nigel Martyn'))[0].id });
-  assert.deepEqual(martyn.map((r) => [r.season, r.frozen, r.stats.saves.value]), [['2004-05', true, 5]]);
+  const martynId = row(parsed('152088'), 'Nigel Martyn').playerId;
+  const martyn = await store.readSeasons({ espnId: martynId });
+  assert.deepEqual(martyn.map((r) => [r.season, r.frozen, r.position, r.stats.saves.value]), [['2004-05', true, 'goalkeeper', 5]]);
+  // Two seasons back, older than the two kept: frozen into season rows, its matches pruned.
+  assert.ok(done!.pruned > 0);
+  assert.equal((await store.playerAppearances(martynId)).length, 0);
+  assert.equal((await store.findPlayers('Jens Lehmann')).length, 0, "Arsenal weren't in that season's club lists: their half was never kept");
+  assert.deepEqual([...(await store.readMatches(['152088']))], ['152088'], 'the match stays marked as read');
   assert.ok(asked.length > 0);
   assert.equal(currentSeasonNumber('eng.1', TODAY), 2026);
   assert.equal(currentSeasonNumber('usa.1', '2027-03-01'), 2027, 'a calendar-year league');
@@ -647,7 +659,7 @@ await test("player_record: a window's totals from the box scores, earlier season
 await test('player_record: a conflict between sources is recorded once and reported with both values', async () => {
   const store = await storeWith('401879232');
   await store.writeSeasons([
-    { playerKey: 'espn:238262', name: 'Declan Rice', espnId: '238262', wikipediaTitle: null, season: '2024-25', club: 'Arsenal', competition: 'eng.1', division: null, loan: false, stats: { appearances: { value: 34, source: 'espn', read_on: '2026-09-01' } }, source: 'espn', readOn: '2026-09-01', frozen: true },
+    { playerKey: 'espn:238262', name: 'Declan Rice', espnId: '238262', wikipediaTitle: null, season: '2024-25', club: 'Arsenal', competition: 'eng.1', division: null, loan: false, position: 'midfielder', stats: { appearances: { value: 34, source: 'espn', read_on: '2026-09-01' } }, source: 'espn', readOn: '2026-09-01', frozen: true },
   ]);
   const records = createKbRecords({ store, teams: async () => [], identity: async () => ({ status: 'resolved', entity: RICE }), wikipedia: async () => wikiPage, now: () => NOW });
   const out = await records.playerRecord({ player: 'Declan Rice' });
@@ -722,7 +734,9 @@ await test('position_percentiles: his league and group from his stored matches, 
   assert.match(out.text, /Compared with 13 other forwards who played at least 900 league minutes in the 10 Premier League matches stored for the window/);
   assert.match(out.text, /- Goals per 90: 0\.90, 69th percentile \(pool median 0\.60 goals per 90\)\./);
   const thin = await records.positionPercentiles({ player: 'Forward 9', window: '2024-25' });
-  assert.ok('reason' in thin && /no stored league matches for Forward 9 in 2024-25/.test(thin.reason));
+  assert.ok('reason' in thin && /no stored league season for Forward 9 in 2024-25/.test(thin.reason), JSON.stringify(thin));
+  const range = await records.positionPercentiles({ player: 'Forward 9', window: '2024-09-01 to 2025-03-01' });
+  assert.ok('reason' in range && /match-by-match rows cover 2025-26 onward; for an older season give it as YYYY-YY/.test(range.reason));
 });
 
 await test('Wikipedia is read through the history module: by title when the identity gives one', async () => {
@@ -785,6 +799,191 @@ await test('the tools read the routes, file what they find as evidence, and pass
   assert.deepEqual((await runRecordTool('player_record', {}, async () => { throw new Error('never'); })).response, { status: 'not_run', reason: 'Missing argument.' });
   const failed = await lookUpRecord('player-record', { player: 'x' }, (async () => ({ error: 'timed out' })) as LiveGet);
   assert.deepEqual(failed, { found: false, status: 'failed', reason: "the records couldn't be read (timed out)" });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Keeping the database small
+
+const MB = 1024 * 1024;
+
+await test('the size guard: under, over and unreadable, each reading trusted for ten minutes unless asked fresh', async () => {
+  let bytes: number | null = 120 * MB;
+  let reads = 0;
+  const clock = fakeClock();
+  const guard = createSizeGuard({ read: async () => (reads++, bytes), now: clock.now });
+  assert.deepEqual(await guard.check(), { ok: true, bytes: 120 * MB, reason: 'database at 120 MB of the 300 MB ceiling' });
+  bytes = 320 * MB;
+  assert.equal((await guard.check()).ok, true, 'the last reading still holds');
+  assert.deepEqual(await guard.check(true), { ok: false, bytes: 320 * MB, reason: 'database at 320 MB of the 300 MB ceiling' });
+  bytes = null;
+  clock.advance(10 * 60 * 1000);
+  assert.deepEqual(await guard.check(), { ok: false, bytes: null, reason: "the database size couldn't be read, so nothing is written" });
+  const failing = createSizeGuard({ read: async () => Promise.reject(new Error('rpc refused')) });
+  assert.equal((await failing.check()).ok, false);
+  assert.equal(reads, 3);
+  assert.deepEqual([KB_DB_CEILING_BYTES, ceilingFromEnv('157286400'), ceilingFromEnv(''), ceilingFromEnv('lots')], [300 * MB, 150 * MB, 300 * MB, 300 * MB]);
+});
+
+await test('the migration: the size function only the secret key may call, and per-match rows without repeated columns', () => {
+  const sql = readFileSync(new URL('../supabase/migrations/20261129120000_kb_appearances.sql', import.meta.url), 'utf8');
+  assert.match(sql, /create or replace function public\.kb_database_bytes\(\)[\s\S]*security definer[\s\S]*set search_path = ''[\s\S]*pg_database_size\(pg_catalog\.current_database\(\)\)/);
+  assert.match(sql, /revoke all on function public\.kb_database_bytes\(\) from public;/);
+  assert.match(sql, /revoke all on function public\.kb_database_bytes\(\) from anon, authenticated;/);
+  assert.match(sql, /grant execute on function public\.kb_database_bytes\(\) to service_role;/);
+  const appearances = sql.slice(sql.indexOf('create table if not exists public.kb_appearances'), sql.indexOf('create index if not exists kb_appearances_player'));
+  assert.ok(!/opponent|competition_kind|\bsource\b/.test(appearances));
+  assert.match(sql, /position text check \(position in \('goalkeeper'/);
+  for (const table of ['kb_matches', 'kb_appearances', 'kb_player_seasons', 'kb_conflicts']) {
+    assert.match(sql, new RegExp(`alter table public\\.${table} enable row level security;\\ncreate policy "Public read" on public\\.${table} for select using \\(true\\);`));
+  }
+  assert.ok(!/for (insert|update|delete)/.test(sql), 'no write policy');
+});
+
+/** ESPN for a settled season two back with Everton and Arsenal both in its club list, and the 2026 match. */
+function twoClubSeason(extra: (url: string) => any = () => undefined) {
+  const { getJson, asked } = fakeEspn();
+  const old = { events: [{ id: '152088', date: '2004-08-15T13:00Z', league: { slug: 'eng.1' }, competitions: [{ status: { type: { completed: true } } }] }] };
+  return {
+    asked,
+    getJson: async (u: string) => {
+      const hit = extra(u);
+      if (hit !== undefined) return hit;
+      if (u.includes('/eng.1/standings?season=2024')) return { children: [{ standings: { entries: [{ team: { id: '368', displayName: 'Everton' } }, { team: { id: '359', displayName: 'Arsenal' } }] } }] };
+      if (/\/teams\/(368|359)\/schedule\?season=2024/.test(u)) return old;
+      return getJson(u);
+    },
+  };
+}
+
+await test("pruning: an older club season's rows go once it is frozen; the opponent's half waits for its own club; the kept seasons stay", async () => {
+  const clock = fakeClock();
+  const espnFake = twoClubSeason();
+  const store = memoryAppearanceStore();
+  const deleted: string[] = [];
+  const watched: AppearanceStore = { ...store, deleteClubSeason: async (club, season) => (deleted.push(`${club}|${season}`), store.deleteClubSeason(club, season)) };
+  const fill = createAppearanceFill({ pacer: createEspnPacer({ getJson: espnFake.getJson, now: clock.now, sleep: clock.sleep }), store: watched, teams: async () => [ARSENAL, NEWCASTLE], leagues: ENG1, cache: memoryCache(), now: clock.now, log: () => {} });
+  const out = await fill.tick();
+  assert.equal(out!.stopped, undefined);
+  const lehmann = row(parsed('152088'), 'Jens Lehmann').playerId;
+  const martyn = row(parsed('152088'), 'Nigel Martyn').playerId;
+  // Everton (368) comes first in the club list: its half was added up, then the match read once more for nobody.
+  assert.equal(espnFake.asked.filter((u) => u.endsWith('summary?event=152088')).length, 1, 'read once for both clubs');
+  assert.deepEqual((await store.readSeasons({ espnId: martyn })).map((r) => [r.club, r.frozen]), [['Everton', true]]);
+  assert.deepEqual((await store.readSeasons({ espnId: lehmann })).map((r) => [r.club, r.frozen, r.stats.appearances.value]), [['Arsenal', true, 1]], "Arsenal's half waited and was added up whole");
+  assert.equal((await store.playerAppearances(martyn)).length + (await store.playerAppearances(lehmann)).length, 0);
+  assert.ok(deleted.includes('368|2004-05') && deleted.includes('359|2004-05'));
+  assert.ok(!deleted.some((d) => /2025-26|2026-27/.test(d)), `nothing kept is deleted: ${deleted}`);
+  assert.equal((await store.playerAppearances('238262')).length, 1, 'the season in progress keeps its matches');
+  assert.equal(KEEP_SEASONS_BACK, 1);
+  // A season frozen while it was kept is pruned once it ages out, once.
+  const aged = memoryAppearanceStore();
+  const p = parsed('152088');
+  await aged.writeMatch(p.match, p.appearances.map((a) => ({ ...a, season: '2024-25' })), TODAY);
+  const cache = memoryCache();
+  await cache.set('kb-app:complete:v1:368:2024-25', { value: true, until: null });
+  await cache.set('kb-app:complete:v1:359:2024-25', { value: true, until: null });
+  const later = createAppearanceFill({ pacer: createEspnPacer({ getJson: espnFake.getJson, now: clock.now, sleep: clock.sleep }), store: aged, teams: async () => [], leagues: ENG1, cache, now: clock.now, log: () => {} });
+  const first = await later.tick();
+  assert.equal(first!.pruned, p.appearances.length);
+  assert.equal((await aged.findPlayers('Nigel Martyn')).length, 0);
+  assert.equal((await later.tick())!.pruned, 0, 'pruned once');
+});
+
+await test('the ceiling: over it the fill reads and writes nothing, only prunes what is frozen; unreadable, it does nothing at all', async () => {
+  const clock = fakeClock();
+  const espnFake = twoClubSeason();
+  const lines: string[] = [];
+  const store = memoryAppearanceStore();
+  const p = parsed('152088');
+  await store.writeMatch(p.match, p.appearances.map((a) => ({ ...a, season: '2024-25' })), TODAY);
+  const cache = memoryCache();
+  await cache.set('kb-app:complete:v1:368:2024-25', { value: true, until: null });
+  await cache.set('kb-app:clubs:v1:eng.1:2024', { value: ['368'], until: null });
+  let bytes: number | null = 312 * MB;
+  const guard = createSizeGuard({ read: async () => bytes, now: clock.now });
+  const fill = createAppearanceFill({ pacer: createEspnPacer({ getJson: espnFake.getJson, now: clock.now, sleep: clock.sleep }), store, teams: async () => [ARSENAL], leagues: ENG1, cache, guard, now: clock.now, log: (l) => lines.push(l) });
+  const over = await fill.tick();
+  assert.deepEqual([over!.halted, over!.matches, over!.stopped], ['full', 0, 'database at 312 MB of the 300 MB ceiling']);
+  assert.equal(espnFake.asked.length, 0, 'no ESPN request');
+  const evertonRows = p.appearances.filter((a) => a.clubId === '368').length;
+  assert.equal(lines.at(-1), `[kb] appearances: stopped, database at 312 MB of the 300 MB ceiling; ${evertonRows} old match rows pruned`);
+  assert.equal((await store.findPlayers('Nigel Martyn')).length, 0, 'a frozen club season is still pruned: deleting frees room');
+  assert.equal((await store.findPlayers('Jens Lehmann')).length, 1, "a club season that isn't frozen keeps its rows");
+  bytes = null;
+  const blind = await fill.tick();
+  assert.equal(blind!.stopped, "the database size couldn't be read, so nothing is written");
+  assert.equal(lines.at(-1), "[kb] appearances: stopped, the database size couldn't be read, so nothing is written");
+  assert.equal((await store.findPlayers('Jens Lehmann')).length, 1, 'unreadable: nothing deleted either');
+  // A tool's read-through obeys the same ceiling, and says why it read nothing.
+  bytes = 400 * MB;
+  clock.advance(10 * 60 * 1000);
+  const demand = await fill.fillClub(ARSENAL, clock.now() + 60_000);
+  assert.equal(espnFake.asked.length, 0);
+  assert.deepEqual(demand, { read: 0, left: 0, status: 'failed', reason: 'no new matches are being stored (database at 400 MB of the 300 MB ceiling)' });
+  const records = createKbRecords({ store, teams: async () => [ARSENAL], identity: async () => ({ status: 'resolved', entity: { ...RICE, externalIds: {} } }), fillClub: (c, d) => fill.fillClub(c, d), wikipedia: async () => wikiPage, guard, now: clock.now });
+  const answer = await records.playerRecord({ player: 'Declan Rice' });
+  assert.ok(!('reason' in answer), 'Wikipedia is still read and answered');
+  assert.equal((await store.readSeasons({ wikipediaTitle: 'Declan Rice' })).length, 0, 'but nothing read through is written');
+});
+
+await test('the Supabase store: the size through its function, a club season pruned a batch of matches at a time, compact season figures', async () => {
+  const ids = Array.from({ length: 95 }, (_, i) => ({ match_id: String(1000 + i) }));
+  const { client, calls } = fakeSupabase((table, ops) => {
+    if (table === 'rpc:kb_database_bytes') return { data: 52_428_800 };
+    if (table === 'kb_appearances' && ops.some((o) => o[0] === 'select')) return { data: ops.some((o) => o[0] === 'range' && o[1] === 0) ? ids : [] };
+    if (table === 'kb_player_seasons' && ops.some((o) => o[0] === 'select'))
+      return { data: [{ player_key: 'espn:1', player_name: 'A', espn_player_id: '1', season: '2024-25', club: 'X', competition: 'eng.1', loan: false, position: 'forward', stats: { appearances: 30, minutes: 2400 }, source: 'espn', read_on: '2025-09-01', frozen: true }] };
+    return { data: [] };
+  });
+  const store = supabaseAppearanceStore(client);
+  assert.equal(await store.databaseBytes(), 52_428_800);
+  assert.equal(await supabaseAppearanceStore(fakeSupabase(() => ({ error: { message: 'permission denied' } })).client).databaseBytes(), null);
+  assert.equal(await store.deleteClubSeason('368', '2024-25'), 95);
+  const deletes = calls.filter((c) => c.ops.some((o) => o[0] === 'delete'));
+  assert.deepEqual(deletes.map((d) => d.ops.find((o) => o[0] === 'in')[2].length), [40, 40, 15]);
+  assert.ok(deletes.every((d) => d.ops.some((o) => o[0] === 'eq' && o[1] === 'club_id' && o[2] === '368') && d.ops.some((o) => o[0] === 'eq' && o[1] === 'season' && o[2] === '2024-25')));
+  const [season] = await store.competitionSeasons('eng.1', '2024-25');
+  assert.deepEqual([season.position, season.stats.minutes], ['forward', { value: 2400, source: 'espn', read_on: '2025-09-01' }], "each figure takes its row's source and day");
+  const frozen = seasonRowsFrom([app({ season: '2024-25' })], TODAY, TODAY, true);
+  await store.writeSeasons(frozen);
+  const written = calls.at(-1)!.ops.find((o) => o[0] === 'upsert')[1][0];
+  assert.deepEqual([written.stats.appearances, written.stats.goals, written.position, written.source, written.read_on], [1, 0, 'forward', 'espn', TODAY], 'numbers alone in stats');
+});
+
+/** Frozen ESPN season rows for a league season whose matches are pruned: forward i scored i goals in 900 minutes. */
+function seasonTotals(players: number): KbPlayerSeason[] {
+  return Array.from({ length: players }, (_, i) => {
+    const t = Object.fromEntries(['goals', 'assists', 'shots', 'shots_on_target', 'fouls_committed', 'fouls_suffered', 'offsides', 'yellow_cards', 'red_cards', 'own_goals', 'saves', 'goals_conceded', 'shots_faced'].map((k) => [k, { value: k === 'goals' ? i : 0, source: 'espn' as const, read_on: '2025-09-01' }]));
+    return {
+      playerKey: `espn:f${i}`, name: `Forward ${i}`, espnId: `f${i}`, wikipediaTitle: null, season: '2024-25', club: 'Arsenal', competition: 'eng.1', division: null, loan: false, position: 'forward' as const,
+      stats: { appearances: { value: 10, source: 'espn' as const, read_on: '2025-09-01' }, starts: { value: 10, source: 'espn' as const, read_on: '2025-09-01' }, minutes: { value: 900, source: 'espn' as const, read_on: '2025-09-01' }, ...t },
+      source: 'espn' as const, readOn: '2025-09-01', frozen: true,
+    };
+  });
+}
+
+await test('older seasons are answered from their season totals once their matches are pruned, and said to count whole', async () => {
+  const store = await storeWith('401879232');
+  await store.writeSeasons(seasonTotals(14));
+  const rice = seasonTotals(1)[0];
+  await store.writeSeasons([{ ...rice, playerKey: 'espn:238262', espnId: '238262', name: 'Declan Rice', position: 'midfielder', stats: { ...rice.stats, minutes: { value: 2950, source: 'espn', read_on: '2025-09-01' }, appearances: { value: 35, source: 'espn', read_on: '2025-09-01' }, goals: { value: 4, source: 'espn', read_on: '2025-09-01' } } }]);
+  const records = createKbRecords({ store, teams: async () => [], identity: async () => ({ status: 'resolved', entity: RICE }), wikipedia: async () => wikiPage, now: () => NOW });
+  const career = await records.playerRecord({ player: 'Declan Rice' });
+  assert.ok(!('reason' in career));
+  if ('reason' in career) return;
+  assert.match(career.text, /Whole seasons from season totals \(added up by code from ESPN box scores; a window counts each of these seasons whole, not match by match\):\n- 2024-25, Arsenal, Premier League: 35 appearances \(10 starts\), 2950 minutes, 4 goals[\s\S]*Per 90 minutes \(over 2950 minutes\): 0\.12 goals/);
+  assert.ok(!/- 2024-25, Arsenal: league/.test(career.text), "Wikipedia isn't repeated for a season the box scores hold");
+  assert.match(career.text, /- 2023-24, Arsenal: league \(Premier League\) 38 appearances, 7 goals/);
+  const window = await records.playerRecord({ player: 'Declan Rice', from: '2025-01-01', to: '2025-03-01' });
+  assert.ok(!('reason' in window) && /Whole seasons from season totals[\s\S]*2024-25/.test(window.text), 'a window touching an older season takes it whole');
+  // A player whose matches are pruned is still found by name, in the season rows.
+  const bare = createKbRecords({ store, teams: async () => [], now: () => NOW });
+  const pct = await bare.positionPercentiles({ player: 'Forward 9', window: '2024-25', metrics: 'goals' });
+  assert.ok(!('reason' in pct), JSON.stringify(pct));
+  if ('reason' in pct) return;
+  assert.match(pct.text, /^Forward 9 \(Arsenal\), forward by his starting positions, Premier League, 2024-25 \(2024-07-01 to 2025-06-30\): 900 minutes in 10 league matches\./);
+  assert.match(pct.text, /Compared with 13 other forwards .* read from the season totals code added up from those matches/);
+  assert.match(pct.text, /- Goals per 90: 0\.90, 69th percentile/);
 });
 
 const { runChatTurn, CHAT_DECLARATIONS, MAX_RECORD_READS, chatDeclarations, researchRules, stageLabel, DEFAULT_RESEARCH_BUDGET } = await import('../services/chatTurn');
