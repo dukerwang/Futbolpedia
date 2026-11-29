@@ -34,6 +34,8 @@ import { createProxyLimiter, decideProxy } from "./services/geminiProxy";
 import { applyServerKey } from "./services/serverKey";
 import { createKbStore, supabaseKbDb } from "./services/kb/store";
 import { KB_GLOBAL_PER_DAY, KB_PER_DAY, KB_PER_MINUTE, whoIsHandler } from "./services/kb/route";
+import { createTimelineStore, memoryKbEventsDb, startFplWatch, supabaseKbEventsDb } from "./services/kb/timelineStore";
+import { timelineHandler } from "./services/kb/timelineRoute";
 import { createTeamStrengthJob } from "./services/kb/teamStrengthBuild";
 import { memoryTeamStrengthStore, supabaseTeamStrengthStore } from "./services/kb/teamStrengthStore";
 import { TEAM_STRENGTH_LIMITS, createTeamStrengthReader, teamStrengthHandler } from "./services/kb/teamStrengthRoute";
@@ -826,17 +828,30 @@ async function startServer() {
     db: secretClient ? supabaseKbDb(secretClient) : null,
   });
   const kbSalt = randomBytes(16).toString("hex");
-  app.get(
-    "/api/kb/who-is",
-    whoIsHandler<express.Request>({
-      store: kb,
-      limiter: createProxyLimiter({ perMinute: KB_PER_MINUTE, perDay: KB_PER_DAY, globalPerDay: KB_GLOBAL_PER_DAY }),
-      sourceOf: (req) => {
-        const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",").map((s) => s.trim()).filter(Boolean).pop() ?? "";
-        return createHash("sha256").update(`${kbSalt}|${forwarded}|${req.socket.remoteAddress ?? ""}`).digest("hex").slice(0, 16);
-      },
-    }),
-  );
+  // One Wikidata limit per visitor across the knowledge base's routes.
+  const kbLimiter = createProxyLimiter({ perMinute: KB_PER_MINUTE, perDay: KB_PER_DAY, globalPerDay: KB_GLOBAL_PER_DAY });
+  const kbSource = (req: express.Request) => {
+    const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",").map((s) => s.trim()).filter(Boolean).pop() ?? "";
+    return createHash("sha256").update(`${kbSalt}|${forwarded}|${req.socket.remoteAddress ?? ""}`).digest("hex").slice(0, 16);
+  };
+  app.get("/api/kb/who-is", whoIsHandler<express.Request>({ store: kb, limiter: kbLimiter, sourceOf: kbSource }));
+
+  // The knowledge base's timeline, phase 3 (services/kb/timeline*.ts): a player's dated moves and
+  // awards from Wikidata (read on demand, again after a week), Premier League availability changes
+  // from the FPL feed (read hourly and diffed against the last recorded state), and coach changes
+  // from the verified coach lookups. No model calls. With the secret key the events are stored in
+  // `kb_events`, and every write is skipped while the database is over 300 MB; without it, memory.
+  const timeline = createTimelineStore({
+    kb,
+    getJson: async (url, { headers, timeoutMs }) => (await axios.get(url, { headers, timeout: timeoutMs })).data,
+    db: secretClient ? supabaseKbEventsDb(secretClient) : memoryKbEventsDb(),
+  });
+  app.get("/api/kb/timeline", timelineHandler<express.Request>({ store: timeline, limiter: kbLimiter, sourceOf: kbSource }));
+  startFplWatch({
+    store: timeline,
+    getJson: async (url) =>
+      (await axios.get(url, { timeout: 15_000, headers: { "User-Agent": "Mozilla/5.0 (compatible; Futbolpedia/3.0)", Accept: "application/json" } })).data,
+  });
 
   const liveGet = inProcessGet({ live, history });
   const snapshots = createSnapshotServer({
@@ -999,7 +1014,11 @@ async function startServer() {
   // but can't write it: they send a club name here, and the server searches and stores the answer
   // with the secret key (in memory only without one). The server's own turns skip the route and its
   // per-visitor limit.
-  const clubManagers = createClubManagerServer({ db: supabaseClubManagerDb(secretClient ?? publicClient, secretClient) });
+  const clubManagers = createClubManagerServer({
+    db: supabaseClubManagerDb(secretClient ?? publicClient, secretClient),
+    // A verified coach's appointment joins the knowledge base's timeline as the club's coach change.
+    onRecord: (record) => void timeline.recordCoach(record),
+  });
   useServerClubManagers(async (club) => {
     const answer = await clubManagers.get(club);
     return answer && "record" in answer ? answer : null;

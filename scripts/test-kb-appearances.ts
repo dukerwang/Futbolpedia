@@ -600,6 +600,8 @@ await test("demand reads one club's season in progress, newest first, until its 
 // The records
 
 const RICE: KbEntity = {
+  fullName: null,
+  died: false,
   id: 'Q19629546',
   kind: 'player',
   label: 'Declan Rice',
