@@ -884,7 +884,7 @@ await test('in the chat loop observations costs no lookup, and each excerpt is f
   assert.match(grounding, /\[E1\] Observation \(a journalist's or analyst's own words about how he plays, verbatim; paraphrase it\) — Tyrick Mitchell, Total Football Analysis, published 2026-09-30\n"The report describes/);
   assert.match(grounding, /Sources: https:\/\/totalfootballanalysis\.com\/player-analysis\/tyrick-mitchell-transfer/);
   assert.match(fake.opened().systemInstruction, /- observations reads what journalists and analysts wrote about how a player plays, word for word and dated, free of the budget\..*paraphrases them and credits the publisher, quoting no more than a short phrase/);
-  assert.match(fake.opened().systemInstruction, /- team_strength[^\n]*\n- observations/, 'beside the other knowledge base tools');
+  assert.match(fake.opened().systemInstruction, /- position_percentiles[^\n]*\n- observations/, 'beside the other knowledge base tools');
 });
 
 await test('a reply sentence that repeats an excerpt at length goes; a short quotation and a paraphrase stay', () => {

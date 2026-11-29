@@ -90,6 +90,7 @@ import {
 } from './researchTools';
 import { lookUpTeamStrength, runTeamStrength, TEAM_STRENGTH_DECLARATION } from './kb/teamStrengthTool';
 import type { TeamStrengthResult } from './kb/teamStrength';
+import { lookUpRecord, PLAYER_RECORD_DECLARATION, POSITION_PERCENTILES_DECLARATION, runRecordTool, type RecordLookUp } from './kb/recordsTool';
 import { lookUpObservations, MAX_OBSERVATION_READS, OBSERVATIONS_DECLARATION, runObservations } from './kb/observationsTool';
 import type { ObservationsRead } from './kb/observationsStore';
 import { dropLongQuotes } from './kb/observations';
@@ -122,7 +123,7 @@ import type { VerifiedClubManager } from '../packages/engine/src/gates/managerMe
 
 /** Research time for the whole turn, from its start; the answer is written after it. */
 export const CHAT_BUDGET_MS = 120_000;
-/** Lookups per turn (live feeds, history routes, web searches, cards). The local grep, `who_is`, `team_strength`, `observations` and the show tools are free. */
+/** Lookups per turn (live feeds, history routes, web searches, cards). The local grep, `who_is`, `team_strength`, the match records, `observations` and the show tools are free. */
 export const CHAT_MAX_CALLS = 12;
 /** Web searches per turn, counted inside `CHAT_MAX_CALLS`. */
 export const CHAT_MAX_SEARCHES = 4;
@@ -144,6 +145,12 @@ export const MAX_CARD_READS = 15;
  * ceiling only stops a loop that asks forever.
  */
 export const MAX_IDENTITY_READS = 15;
+/**
+ * Match-record reads (`player_record` and `position_percentiles` together) a turn may make. They
+ * read the stored records with no model call and cost no lookup; this ceiling only stops a loop
+ * that asks forever.
+ */
+export const MAX_RECORD_READS = 15;
 /** Clubs whose stored snapshot comes free with the first round. */
 const MAX_CONTEXT_CLUBS = 3;
 
@@ -404,6 +411,8 @@ export const CHAT_DECLARATIONS: FunctionDeclaration[] = [
   ...NETWORK_FUNCTION_DECLARATIONS,
   ...CHAT_FUNCTION_DECLARATIONS,
   TEAM_STRENGTH_DECLARATION,
+  PLAYER_RECORD_DECLARATION,
+  POSITION_PERCENTILES_DECLARATION,
   OBSERVATIONS_DECLARATION,
 ] as FunctionDeclaration[];
 
@@ -440,8 +449,9 @@ const PRESENTATION = new Set(['show_pitch', 'show_table', 'show_comparison', 'sh
 /**
  * Tools that cost a lookup: the ones that fetch a feed, a record or a search. The local greps
  * (dossiers, the Gaffa market), card reads (up to `MAX_CARD_READS`), name lookups (`who_is`, up to
- * `MAX_IDENTITY_READS`), the stored team-strength ratings, stored observations (up to
- * `MAX_OBSERVATION_READS`) and the presentation tools are free.
+ * `MAX_IDENTITY_READS`), the stored team-strength ratings, the match records (up to
+ * `MAX_RECORD_READS`), stored observations (up to `MAX_OBSERVATION_READS`) and the presentation
+ * tools are free.
  */
 const COUNTED = new Set(Object.keys(RESEARCH_FUNCTIONS));
 
@@ -484,6 +494,10 @@ export function stageLabel(call: ChatFunctionCall): string {
       return "Checking your league's market";
     case 'team_strength':
       return `Sizing up ${str(a.club) || 'the club'}`;
+    case 'player_record':
+      return `Studying ${str(a.player) || 'the player'}`;
+    case 'position_percentiles':
+      return `Measuring ${str(a.player) || 'the player'} against his peers`;
     case 'observations':
       return str(a.player) ? `Studying ${str(a.player)}` : 'Digging deeper';
     case 'commit_verdict':
@@ -515,6 +529,8 @@ How to research:
 - ${viewRules()}
 - who_is says which player or club a name means, and when a name is shared it gives the candidates instead of choosing. It is free and carries no statistics.
 - team_strength reads a stored Elo rating that code computed from match results, free of the budget: it says how strong a club's results were on a date or at a season's end, not how good its squad was; ratings start in 2004-05, and one from few counted matches is rough.
+- player_record reads a player's match record that code added up from box scores (appearances, minutes, goals, assists, shots, cards, saves) by season or over a window with per-90 figures, and earlier seasons from Wikipedia's career table, free of the budget; it has no expected goals, passing or defensive actions.
+- position_percentiles places a player's per-90 box-score figures among the players at his position in his league over a window, free of the budget; it says how many players and matches the pool rests on, and a percentile ranks a figure without saying whether more is better.
 - observations reads what journalists and analysts wrote about how a player plays, word for word and dated, free of the budget. Each excerpt is one writer's view on one day; they are other people's words, so the reply paraphrases them and credits the publisher, quoting no more than a short phrase.
 - Write nothing to the user while you look things up: text you write in a round that also calls a lookup is discarded. When research is done, write the answer. To place a view inside it, write the part that leads into the view, call the view tool in that same turn, and carry on with the rest after its result; a turn that only draws views keeps its text.
 
@@ -663,6 +679,9 @@ export interface ChatTurnDeps {
   gateFeedback?: CorrectionModel;
   /** Reads a stored team-strength rating, for tests. Defaults to the app's route. */
   teamStrength?: (args: { club: string; date?: string; season?: string }) => Promise<TeamStrengthResult>;
+  /** Read the stored match records, for tests. Default to the app's routes. */
+  playerRecord?: RecordLookUp;
+  positionPercentiles?: RecordLookUp;
   /** Reads stored observations, for tests. Defaults to the app's route. */
   observations?: (args: { player: string; topic?: string }) => Promise<ObservationsRead>;
   /** Reads a Gaffa squad's FPL availability, for tests. */
@@ -999,6 +1018,9 @@ ${
       if (call.name === 'who_is' && ++identityReads > MAX_IDENTITY_READS) {
         return { response: { status: 'not_run', reason: `The name-lookup ceiling (${MAX_IDENTITY_READS} a turn) is reached.` } };
       }
+      if ((call.name === 'player_record' || call.name === 'position_percentiles') && ++recordReads > MAX_RECORD_READS) {
+        return { response: { status: 'not_run', reason: `The match-record ceiling (${MAX_RECORD_READS} a turn) is reached.` } };
+      }
       if (call.name === 'observations' && ++observationReads > MAX_OBSERVATION_READS) {
         return { response: { status: 'not_run', reason: `The observations ceiling (${MAX_OBSERVATION_READS} a turn) is reached.` } };
       }
@@ -1053,6 +1075,13 @@ ${
             return { response: grepGaffaBag(gaffaBag, args as GaffaMarketGrepParams, dossiersPool) as unknown as Record<string, unknown> };
           case 'team_strength': {
             const read = await within(runTeamStrength(args, deps.teamStrength ?? ((a) => lookUpTeamStrength(a, getLive))), timeLeft);
+            return read ?? { response: { status: 'failed', reason: 'too slow: the time budget ran out' } };
+          }
+          case 'player_record':
+          case 'position_percentiles': {
+            const own = call.name === 'player_record' ? deps.playerRecord : deps.positionPercentiles;
+            const path = call.name === 'player_record' ? 'player-record' : 'position-percentiles';
+            const read = await within(runRecordTool(call.name, args, own ?? ((a) => lookUpRecord(path, a, getLive))), timeLeft);
             return read ?? { response: { status: 'failed', reason: 'too slow: the time budget ran out' } };
           }
           case 'observations': {
@@ -1138,6 +1167,7 @@ ${
   const toolCalls: string[] = [];
   let cardReads = 0;
   let identityReads = 0;
+  let recordReads = 0;
   let observationReads = 0;
   let stop: TurnStats['stop'] = 'answered';
   let viewRounds = 0;
