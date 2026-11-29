@@ -603,6 +603,8 @@ const RICE: KbEntity = {
   id: 'Q19629546',
   kind: 'player',
   label: 'Declan Rice',
+  fullName: null,
+  died: false,
   aliases: ['Declan Rice'],
   birthDate: '1999-01-14',
   nationality: ['England'],
