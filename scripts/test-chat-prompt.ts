@@ -210,7 +210,7 @@ const PINS: Record<string, string> = {
   "stage past other": '89c071de1fdcec6cd7395db1ea77dbb2dc44e15e9e3a3133e864cd4abc3c0849',
   // 2026-11-28: the placement is always filled, and a moved Overall is checked head to head.
   "challenge": '1377d084a4818c3887835a8b1e06314eec96823220824f0caba264b7ec5604e6',
-  "researchRules": 'fb114f7ce3290463980a515f8d4683133ae997dbd248c76d20a5d12194edbb37', // the who_is and team_strength lines together (2026-11-27-football-knowledge-base-design.md)
+  "researchRules": '7b40b683136f88d7e190c1e82a7ef01b5187360d5b1ffde2e67b7c027f59647d', // the who_is, team_strength, player_record and position_percentiles lines (2026-11-27-football-knowledge-base-design.md)
   "lockedDossiers": '3ffe99ef18557cdb462c8ba157a36603189bd3f41db0476f8a20db8cbe37992f',
   "savedDossiers": '97c351563c4a3e9f56e9f25df0be73f1876c69dab353401289bc837383d491ee',
   "savedArchive": '5a8a8e5a33893fd8c4ccd22894c0c1a2fd2d8e34abe71f7372c62445aabc2177',
@@ -219,7 +219,7 @@ const PINS: Record<string, string> = {
   "need": 'bfcc163544f552921dc2f6bc26d47395d640d53326a93625400fe469ec06a718',
   "gaffaReasoning": '328d7195266c84a6668fe3c348e8d46a7259b4021de9f17ed849d45c466db63f',
   "initiativeTools": '1773e9ace68a304ee5d48177ea35393c9d5b7acd446ea92b81b98a6817820612',
-  "chatTools": 'a9de23edbdb18e35a6e22acfb044eb2095dff5936e6e509c4e4ca953967ffcf5', // the who_is and team_strength declarations together (2026-11-27-football-knowledge-base-design.md)
+  "chatTools": 'cf4ee5ed28a728811d96d888a6720225ac65963c1c6da9954ac2e0db6de18d6a', // the who_is, team_strength, player_record and position_percentiles declarations (2026-11-27-football-knowledge-base-design.md)
 };
 
 await test('every path builds the instructions it always did', () => {
