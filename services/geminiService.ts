@@ -852,10 +852,6 @@ const rateDossier = async (params: {
     return { profile: synthesized, evidence: grounding.foundationText };
   };
 
-  // Look up the club's verified manager while the card is rated; prime cards skip it.
-  const managerPromise = isHistorical
-    ? Promise.resolve(null)
-    : getClubManager(apiPlayer?.currentClub).catch(() => null);
   let rated: { profile: PlayerProfile; evidence: string };
   try {
     rated = await rateVersion();
@@ -866,6 +862,11 @@ const rateDossier = async (params: {
     rated = await rateVersion();
   }
   const synthesized = rated.profile;
+  // The club's verified manager is looked up only once the rating stands as a current card: a
+  // player the rating found retired costs no coach lookup. It runs beside the trait check.
+  const managerPromise = isHistorical
+    ? Promise.resolve(null)
+    : getClubManager(apiPlayer?.currentClub).catch(() => null);
 
   // An era is defined by its years: when a card already rates these seasons (another era's,
   // the prime's, or the season's), that card is the answer, whatever this era is called.

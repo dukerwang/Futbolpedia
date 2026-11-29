@@ -269,7 +269,7 @@ async function main() {
     await runAgenticRater(baseParams({ pool: [] }), deps(m.model)).finally(loud);
     const system = m.opened[0].systemInstruction;
     assert.match(system, new RegExp(`Budget: ${RATER_BUDGET.ms / 1000} seconds, ${RATER_BUDGET.lookups} lookups, ${RATER_BUDGET.searches} web searches and ${RATER_BUDGET.rounds} rounds`));
-    assert.ok(RATER_BUDGET.searches <= 3 && RATER_BUDGET.rounds <= 8);
+    assert.ok(RATER_BUDGET.searches <= 2 && RATER_BUDGET.rounds <= 8);
     for (const name of ['who_is', 'player_record', 'position_percentiles', 'player_timeline', 'team_strength', 'get_player_season', 'get_club_recent_team', 'player_career', 'era_snapshot', 'web_search', 'peer_cards', 'read_card', 'compare_peers', 'submit_card']) {
       assert.ok(m.opened[0].declarations.includes(name), name);
     }
@@ -361,6 +361,41 @@ async function main() {
     assert.ok(result.profile.ratings.overall < 94);
   });
 
+  await test('peers shown in a round are judged only in a later one, so no judgment is made unread', async () => {
+    const m = scriptedModel((round) => {
+      // P1 and P2 are predictable labels, but they can't be judged in the round that shows them.
+      if (round === 1) return { calls: [call('peer_cards'), call('compare_peers', goodComparisons), call('submit_card', { card: rawCard('prime') })] };
+      if (round === 2) return { calls: [call('compare_peers', goodComparisons)] };
+      return { calls: [call('submit_card', { card: rawCard('prime') })] };
+    });
+    quiet();
+    const result = await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
+    const early = responseOf(m.sent[1], 'compare_peers')!;
+    assert.equal(early.status, 'refused');
+    assert.match(early.reason, /P1, P2 were shown in this round/);
+    assert.equal(responseOf(m.sent[1], 'submit_card')!.status, 'refused');
+    assert.equal(responseOf(m.sent[2], 'compare_peers')!.status, 'final');
+    assert.equal(result.profile.ratings.overall, 93);
+  });
+
+  await test('a card submitted in the round that makes the comparisons final waits for the next round, uncounted', async () => {
+    const m = scriptedModel((round) => {
+      if (round === 1) return { calls: [call('peer_cards')] };
+      // The card is written before the range is read: it is refused.
+      if (round === 2) return { calls: [call('compare_peers', goodComparisons), call('submit_card', { card: rawCard('prime', { ratings: { overall: 99, potential: 99 } }) })] };
+      return { calls: [call('submit_card', { card: rawCard('prime') })] };
+    });
+    quiet();
+    const result = await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
+    assert.equal(responseOf(m.sent[2], 'compare_peers')!.status, 'final');
+    const early = responseOf(m.sent[2], 'submit_card')!;
+    assert.equal(early.status, 'refused');
+    assert.match(early.issues[0], /became final in this round/);
+    assert.equal(result.stats.returned, 0);
+    assert.equal(result.stats.rounds, 3);
+    assert.equal(result.profile.ratings.overall, 93);
+  });
+
   await test('every peer shown is judged; once final, no peer or comparison is added', async () => {
     const m = scriptedModel((round) => {
       if (round === 1) return { calls: [call('peer_cards')] };
@@ -433,12 +468,12 @@ async function main() {
     quiet();
     const result = await runAgenticRater(baseParams({ pool: [], isHistorical: false, task: 'rate current Test Player' }), deps(m.model, { tools })).finally(loud);
     const searches = responses(m.sent[1]).filter((r) => r.name === 'web_search').map((r) => r.response.status);
-    assert.deepEqual(searches.slice(0, 3), ['found', 'found', 'found']);
-    assert.equal(searches[3], 'not_run');
-    assert.equal(tools.log.filter((l) => l.startsWith('search:')).length, 3);
-    assert.equal(result.stats.searches, 3);
-    assert.equal(result.stats.lookups, 4);
-    assert.match(responseOf(m.sent[1], 'web_search')!.budget, /4 lookups, 0 web searches/);
+    assert.equal(RATER_BUDGET.searches, 2);
+    assert.deepEqual(searches, ['found', 'found', 'not_run', 'not_run']);
+    assert.equal(tools.log.filter((l) => l.startsWith('search:')).length, 2);
+    assert.equal(result.stats.searches, 2);
+    assert.equal(result.stats.lookups, 3);
+    assert.match(responseOf(m.sent[1], 'web_search')!.budget, /5 lookups, 0 web searches/);
     // A current card is dated today and rates the 12-month window.
     assert.equal(result.profile.version?.type, 'current');
     assert.equal(result.profile.version?.evaluationDate, today);
@@ -446,17 +481,20 @@ async function main() {
     assert.match(result.evidence, /Test Player, born 1999/);
   });
 
-  await test('near the end of the budget only the peer and card tools are offered, then only the card', async () => {
+  await test('near the end of the budget each closing round offers only the tool the card needs next', async () => {
     const m = scriptedModel((round) => {
-      if (round <= 6) return { calls: [call('who_is', { name: `Name ${round}` })] };
-      if (round === 7) return { calls: [call('peer_cards'), call('compare_peers', goodComparisons)] };
+      if (round <= 5) return { calls: [call('who_is', { name: `Name ${round}` })] };
+      if (round === 6) return { calls: [call('peer_cards')] };
+      if (round === 7) return { calls: [call('compare_peers', goodComparisons)] };
       return { calls: [call('submit_card', { card: rawCard('prime') })] };
     });
     quiet();
     const result = await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
     assert.equal(m.sent[4].only, undefined);
-    // Three rounds left are what peers, comparisons and the card need.
-    assert.deepEqual(m.sent[5].only, ['peer_cards', 'read_card', 'compare_peers', 'submit_card']);
+    // Three rounds left are what peers, comparisons and the card need: one tool each.
+    assert.deepEqual(m.sent[5].only, ['peer_cards']);
+    assert.deepEqual(m.sent[6].only, ['compare_peers']);
+    assert.deepEqual(m.sent[7].only, ['submit_card']);
     assert.equal(result.profile.ratings.overall, 93);
     assert.equal(result.stats.rounds, 8);
   });
@@ -465,15 +503,17 @@ async function main() {
     // The scripted model reports 1,000 tokens more each round: 1k, 2k, 3k, ...
     const m = scriptedModel((round) => {
       if (round <= 2) return { calls: [call('who_is', { name: `Name ${round}` })] };
-      if (round === 3) return { calls: [call('peer_cards'), call('compare_peers', goodComparisons)] };
+      if (round === 3) return { calls: [call('peer_cards')] };
+      if (round === 4) return { calls: [call('compare_peers', goodComparisons)] };
       return { calls: [call('submit_card', { card: rawCard('prime') })] };
     });
     quiet();
     await runAgenticRater(baseParams(), deps(m.model, { budget: { inputTokens: 9_000 } })).finally(loud);
     assert.equal(m.sent[1].only, undefined);
     // After 1k + 2k, three more rounds of at least 2k would pass 9k.
-    assert.deepEqual(m.sent[2].only, ['peer_cards', 'read_card', 'compare_peers', 'submit_card']);
-    assert.deepEqual(m.sent[3].only, ['submit_card']);
+    assert.deepEqual(m.sent[2].only, ['peer_cards']);
+    assert.deepEqual(m.sent[3].only, ['compare_peers']);
+    assert.deepEqual(m.sent[4].only, ['submit_card']);
   });
 
   await test('a model that stops without a card, or runs out of rounds, gives up for the fallback', async () => {

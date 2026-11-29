@@ -71,7 +71,7 @@ export interface RaterBudget {
  * search for a past version) with room to look further, and fewer rounds than the chat loop: a
  * rating's context is large, and every round resends it.
  */
-export const RATER_BUDGET: RaterBudget = { ms: 150_000, lookups: 8, searches: 3, rounds: 8, inputTokens: 120_000 };
+export const RATER_BUDGET: RaterBudget = { ms: 150_000, lookups: 8, searches: 2, rounds: 8, inputTokens: 120_000 };
 /** Times a card that breaks an invariant is returned before the rating falls back. */
 export const MAX_SUBMIT_RETURNS = 2;
 /** Free reads (the knowledge base tools and `read_card`) a rating may make; only stops a loop that asks forever. */
@@ -81,7 +81,6 @@ export const MAX_SHOWN_PEERS = 12;
 /** Tool replies with no call the loop takes before it gives up. */
 const MAX_IDLE_ROUNDS = 1;
 
-const RATING_TOOLS = ['peer_cards', 'read_card', 'compare_peers', 'submit_card'] as const;
 const COUNTED = new Set(['get_player_season', 'get_club_recent_team', 'player_career', 'club_season', 'era_snapshot', 'web_search']);
 const FREE_READS = new Set(['who_is', 'player_record', 'position_percentiles', 'player_timeline', 'team_strength', 'read_card']);
 
@@ -513,6 +512,10 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
   let compared: ComparedPeer[] = [];
   const stats: RaterStats = { rounds: 0, toolCalls: [], lookups: 0, searches: 0, returned: 0, usage: { ...ZERO }, ms: 0 };
   let freeReads = 0;
+  // The round each peer was first shown, and the round the comparisons became final: a peer is
+  // judged only after the model has read him, and the card is written only after the range is read.
+  const shownInRound = new Map<string, number>();
+  let finalRound = -1;
   // Whether any peer at his position is rated: then a card needs its comparisons.
   const defaultPeers = selectClosestPeers(params.pool, { position: params.position, centre: params.centre, exclude: params.exclude });
 
@@ -526,9 +529,11 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     const l = left();
     return `Budget left: ${Math.max(0, Math.round(l.ms / 1000))} s, ${Math.max(0, l.lookups)} lookups, ${Math.max(0, l.searches)} web searches, ${Math.max(0, l.rounds)} rounds.`;
   };
-  const comparisonsFinal = (): boolean => comparisons === 'final';
+  /** The one tool the card needs next, for the closing rounds. */
+  const closingTools = (): readonly string[] =>
+    comparisons === 'final' ? ['submit_card'] : shown.size > 0 ? ['compare_peers'] : defaultPeers.length > 0 ? ['peer_cards'] : ['submit_card'];
   // Rounds the card still needs: peers, comparisons, the card.
-  const roundsNeeded = () => (comparisons === 'final' || defaultPeers.length === 0 ? 1 : shown.size > 0 ? 2 : 3);
+  const roundsNeeded = () => (comparisons === 'final' ? 1 : shown.size > 0 ? 2 : defaultPeers.length > 0 ? 3 : 1);
 
   const evidenceText = (withCareer = true): string => {
     const shownLedger = withCareer ? ledger : { ...ledger, entries: ledger.entries.filter((e) => e.kind !== 'career_record') };
@@ -566,6 +571,7 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     }
     compared = stand;
     comparisons = 'final';
+    finalRound = stats.rounds;
     const fit = fitComparisons(compared);
     const task = params.comparisonTask && params.comparisonTask !== params.task ? params.task : '';
     console.log(`[Rater] ${subject}: ${compared.length} of ${shown.size} compared${dropped.length ? `, ${dropped.length} dropped` : ''}`);
@@ -604,6 +610,7 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
         if (shown.size >= MAX_SHOWN_PEERS) continue;
         label = `P${shown.size + 1}`;
         shown.set(label, p);
+        shownInRound.set(label, stats.rounds);
       }
       lines.push(serializePeerForComparison(p, label));
     }
@@ -614,6 +621,8 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
   const comparePeersTool = (args: Record<string, unknown>): Record<string, unknown> => {
     if (comparisons === 'final') return { status: 'refused', reason: 'The comparisons are final.' };
     if (shown.size === 0) return { status: 'refused', reason: 'No peer is shown yet.' };
+    const unread = [...shownInRound].filter(([, round]) => round === stats.rounds).map(([label]) => label).sort(labelOrder);
+    if (unread.length) return { status: 'refused', reason: `${unread.join(', ')} ${unread.length === 1 ? 'was' : 'were'} shown in this round: read ${unread.length === 1 ? 'him' : 'them'} first, and judge every peer shown in a later round.` };
     const given = readAnswers(args, shown);
     if (comparisons === 'sent_back') {
       // The follow-up covers only the flagged pairs.
@@ -661,10 +670,13 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
       console.warn(`[Rater] ${subject}: card returned (${stats.returned} of ${MAX_SUBMIT_RETURNS}):`, issues);
       return { status: 'refused', issues, ...extra };
     };
+    if (finalRound === stats.rounds) {
+      return { status: 'refused', issues: ['The comparisons became final in this round: read the range and the ratings in their answer first, then submit the card.'] };
+    }
     if (comparisons === 'sent_back') {
       return refuse(['The comparisons are not final: the flagged pairs were dropped, and the range below now holds. Write the card within it.'], finalize());
     }
-    if (comparisons === 'none' && defaultPeers.length > 0) {
+    if (comparisons === 'none' && (defaultPeers.length > 0 || shown.size > 0)) {
       return refuse(['Rated peers stand at his position: call peer_cards and compare_peers before the card.']);
     }
     const raw = (args.card && typeof args.card === 'object' ? args.card : null) as RawSynthesizedProfile | null;
@@ -863,7 +875,7 @@ ${buildTemporalRules(params).trim()}${params.cardName ? `\n- Set \`basicInfo.nam
       // Each round resends the conversation, so the next ones cost at least what the last did.
       const tokensLeft = budget.inputTokens - stats.usage.prompt - lastPrompt * roundsNeeded();
       const closing = l.ms <= 0 || l.lookups <= 0 || l.rounds <= roundsNeeded() || tokensLeft <= 0;
-      const only = closing ? (comparisonsFinal() ? (['submit_card'] as const) : RATING_TOOLS) : undefined;
+      const only = closing ? closingTools() : undefined;
       const reply = await conversation.send(message, only ? { only } : {});
       stats.rounds += 1;
       const u = reply.usage;

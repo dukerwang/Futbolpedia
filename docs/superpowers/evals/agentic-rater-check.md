@@ -59,11 +59,11 @@ check come on top.
 | --- | --- | --- | --- | --- |
 | Loop, one prime | about 99,000 | about 13,000 | 2 | about $0.12 |
 | Five primes, expected | about 495,000 | about 66,000 | 10 | about $0.59 |
-| Five primes, ceiling | about 1,200,000 | about 250,000 | 100 | about $2.75 |
+| Five primes, ceiling | about 1,190,000 | about 240,000 | 80 | about $2.45 |
 | Fixed pipeline, five primes, expected | about 224,000 | about 57,000 | 10 | about $0.42 |
 
 The ceiling is every rating using its 8 rounds, the 120,000-token input budget with the closing
-rounds past it, three web searches of four queries each and three cards, then falling back to the
+rounds past it, two web searches of four queries each and three cards, then falling back to the
 fixed pipeline at its own ceiling.
 
 ## How the Loop Compares on Cost
@@ -76,6 +76,8 @@ fixed pipeline) costs about $0.02 more unless the loop needs no search. Implicit
 isn't counted: the `[Rater]` line's `cached` figure shows how much of the repeated prefix Gemini
 served at a discount.
 
-If the check shows the loop routinely searching twice or more, lower `RATER_BUDGET.searches`.
+The search cap (`RATER_BUDGET.searches`) is 2, the fixed pipeline's two for a current card, so
+the loop never searches more than today. If the check shows it routinely using both, lowering it
+to 1 is the next lever.
 The input-token budget (`RATER_BUDGET.inputTokens`) is the other lever: it closes the loop to the
 peer and card tools once the rounds the card still needs would pass it.

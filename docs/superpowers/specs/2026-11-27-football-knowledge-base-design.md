@@ -157,7 +157,7 @@ cards), and after it no peer or comparison can be added. `submit_card` runs the 
 post-processing (`finishSynthesisDraft`), so the range, the version rules, the invariants and the
 manager scrub are the code synthesis runs; a card that breaks one comes back with the reason at
 most twice. When the loop gives up, the fixed pipeline runs once in its place. Budget: 150 s, 8
-lookups, 3 web searches, 8 rounds and 120,000 input tokens from `usageMetadata`. The eval-key
+lookups, 2 web searches, 8 rounds and 120,000 input tokens from `usageMetadata`. The eval-key
 check is planned in `docs/superpowers/evals/agentic-rater-check.md` and hasn't been run.
 
 ## Phases

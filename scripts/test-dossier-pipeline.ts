@@ -38,6 +38,8 @@ interface Scenario {
   career?: { found: true; title: string; text: string; sources: string[]; missing: [] };
   /** What the knowledge base's /api/kb/who-is answers, by name and hint; unset, it 404s. */
   kb?: (name: string, hint: string) => KbResolution | Promise<KbResolution>;
+  /** The agentic rater's loop gets scripted calls (peers, comparisons by `comparisons`, the card); unset, it gets none and falls back. */
+  rater?: boolean;
 }
 
 interface GeminiCall {
@@ -113,6 +115,30 @@ function fakeProfile(prompt: string) {
 
 /** Requests from the agentic rater's loop (they declare `submit_card`); this file tests the fixed pipeline it falls back to. */
 let raterRequests = 0;
+/** Each rater request's body, on the loop-path cases. */
+let raterBodies: any[] = [];
+
+const responseIn = (content: any, name: string) => content?.parts?.find((p: any) => p.functionResponse?.name === name)?.functionResponse?.response;
+
+/** A scripted rater: the peers, then a judgment for each (by `scenario.comparisons`, else level), then the card. */
+function scriptedRater(body: any): Array<{ name: string; args: Record<string, unknown> }> {
+  raterBodies.push(body);
+  const last = body.contents?.at(-1);
+  const card = { name: 'submit_card', args: { card: fakeProfile(textOf(body)) } };
+  const peers = responseIn(last, 'peer_cards');
+  if (peers) {
+    if (peers.status !== 'found') return [card];
+    const labels = [...String(peers.peers).matchAll(/\[(P\d+)\] ([^|]+?) \|/g)].map((m) => [m[1], m[2].trim()] as const);
+    return [
+      {
+        name: 'compare_peers',
+        args: { comparisons: labels.map(([peer, name]) => ({ peer, ...(scenario.comparisons?.[name] ?? { judgment: 'level', reason: 'Neither was clearly the better footballer on the pitch.' }) })) },
+      },
+    ];
+  }
+  if (responseIn(last, 'compare_peers') || responseIn(last, 'submit_card')) return [card];
+  return [{ name: 'peer_cards', args: {} }];
+}
 
 function geminiReply(body: any): string {
   // The rater's loop gets no call back, so the rating falls back to the pipeline these tests check.
@@ -160,7 +186,14 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = typeof input === 'string' ? input : input?.url ?? String(input);
   if (url.includes('generativelanguage.googleapis.com')) {
-    const text = geminiReply(JSON.parse(init?.body ?? '{}'));
+    const body = JSON.parse(init?.body ?? '{}');
+    if (scenario.rater && JSON.stringify(body.tools ?? []).includes('submit_card')) {
+      return new Response(
+        JSON.stringify({ candidates: [{ content: { role: 'model', parts: scriptedRater(body).map((c) => ({ functionCall: c })) }, finishReason: 'STOP' }], usageMetadata: {} }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    const text = geminiReply(body);
     return new Response(
       JSON.stringify({
         candidates: [
@@ -207,6 +240,7 @@ const infos: string[] = [];
 async function test(name: string, fn: () => Promise<void>): Promise<void> {
   calls = [];
   kbAsked = [];
+  raterBodies = [];
   infos.length = 0;
   try {
     await fn();
@@ -1043,6 +1077,88 @@ async function main() {
     assert.equal(statusCalls().length, 1);
     assert.equal(card.basicInfo.name, 'Kbless Legend');
     assert.match(identityLog()[0] ?? '', /^\[PlayerIdentity\] Kbless Typed: search \(the knowledge base did not answer\), retired, known as Kbless Legend \(Kbless Legend Full\)$/);
+  });
+
+  // The loop path: the same rules, with the rater scripted instead of falling back.
+  const raterPeersShown = () => raterBodies.flatMap((b) => (b.contents ?? []).map((c: any) => responseIn(c, 'peer_cards')?.peers).filter(Boolean)).join('\n');
+  const raterFinal = () => raterBodies.flatMap((b) => (b.contents ?? []).map((c: any) => responseIn(c, 'compare_peers'))).find((r) => r?.status === 'final');
+  const noFixedPipeline = () => {
+    assert.equal(synthesisPrompt(), '', 'no synthesis call');
+    assert.equal(comparisonCalls().length, 0, 'no comparison call');
+  };
+
+  await test('on the loop path, a name from Wikidata never renames his cards', async () => {
+    const { sanitizeProfileData } = await import('../services/dossierSynthesizer');
+    const { CALIBRATION_EPOCH_MS } = await import('../services/dossierStore');
+    const prime: PlayerProfile = {
+      ...sanitizeProfileData({
+        basicInfo: { name: 'Kbloop Jr', age: 25, nationality: 'Brazil', club: 'Old Club', position: 'Left Winger' },
+        ratings: { overall: 92, potential: 92 },
+      }),
+      evaluationDate: '2017-05-27',
+      createdAt: CALIBRATION_EPOCH_MS + 1,
+      version: { id: 'kbloop-jr-prime-2017-05-27', type: 'prime', label: 'Prime Zenith (2015-17)', evaluationDate: '2017-05-27', seasonOrEra: '2015-17' },
+    };
+    scenario = {
+      status: 'STATUS: ACTIVE | KNOWN AS: Kbloop Jr | FULL NAME: UNKNOWN',
+      search: () => '- Regular starter this season.',
+      name: 'Kbloop',
+      rater: true,
+      kb: () => ({
+        status: 'resolved',
+        entity: kbPlayer('Q104', 'Kbloop', {
+          wikipediaTitle: 'Kbloop',
+          birthDate: `${THIS_YEAR - 34}-02-05`,
+          currentClub: 'Now FC',
+          spells: [{ teamId: 'Q3', club: 'Now FC', start: THIS_YEAR - 1, end: null }],
+        }),
+      }),
+    };
+    const card = await rate('Rate Kbloop', [prime]);
+    assert.equal(statusCalls().length, 0);
+    assert.ok(raterBodies.length >= 2, 'the loop rated him');
+    const first = JSON.stringify(raterBodies[0].contents?.[0]);
+    assert.match(first, /CURRENT FORM DATED CARD/);
+    assert.match(first, /`basicInfo\.name` = \\"Kbloop Jr\\"/);
+    assert.equal(card.basicInfo.name, 'Kbloop Jr');
+    assert.equal(card.version?.type, 'current');
+    noFixedPipeline();
+  });
+
+  await test('on the loop path, a prime rating is shown only historical peers', async () => {
+    const { superseded, fresh, primePeer, eraPeer, ownPrime } = await seeded();
+    scenario = { status: 'RETIRED', search: () => '- Summary of the player.', rater: true };
+    const card = await rate('Rate prime Andrés Iniesta', [ownPrime, superseded, fresh, primePeer, eraPeer]);
+    assert.equal(card.version?.type, 'prime');
+    const shown = raterPeersShown();
+    assert.match(shown, /Peer Prime/);
+    assert.match(shown, /Peer Era/);
+    assert.doesNotMatch(shown, /Stale Current|Fresh Current|\] Andrés Iniesta/);
+    const ledger = String(raterFinal()?.ratingLedger ?? '');
+    const lines = ledger.split('\n').filter((l) => l.startsWith('- '));
+    assert.ok(lines.length >= 2 && lines.every((l) => /\[(?:Prime|Era|Season) /.test(l)), lines.join('\n'));
+    noFixedPipeline();
+  });
+
+  await test('on the loop path, a current card from before the current form rules is never shown', async () => {
+    const { superseded, fresh, primePeer } = await seeded();
+    scenario = {
+      status: 'ACTIVE',
+      search: () => '- [2026-10-20] Recent form digest.',
+      name: 'Ruben Akinde',
+      apiPlayer: { name: 'Ruben Akinde', currentClub: 'FC Barcelona', position: 'Midfielder' },
+      rater: true,
+    };
+    const card = await rate('Rate Ruben Akinde right now', [superseded, fresh, primePeer]);
+    assert.equal(card.version?.type, 'current');
+    const shown = raterPeersShown();
+    assert.match(shown, /Fresh Current/);
+    assert.match(shown, /Peer Prime/);
+    assert.doesNotMatch(shown, /Stale Current/);
+    const final = raterFinal();
+    assert.ok(final, 'the comparisons were made');
+    for (const key of ['ratingLedger', 'closestPeers']) assert.doesNotMatch(String(final[key]), /Stale Current/, key);
+    noFixedPipeline();
   });
 
   console.log(`${passes} passed, ${failures} failed`);
