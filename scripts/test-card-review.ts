@@ -8,8 +8,9 @@
  * the coherence finder on hand-built placements, the
  * planner's card actions validated and budgeted apart from the scout's day budget, a current
  * re-rate that publishes, prime drafts that go to review and are never written first, each review
- * outcome and the rows it leaves, code refusing a band jump, and a published review filed in the
- * evidence ledger.
+ * outcome and the rows it leaves, code refusing a band jump on a new record and a move past the
+ * limit on a review opened because cards disagree, and a published review filed in the evidence
+ * ledger.
  *
  * Usage:
  *   npx tsx scripts/test-card-review.ts
@@ -22,6 +23,7 @@ import {
   buildReviewPrompt,
   CARD_ACTION_COST,
   cardTargets,
+  COUNT_REVIEW_MAX_MOVE,
   coverageFor,
   createCardActors,
   findCalibrationGaps,
@@ -503,7 +505,7 @@ await test('review: no second draft when the card budget cannot cover it', async
   assert.match(t.reviews.rows[0].reasons[0], /No budget for draft 2/);
 });
 
-await test('guard: code refuses a draft that jumps more than one tier band without a record or contradiction', async () => {
+await test('guard: on a new record, code refuses a draft that jumps more than one tier band without the record in its evidence', async () => {
   const noEvidence: Opened = { ...OPENED, evidence: null };
   assert.equal(bandsCrossed(90, 84), 2);
   assert.match(guardDraft(fullPrime(90), fullPrime(84), noEvidence, [])!, /across 2 tier bands/);
@@ -515,6 +517,50 @@ await test('guard: code refuses a draft that jumps more than one tier band witho
   assert.equal(out.calls, CARD_ACTION_COST.rerate_current);
   assert.equal(t.reviews.rows[0].verdict, 'refuse');
   assert.equal(t.reviews.rows[0].rounds[0].by, 'code');
+});
+
+/** Every opening that comes from cards disagreeing, not from new evidence about the player. */
+const COUNT_KINDS: Opened['kind'][] = ['contradiction', 'comparisons', 'disagreement', 'superseded'];
+const countOpened = (kind: Opened['kind']): Opened => ({ kind, summary: 'Cards disagree.', evidence: 'Two cards put him on different sides.' });
+
+await test('guard: a review opened because cards disagree moves the Overall at most 2 points, up or down', () => {
+  assert.equal(COUNT_REVIEW_MAX_MOVE, 2);
+  for (const kind of COUNT_KINDS) {
+    const opened = countOpened(kind);
+    for (const allowed of [88, 90, 92]) assert.equal(guardDraft(fullPrime(90), fullPrime(allowed), opened, []), null, `${kind}: 90 to ${allowed}`);
+    for (const refused of [87, 93]) {
+      const reason = guardDraft(fullPrime(90), fullPrime(refused), opened, []);
+      assert.match(reason ?? '', new RegExp(`from 90 to ${refused}, more than 2 points, on a review opened because cards disagree`), `${kind}: 90 to ${refused}`);
+    }
+    // The limit holds with or without evidence.
+    assert.match(guardDraft(fullPrime(90), fullPrime(93), { ...opened, evidence: null }, []) ?? '', /more than 2 points/, kind);
+  }
+  // A new record isn't held to the points: with the record in its evidence it may cross bands.
+  for (const overall of [84, 87, 93, 96]) assert.equal(guardDraft(fullPrime(90), fullPrime(overall), OPENED, []), null, `new_record: 90 to ${overall}`);
+});
+
+await test('guard: a draft past the limit is refused, never trimmed, and the journal gets the reason', async () => {
+  for (const kind of COUNT_KINDS) {
+    for (const overall of [87, 93]) {
+      const t = reviewDeps({ drafts: [fullPrime(overall)], answers: [ACCEPT] });
+      const out = await reviewPrimeCard((await t.store.store.pointer('Fa Legend', true))!, countOpened(kind), ctx(), t.deps, t.util);
+      assert.deepEqual(t.store.events, ['draft']); // no reviewer, no publish
+      assert.equal(t.store.cards['prime-fa-legend'].ratings.overall, 90);
+      assert.equal(out.ok, false);
+      assert.match(out.detail, /^refused \(code refuse\): Refused by code: the Overall moves from 90 to \d+, more than 2 points, on a review opened because cards disagree\./);
+      const r = t.reviews.rows[0];
+      assert.equal(r.verdict, 'refuse');
+      assert.equal(r.published, false);
+      assert.equal(r.rounds[0].by, 'code');
+      assert.equal(r.new_overall, overall);
+      assert.equal(r.draft?.ratings.overall, overall);
+    }
+  }
+  // A second draft, after a revise, is held to the same limit against the published card.
+  const t = reviewDeps({ drafts: [fullPrime(92), fullPrime(93)], answers: [REVISE, ACCEPT] });
+  await reviewPrimeCard((await t.store.store.pointer('Fa Legend', true))!, countOpened('comparisons'), ctx(), t.deps, t.util);
+  assert.deepEqual(t.store.events, ['draft', 'review', 'draft']);
+  assert.deepEqual(t.reviews.rows[0].rounds.map((x) => [x.by, x.verdict]), [['reviewer', 'revise'], ['code', 'refuse']]);
 });
 
 await test('guard: a window of one season or over three, and an Overall outside its own placement are refused by code', () => {
@@ -906,9 +952,9 @@ await test('superseded: review_prime opens on it, and the guard and reviewer rea
   assert.ok(t.inputs[0].neighbours.every(isPrimeCard));
   assert.equal(t.reviews.rows[0].verdict, 'accept');
 
-  // A current card can't hold a prime draft to a range, whatever its date: here it would allow only 78 and up.
+  // A current card can't hold a prime draft to a range, whatever its date: here it would allow only 90 and under.
   const below = prime('Fa Legend', 91, '2002-05', { placement: P([], ['Wy Current']) });
-  assert.equal(guardDraft(subject(), { ...below, ratings: { overall: 95, potential: 95 } }, t.inputs[0].opened, [near]), null);
+  assert.equal(guardDraft(subject(), { ...below, ratings: { overall: 92, potential: 92 } }, t.inputs[0].opened, [near]), null);
   assert.deepEqual(neighboursOf({ ...peer, basicInfo: { ...peer.basicInfo, name: 'Fa Legend' } }, draft, [near]), []);
 });
 

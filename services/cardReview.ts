@@ -989,6 +989,15 @@ Rate the version from all the evidence as always. Where this evidence settles so
 
 const tierIndex = (overall: number) => RATING_TIERS.findIndex((t) => t.id === getTierDefinition(overall).id);
 
+/**
+ * The most Overall points a review opened on a count or a contradiction between cards may move a
+ * card, up or down. A count of disagreements is a reason to look again, not new evidence about the
+ * player, so a card moves a little per review and a real error is corrected over more than one. A
+ * draft further away is refused, never trimmed: a trimmed number would no longer match the
+ * draft's own comparisons and reasons.
+ */
+export const COUNT_REVIEW_MAX_MOVE = 2;
+
 /** Tier bands between two Overalls: 0 in the same band, 1 into the next. */
 export const bandsCrossed = (a: number, b: number): number => Math.abs(tierIndex(a) - tierIndex(b));
 
@@ -1000,8 +1009,10 @@ const windowSeasons = (p: PlayerProfile): number | null => {
 
 /**
  * Code's checks on a prime draft before the reviewer sees it. Returns why the draft is refused, or
- * null. A draft that crosses more than one tier band needs a new record or a contradiction in its
- * evidence; the window rules and the draft's own placement must hold against today's pool.
+ * null. A review opened on a new record may cross more than one tier band only when the record is
+ * in its evidence; any other opening comes from cards disagreeing, and moves the Overall at most
+ * COUNT_REVIEW_MAX_MOVE points. The window rules and the draft's own placement must hold against
+ * today's pool.
  */
 export function guardDraft(old: PlayerProfile, draft: PlayerProfile, opened: Opened, pool: PlayerProfile[]): string | null {
   if (cardEdition(draft) !== 'prime') return `the draft is a ${cardEdition(draft)} card, not a prime`;
@@ -1010,13 +1021,13 @@ export function guardDraft(old: PlayerProfile, draft: PlayerProfile, opened: Ope
   if (seasons !== null && seasons > MAX_WINDOW_SEASONS) return `the draft's window covers ${seasons} seasons, more than ${MAX_WINDOW_SEASONS}`;
   if (seasons !== null && seasons < MIN_WINDOW_SEASONS) return `the draft's window covers one season; a prime spans at least ${MIN_WINDOW_SEASONS}`;
   const [before, after] = [Number(old.ratings?.overall) || 0, Number(draft.ratings?.overall) || 0];
-  const crossed = bandsCrossed(before, after);
-  if (crossed > 1 && !opened.evidence) {
-    return `the Overall moves from ${before} to ${after}, across ${crossed} tier bands, without a new record or a contradiction in its evidence`;
-  }
-  // A count of disagreements is not a record: on its own it never moves a card more than one band.
-  if (crossed > 1 && opened.kind === 'disagreement') {
-    return `the Overall moves from ${before} to ${after}, across ${crossed} tier bands, on a review opened by a count of disagreements rather than a new record or a contradiction`;
+  // Every kind but a new record is capped, so a kind added later starts capped.
+  if (opened.kind !== 'new_record') {
+    if (Math.abs(after - before) > COUNT_REVIEW_MAX_MOVE) {
+      return `the Overall moves from ${before} to ${after}, more than ${COUNT_REVIEW_MAX_MOVE} points, on a review opened because cards disagree`;
+    }
+  } else if (bandsCrossed(before, after) > 1 && !opened.evidence) {
+    return `the Overall moves from ${before} to ${after}, across ${bandsCrossed(before, after)} tier bands, without a new record or a contradiction in its evidence`;
   }
   // The draft was placed on the historical scale, so it is held to that scale alone.
   const resolved = resolvePlacement(draft.peerPlacement, ratingPeers(pool, true).filter((p) => getCardKey(p) !== getCardKey(old)), draft);
