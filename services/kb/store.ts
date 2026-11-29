@@ -26,7 +26,7 @@ export interface KbEntityRow {
   label: string;
   aliases: string[];
   birth_date: string | null;
-  /** Added after the table (20261129120000_kb_entity_full_name.sql); missing on older rows. */
+  /** Added after the table (20261129130000_kb_entity_full_name.sql); missing on older rows. */
   full_name?: string | null;
   died?: boolean | null;
   nationality: string[];

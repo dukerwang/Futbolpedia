@@ -401,9 +401,11 @@ const rateDossier = async (params: {
       imageData || !primaryPlayer
         ? Promise.resolve({ status: 'unknown', knownAs: null, fullName: null })
         : getPlayerIdentity(primaryPlayer, identityHint));
+  // Every name his cards may be under: the known-as and full names, and Wikidata's aliases when
+  // it named him (its article title can differ from the name on his cards).
   const identityNames = async (): Promise<(string | null)[]> => {
-    const { knownAs, fullName } = await loadIdentity();
-    return [knownAs, fullName];
+    const { knownAs, fullName, aliases = [] } = await loadIdentity();
+    return [knownAs, fullName, ...aliases];
   };
   const careerStatusPromise =
     !isHistorical && !season && !route.wantsCurrentForm && !imageData && primaryPlayer
@@ -664,6 +666,7 @@ const rateDossier = async (params: {
           rawSlug,
           identity.knownAs,
           identity.fullName,
+          ...(identity.aliases ?? []),
           grounding.apiPlayer?.name,
         );
     if (primeCard && !hasRevisionConsensus(await fetchRevisionsForCard(primeCard))) {
@@ -708,7 +711,7 @@ const rateDossier = async (params: {
     : buildLockedDossiersBlock(freshReferencedDossiers);
   // A re-rating starts from scratch: the player's own earlier cards never anchor it.
   const ownSlugs = new Set(
-    [primaryPlayer, subjectName, cardName, identity.fullName, canonicalName].map((n) => toBasePlayerSlug(n ?? '')),
+    [primaryPlayer, subjectName, cardName, identity.fullName, canonicalName, ...(identity.aliases ?? [])].map((n) => toBasePlayerSlug(n ?? '')),
   );
   const synthesisPeerLedgerOptions = {
     ...peerLedgerOptions,

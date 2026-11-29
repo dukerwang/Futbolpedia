@@ -28,6 +28,8 @@ import {
   RETIRED_AFTER_YEARS,
   RETIRED_MIN_AGE,
   SETTLED_ACTIVE_AGE,
+  MAX_CARD_ALIASES,
+  cardAliasesOf,
   cardIdentityOf,
   careerStatusOf,
   knownAsOf,
@@ -376,7 +378,7 @@ await test('the migration lets anyone read identities, nobody but the server wri
   }
   assert.equal(sql.match(/enable row level security/g)?.length, 2);
   assert.deepEqual(sql.match(/create policy .*/g), ['create policy "Public read" on public.kb_entities for select using (true);']);
-  const later = readFileSync(new URL('../supabase/migrations/20261129120000_kb_entity_full_name.sql', import.meta.url), 'utf8');
+  const later = readFileSync(new URL('../supabase/migrations/20261129130000_kb_entity_full_name.sql', import.meta.url), 'utf8');
   assert.match(later, /add column if not exists full_name text/);
   assert.match(later, /add column if not exists died boolean not null default false/);
   assert.doesNotMatch(later, /create policy|grant /i, 'the new columns change no access');
@@ -437,11 +439,34 @@ const player = (extra: Partial<KbEntity>): KbEntity => made('Q9', 'Test Player',
 
 await test("a card's names come from the Wikipedia title, without its disambiguation, and the birth name", async () => {
   const young = cardIdentityOf(resolved(await resolve('Nuno Mendes', 'PSG')), THIS_YEAR);
-  assert.deepEqual(young, { wikidataId: YOUNG, knownAs: 'Nuno Mendes', fullName: null, status: 'active', statusWhy: 'at Paris Saint-Germain FC, born 2002' });
+  assert.deepEqual(young, {
+    wikidataId: YOUNG,
+    knownAs: 'Nuno Mendes',
+    fullName: null,
+    aliases: ['Nuno Alexandre Tavares Mendes'],
+    status: 'active',
+    statusWhy: 'at Paris Saint-Germain FC, born 2002',
+  });
   assert.equal(knownAsOf({ label: 'Rodrigo Hernández Cascante', wikipediaTitle: 'Rodri (footballer, born 1996)' }), 'Rodri');
   assert.equal(knownAsOf({ label: 'Zico', wikipediaTitle: null }), 'Zico', 'no article: the label');
   assert.equal(knownAsOf({ label: 'x'.repeat(61), wikipediaTitle: null }), null);
   assert.equal(cardIdentityOf(player({ fullName: 'Test Full Player' }), THIS_YEAR).fullName, 'Test Full Player');
+});
+
+await test('a few short Latin-script aliases of two words or more are names his cards may be under', () => {
+  const aliases = cardAliasesOf(
+    {
+      label: 'Kbname',
+      aliases: ['Kbname', 'KBNAME JR', 'Kbname Jr', 'Kb', 'Кбнейм Джуниор', 'Someone Kbname Da Silva Santos Junior Long', 'Other Words', 'Kbname Da Silva', 'Kbname Júnior', 'Kbname Junior', 'Kbname Full Birth'],
+    },
+    'Kbname',
+    'Kbname Full Birth',
+  );
+  // Sharing a word with the known-as name first, then the shorter; one word, the full name, another
+  // script, an over-long name and a second spelling are left out.
+  assert.deepEqual(aliases, ['KBNAME JR', 'Kbname Júnior', 'Kbname Da Silva', 'Other Words']);
+  assert.equal(aliases.length, MAX_CARD_ALIASES);
+  assert.deepEqual(cardAliasesOf({ label: 'Solo', aliases: [] }, 'Solo', null), []);
 });
 
 await test('club spells settle a career only when they leave no doubt', async () => {

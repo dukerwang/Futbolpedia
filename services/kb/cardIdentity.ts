@@ -4,7 +4,7 @@
  * whether he still plays. Each comes from Wikidata only when Wikidata settles it; a field it can't
  * settle is left for the grounded search, never guessed. Pure, with the lookup injected.
  */
-import type { KbEntity, KbResolution } from './identity';
+import { foldWords, type KbEntity, type KbResolution } from './identity';
 
 export type SettledStatus = 'active' | 'retired';
 
@@ -17,11 +17,20 @@ export const RETIRED_AFTER_YEARS = 2;
 /** ...for a player at least this old by birth year. */
 export const RETIRED_MIN_AGE = 30;
 const MAX_KNOWN_AS = 60;
+/** Other names his cards may be under, read beside the known-as and full names. */
+export const MAX_CARD_ALIASES = 4;
+const MAX_ALIAS_CHARS = 40;
+const LATIN_ALIAS = /^[\p{Script=Latin}][\p{Script=Latin}\p{M} '’.-]*$/u;
 
 export interface CardIdentity {
   wikidataId: string;
   knownAs: string | null;
   fullName: string | null;
+  /**
+   * Wikidata's other names for him that a card may be under ("Neymar Jr" beside the article's
+   * "Neymar"), at most `MAX_CARD_ALIASES`.
+   */
+  aliases: string[];
   /** Null when Wikidata can't settle it. */
   status: SettledStatus | null;
   /** Why the status is what it is, or why it isn't settled, for the log. */
@@ -68,9 +77,35 @@ export function careerStatusOf(entity: KbEntity, thisYear: number): { status: Se
   return { status: null, why: `last club spell ended ${lastEnd}, born ${born}` };
 }
 
+/**
+ * The aliases a card may be published under: short Latin-script names of two words or more, other
+ * than the known-as and full names. One word is left out: a card lookup on one word ("Ronaldo")
+ * matches every card with that word in its name, which can be another player's. Names sharing a
+ * word with the known-as name come first, then the shorter, so the few read are the likeliest.
+ */
+export function cardAliasesOf(entity: Pick<KbEntity, 'aliases' | 'label'>, knownAs: string | null, fullName: string | null): string[] {
+  const fold = (n: string) => foldWords(n).join(' ');
+  const taken = new Set([knownAs, fullName, entity.label].filter((n): n is string => Boolean(n)).map(fold));
+  const knownWords = new Set(foldWords(knownAs ?? entity.label));
+  const picked = new Map<string, string>();
+  for (const alias of entity.aliases) {
+    const name = alias.trim();
+    const folded = fold(name);
+    if (name.length > MAX_ALIAS_CHARS || !LATIN_ALIAS.test(name) || folded.split(' ').length < 2) continue;
+    if (taken.has(folded) || picked.has(folded)) continue;
+    picked.set(folded, name);
+  }
+  const shares = (n: string) => (foldWords(n).some((w) => knownWords.has(w)) ? 0 : 1);
+  return [...picked.values()]
+    .sort((a, b) => shares(a) - shares(b) || a.length - b.length || a.localeCompare(b))
+    .slice(0, MAX_CARD_ALIASES);
+}
+
 export function cardIdentityOf(entity: KbEntity, thisYear: number): CardIdentity {
   const { status, why } = careerStatusOf(entity, thisYear);
-  return { wikidataId: entity.id, knownAs: knownAsOf(entity), fullName: entity.fullName ?? null, status, statusWhy: why };
+  const knownAs = knownAsOf(entity);
+  const fullName = entity.fullName ?? null;
+  return { wikidataId: entity.id, knownAs, fullName, aliases: cardAliasesOf(entity, knownAs, fullName), status, statusWhy: why };
 }
 
 /** The knowledge base's answer to a name and hint; null when it didn't answer. */

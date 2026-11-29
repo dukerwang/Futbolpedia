@@ -399,6 +399,8 @@ export interface PlayerIdentity {
    */
   source?: IdentitySource;
   wikidataId?: string;
+  /** Wikidata's other names for him that his cards may be under, looked up beside the two above. */
+  aliases?: string[];
 }
 
 export type IdentitySource = 'wikidata' | 'wikidata+search' | 'search';
@@ -519,7 +521,7 @@ export function getPlayerIdentity(playerName: string, hint = ''): Promise<Player
     if ('entity' in kb) {
       const wd = cardIdentityOf(kb.entity, new Date().getUTCFullYear());
       if (wd.status) {
-        const identity: PlayerIdentity = { status: wd.status, knownAs: wd.knownAs, fullName: wd.fullName, source: 'wikidata', wikidataId: wd.wikidataId };
+        const identity: PlayerIdentity = { status: wd.status, knownAs: wd.knownAs, fullName: wd.fullName, aliases: wd.aliases, source: 'wikidata', wikidataId: wd.wikidataId };
         console.info(`[PlayerIdentity] ${playerName}: wikidata ${wd.wikidataId} (${wd.statusWhy}), ${describeIdentity(identity)}`);
         return identity;
       }
@@ -533,6 +535,7 @@ export function getPlayerIdentity(playerName: string, hint = ''): Promise<Player
         status: searched.status,
         knownAs: wd.knownAs,
         fullName: wd.fullName ?? searched.fullName,
+        aliases: wd.aliases,
         source: 'wikidata+search',
         wikidataId: wd.wikidataId,
         ...(searched.neverPlayed ? { neverPlayed: true } : {}),

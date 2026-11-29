@@ -76,6 +76,8 @@ interface Scenario {
   status: string;
   /** Digest text returned by grounded searches. */
   search: (query: string) => string;
+  /** What the knowledge base's /api/kb/who-is answers; unset, it 404s. */
+  kb?: () => unknown;
 }
 
 let scenario: Scenario = { status: 'RETIRED', search: () => '' };
@@ -108,7 +110,7 @@ globalThis.fetch = (async (input: any, init?: any) => {
   // The knowledge base's identity lookup has nothing here, so the search answers, as before it existed.
   if (url.startsWith('/api/kb/who-is')) {
     kbLookups++;
-    return new Response('{}', { status: 404 });
+    return scenario.kb ? new Response(JSON.stringify(scenario.kb()), { status: 200 }) : new Response('{}', { status: 404 });
   }
   if (url.startsWith('/api/')) {
     apiFootballCalls++;
@@ -288,6 +290,56 @@ async function main() {
     await rate('rate modric').catch(() => null);
     assert.equal(statusChecks().length, 1);
     assert.ok(syntheses().length > 0, 'his current form is rated');
+  });
+
+  await test("a card published under one of Wikidata's aliases is served, never rated again", async () => {
+    // Wikidata's article calls him "Kbname"; his card was published as "Kbname Jr". He is asked for
+    // by his full name, which neither the typed name's slug nor a card's words reach.
+    const thisYear = new Date().getUTCFullYear();
+    const today = new Date().toISOString().slice(0, 10);
+    const rated = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
+    const current: PlayerProfile = {
+      ...sanitizeProfileData({
+        basicInfo: { name: 'Kbname Jr', age: 34, nationality: 'Brazil', club: 'Now FC', position: 'Left Winger' },
+        ratings: { overall: 86, potential: 86 },
+      }),
+      evaluationDate: rated,
+      createdAt: Date.now() - 3 * 86_400_000,
+      latestUpdateAsOf: today,
+      version: { id: `kbname-jr-current-${rated}`, type: 'current', label: 'Current Form', evaluationDate: rated, seasonOrEra: `${thisYear}-${String(thisYear + 1).slice(2)}` },
+    };
+    tables.player_profiles.push({ player_slug: 'kbname-jr', player_data: current, updated_at: new Date().toISOString() });
+    scenario = {
+      status: 'STATUS: ACTIVE | KNOWN AS: Kbname Jr | FULL NAME: UNKNOWN',
+      search: () => '- Summary of the player.',
+      kb: () => ({
+        status: 'resolved',
+        entity: {
+          id: 'Q103',
+          kind: 'player',
+          label: 'Kbname',
+          aliases: ['Kbname da Silva Santos', 'Kbname Jr'],
+          birthDate: `${thisYear - 34}-02-05`,
+          fullName: null,
+          died: false,
+          nationality: ['Brazil'],
+          positions: [],
+          currentClub: 'Now FC',
+          spells: [{ teamId: 'Q3', club: 'Now FC', start: thisYear - 1, end: null }],
+          wikipediaTitle: 'Kbname',
+          externalIds: {},
+          fetchedAt: new Date().toISOString(),
+        },
+      }),
+    };
+    const card = await rate('rate Kbname da Silva Santos');
+    assert.equal(card.basicInfo.name, 'Kbname Jr');
+    assert.equal(card.ratings.overall, 86);
+    assert.equal(kbLookups, 1);
+    assert.equal(statusChecks().length, 0, 'Wikidata settled his status');
+    assert.equal(syntheses().length, 0, 'no re-rating');
+    assert.equal(geminiPrompts.length, 0, 'no model call at all');
+    assert.equal(writes.length, 0, 'no second card');
   });
 
   console.log(`${passes} passed, ${failures} failed`);
