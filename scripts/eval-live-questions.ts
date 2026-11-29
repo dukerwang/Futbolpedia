@@ -252,6 +252,17 @@ const kb = createKbStore({
   },
   db: null,
 });
+// The timeline, read the same way: Wikidata on demand, kept in memory for the run (no FPL watch).
+const { createTimelineStore, memoryKbEventsDb } = await import('../services/kb/timelineStore');
+const timeline = createTimelineStore({
+  kb,
+  getJson: async (url, { headers, timeoutMs }) => {
+    const res = await realFetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  },
+  db: memoryKbEventsDb(),
+});
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = typeof input === 'string' ? input : input?.url ?? String(input);
   if (url.startsWith('/api/live/')) {
@@ -276,6 +287,11 @@ globalThis.fetch = (async (input: any, init?: any) => {
   if (url.startsWith('/api/kb/who-is?')) {
     const u = new URL(url, 'http://local');
     return json((await kb.whoIs(u.searchParams.get('name') ?? '', u.searchParams.get('hint') ?? '')).result);
+  }
+  if (url.startsWith('/api/kb/timeline?')) {
+    const u = new URL(url, 'http://local');
+    const q = (k: string) => u.searchParams.get(k) ?? '';
+    return json(await timeline.timeline(q('player'), { hint: q('hint'), from: q('from'), to: q('to') }));
   }
   // Settled verdicts, served in-process against the run's own in-memory store (never Supabase).
   if (url === '/api/debates/settle' || url === '/api/debates/departure') {

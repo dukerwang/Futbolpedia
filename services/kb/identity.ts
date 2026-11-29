@@ -196,7 +196,7 @@ export const hintKey = (h: KbHints): string =>
   [h.terms.map((t) => foldWords(t).join(' ')).sort().join(','), h.birthYear ?? '', h.era ? `${h.era.from}-${h.era.to}` : ''].join('|');
 
 const CLUB_FILLER = new Set(['fc', 'cf', 'afc', 'f', 'c', 'football', 'futbol', 'club', 'the']);
-const clubWords = (name: string): string[] => foldWords(name).filter((w) => !CLUB_FILLER.has(w));
+export const clubWords = (name: string): string[] => foldWords(name).filter((w) => !CLUB_FILLER.has(w));
 
 /** Whether a hinted club's words run together inside one of a club's names. */
 function namesClub(term: string, names: string[]): boolean {

@@ -114,6 +114,8 @@ export function createClubManagerServer(deps: {
   db: ClubManagerDb | null;
   lookUp?: ClubManagerLookup;
   now?: () => number;
+  /** Called with each record a search found and the table kept, for the knowledge base's timeline. */
+  onRecord?: (record: ClubManagerRecord) => void;
 }): ClubManagerServer {
   const { db } = deps;
   const lookUp = deps.lookUp ?? lookUpClubManager;
@@ -167,6 +169,11 @@ export function createClubManagerServer(deps: {
               verified_at: new Date(now()).toISOString(),
             })
             .catch((e) => console.warn('[ClubManagers] Upsert failed:', e));
+          try {
+            deps.onRecord?.(record);
+          } catch (e) {
+            console.warn('[ClubManagers] Timeline record failed:', e);
+          }
         }
         return answer;
       })().finally(() => inFlight.delete(key));
