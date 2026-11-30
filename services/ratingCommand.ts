@@ -95,7 +95,8 @@ export const routeForRating = (request: RatingRequest): TurnRoute => {
     requestedSeason: season,
     requestedEra: era,
     wantsCurrentForm: request.edition === 'current',
-    wantsRegeneration: false,
+    wantsRegeneration: Boolean(request.rerate),
+    ...(request.rerate ? { rerate: true } : {}),
     needsSearch: true,
   };
 };
@@ -124,6 +125,8 @@ const MAX_SEASON_CHARS = 16;
 
 const cleanField = (value: string | null | undefined, max: number): string =>
   (value ?? '')
+    .normalize('NFC')
+    .replace(/[\u2018\u2019\u02BC]/g, "'")
     .replace(/[\r\n\t]+/g, ' ')
     .replace(/[^\p{L}\p{N}\s'.\-/–]/gu, '')
     .replace(/_/g, ' ')
@@ -149,7 +152,13 @@ export const sanitizeRatingRequest = (request: RatingRequest): RatingRequest => 
   const name = cleanField(request.name, MAX_PLAYER_NAME_CHARS);
   const season = edition === 'season' ? cleanSeasonField(request.season) : undefined;
   const era = edition === 'era' ? cleanField(request.era, MAX_ERA_CHARS) || undefined : undefined;
-  return { name, edition, ...(season ? { season } : {}), ...(era ? { era } : {}) };
+  return {
+    name,
+    edition,
+    ...(season ? { season } : {}),
+    ...(era ? { era } : {}),
+    ...(request.rerate ? { rerate: true } : {}),
+  };
 };
 
 /** Reconstructs a structured `RatingRequest` from a routed single-dossier turn, dropping extra message text. */

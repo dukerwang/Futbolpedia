@@ -34,24 +34,46 @@ const withSignal = (config: any, ctx: TurnContext): any => {
   return { ...(config ?? {}), abortSignal: ctx.signal };
 };
 
-async function* meterStream<T>(stream: AsyncIterable<T>, ctx: TurnContext): AsyncGenerator<T> {
+export interface GlobalModelCallHook {
+  /** Called before every server model call (including work inside `exitTurnContext`). May throw `TurnBudgetError`. */
+  beforeCall: (info: { search: boolean; hasTurnContext: boolean }) => void | Promise<void>;
+  /** Called after every server model call with token usage metadata. */
+  afterUsage?: (usage: {
+    promptTokenCount?: number;
+    candidatesTokenCount?: number;
+    thoughtsTokenCount?: number;
+  } | null | undefined) => void;
+}
+
+let globalModelCallHook: GlobalModelCallHook | null = null;
+
+/** Installs the server's global daily call/token accounting hook so calls outside `TurnContext` still count. */
+export function setGlobalModelCallHook(hook: GlobalModelCallHook | null): void {
+  globalModelCallHook = hook;
+}
+
+async function* meterStream<T>(stream: AsyncIterable<T>, ctx: TurnContext | undefined): AsyncGenerator<T> {
   let lastUsage: any = null;
   try {
     for await (const chunk of stream) {
-      if (ctx.signal?.aborted) throw new TurnAbortedError('Client disconnected');
+      if (ctx?.signal?.aborted) throw new TurnAbortedError('Client disconnected');
       const u = (chunk as any)?.usageMetadata;
       if (u) lastUsage = u;
       yield chunk;
     }
   } finally {
-    if (lastUsage) ctx.meter.recordUsage(lastUsage);
+    if (lastUsage) {
+      ctx?.meter.recordUsage(lastUsage);
+      globalModelCallHook?.afterUsage?.(lastUsage);
+    }
   }
 }
 
 /**
  * Wraps a `GoogleGenAI` client so every model call made inside a `TurnContext` checks the turn's
  * abort signal, deadline and call ceiling, records calls and token usage into `ctx.meter`, and
- * cancels cleanly on disconnect. Outside a `TurnContext`, calls pass straight through.
+ * cancels cleanly on disconnect. Global accounting runs on every call, including work run via
+ * `exitTurnContext`.
  */
 export function wrapMeteredAi<T extends { models: any; chats: any }>(raw: T): T {
   const models = new Proxy(raw.models, {
@@ -60,24 +82,27 @@ export function wrapMeteredAi<T extends { models: any; chats: any }>(raw: T): T 
       if (prop === 'generateContent' && typeof val === 'function') {
         return async (params: any) => {
           const ctx = getTurnContext();
-          if (!ctx) return val.call(target, params);
-          assertTurnMayCallModel(ctx);
-          ctx.meter.recordCall({ search: usesGoogleSearch(params?.config) });
-          const nextParams = ctx.signal ? { ...params, config: withSignal(params?.config, ctx) } : params;
+          const search = usesGoogleSearch(params?.config);
+          if (ctx) assertTurnMayCallModel(ctx);
+          if (globalModelCallHook) await globalModelCallHook.beforeCall({ search, hasTurnContext: Boolean(ctx) });
+          if (ctx) ctx.meter.recordCall({ search });
+          const nextParams = ctx?.signal ? { ...params, config: withSignal(params?.config, ctx) } : params;
           const res = await val.call(target, nextParams);
-          ctx.meter.recordUsage(res?.usageMetadata);
+          if (ctx) ctx.meter.recordUsage(res?.usageMetadata);
+          globalModelCallHook?.afterUsage?.(res?.usageMetadata);
           return res;
         };
       }
       if (prop === 'generateContentStream' && typeof val === 'function') {
         return async (params: any) => {
           const ctx = getTurnContext();
-          if (!ctx) return val.call(target, params);
-          assertTurnMayCallModel(ctx);
-          ctx.meter.recordCall({ search: usesGoogleSearch(params?.config) });
-          const nextParams = ctx.signal ? { ...params, config: withSignal(params?.config, ctx) } : params;
+          const search = usesGoogleSearch(params?.config);
+          if (ctx) assertTurnMayCallModel(ctx);
+          if (globalModelCallHook) await globalModelCallHook.beforeCall({ search, hasTurnContext: Boolean(ctx) });
+          if (ctx) ctx.meter.recordCall({ search });
+          const nextParams = ctx?.signal ? { ...params, config: withSignal(params?.config, ctx) } : params;
           const stream = await val.call(target, nextParams);
-          return meterStream(stream, ctx);
+          return ctx || globalModelCallHook ? meterStream(stream, ctx) : stream;
         };
       }
       return typeof val === 'function' ? val.bind(target) : val;
@@ -98,32 +123,35 @@ export function wrapMeteredAi<T extends { models: any; chats: any }>(raw: T): T 
               if (chatProp === 'sendMessage' && typeof chatVal === 'function') {
                 return async (msgParams: any) => {
                   const ctx = getTurnContext();
-                  if (!ctx) return chatVal.call(chatTarget, msgParams);
-                  assertTurnMayCallModel(ctx);
-                  ctx.meter.recordCall({ search: createUsesSearch || usesGoogleSearch(msgParams?.config) });
+                  const search = createUsesSearch || usesGoogleSearch(msgParams?.config);
+                  if (ctx) assertTurnMayCallModel(ctx);
+                  if (globalModelCallHook) await globalModelCallHook.beforeCall({ search, hasTurnContext: Boolean(ctx) });
+                  if (ctx) ctx.meter.recordCall({ search });
                   // @google/genai uses `params.config ?? this.config`, so merge abortSignal into
                   // `msgParams.config ?? baseConfig` rather than overwriting `this.config`.
                   const effectiveConfig = msgParams?.config ?? baseConfig;
-                  const next = ctx.signal && msgParams && typeof msgParams === 'object'
+                  const next = ctx?.signal && msgParams && typeof msgParams === 'object'
                     ? { ...msgParams, config: withSignal(effectiveConfig, ctx) }
                     : msgParams;
                   const res = await chatVal.call(chatTarget, next);
-                  ctx.meter.recordUsage(res?.usageMetadata);
+                  if (ctx) ctx.meter.recordUsage(res?.usageMetadata);
+                  globalModelCallHook?.afterUsage?.(res?.usageMetadata);
                   return res;
                 };
               }
               if (chatProp === 'sendMessageStream' && typeof chatVal === 'function') {
                 return async (msgParams: any) => {
                   const ctx = getTurnContext();
-                  if (!ctx) return chatVal.call(chatTarget, msgParams);
-                  assertTurnMayCallModel(ctx);
-                  ctx.meter.recordCall({ search: createUsesSearch || usesGoogleSearch(msgParams?.config) });
+                  const search = createUsesSearch || usesGoogleSearch(msgParams?.config);
+                  if (ctx) assertTurnMayCallModel(ctx);
+                  if (globalModelCallHook) await globalModelCallHook.beforeCall({ search, hasTurnContext: Boolean(ctx) });
+                  if (ctx) ctx.meter.recordCall({ search });
                   const effectiveConfig = msgParams?.config ?? baseConfig;
-                  const next = ctx.signal && msgParams && typeof msgParams === 'object'
+                  const next = ctx?.signal && msgParams && typeof msgParams === 'object'
                     ? { ...msgParams, config: withSignal(effectiveConfig, ctx) }
                     : msgParams;
                   const stream = await chatVal.call(chatTarget, next);
-                  return meterStream(stream, ctx);
+                  return ctx || globalModelCallHook ? meterStream(stream, ctx) : stream;
                 };
               }
               return typeof chatVal === 'function' ? chatVal.bind(chatTarget) : chatVal;

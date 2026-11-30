@@ -29,7 +29,7 @@ import { liveToolset } from "./services/researchTools";
 import { CARD_REVIEW_DEFAULT_CALLS, liveCardReview, memoryCardReviewStore, supabaseCardReviewStore } from "./services/cardReview";
 import { readDisagreementReport, setDisagreementSink } from "./services/cardDisagreements";
 import { readCardRows, servedPool } from "./services/cardReview";
-import { createProxyLimiter, decideProxy } from "./services/geminiProxy";
+import { createProxyLimiter, decideProxy, PROXY_GLOBAL_PER_DAY } from "./services/geminiProxy";
 import { applyServerKey } from "./services/serverKey";
 import { createKbStore, supabaseKbDb } from "./services/kb/store";
 import { KB_GLOBAL_PER_DAY, KB_PER_DAY, KB_PER_MINUTE, whoIsHandler } from "./services/kb/route";
@@ -50,7 +50,7 @@ import { createObservationsJob } from "./services/kb/observationsJob";
 import { createObservationsStore, memoryObservationsDb, supabaseObservationsDb } from "./services/kb/observationsStore";
 import { OBSERVATIONS_LIMITS, observationsHandler } from "./services/kb/observationsRoute";
 import { subjectKey } from "./services/kb/observations";
-import { setGroundingSink } from "./services/aiClient";
+import { setGlobalModelCallHook, setGroundingSink } from "./services/aiClient";
 import { lookup as dnsLookup } from "dns/promises";
 
 import { SITE_ORIGIN_HOSTS, restrictedCorsMiddleware } from "./services/corsPolicy";
@@ -60,6 +60,10 @@ import { awaitPendingBackground, createTurnContext, exitTurnContext, getTurnCont
 import { useServerLiveGet } from "./services/serverLiveGet";
 import { useServerTurnNetwork } from "./services/pastTurn";
 import { readTopic } from "./services/kb/observations";
+import { createUsageLimiter, isLimitRefusal, memoryUsageStore, supabaseUsageStore } from "./services/usageLimits";
+import { extractClientIp } from "./services/visitorIdentity";
+import { CHAT_IMAGE_BODY_LIMIT, createTurnHandlers, RATING_BODY_LIMIT, TITLE_BODY_LIMIT } from "./services/turnApi";
+import { CARD_SHARE_BODY_LIMIT, CHAT_SHARE_BODY_LIMIT, createCardHandlers } from "./services/cardApi";
 
 /** The site's own hosts, allowed as `Origin` on the Gemini proxy beside the request's own host. */
 const PROXY_SITE_ORIGINS = SITE_ORIGIN_HOSTS;
@@ -106,16 +110,22 @@ async function startServer() {
   console.log(`[startup] Gemini key from ${keySource}`);
   // Server-side Supabase reads and writes use the secret key when set (so closing public reads in
   // Phase 5 never blinds the server), falling back to the publishable key only in local dev.
+  const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
+  const secretClient = SUPABASE_SECRET_KEY
+    ? createSupabaseClient(supabaseUrl, SUPABASE_SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
+    : null;
   {
     const { supabasePublishableKey, useServerSupabase, useServerSupabaseWriter } = await import("./services/dossierCache");
-    const secret = process.env.SUPABASE_SECRET_KEY;
-    const serverDb = createSupabaseClient(supabaseUrl, secret || supabasePublishableKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
+    const serverDb =
+      secretClient ??
+      createSupabaseClient(supabaseUrl, supabasePublishableKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
     useServerSupabase(serverDb);
-    if (secret) useServerSupabaseWriter(serverDb);
-    console.log(`[startup] server supabase: ${secret ? "secret key" : "publishable key (no SUPABASE_SECRET_KEY)"}`);
+    if (secretClient) useServerSupabaseWriter(secretClient);
+    console.log(`[startup] server supabase: ${secretClient ? "secret key" : "publishable key (no SUPABASE_SECRET_KEY)"}`);
   }
+  console.log(`[startup] CARD_SIGNING_SECRET set: ${!!process.env.CARD_SIGNING_SECRET}`);
 
   // Per-process instance ID for Phase 0 Cloud Run measurements (services/platformProbes.ts).
   const instanceMeta = createInstanceMeta();
@@ -123,7 +133,45 @@ async function startServer() {
 
   app.use(restrictedCorsMiddleware());
   app.use(instanceLogMiddleware(instanceMeta));
+
+  // Enforce narrow per-route body limits before express.json buffers oversized payloads.
+  const rejectOverLimit = (maxBytes: number): express.RequestHandler => (req, res, next) => {
+    const len = Number(req.headers["content-length"]);
+    if (Number.isFinite(len) && len > maxBytes) {
+      return res.status(413).json({ code: "PAYLOAD_TOO_LARGE", message: "Request body is too large." });
+    }
+    return next();
+  };
+  app.post("/api/chat/turn", rejectOverLimit(CHAT_IMAGE_BODY_LIMIT));
+  app.post("/api/ratings", rejectOverLimit(RATING_BODY_LIMIT));
+  app.post("/api/chat/title", rejectOverLimit(TITLE_BODY_LIMIT));
+  app.post("/api/cards/share", rejectOverLimit(CARD_SHARE_BODY_LIMIT));
+  app.post("/api/chats", rejectOverLimit(CHAT_SHARE_BODY_LIMIT));
+
   app.use(express.json({ limit: "10mb" }));
+  app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err?.type === "entity.too.large") {
+      return res.status(413).json({ code: "PAYLOAD_TOO_LARGE", message: "Request body is too large." });
+    }
+    if (err instanceof SyntaxError && "body" in err) {
+      return res.status(400).json({ code: "BAD_REQUEST", message: "Invalid JSON body." });
+    }
+    return next(err);
+  });
+
+  // Shared server usage limits (Supabase-backed across instances when SUPABASE_SECRET_KEY is set,
+  // falling back to tighter in-memory limits if the counter store is unreachable).
+  const usageLimiter = createUsageLimiter({
+    store: secretClient ? supabaseUsageStore(secretClient) : memoryUsageStore(),
+  });
+  // Count every server Gemini call — including shared work run inside exitTurnContext — against
+  // the global daily model-call and token caps.
+  setGlobalModelCallHook({
+    beforeCall: () => usageLimiter.beforeModelCall(),
+    afterUsage: (usage) => {
+      void usageLimiter.recordModelTokens(usage);
+    },
+  });
 
   // What the routes below resolved, counted for the scout's day (services/scoutDay.ts). Only names
   // the live data resolved are recorded, never what a user typed; a restart loses the counts.
@@ -134,14 +182,42 @@ async function startServer() {
   // only ever sees pairs whose card keys resolve to served cards, as counts. The chat turns this
   // server runs itself (Gaffa's panel) count under one source.
   const disagreementSalt = randomBytes(16).toString("hex");
+  const visitorSecret =
+    process.env.VISITOR_COOKIE_SECRET ||
+    process.env.CARD_SIGNING_SECRET ||
+    process.env.FUTBOLPEDIA_READ_SECRET ||
+    disagreementSalt;
   const disagreementSource = (req: express.Request): string => {
-    const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",").map((s) => s.trim()).filter(Boolean).pop() ?? "";
-    return createHash("sha256").update(`${disagreementSalt}|${forwarded}|${req.socket.remoteAddress ?? ""}`).digest("hex").slice(0, 16);
+    const ip = extractClientIp(req);
+    return createHash("sha256").update(`${disagreementSalt}|${ip}`).digest("hex").slice(0, 16);
   };
   setDisagreementSink((pairs) => {
     const source = getTurnContext()?.disagreementSource ?? "server";
     pairs.forEach((p) => scoutTally.cardDisagreement(p, source));
   });
+
+  // Phase 2 server-side pipeline and card/chat endpoints (dark-launched before Phase 3 cutover).
+  const cardHandlers = createCardHandlers({
+    limiter: usageLimiter,
+    visitorSecret,
+    signingSecret: process.env.CARD_SIGNING_SECRET,
+    onCardView: (name) => scoutTally.cardView(name),
+  });
+  const turnHandlers = createTurnHandlers({
+    limiter: usageLimiter,
+    visitorSecret,
+    signingSecret: process.env.CARD_SIGNING_SECRET,
+    onCardPublished: () => cardHandlers.invalidateOutlines(),
+  });
+  app.post("/api/chat/turn", turnHandlers.chatTurn);
+  app.post("/api/ratings", turnHandlers.rate);
+  app.post("/api/chat/title", turnHandlers.chatTitle);
+  app.get("/api/cards", cardHandlers.listOutlines);
+  app.get("/api/cards/page", cardHandlers.getCardPage);
+  app.get("/api/cards/card", cardHandlers.getSingleCard);
+  app.post("/api/cards/share", cardHandlers.shareCard);
+  app.post("/api/chats", cardHandlers.createSharedChat);
+  app.get("/api/chats/:code", cardHandlers.getSharedChat);
 
   // API Routes
   app.get("/api/health", (_req, res) => {
@@ -187,8 +263,22 @@ async function startServer() {
   // Gaffa's in-app Futbolpedia panel. Gaffa's server checks the session and that the club is the
   // manager's, then calls here with the read secret. The turn runs the same pipeline as this app's
   // chat; `stream: true` gets newline-delimited JSON events, otherwise one JSON reply.
+  const gaffaBudget = {
+    take: (who: string) =>
+      usageLimiter.takeGaffaTurn(
+        createHash("sha256").update(`${visitorSecret}|gaffa-budget|${who}`).digest("hex").slice(0, 24),
+      ),
+    refund: (who: string) =>
+      usageLimiter.refundGaffaTurn(
+        createHash("sha256").update(`${visitorSecret}|gaffa-budget|${who}`).digest("hex").slice(0, 24),
+      ),
+    left: (who: string) =>
+      usageLimiter.leftGaffaTurns(
+        createHash("sha256").update(`${visitorSecret}|gaffa-budget|${who}`).digest("hex").slice(0, 24),
+      ),
+  };
   app.post("/api/gaffa/chat", async (req, res) => {
-    const { authorizeGaffaReadSecret, runGaffaChatTurn } = await import("./services/gaffaChatApi");
+    const { authorizeGaffaReadSecret, fetchClubContextWithSecret, runGaffaChatTurn } = await import("./services/gaffaChatApi");
     if (!authorizeGaffaReadSecret(req.headers["x-futbolpedia-secret"])) {
       return res.status(401).json({ error: "Unauthorized" });
     }
@@ -229,10 +319,11 @@ async function startServer() {
       conversationNamespace: `gaffa:${hashedGaffaClient}`,
       signal: controller.signal,
       deadlineMs: Date.now() + 270_000,
-      maxCalls: 40,
+      maxCalls: usageLimiter.config.turnMaxCalls,
       disagreementSource: `gaffa:${hashedGaffaClient}`,
       trustedServer: true,
     });
+    const gaffaDeps = { budget: gaffaBudget, fetchContext: fetchClubContextWithSecret };
 
     if (body.stream === true) {
       res.status(200);
@@ -245,7 +336,7 @@ async function startServer() {
       };
       await runWithTurnContext(turnCtx, async () => {
         try {
-          const result = await runGaffaChatTurn(input, write);
+          const result = await runGaffaChatTurn(input, write, gaffaDeps);
           write({ type: "done", ...result });
         } catch (err: any) {
           const f = failure(err);
@@ -258,7 +349,7 @@ async function startServer() {
 
     return runWithTurnContext(turnCtx, async () => {
       try {
-        const result = await runGaffaChatTurn(input);
+        const result = await runGaffaChatTurn(input, undefined, gaffaDeps);
         return res.json(result);
       } catch (err: any) {
         const f = failure(err);
@@ -868,11 +959,7 @@ async function startServer() {
   // it with the Supabase secret key. Without the key, builds are kept in this process's memory and
   // era snapshots aren't built at all.
   if (GEMINI_API_KEY) process.env.API_KEY = GEMINI_API_KEY; // services/aiClient.ts reads API_KEY
-  const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
   console.log(`[startup] SUPABASE_SECRET_KEY set: ${!!SUPABASE_SECRET_KEY}`);
-  const secretClient = SUPABASE_SECRET_KEY
-    ? createSupabaseClient(supabaseUrl, SUPABASE_SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
-    : null;
   // The football knowledge base, phase 1 (services/kb/): who a name means, read from Wikidata by
   // code. The store answers first; a miss asks Wikidata and keeps the answer. Without the secret key
   // (or before the migration is applied) answers are kept in this process's memory.
@@ -1453,12 +1540,16 @@ async function startServer() {
   // methods, within per-visitor and daily limits; everything else is refused before it reaches
   // Google. Any incoming key header is ignored.
   const proxySalt = randomBytes(16).toString("hex");
-  const proxyLimiter = createProxyLimiter();
+  const proxyGlobalCap =
+    Number(process.env.PROXY_GLOBAL_PER_DAY) > 0
+      ? Math.floor(Number(process.env.PROXY_GLOBAL_PER_DAY))
+      : PROXY_GLOBAL_PER_DAY;
+  const proxyLimiter = createProxyLimiter({ globalPerDay: proxyGlobalCap });
   app.all("/gemini-api-proxy/*path", async (req, res) => {
     try {
       const proxyPath = Array.isArray(req.params.path) ? req.params.path.join('/') : String(req.params.path ?? '');
-      const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",").map((s) => s.trim()).filter(Boolean).pop() ?? "";
-      const source = createHash("sha256").update(`${proxySalt}|${forwarded}|${req.socket.remoteAddress ?? ""}`).digest("hex").slice(0, 16);
+      const ip = extractClientIp(req);
+      const source = createHash("sha256").update(`${proxySalt}|${ip}`).digest("hex").slice(0, 16);
       const decision = decideProxy(
         {
           method: req.method,
@@ -1527,7 +1618,17 @@ async function startServer() {
   });
 
   // Shareable links (/p/…, /c/<code>) and their preview images (/og/…). Registered before the
-  // app's own files, so a card's address gets its own tags in index.html.
+  // app's own files, so a card's address gets its own tags in index.html. Kept open to crawlers
+  // under a generous per-address rate limit without setting cookies on cached responses.
+  const sharePageRateLimit: express.RequestHandler = async (req, res, next) => {
+    const ipHash = createHash("sha256").update(`${visitorSecret}|share-ip|${extractClientIp(req)}`).digest("hex").slice(0, 24);
+    const check = await usageLimiter.checkSharePageRead(`ip:${ipHash}`);
+    if (isLimitRefusal(check)) {
+      return res.status(429).type("text/plain").send(check.message);
+    }
+    return next();
+  };
+  app.use(["/p", "/c", "/og"], sharePageRateLimit);
   const { registerShareRoutes, builtIndexHtml } = await import("./services/shareServer");
 
   // Vite middleware for development

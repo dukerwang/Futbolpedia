@@ -2,7 +2,7 @@ import axios from 'axios';
 import type { ChatMessage, Conversation, GaffaClubContextResponse, GaffaContextBag, GaffaTradeScorecard, PlayerProfile } from '../types';
 import { isUuid, mapResponseToBag } from './gaffaContext';
 import { cardLinkFor, type CardLink } from './cardLinks';
-import { createTurnBudget, GAFFA_CHAT_DAILY_TURNS, type TurnBudget } from './gaffaTurnBudget';
+import { createTurnBudget, GAFFA_CHAT_DAILY_TURNS, type AsyncTurnBudget, type TurnBudget } from './gaffaTurnBudget';
 
 /**
  * Gaffa's in-app Futbolpedia panel, on Futbolpedia's server. Gaffa's server checks the manager's
@@ -92,7 +92,7 @@ export function toHistory(turns: unknown): ChatMessage[] {
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
 export interface GaffaChatDeps {
-  budget: TurnBudget;
+  budget: TurnBudget | AsyncTurnBudget;
   fetchContext: (leagueId: string, clubId: string) => Promise<GaffaClubContextResponse | null>;
   /** The pipeline; injected in tests. */
   send?: typeof import('./geminiService').sendMessageToAI;
@@ -122,7 +122,7 @@ export async function runGaffaChatTurn(
   const conversationId = str(input.conversationId).slice(0, 64) || 'default';
 
   const who = userId ? `user:${userId}` : `club:${clubId}`;
-  const spent = deps.budget.take(who);
+  const spent = await deps.budget.take(who);
   if (!spent.ok) {
     throw httpError(
       `You've used today's ${GAFFA_CHAT_DAILY_TURNS} Futbolpedia questions in Gaffa. Continue in Futbolpedia to keep going.`,
@@ -175,7 +175,7 @@ export async function runGaffaChatTurn(
     return result;
   } catch (err) {
     // A turn that never answered doesn't count against the day.
-    deps.budget.refund(who);
+    await deps.budget.refund(who);
     throw err;
   }
 }

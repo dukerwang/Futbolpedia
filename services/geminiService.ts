@@ -96,7 +96,7 @@ import { isGaffaTrade } from './gaffaTurn';
 import { liveDebateRecords } from './eraSnapshots';
 import { liveToolset } from './researchTools';
 import { gateCardPromptLeaks } from './promptLeakGate';
-import { exitTurnContext, getTurnContext, runWithTurnContext, type TurnContext as RequestTurnContext } from './turnContext';
+import { awaitPendingBackground, exitTurnContext, getTurnContext, runWithTurnContext, trackBackground, type TurnContext as RequestTurnContext } from './turnContext';
 
 export {
   supabase,
@@ -126,7 +126,7 @@ const isFreshlyCalibrated = (p?: PlayerProfile): boolean =>
 
 /** Global server cooldown for prime rerates: at most one rerate per player every 30 days. */
 export const PRIME_RERATE_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
-const inFlightRatings = new Map<string, Promise<string | PlayerProfile>>();
+const inFlightRatings = new Map<string, { job: Promise<string | PlayerProfile>; drain: Promise<void> }>();
 const recentPrimeRerates = new Map<string, number>();
 
 /** Clears in-flight rating joins and prime-rerate cooldown timestamps (for tests). */
@@ -408,7 +408,10 @@ const rateDossier = async (params: {
       : null;
   if (flightKey) {
     const existing = inFlightRatings.get(flightKey);
-    if (existing) return existing;
+    if (existing) {
+      if (callerCtx) trackBackground(existing.drain, callerCtx);
+      return existing.job;
+    }
   }
 
   const run = async (): Promise<string | PlayerProfile> => {
@@ -1015,7 +1018,14 @@ const rateDossier = async (params: {
   const job = exitTurnContext(() =>
     detachedCtx ? runWithTurnContext(detachedCtx, run) : run(),
   ).finally(() => inFlightRatings.delete(flightKey));
-  inFlightRatings.set(flightKey, job);
+  // Drain any background work registered on the detached rating context, and attach that drain to
+  // both the initiating caller and any joined caller so their responses hold open until it settles.
+  const drain = job.then(
+    () => (detachedCtx ? awaitPendingBackground(detachedCtx) : undefined),
+    () => (detachedCtx ? awaitPendingBackground(detachedCtx) : undefined),
+  );
+  if (callerCtx) trackBackground(drain, callerCtx);
+  inFlightRatings.set(flightKey, { job, drain });
   return job;
 };
 

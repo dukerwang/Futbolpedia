@@ -314,7 +314,8 @@ export const publishLatestUpdate = async (profile: PlayerProfile): Promise<void>
  * It never touches the "latest" pointer, so sharing an old card can't clobber a newer one.
  */
 export const shareDossierCard = async (profile: PlayerProfile): Promise<string> => {
-  if (!supabase) throw new Error('Database not available.');
+  const db = writeClient();
+  if (!db) throw new Error('Database not available.');
   if (!isRatedOnCurrentScale(profile)) {
     throw new Error(
       'This dossier was rated on Futbolpedia’s previous rating scale, so it can’t be shared. Re-rate the player to share a current card.',
@@ -332,7 +333,7 @@ export const shareDossierCard = async (profile: PlayerProfile): Promise<string> 
       'This dossier has no verified evaluation date, so it can’t be shared yet. Re-rate the player to generate a dated card.',
     );
   }
-  const { error } = await supabase
+  const { error } = await db
     .from('player_profiles')
     .upsert(
       { player_slug: slug, player_data: dated, updated_at: new Date().toISOString() },
@@ -557,10 +558,11 @@ const generateShareCode = (): string =>
   ).join('');
 
 export const shareConversation = async (conv: Conversation): Promise<string> => {
-  if (!supabase) throw new Error('Database not available.');
+  const db = writeClient();
+  if (!db) throw new Error('Database not available.');
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = generateShareCode();
-    const { error } = await supabase
+    const { error } = await db
       .from('shared_conversations')
       .insert({ share_code: code, conversation_data: conv });
     if (!error) return code;

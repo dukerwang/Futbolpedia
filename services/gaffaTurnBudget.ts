@@ -15,6 +15,12 @@ export interface TurnBudget {
   left(key: string): number;
 }
 
+export interface AsyncTurnBudget {
+  take(key: string): { ok: boolean; left: number } | Promise<{ ok: boolean; left: number }>;
+  refund(key: string): void | Promise<void>;
+  left(key: string): number | Promise<number>;
+}
+
 export function createTurnBudget(limit = GAFFA_CHAT_DAILY_TURNS, now: () => number = Date.now): TurnBudget {
   const used = new Map<string, { day: string; count: number }>();
   const today = () => new Date(now()).toISOString().slice(0, 10);

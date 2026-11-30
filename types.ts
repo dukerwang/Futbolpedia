@@ -370,6 +370,8 @@ export interface RatingRequest {
   season?: string;
   /** The era's name as the card stores it (`version.qualifier`), for `era`. */
   era?: string;
+  /** Explicit prime rerate request (subject to server cooldown and daily limit). */
+  rerate?: boolean;
 }
 
 /** Lightweight dossier pointer stored on chat messages (the full profile lives in the dossier store). */
