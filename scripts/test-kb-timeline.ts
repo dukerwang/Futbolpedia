@@ -94,8 +94,6 @@ function fakeWikidata(answers: Record<string, unknown>, options: { fail?: boolea
 }
 
 const odegaard: KbEntity = {
-  fullName: null,
-  died: false,
   id: ODEGAARD,
   kind: 'player',
   label: 'Martin Ødegaard',
@@ -115,6 +113,8 @@ const odegaard: KbEntity = {
   wikipediaTitle: 'Martin Ødegaard',
   externalIds: {},
   fetchedAt: '2026-11-29T00:00:00.000Z',
+  fullName: null,
+  died: false,
 };
 
 /** An identity store that knows a few names, and says when it was asked to reach Wikidata. */
