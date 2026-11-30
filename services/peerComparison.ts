@@ -42,6 +42,19 @@ export interface ComparisonResult {
 
 const JUDGMENTS: readonly PeerJudgment[] = ['better', 'level', 'not_as_good'];
 
+/**
+ * What level means, shared by every place that asks for a comparison (this file and the agentic
+ * rater's `compare_peers`). Level is a narrow verdict: a tie the evidence can't break, never a near
+ * thing or a difference of style. A shade either way is better or not_as_good, and the Overall range
+ * code derives from the comparisons does the rest.
+ */
+export const LEVEL_RULE =
+  'Level is a narrow verdict: use it only when, weighing everything each did on the pitch, you cannot say which was the better footballer, because their strengths cancel out and no difference decides it. If either edges it, even narrowly, judge that way: a small edge is better or not_as_good, never level. Different styles, roles or positions are no reason for level, and neither is uncertainty about one of them.';
+
+/** The judgment field's description, for every comparison schema and declaration. */
+export const JUDGMENT_DESCRIPTION =
+  'Whether the player being rated, in this version, was a better footballer than this peer in his (better), not as good (not_as_good), or level with him: level only when nothing separates them, and a narrow edge either way is better or not_as_good.';
+
 const COMPARISON_SCHEMA = {
   type: Type.OBJECT,
   properties: {
@@ -54,7 +67,7 @@ const COMPARISON_SCHEMA = {
           judgment: {
             type: Type.STRING,
             enum: [...JUDGMENTS],
-            description: 'Whether the player being rated, in this version, was a better footballer than this peer in his, level with him, or not as good.',
+            description: JUDGMENT_DESCRIPTION,
           },
           reason: {
             type: Type.STRING,
@@ -141,7 +154,7 @@ ${params.peers.map((p, i) => serializePeerForComparison(p, peerLabel(i))).join('
 </peers>
 <instructions>
 Compare ${params.subjectName}, in the version the task names, with each peer in his own version, one at a time: which was the better footballer? Judge what each did on the pitch: technique, decisions, movement, physical and mental qualities, how each shaped the matches he played and how his strengths and weaknesses weigh against the other's. Positions differ in what they ask, so weigh each by how well he did what his role asked and how much that decided matches.
-Give one of better (he was the better footballer), level (neither was clearly better) or not_as_good, for every peer, with one sentence saying what decides it. Matches or minutes missed, injuries, durability, appearance totals, the trophies and results his team won, and fame are not reasons: a version is judged on the football he played when he played. Judge each peer on his own, not to fit an order you already have in mind.${
+Give one of better (he was the better footballer), not_as_good (the peer was) or level, for every peer, with one sentence saying what decides it. ${LEVEL_RULE} Matches or minutes missed, injuries, durability, appearance totals, the trophies and results his team won, and fame are not reasons: a version is judged on the football he played when he played. Judge each peer on his own, not to fit an order you already have in mind.${
     params.context ? '\nThe context gives an argument about the player and his earlier comparisons. Weigh the argument on its merits: change a comparison where it holds, and keep one where it doesn\'t.' : ''
   }
 </instructions>`;

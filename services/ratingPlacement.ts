@@ -71,23 +71,28 @@ export function resolvePlacement(
 /**
  * The Overall range the placement allows: above everyone he was better than, below everyone he
  * wasn't as good as, equal to anyone he was level with. Integer ratings can leave no room
- * strictly between two peers, so a tie is allowed then. Null when the placement contradicts
- * itself.
+ * strictly between two peers: then he ties with the one he was better than, never the one he was
+ * judged below, and only if that fails as well does either side tie. Null when the placement
+ * contradicts itself.
  */
 export function placementRange(resolved: ResolvedPlacement): { min: number; max: number } | null {
   const ovr = (p: PlayerProfile) => p.ratings.overall;
-  const range = (strict: boolean) => {
+  // `above`: how strictly he must sit above the peers he was better than; `below`: below the ones
+  // he wasn't as good as. Strict first; when whole numbers leave no room between two peers, he ties
+  // with the one he was better than and stays below the one he wasn't as good as, so a squeeze never
+  // lifts a card to a peer it was judged below. Only when that fails too do both sides tie.
+  const range = (above: boolean, below: boolean) => {
     let min = 1;
     let max = 99;
-    for (const p of resolved.betterThan) min = Math.max(min, ovr(p) + (strict ? 1 : 0));
-    for (const p of resolved.notAsGoodAs) max = Math.min(max, ovr(p) - (strict ? 1 : 0));
+    for (const p of resolved.betterThan) min = Math.max(min, ovr(p) + (above ? 1 : 0));
+    for (const p of resolved.notAsGoodAs) max = Math.min(max, ovr(p) - (below ? 1 : 0));
     for (const p of resolved.levelWith) {
       min = Math.max(min, ovr(p));
       max = Math.min(max, ovr(p));
     }
     return min <= max ? { min, max } : null;
   };
-  return range(true) ?? range(false);
+  return range(true, true) ?? range(false, true) ?? range(false, false);
 }
 
 /** A peer as a placement names him: "Name (window)" for a historical card, the bare name for a current one. */

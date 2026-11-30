@@ -726,9 +726,14 @@ async function main() {
     assert.equal(applyPeerPlacement(subject, { betterThan: [], levelWith: ['Henry'], notAsGoodAs: [] }, ledger, true).ratings.overall, 95);
   });
 
-  await test('no room between two integer ratings allows a tie', () => {
+  await test('no room between two integer ratings ties him with the peer he was better than, never the one above', () => {
     const range = placementRange({ betterThan: [henry], levelWith: [], notAsGoodAs: [gullit] });
-    assert.deepEqual(range, { min: 95, max: 96 });
+    assert.deepEqual(range, { min: 95, max: 95 });
+  });
+
+  await test('a squeeze with no room even for that ties on either side, as before', () => {
+    const range = placementRange({ betterThan: [gullit], levelWith: [], notAsGoodAs: [gullit] });
+    assert.deepEqual(range, { min: 96, max: 96 });
   });
 
   await test('a self-contradictory placement leaves the card as rated', () => {
