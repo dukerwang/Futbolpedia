@@ -73,6 +73,8 @@ export function createUsageMeter(options: { maxCalls?: number } = {}): UsageMete
 export interface TurnContext {
   /** Keyed visitor identifier (e.g. salted hash of IP / cookie / Gaffa user). */
   visitorId: string;
+  /** Keyed hash safe to store in `dossier_revisions.client_id` (never a raw IP, userId or clubId). */
+  revisionClientId?: string;
   /** Optional namespace prefix for per-conversation state (defaults to `visitorId`). */
   conversationNamespace?: string;
   /** Fires when the client disconnects or the request is cancelled. */
@@ -92,6 +94,7 @@ export interface TurnContext {
 export interface TurnContextProvider {
   get(): TurnContext | undefined;
   run<T>(ctx: TurnContext, fn: () => T): T;
+  exit<T>(fn: () => T): T;
 }
 
 let provider: TurnContextProvider | null = null;
@@ -121,10 +124,29 @@ export function runWithTurnContext<T>(ctx: TurnContext, fn: () => T): T {
   return provider.run(ctx, fn);
 }
 
+/**
+ * Runs `fn` outside any active turn context (`AsyncLocalStorage.exit`). Use this when launching
+ * shared or deduplicated work (snapshot builds, club manager lookups, KB fills, verdict checks) so
+ * one visitor's disconnect or call budget never leaks into work shared by other visitors.
+ */
+export function exitTurnContext<T>(fn: () => T): T {
+  if (!provider) {
+    const prev = fallbackCurrent;
+    fallbackCurrent = undefined;
+    try {
+      return fn();
+    } finally {
+      fallbackCurrent = prev;
+    }
+  }
+  return provider.exit(fn);
+}
+
 let fallbackCurrent: TurnContext | undefined;
 
 export function createTurnContext(input: {
   visitorId: string;
+  revisionClientId?: string;
   conversationNamespace?: string;
   signal?: AbortSignal;
   deadlineMs?: number;
@@ -134,6 +156,7 @@ export function createTurnContext(input: {
 }): TurnContext {
   return {
     visitorId: input.visitorId,
+    revisionClientId: input.revisionClientId,
     conversationNamespace: input.conversationNamespace,
     signal: input.signal,
     deadlineMs: input.deadlineMs,

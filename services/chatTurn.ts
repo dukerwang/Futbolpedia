@@ -16,6 +16,7 @@ import {
   THINKING_LEVEL_MAP,
 } from './aiClient';
 import { buildOngoingThreadBlock, CONTINUITY_REMINDER } from './chatContinuity';
+import { extractDeclarationTexts, registerLeakCorpusSources } from './promptLeakGate';
 import { formatVerifiedManagersBlock, getVerifiedClubManagers } from './clubManagers';
 import { liveClubSnapshots, type SnapshotSource } from './clubSnapshots';
 import {
@@ -1339,3 +1340,24 @@ ${
 
   return finalText;
 }
+
+registerLeakCorpusSources([
+  ...extractDeclarationTexts(CHAT_DECLARATIONS),
+  researchRules(DEFAULT_RESEARCH_BUDGET),
+  researchRules(PAST_BUDGET),
+  CHAT_GAFFA_RULE,
+  chatInstructions({
+    route: {
+      intent: 'tactical_chat',
+      analyticalMode: 'debate_or_verdict',
+      targetPlayers: [],
+      isHistorical: false,
+      wantsRegeneration: false,
+      needsSearch: true,
+    },
+    analyticalMode: 'debate_or_verdict',
+    currentSeason: '2026-27',
+    notes: '',
+    gaffa: true,
+  }),
+]);

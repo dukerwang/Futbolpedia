@@ -56,7 +56,7 @@ import { lookup as dnsLookup } from "dns/promises";
 import { SITE_ORIGIN_HOSTS, restrictedCorsMiddleware } from "./services/corsPolicy";
 import { addressProbeHandler, createInstanceMeta, instanceLogMiddleware, streamProbeHandler } from "./services/platformProbes";
 import { installServerTurnContext } from "./services/serverTurnContext";
-import { awaitPendingBackground, createTurnContext, getTurnContext, runWithTurnContext, trackBackground } from "./services/turnContext";
+import { awaitPendingBackground, createTurnContext, exitTurnContext, getTurnContext, runWithTurnContext, trackBackground } from "./services/turnContext";
 import { useServerLiveGet } from "./services/serverLiveGet";
 import { useServerTurnNetwork } from "./services/pastTurn";
 import { readTopic } from "./services/kb/observations";
@@ -217,13 +217,20 @@ async function startServer() {
       if (!res.writableEnded) controller.abort();
     });
     const managerId = String(input.userId || input.clubId || "unknown").slice(0, 80);
+    // Never write a raw Gaffa userId or clubId into public tables (`dossier_revisions`).
+    const revisionHashKey = process.env.CARD_SIGNING_SECRET || process.env.FUTBOLPEDIA_READ_SECRET || disagreementSalt;
+    const hashedGaffaClient = createHash("sha256")
+      .update(`${revisionHashKey}|gaffa|${managerId}`)
+      .digest("hex")
+      .slice(0, 24);
     const turnCtx = createTurnContext({
-      visitorId: `gaffa:${managerId}`,
-      conversationNamespace: `gaffa:${managerId}`,
+      visitorId: `gaffa:${hashedGaffaClient}`,
+      revisionClientId: hashedGaffaClient,
+      conversationNamespace: `gaffa:${hashedGaffaClient}`,
       signal: controller.signal,
       deadlineMs: Date.now() + 270_000,
       maxCalls: 40,
-      disagreementSource: `gaffa:${managerId}`,
+      disagreementSource: `gaffa:${hashedGaffaClient}`,
       trustedServer: true,
     });
 
@@ -252,7 +259,6 @@ async function startServer() {
     return runWithTurnContext(turnCtx, async () => {
       try {
         const result = await runGaffaChatTurn(input);
-        await awaitPendingBackground(turnCtx);
         return res.json(result);
       } catch (err: any) {
         const f = failure(err);
@@ -1284,122 +1290,160 @@ async function startServer() {
     return { data: body as T };
   };
 
-  useServerLiveGet(async <T>(url: string, timeoutMs?: number): Promise<{ data: T } | { error: string }> => {
-    const u = new URL(url, "http://local");
-    const q = (key: string) => u.searchParams.get(key) ?? "";
-    const queryObj: Record<string, string> = {};
-    u.searchParams.forEach((v, k) => {
-      queryObj[k] = v;
-    });
-    try {
-      switch (u.pathname) {
-        case "/api/live/club":
-        case "/api/live/player":
-        case "/api/live/match":
-        case "/api/live/availability":
-        case "/api/live/table":
-        case "/api/history/club-season":
-        case "/api/history/player":
-          return await liveGet<T>(url, timeoutMs);
-        case "/api/snapshots/club/research": {
-          const research = await snapshots.clubResearch(q("club")).catch(() => null);
-          return { data: { research } as T };
-        }
-        case "/api/snapshots/club": {
-          const snapshot = await snapshots.club(q("club")).catch(() => null);
-          if (snapshot) {
-            xiLazy(snapshot.club);
-            scoutTally.club(snapshot.club);
+  useServerLiveGet(<T>(url: string, timeoutMs?: number): Promise<{ data: T } | { error: string }> =>
+    // Run shared lookups/builds outside the caller's AsyncLocalStorage turn context so one
+    // visitor's abort or call ceiling never breaks shared snapshot builds, KB fills, or caches.
+    exitTurnContext(async () => {
+      const u = new URL(url, "http://local");
+      const q = (key: string) => u.searchParams.get(key) ?? "";
+      const queryObj: Record<string, string> = {};
+      u.searchParams.forEach((v, k) => {
+        queryObj[k] = v;
+      });
+      try {
+        switch (u.pathname) {
+          case "/api/live/club": {
+            const out = await liveGet<any>(url, timeoutMs);
+            if ("data" in out && out.data?.found) {
+              xiLazy(out.data.team);
+              scoutTally.club(out.data.team);
+              if (Array.isArray(out.data.missing)) {
+                out.data.missing.forEach((m: any) => scoutTally.gap(m.item, m.status));
+              }
+            }
+            return out as { data: T } | { error: string };
           }
-          return { data: { snapshot } as T };
+          case "/api/live/player": {
+            const out = await liveGet<any>(url, timeoutMs);
+            if ("data" in out && out.data?.found) scoutTally.player(out.data.name);
+            return out as { data: T } | { error: string };
+          }
+          case "/api/live/match":
+          case "/api/live/availability":
+          case "/api/live/table":
+            return await liveGet<T>(url, timeoutMs);
+          case "/api/history/club-season": {
+            const out = await liveGet<any>(url, timeoutMs);
+            if ("data" in out && out.data?.found) {
+              scoutTally.season(subjectFromTitle(out.data.title, "club_season"), q("season"));
+              if (Array.isArray(out.data.missing)) {
+                out.data.missing.forEach((m: any) => scoutTally.gap(m.item, m.status));
+              }
+            }
+            return out as { data: T } | { error: string };
+          }
+          case "/api/history/player": {
+            const out = await liveGet<any>(url, timeoutMs);
+            if ("data" in out && out.data?.found && Array.isArray(out.data.missing)) {
+              out.data.missing.forEach((m: any) => scoutTally.gap(m.item, m.status));
+            }
+            return out as { data: T } | { error: string };
+          }
+          case "/api/snapshots/club/research": {
+            const club = q("club");
+            const research = await snapshots.clubResearch(club).catch(() => null);
+            if (research) {
+              const resolved = await live.club(club).catch(() => null);
+              if (resolved?.found) scoutTally.club(resolved.team);
+            }
+            return { data: { research } as T };
+          }
+          case "/api/snapshots/club": {
+            const snapshot = await snapshots.club(q("club")).catch(() => null);
+            if (snapshot) {
+              xiLazy(snapshot.club);
+              scoutTally.club(snapshot.club);
+            }
+            return { data: { snapshot } as T };
+          }
+          case "/api/snapshots/era": {
+            const kind = q("kind") === "club_season" ? "club_season" : q("kind") === "player_window" ? "player_window" : null;
+            if (!kind || !q("subject") || !q("period")) return { error: "HTTP 400" };
+            const snapshot = await snapshots.era(kind, q("subject"), q("period")).catch(() => null);
+            return { data: { snapshot } as T };
+          }
+          case "/api/kb/who-is": {
+            const name = q("name").trim().slice(0, 80);
+            if (!name) return { error: "HTTP 400" };
+            const hint = q("hint").trim().slice(0, 80);
+            const { result } = await kb.whoIs(name, hint);
+            return { data: result as T };
+          }
+          case "/api/kb/timeline": {
+            const player = q("player").trim().slice(0, 80);
+            if (!player) return { error: "HTTP 400" };
+            const result = await timeline.timeline(player, {
+              hint: q("hint").trim().slice(0, 80),
+              from: q("from").trim().slice(0, 12),
+              to: q("to").trim().slice(0, 12),
+            });
+            return { data: result as T };
+          }
+          case "/api/kb/team-strength": {
+            const club = q("club").trim().slice(0, 80);
+            if (!club) return { error: "HTTP 400" };
+            const result = await strengthReader.lookup({
+              club,
+              date: q("date").trim().slice(0, 20) || undefined,
+              season: q("season").trim().slice(0, 20) || undefined,
+            });
+            return { data: result as T };
+          }
+          case "/api/kb/player-record": {
+            const player = q("player").trim().slice(0, 80);
+            if (!player) return { error: "HTTP 400" };
+            const result = await kbRecords.playerRecord({
+              player,
+              club: q("club").trim().slice(0, 80),
+              from: q("from").trim().slice(0, 80),
+              to: q("to").trim().slice(0, 80),
+              competition: q("competition").trim().slice(0, 80),
+            });
+            return { data: result as T };
+          }
+          case "/api/kb/position-percentiles": {
+            const player = q("player").trim().slice(0, 80);
+            if (!player) return { error: "HTTP 400" };
+            const result = await kbRecords.positionPercentiles({
+              player,
+              club: q("club").trim().slice(0, 80),
+              window: q("window").trim().slice(0, 80),
+              metrics: q("metrics").trim().slice(0, 80),
+            });
+            return { data: result as T };
+          }
+          case "/api/kb/observations": {
+            const player = q("player").trim().slice(0, 80);
+            if (!player) return { error: "HTTP 400" };
+            const rawTopic = q("topic").trim().slice(0, 80);
+            const topic = rawTopic ? readTopic(rawTopic) : null;
+            const result = await observationsStore.read(player, topic);
+            const payload = rawTopic && !topic
+              ? { ...result, topicNote: `"${rawTopic}" isn't a topic the excerpts are tagged with, so every topic is shown` }
+              : result;
+            return { data: payload as T };
+          }
+          case "/api/football/player":
+            return await invokeJsonRoute<T>(footballPlayerHandler, queryObj);
+          case "/api/football/fixtures":
+            return await invokeJsonRoute<T>(footballFixturesHandler, queryObj);
+          default:
+            return { error: "HTTP 404" };
         }
-        case "/api/snapshots/era": {
-          const kind = q("kind") === "club_season" ? "club_season" : q("kind") === "player_window" ? "player_window" : null;
-          if (!kind || !q("subject") || !q("period")) return { error: "HTTP 400" };
-          const snapshot = await snapshots.era(kind, q("subject"), q("period")).catch(() => null);
-          return { data: { snapshot } as T };
-        }
-        case "/api/kb/who-is": {
-          const name = q("name").trim().slice(0, 80);
-          if (!name) return { error: "HTTP 400" };
-          const hint = q("hint").trim().slice(0, 80);
-          const { result } = await kb.whoIs(name, hint);
-          return { data: result as T };
-        }
-        case "/api/kb/timeline": {
-          const player = q("player").trim().slice(0, 80);
-          if (!player) return { error: "HTTP 400" };
-          const result = await timeline.timeline(player, {
-            hint: q("hint").trim().slice(0, 80),
-            from: q("from").trim().slice(0, 12),
-            to: q("to").trim().slice(0, 12),
-          });
-          return { data: result as T };
-        }
-        case "/api/kb/team-strength": {
-          const club = q("club").trim().slice(0, 80);
-          if (!club) return { error: "HTTP 400" };
-          const result = await strengthReader.lookup({
-            club,
-            date: q("date").trim().slice(0, 20) || undefined,
-            season: q("season").trim().slice(0, 20) || undefined,
-          });
-          return { data: result as T };
-        }
-        case "/api/kb/player-record": {
-          const player = q("player").trim().slice(0, 80);
-          if (!player) return { error: "HTTP 400" };
-          const result = await kbRecords.playerRecord({
-            player,
-            club: q("club").trim().slice(0, 80),
-            from: q("from").trim().slice(0, 80),
-            to: q("to").trim().slice(0, 80),
-            competition: q("competition").trim().slice(0, 80),
-          });
-          return { data: result as T };
-        }
-        case "/api/kb/position-percentiles": {
-          const player = q("player").trim().slice(0, 80);
-          if (!player) return { error: "HTTP 400" };
-          const result = await kbRecords.positionPercentiles({
-            player,
-            club: q("club").trim().slice(0, 80),
-            window: q("window").trim().slice(0, 80),
-            metrics: q("metrics").trim().slice(0, 80),
-          });
-          return { data: result as T };
-        }
-        case "/api/kb/observations": {
-          const player = q("player").trim().slice(0, 80);
-          if (!player) return { error: "HTTP 400" };
-          const rawTopic = q("topic").trim().slice(0, 80);
-          const topic = rawTopic ? readTopic(rawTopic) : null;
-          const result = await observationsStore.read(player, topic);
-          const payload = rawTopic && !topic
-            ? { ...result, topicNote: `"${rawTopic}" isn't a topic the excerpts are tagged with, so every topic is shown` }
-            : result;
-          return { data: payload as T };
-        }
-        case "/api/football/player":
-          return await invokeJsonRoute<T>(footballPlayerHandler, queryObj);
-        case "/api/football/fixtures":
-          return await invokeJsonRoute<T>(footballFixturesHandler, queryObj);
-        default:
-          return { error: "HTTP 404" };
+      } catch {
+        return { error: "unreachable" };
       }
-    } catch {
-      return { error: "unreachable" };
-    }
-  });
+    }),
+  );
 
   useServerTurnNetwork({
     settle: (body) => {
       const src = getTurnContext()?.disagreementSource ?? "server";
-      void trackBackground(verdicts.settle(body, src).catch(() => null));
+      void trackBackground(exitTurnContext(() => verdicts.settle(body, src)).catch(() => null));
     },
     depart: (key) => {
       const src = getTurnContext()?.disagreementSource ?? "server";
-      void trackBackground(verdicts.depart({ key }, src).catch(() => null));
+      void trackBackground(exitTurnContext(() => verdicts.depart({ key }, src)).catch(() => null));
     },
   });
 

@@ -90,7 +90,8 @@ export function wrapMeteredAi<T extends { models: any; chats: any }>(raw: T): T 
       if (prop === 'create' && typeof val === 'function') {
         return (createParams: any) => {
           const chat = val.call(target, createParams);
-          const createUsesSearch = usesGoogleSearch(createParams?.config);
+          const baseConfig = createParams?.config;
+          const createUsesSearch = usesGoogleSearch(baseConfig);
           return new Proxy(chat, {
             get(chatTarget, chatProp, chatReceiver) {
               const chatVal = Reflect.get(chatTarget, chatProp, chatReceiver);
@@ -100,8 +101,11 @@ export function wrapMeteredAi<T extends { models: any; chats: any }>(raw: T): T 
                   if (!ctx) return chatVal.call(chatTarget, msgParams);
                   assertTurnMayCallModel(ctx);
                   ctx.meter.recordCall({ search: createUsesSearch || usesGoogleSearch(msgParams?.config) });
+                  // @google/genai uses `params.config ?? this.config`, so merge abortSignal into
+                  // `msgParams.config ?? baseConfig` rather than overwriting `this.config`.
+                  const effectiveConfig = msgParams?.config ?? baseConfig;
                   const next = ctx.signal && msgParams && typeof msgParams === 'object'
-                    ? { ...msgParams, config: withSignal(msgParams.config, ctx) }
+                    ? { ...msgParams, config: withSignal(effectiveConfig, ctx) }
                     : msgParams;
                   const res = await chatVal.call(chatTarget, next);
                   ctx.meter.recordUsage(res?.usageMetadata);
@@ -114,8 +118,9 @@ export function wrapMeteredAi<T extends { models: any; chats: any }>(raw: T): T 
                   if (!ctx) return chatVal.call(chatTarget, msgParams);
                   assertTurnMayCallModel(ctx);
                   ctx.meter.recordCall({ search: createUsesSearch || usesGoogleSearch(msgParams?.config) });
+                  const effectiveConfig = msgParams?.config ?? baseConfig;
                   const next = ctx.signal && msgParams && typeof msgParams === 'object'
-                    ? { ...msgParams, config: withSignal(msgParams.config, ctx) }
+                    ? { ...msgParams, config: withSignal(effectiveConfig, ctx) }
                     : msgParams;
                   const stream = await chatVal.call(chatTarget, next);
                   return meterStream(stream, ctx);

@@ -18,6 +18,7 @@ import { cardIdentityOf, resolveCardEntity } from './kb/cardIdentity';
 import type { KbResolution } from './kb/identity';
 import type { FutbolpediaVerifiedFacts } from './profileManagerGrounding';
 import { getServerLiveGet } from './serverLiveGet';
+import { exitTurnContext } from './turnContext';
 import { formatRecentTeamBlock, type TeamAbsence, type TeamLineup } from './teamLineups';
 
 export interface ApiFootballFixtureItem {
@@ -533,39 +534,41 @@ export function getPlayerIdentity(playerName: string, hint = ''): Promise<Player
   if (!playerName.trim()) return Promise.resolve(unknown);
   const cached = identityCache.get(key);
   if (cached) return cached;
-  const job = (async (): Promise<PlayerIdentity> => {
-    const kb = await resolveCardEntity(playerName, hint, askKnowledgeBase);
-    if ('entity' in kb) {
-      const wd = cardIdentityOf(kb.entity, new Date().getUTCFullYear());
-      if (wd.status) {
-        const identity: PlayerIdentity = { status: wd.status, knownAs: wd.knownAs, fullName: wd.fullName, aliases: wd.aliases, source: 'wikidata', wikidataId: wd.wikidataId };
-        console.info(`[PlayerIdentity] ${playerName}: wikidata ${wd.wikidataId} (${wd.statusWhy}), ${describeIdentity(identity)}`);
+  const job = exitTurnContext(() =>
+    (async (): Promise<PlayerIdentity> => {
+      const kb = await resolveCardEntity(playerName, hint, askKnowledgeBase);
+      if ('entity' in kb) {
+        const wd = cardIdentityOf(kb.entity, new Date().getUTCFullYear());
+        if (wd.status) {
+          const identity: PlayerIdentity = { status: wd.status, knownAs: wd.knownAs, fullName: wd.fullName, aliases: wd.aliases, source: 'wikidata', wikidataId: wd.wikidataId };
+          console.info(`[PlayerIdentity] ${playerName}: wikidata ${wd.wikidataId} (${wd.statusWhy}), ${describeIdentity(identity)}`);
+          return identity;
+        }
+        // Wikidata names him but can't say whether he still plays: the search settles the status,
+        // and only the status (Wikidata has already found a footballer by this name).
+        const searched = await searchPlayerIdentity(playerName).catch((e): PlayerIdentity => {
+          console.warn(`[PlayerIdentity] Status check failed for ${playerName}:`, e);
+          return unknown;
+        });
+        const identity: PlayerIdentity = {
+          status: searched.status,
+          knownAs: wd.knownAs,
+          fullName: wd.fullName ?? searched.fullName,
+          aliases: wd.aliases,
+          source: 'wikidata+search',
+          wikidataId: wd.wikidataId,
+          ...(searched.neverPlayed ? { neverPlayed: true } : {}),
+        };
+        if (identity.status === 'unknown' && !identity.neverPlayed) identityCache.delete(key);
+        console.info(`[PlayerIdentity] ${playerName}: wikidata+search, names from ${wd.wikidataId}, status from the search (${wd.statusWhy}), ${describeIdentity(identity)}`);
         return identity;
       }
-      // Wikidata names him but can't say whether he still plays: the search settles the status,
-      // and only the status (Wikidata has already found a footballer by this name).
-      const searched = await searchPlayerIdentity(playerName).catch((e): PlayerIdentity => {
-        console.warn(`[PlayerIdentity] Status check failed for ${playerName}:`, e);
-        return unknown;
-      });
-      const identity: PlayerIdentity = {
-        status: searched.status,
-        knownAs: wd.knownAs,
-        fullName: wd.fullName ?? searched.fullName,
-        aliases: wd.aliases,
-        source: 'wikidata+search',
-        wikidataId: wd.wikidataId,
-        ...(searched.neverPlayed ? { neverPlayed: true } : {}),
-      };
+      const identity: PlayerIdentity = { ...(await searchPlayerIdentity(playerName)), source: 'search' };
       if (identity.status === 'unknown' && !identity.neverPlayed) identityCache.delete(key);
-      console.info(`[PlayerIdentity] ${playerName}: wikidata+search, names from ${wd.wikidataId}, status from the search (${wd.statusWhy}), ${describeIdentity(identity)}`);
+      console.info(`[PlayerIdentity] ${playerName}: search (${kb.reason}), ${describeIdentity(identity)}`);
       return identity;
-    }
-    const identity: PlayerIdentity = { ...(await searchPlayerIdentity(playerName)), source: 'search' };
-    if (identity.status === 'unknown' && !identity.neverPlayed) identityCache.delete(key);
-    console.info(`[PlayerIdentity] ${playerName}: search (${kb.reason}), ${describeIdentity(identity)}`);
-    return identity;
-  })().catch((e): PlayerIdentity => {
+    })(),
+  ).catch((e): PlayerIdentity => {
     console.warn(`[PlayerIdentity] Check failed for ${playerName}:`, e);
     identityCache.delete(key);
     return unknown;

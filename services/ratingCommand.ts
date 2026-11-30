@@ -118,8 +118,8 @@ export const requestForCard = (card: PlayerProfile): RatingRequest => {
 /** A shared-index outline carries only what a suggestion shows; the full card has attributes. */
 export const isFullCard = (card: PlayerProfile): boolean => Boolean(card.attributes && card.shortBio);
 
-const MAX_PLAYER_NAME_CHARS = 80;
-const MAX_ERA_CHARS = 60;
+const MAX_PLAYER_NAME_CHARS = 60;
+const MAX_ERA_CHARS = 50;
 const MAX_SEASON_CHARS = 16;
 
 const cleanField = (value: string | null | undefined, max: number): string =>
@@ -131,6 +131,12 @@ const cleanField = (value: string | null | undefined, max: number): string =>
     .trim()
     .slice(0, max);
 
+const cleanSeasonField = (value: string | null | undefined): string | undefined => {
+  const cleaned = cleanField(value, MAX_SEASON_CHARS);
+  const m = cleaned.match(/^(?:19|20)\d{2}(?:[-/–](?:(?:19|20)?\d{2}))?$/);
+  return m ? m[0].replace(/[\/–]/g, '-') : undefined;
+};
+
 /** Strips prompt-injection characters and enforces strict field lengths on a rating request. */
 export const sanitizeRatingRequest = (request: RatingRequest): RatingRequest => {
   const edition =
@@ -141,7 +147,7 @@ export const sanitizeRatingRequest = (request: RatingRequest): RatingRequest => 
       ? request.edition
       : 'auto';
   const name = cleanField(request.name, MAX_PLAYER_NAME_CHARS);
-  const season = edition === 'season' ? cleanField(request.season, MAX_SEASON_CHARS) || undefined : undefined;
+  const season = edition === 'season' ? cleanSeasonField(request.season) : undefined;
   const era = edition === 'era' ? cleanField(request.era, MAX_ERA_CHARS) || undefined : undefined;
   return { name, edition, ...(season ? { season } : {}), ...(era ? { era } : {}) };
 };

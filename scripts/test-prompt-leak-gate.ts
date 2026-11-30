@@ -8,13 +8,30 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   buildLeakCorpus,
+  extractDeclarationTexts,
   gateCardPromptLeaks,
   gatePromptLeaks,
   getDefaultLeakCorpus,
   LEAK_WORD_WINDOW,
+  normalizeWords,
 } from '../services/promptLeakGate';
 import { sanitizeScoutProse } from '../services/conversationalScout';
 import { sanitizeProfileData } from '../services/dossierSynthesizer';
+import { CHAT_DECLARATIONS } from '../services/chatTurn';
+import '../services/pastTurn';
+import '../services/agenticRater';
+import {
+  ASK_USER_DECLARATION,
+  GREP_GAFFA_MARKET_DECLARATION,
+  GREP_SAVED_DOSSIERS_DECLARATION,
+  LOOK_UP_DOSSIER_DECLARATION,
+  NETWORK_FUNCTION_DECLARATIONS,
+  OFFER_RATING_DECLARATION,
+  PREPARE_CLUB_DECLARATION,
+  SHOW_DOSSIER_DECLARATION,
+} from '../services/aiClient';
+import { GAFFA_MANAGER_REASONING, GAFFA_RULES_SNAPSHOT } from '../constants/gaffaRules';
+import { viewRules } from '../prompts/chatPrompt';
 
 let passed = 0;
 let failed = 0;
@@ -85,6 +102,56 @@ await test('custom corpus removes leaks across bullet lines without leaving empt
   const out = gatePromptLeaks(text, { corpus, log: false });
   assert.equal(out.removed.length, 1);
   assert.equal(out.text, '- Keep this clean point.');
+});
+
+await test('restating GAFFA_RULES_SNAPSHOT is NOT removed by the leak gate', () => {
+  // Pick a genuine >=12-word rule sentence from GAFFA_RULES_SNAPSHOT.
+  const sentences = GAFFA_RULES_SNAPSHOT.split(/\n+/)
+    .flatMap((l) => l.split(/(?<=[.!?])\s+/))
+    .map((s) => s.trim())
+    .filter((s) => normalizeWords(s).length >= LEAK_WORD_WINDOW && !s.startsWith('==='));
+  assert.ok(sentences.length > 0, 'expected long rule sentences in GAFFA_RULES_SNAPSHOT');
+  for (const s of sentences) {
+    const out = gatePromptLeaks(s, { log: false });
+    assert.equal(out.removed.length, 0, `GAFFA rule was wrongly removed: ${s}`);
+  }
+});
+
+await test('tool declarations, viewRules, and GAFFA_MANAGER_REASONING are covered by default corpus', () => {
+  const longSentences = (texts: string[]) =>
+    texts
+      .flatMap((t) => t.split(/\n+/))
+      .flatMap((l) => l.split(/(?<=[.!?])\s+/))
+      .map((s) => s.trim())
+      .filter((s) => normalizeWords(s).length >= LEAK_WORD_WINDOW);
+
+  const buckets: [string, string[]][] = [
+    ['CHAT_DECLARATIONS', extractDeclarationTexts(CHAT_DECLARATIONS)],
+    [
+      'aiClient declarations',
+      extractDeclarationTexts([
+        GREP_SAVED_DOSSIERS_DECLARATION,
+        GREP_GAFFA_MARKET_DECLARATION,
+        LOOK_UP_DOSSIER_DECLARATION,
+        SHOW_DOSSIER_DECLARATION,
+        ASK_USER_DECLARATION,
+        PREPARE_CLUB_DECLARATION,
+        OFFER_RATING_DECLARATION,
+        ...NETWORK_FUNCTION_DECLARATIONS,
+      ]),
+    ],
+    ['viewRules', [viewRules()]],
+    ['GAFFA_MANAGER_REASONING', [GAFFA_MANAGER_REASONING]],
+  ];
+
+  for (const [label, texts] of buckets) {
+    const samples = longSentences(texts);
+    assert.ok(samples.length > 0, `expected long sentences in ${label}`);
+    for (const s of samples) {
+      const out = gatePromptLeaks(s, { log: false });
+      assert.ok(out.removed.length > 0, `${label} sentence escaped leak gate: ${s}`);
+    }
+  }
 });
 
 await test('saved eval reports have zero false positives under the default leak corpus', () => {

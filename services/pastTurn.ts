@@ -1,6 +1,7 @@
 import { Type, type FunctionDeclaration } from '@google/genai';
 import type { PlayerProfile } from '../types';
 import { disagreementsFromSwaps, reportCardDisagreements, type CardDisagreement } from './cardDisagreements';
+import { extractDeclarationTexts, registerLeakCorpusSources } from './promptLeakGate';
 import {
   checkCommitment,
   formatCardOrder,
@@ -552,3 +553,11 @@ export function pastInstructions(args: { notes: string }): string {
 3. ${CONTINUITY_REMINDER}
 </instructions>`;
 }
+
+registerLeakCorpusSources([
+  ...extractDeclarationTexts([COMMIT_VERDICT_DECLARATION]),
+  PAST_RESEARCH_NOTE,
+  CARD_ANCHOR_NOTE,
+  PAST_LOOP_RULES,
+  PAST_LOOP_FACT_RULES,
+]);

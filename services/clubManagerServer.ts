@@ -17,6 +17,7 @@ import {
 } from './clubManagers';
 import { formatIsoDate } from './dossierCards';
 import { fetchApiFootballTeamContext } from './groundingService';
+import { exitTurnContext } from './turnContext';
 
 /**
  * Coach lookups and the `club_managers` table, on the server. The table is readable by anyone but
@@ -151,32 +152,34 @@ export function createClubManagerServer(deps: {
       const refused = admit?.();
       if (refused) return { refused };
 
-      const job = (async (): Promise<ClubManagerAnswer> => {
-        const { record, searchFailed } = await lookUp(normalizeClub(name));
-        const answer = keep(key, record, now() + (searchFailed ? FAILED_RETRY_MS : CLUB_MANAGER_REFRESH_MS));
-        if (db && !searchFailed) {
-          await db
-            .write({
-              club_key: key,
-              club_name: record.club,
-              coach: record.coach,
-              previous_coach: record.previousCoach,
-              coach_since: record.coachSince,
-              source_url: record.sourceUrl,
-              source_date: record.sourceDate,
-              api_coach: record.apiCoach,
-              sources_agree: record.sourcesAgree,
-              verified_at: new Date(now()).toISOString(),
-            })
-            .catch((e) => console.warn('[ClubManagers] Upsert failed:', e));
-          try {
-            deps.onRecord?.(record);
-          } catch (e) {
-            console.warn('[ClubManagers] Timeline record failed:', e);
+      const job = exitTurnContext(() =>
+        (async (): Promise<ClubManagerAnswer> => {
+          const { record, searchFailed } = await lookUp(normalizeClub(name));
+          const answer = keep(key, record, now() + (searchFailed ? FAILED_RETRY_MS : CLUB_MANAGER_REFRESH_MS));
+          if (db && !searchFailed) {
+            await db
+              .write({
+                club_key: key,
+                club_name: record.club,
+                coach: record.coach,
+                previous_coach: record.previousCoach,
+                coach_since: record.coachSince,
+                source_url: record.sourceUrl,
+                source_date: record.sourceDate,
+                api_coach: record.apiCoach,
+                sources_agree: record.sourcesAgree,
+                verified_at: new Date(now()).toISOString(),
+              })
+              .catch((e) => console.warn('[ClubManagers] Upsert failed:', e));
+            try {
+              deps.onRecord?.(record);
+            } catch (e) {
+              console.warn('[ClubManagers] Timeline record failed:', e);
+            }
           }
-        }
-        return answer;
-      })().finally(() => inFlight.delete(key));
+          return answer;
+        })(),
+      ).finally(() => inFlight.delete(key));
       inFlight.set(key, job);
       return job;
     },

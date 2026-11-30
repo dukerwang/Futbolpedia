@@ -1,17 +1,64 @@
 import type { PlayerProfile } from '../types';
-import { GAFFA_RULES_SNAPSHOT } from '../constants/gaffaRules';
-import { buildConversationalScoutInstruction } from '../prompts/chatPrompt';
+import { GAFFA_MANAGER_REASONING, GAFFA_RULES_SNAPSHOT } from '../constants/gaffaRules';
+import {
+  buildConversationalScoutInstruction,
+  INITIATIVE_RULES,
+  VIEW_RULES,
+  viewRules,
+} from '../prompts/chatPrompt';
 import { DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION } from '../prompts/dossierPrompt';
 import { raterRules } from '../prompts/raterPrompt';
-import { HISTORY_TOOL_GUIDE, RESEARCH_TOOL_GUIDE } from './researchTools';
+import {
+  ASK_USER_DECLARATION,
+  GREP_GAFFA_MARKET_DECLARATION,
+  GREP_SAVED_DOSSIERS_DECLARATION,
+  LOOK_UP_DOSSIER_DECLARATION,
+  NETWORK_FUNCTION_DECLARATIONS,
+  OFFER_RATING_DECLARATION,
+  PREPARE_CLUB_DECLARATION,
+  SHOW_DOSSIER_DECLARATION,
+} from './aiClient';
+import {
+  HISTORY_COVERAGE_NOTE,
+  HISTORY_TOOL_GUIDE,
+  RESEARCH_COVERAGE_NOTE,
+  RESEARCH_TOOL_GUIDE,
+} from './researchTools';
+import { viewToolDeclarations } from './replyBlocks/registry';
 
 /**
  * Prompt-extraction gate: removes any sentence that shares a contiguous run of `LEAK_WORD_WINDOW`
- * (default 12) words with a system instruction or tool declaration. Applied to streamed replies,
- * final replies, and newly synthesized card prose. Stops verbatim copying only.
+ * (default 12) words with a system instruction, per-turn rule, or tool declaration. Applied to
+ * streamed replies, final replies, and newly synthesized card prose. Stops verbatim copying only.
+ *
+ * Intentionally excludes user-facing domain reference content (`GAFFA_RULES_SNAPSHOT`) so replies
+ * that accurately restate Gaffa league rules are never stripped.
  */
 
 export const LEAK_WORD_WINDOW = 12;
+
+/** Recursively extracts all description strings from Gemini tool declarations. */
+export function extractDeclarationTexts(decls: readonly unknown[]): string[] {
+  const out: string[] = [];
+  const walk = (node: unknown): void => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+    const rec = node as Record<string, unknown>;
+    if (typeof rec.description === 'string' && rec.description.trim()) {
+      out.push(rec.description);
+    }
+    if (rec.parameters) walk(rec.parameters);
+    if (rec.properties && typeof rec.properties === 'object') {
+      for (const prop of Object.values(rec.properties as Record<string, unknown>)) walk(prop);
+    }
+    if (rec.items) walk(rec.items);
+  };
+  walk(decls);
+  return out;
+}
 
 /** Normalizes text into lowercase alphanumeric words for shingle matching. */
 export function normalizeWords(text: string): string[] {
@@ -38,9 +85,25 @@ export function buildLeakCorpus(sources: readonly string[], windowSize = LEAK_WO
   return shingles;
 }
 
+const extraSources: string[] = [];
 let defaultCorpus: Set<string> | null = null;
 
-/** Lazily constructs the default shingle set from all system instructions and tool guides. */
+/**
+ * Registers additional server prompt / tool-declaration texts into the default leak corpus without
+ * creating circular module imports (used by `chatTurn`, `pastTurn`, `agenticRater`, etc.).
+ */
+export function registerLeakCorpusSources(sources: readonly string[]): void {
+  let added = false;
+  for (const s of sources) {
+    if (s && s.trim()) {
+      extraSources.push(s);
+      added = true;
+    }
+  }
+  if (added) defaultCorpus = null;
+}
+
+/** Lazily constructs the default shingle set from all system instructions, per-turn rules, and tool declarations. */
 export function getDefaultLeakCorpus(): Set<string> {
   if (!defaultCorpus) {
     defaultCorpus = buildLeakCorpus([
@@ -48,9 +111,32 @@ export function getDefaultLeakCorpus(): Set<string> {
       DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION,
       raterRules({ seconds: 120, lookups: 8, searches: 2, rounds: 5 }),
       RESEARCH_TOOL_GUIDE,
+      RESEARCH_COVERAGE_NOTE,
       HISTORY_TOOL_GUIDE,
-      GAFFA_RULES_SNAPSHOT,
+      HISTORY_COVERAGE_NOTE,
+      GAFFA_MANAGER_REASONING,
+      viewRules(),
+      ...Object.values(VIEW_RULES),
+      ...Object.values(INITIATIVE_RULES),
+      ...extractDeclarationTexts([
+        GREP_SAVED_DOSSIERS_DECLARATION,
+        GREP_GAFFA_MARKET_DECLARATION,
+        LOOK_UP_DOSSIER_DECLARATION,
+        SHOW_DOSSIER_DECLARATION,
+        ASK_USER_DECLARATION,
+        PREPARE_CLUB_DECLARATION,
+        OFFER_RATING_DECLARATION,
+        ...NETWORK_FUNCTION_DECLARATIONS,
+        ...viewToolDeclarations(),
+      ]),
+      ...extraSources,
     ]);
+    // Subtract any shingle that also appears in user-facing domain reference (`GAFFA_RULES_SNAPSHOT`,
+    // such as the 12 position codes `GK CB LB RB LWB RWB DM CM AM LW RW ST`) so restating league
+    // rules never triggers a false removal.
+    for (const ruleShingle of buildLeakCorpus([GAFFA_RULES_SNAPSHOT])) {
+      defaultCorpus.delete(ruleShingle);
+    }
   }
   return defaultCorpus;
 }

@@ -11,5 +11,6 @@ export function installServerTurnContext(): void {
   installTurnContextProvider({
     get: () => storage.getStore(),
     run: (ctx, fn) => storage.run(ctx, fn),
+    exit: (fn) => storage.exit(fn),
   });
 }

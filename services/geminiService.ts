@@ -96,7 +96,7 @@ import { isGaffaTrade } from './gaffaTurn';
 import { liveDebateRecords } from './eraSnapshots';
 import { liveToolset } from './researchTools';
 import { gateCardPromptLeaks } from './promptLeakGate';
-import { getTurnContext } from './turnContext';
+import { exitTurnContext, getTurnContext, runWithTurnContext, type TurnContext as RequestTurnContext } from './turnContext';
 
 export {
   supabase,
@@ -367,10 +367,12 @@ const rateDossier = async (params: {
   /** Tests swap in the rater's model and tools. */
   raterDeps?: RaterDeps;
 }): Promise<string | PlayerProfile> => {
-  const { route, context, imageData, options, perf, blind } = params;
-  const serverPublish = Boolean(getTurnContext()?.trustedServer) && !params.hold;
-  // On a shared server publishing to the shared library, browser-supplied cards and extra wording
-  // in a typed "rate" message never reach grounding, synthesis, or peer comparisons.
+  const { context, imageData, options, perf, blind } = params;
+  const callerCtx = getTurnContext();
+  const serverPublish = Boolean(callerCtx?.trustedServer) && !params.hold;
+  // On a shared server publishing to the shared library, sanitize the route itself (name, edition,
+  // season, era, keeping rerate), rebuild the task from that structured request, and ignore
+  // browser-supplied cards so extra wording or forged cards never reach grounding or synthesis.
   const savedDossiers = serverPublish ? [] : params.savedDossiers;
   const conversationDossiers = serverPublish ? [] : context.conversationDossiers;
   const savedResult = serverPublish ? { dossiers: [], reason: '' } : context.savedResult;
@@ -378,15 +380,23 @@ const rateDossier = async (params: {
   const referencedDossiers = serverPublish ? [] : context.referencedDossiers;
   const { peerLedgerOptions } = context;
 
-  const primaryPlayer =
-    route.targetPlayers[0] ||
+  const rawPrimary =
+    params.route.targetPlayers[0] ||
     referencedDossiers[0]?.basicInfo.name ||
     extractCandidateSlug(params.message) ||
     '';
 
-  const message = serverPublish
-    ? ratingTask(requestFromRoute(route, primaryPlayer))
-    : params.message;
+  const sanitizedReq = serverPublish ? requestFromRoute(params.route, rawPrimary) : null;
+  const route: TurnRoute = sanitizedReq
+    ? {
+        ...routeForRating(sanitizedReq),
+        rerate: Boolean(params.route.rerate),
+        wantsRegeneration: Boolean(params.route.wantsRegeneration || params.route.rerate),
+      }
+    : params.route;
+
+  const primaryPlayer = sanitizedReq ? sanitizedReq.name : rawPrimary;
+  const message = sanitizedReq ? ratingTask(sanitizedReq) : params.message;
 
   const season = route.requestedSeason ?? null;
   const initialEra = season ? null : route.requestedEra ?? null;
@@ -565,6 +575,7 @@ const rateDossier = async (params: {
   };
 
   // On a shared server, prime rerates are capped at one per player every 30 days across all visitors.
+  // Only an earlier rerate (`rerateAt`) starts the cooldown; a freshly rated prime can still be rerated once.
   if (serverPublish && !imageData && !blind && reratingPrime()) {
     const rawSlug = toPlayerSlug(primaryPlayer) || extractCandidateSlug(message);
     if (rawSlug) {
@@ -574,11 +585,12 @@ const rateDossier = async (params: {
         (await findSharedCard(true, ...(await identityNames())));
       const lastRerate = Math.max(
         recentPrimeRerates.get(baseSlug) ?? 0,
-        cachedPrime ? (cachedPrime.rerateAt ?? cachedPrime.createdAt ?? 0) : 0,
+        cachedPrime?.rerateAt ?? 0,
       );
-      if (cachedPrime && lastRerate > 0 && Date.now() - lastRerate < PRIME_RERATE_COOLDOWN_MS) {
+      if (lastRerate > 0 && Date.now() - lastRerate < PRIME_RERATE_COOLDOWN_MS) {
         perf('prime rerate cooldown active');
-        return cachedPrime;
+        const label = cachedPrime?.basicInfo.name || primaryPlayer;
+        return `${label}'s prime card was already re-rated recently and can only be re-rated once every 30 days.`;
       }
     }
   }
@@ -961,20 +973,48 @@ const rateDossier = async (params: {
   if (!params.hold) {
     const targetSlug = toDossierCardSlug(stampedProfile.basicInfo.name, isHistorical);
     if (serverPublish) {
-      await upsertCachedDossier(targetSlug, stampedProfile, { supersede: supersede || reratingPrime() });
+      const { writtenSlug, skipped } = await upsertCachedDossier(targetSlug, stampedProfile, {
+        supersede: supersede || reratingPrime(),
+        throwOnError: true,
+      });
       if (reratingPrime()) {
         recentPrimeRerates.set(toBasePlayerSlug(stampedProfile.basicInfo.name), now);
       }
-      const persisted = await getCachedDossier(targetSlug, false).catch(() => null);
-      return persisted && getCardKey(persisted) === getCardKey(stampedProfile) ? persisted : stampedProfile;
+      if (isSupabaseReady()) {
+        const readSlug = writtenSlug ?? targetSlug;
+        const persisted = await getCachedDossier(readSlug, false);
+        if (!persisted) {
+          throw new Error(`Published card read-back failed for ${readSlug}`);
+        }
+        if (skipped) return persisted;
+        if (getCardKey(persisted) !== getCardKey(stampedProfile)) {
+          throw new Error(`Published card read-back mismatch for ${readSlug}`);
+        }
+        return persisted;
+      }
+      return stampedProfile;
     }
-    upsertCachedDossier(targetSlug, stampedProfile, { supersede: supersede || reratingPrime() });
+    void upsertCachedDossier(targetSlug, stampedProfile, { supersede: supersede || reratingPrime() });
   }
   return stampedProfile;
   };
 
   if (!flightKey) return run();
-  const job = run().finally(() => inFlightRatings.delete(flightKey));
+  // Ratings continue after a caller disconnects and are shared with concurrent callers joining
+  // `inFlightRatings`, so run in a detached server TurnContext with no caller abort signal while
+  // keeping the initiating caller's meter.
+  const detachedCtx: RequestTurnContext | null = callerCtx
+    ? {
+        ...callerCtx,
+        signal: undefined,
+        deadlineMs: Date.now() + 270_000,
+        pending: [],
+        trustedServer: true,
+      }
+    : null;
+  const job = exitTurnContext(() =>
+    detachedCtx ? runWithTurnContext(detachedCtx, run) : run(),
+  ).finally(() => inFlightRatings.delete(flightKey));
   inFlightRatings.set(flightKey, job);
   return job;
 };

@@ -3,6 +3,7 @@ import type { PeerJudgment, PlayerProfile } from '../types';
 import { resolveTaskModelConfig, samplingFor, type ThinkingTier } from '../constants/modelProfiles';
 import { DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION } from '../prompts/dossierPrompt';
 import { raterRules } from '../prompts/raterPrompt';
+import { extractDeclarationTexts, registerLeakCorpusSources } from './promptLeakGate';
 import { getAi, getCurrentSeasonInfo, THINKING_LEVEL_MAP } from './aiClient';
 import { liveClubSnapshots, type SnapshotSource } from './clubSnapshots';
 import { cardEdition, formWindowFor, getCardKey, todayIso, toBasePlayerSlug } from './dossierCards';
@@ -914,3 +915,5 @@ ${buildTemporalRules(params).trim()}${params.cardName ? `\n- Set \`basicInfo.nam
   finish('card accepted');
   return { profile: result.card!, evidence: evidenceText(), compared, stats };
 }
+
+registerLeakCorpusSources(extractDeclarationTexts(RATER_DECLARATIONS));

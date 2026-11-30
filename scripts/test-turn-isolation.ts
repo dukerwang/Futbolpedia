@@ -5,6 +5,7 @@
  * `withFreshLatestUpdate` never rewrites an unstored caller card on the server. Offline.
  */
 import assert from 'node:assert/strict';
+process.env.API_KEY = 'offline-test-key';
 import { installServerTurnContext } from '../services/serverTurnContext';
 import {
   awaitPendingBackground,
@@ -15,14 +16,19 @@ import {
   TurnAbortedError,
   TurnBudgetError,
 } from '../services/turnContext';
-import { wrapMeteredAi } from '../services/aiClient';
+import { generateProseTurn, wrapMeteredAi } from '../services/aiClient';
 import { threadStateFor } from '../services/conversationalScout';
 import { createPreparer, resetPrepared } from '../services/initiative';
 import { createDebateStore } from '../services/eraSnapshots';
+import { createClubSnapshotStore } from '../services/clubSnapshots';
+import { createClubManagerServer } from '../services/clubManagerServer';
 import { getClientId } from '../services/dossierRevisions';
 import { withFreshLatestUpdate } from '../services/latestUpdateRefresh';
 import { sanitizeProfileData } from '../services/dossierSynthesizer';
 import { useServerSupabase } from '../services/dossierCache';
+import { useServerLiveGet } from '../services/serverLiveGet';
+import { getLive } from '../services/researchTools';
+import { inProcessGet } from '../services/snapshotServer';
 
 let passed = 0;
 let failed = 0;
@@ -57,7 +63,9 @@ await test('interleaved visitors with the same conversationId share no thread st
       assert.equal(prep({ club: 'Arsenal' }).started, true);
       await tick(15);
       assert.equal(threadStateFor('same-conv').grounding, 'visitor-a research');
-      assert.equal(getClientId(), 'visitor-a');
+      const idA = getClientId();
+      assert.notEqual(idA, 'visitor-a');
+      assert.match(idA, /^sv-[0-9a-f]{16}$/);
     }),
     runWithTurnContext(ctxB, async () => {
       await tick(5);
@@ -67,12 +75,27 @@ await test('interleaved visitors with the same conversationId share no thread st
       state.grounding = 'visitor-b research';
       const prep = createPreparer('same-conv', [], (c) => startedB.push(c));
       assert.equal(prep({ club: 'Arsenal' }).started, true);
-      assert.equal(getClientId(), 'visitor-b');
+      const idB = getClientId();
+      assert.notEqual(idB, 'visitor-b');
+      assert.notEqual(idB, getClientId.length ? 'visitor-a' : '');
     }),
   ]);
 
   assert.deepEqual(startedA, ['Arsenal']);
   assert.deepEqual(startedB, ['Arsenal']);
+});
+
+await test('getClientId uses keyed revisionClientId and never exposes raw gaffa userId/clubId', () => {
+  const ctxWithHash = createTurnContext({ visitorId: 'gaffa:raw-user-123', revisionClientId: 'a1b2c3d4e5f6' });
+  runWithTurnContext(ctxWithHash, () => {
+    assert.equal(getClientId(), 'a1b2c3d4e5f6');
+  });
+  const ctxRaw = createTurnContext({ visitorId: 'gaffa:raw-user-123' });
+  runWithTurnContext(ctxRaw, () => {
+    const id = getClientId();
+    assert.equal(id.includes('raw-user-123'), false);
+    assert.equal(id.includes('gaffa:'), false);
+  });
 });
 
 await test('a server turn with no conversationId (or "local") stores no thread state across turns', async () => {
@@ -246,6 +269,158 @@ await test('withFreshLatestUpdate on the server never rewrites an unstored calle
   const result = await runWithTurnContext(ctx, () => withFreshLatestUpdate(forgedCard));
   assert.equal(result, forgedCard);
   assert.equal(ctx.meter.snapshot().calls, 0);
+});
+
+await test('generateProseTurn preserves systemInstruction, tools, and thinkingConfig inside TurnContext with signal (stream & non-stream)', async () => {
+  const sentBodies: any[] = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = typeof input === 'string' ? input : input?.url ?? '';
+    const body = JSON.parse(String(init?.body ?? '{}'));
+    sentBodies.push({ url, body });
+    if (url.includes('streamGenerateContent')) {
+      const payload = JSON.stringify({
+        candidates: [{ content: { role: 'model', parts: [{ text: 'Streamed scout reply.' }] }, finishReason: 'STOP' }],
+        usageMetadata: { promptTokenCount: 40, candidatesTokenCount: 12, thoughtsTokenCount: 3 },
+      });
+      return new Response(`data: ${payload}\n\n`, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    }
+    return new Response(
+      JSON.stringify({
+        candidates: [{ content: { role: 'model', parts: [{ text: 'Non-stream scout reply.' }] }, finishReason: 'STOP' }],
+        usageMetadata: { promptTokenCount: 40, candidatesTokenCount: 12, thoughtsTokenCount: 3 },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  }) as typeof fetch;
+
+  try {
+    const ac = new AbortController();
+    const ctx = createTurnContext({ visitorId: 'v-chat-config', signal: ac.signal });
+    await runWithTurnContext(ctx, async () => {
+      // Non-stream
+      const r1 = await generateProseTurn({
+        message: 'Who is Arsenal captain?',
+        historyContents: [],
+        systemInstruction: 'UNIQUE_SYS_INSTRUCTION_MARKER',
+        enableTools: true,
+        toolMode: 'full',
+      });
+      assert.equal(r1, 'Non-stream scout reply.');
+
+      // Stream
+      let streamed = '';
+      const r2 = await generateProseTurn({
+        message: 'Who is Arsenal captain?',
+        historyContents: [],
+        systemInstruction: 'UNIQUE_SYS_INSTRUCTION_MARKER',
+        enableTools: true,
+        toolMode: 'full',
+        onStreamChunk: (t) => {
+          streamed = t;
+        },
+      });
+      assert.equal(r2, 'Streamed scout reply.');
+      assert.equal(streamed, 'Streamed scout reply.');
+    });
+
+    assert.equal(sentBodies.length, 2);
+    for (const { url, body } of sentBodies) {
+      assert.match(JSON.stringify(body.systemInstruction), /UNIQUE_SYS_INSTRUCTION_MARKER/, `systemInstruction lost on ${url}`);
+      assert.ok(Array.isArray(body.tools) && body.tools.length > 0, `tools lost on ${url}`);
+      assert.ok(body.generationConfig?.thinkingConfig?.thinkingLevel, `thinkingConfig lost on ${url}`);
+    }
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+await test('in-process routing enforces timeoutMs and returns timed out', async () => {
+  // 1. Dispatcher via useServerLiveGet
+  useServerLiveGet(async () => {
+    await tick(120);
+    return { data: { ok: true } as any };
+  });
+  try {
+    const timed = await getLive('/api/live/club?name=Arsenal', 25);
+    assert.deepEqual(timed, { error: 'timed out' });
+  } finally {
+    useServerLiveGet(null);
+  }
+
+  // 2. Direct inProcessGet
+  const direct = inProcessGet({
+    live: {
+      club: async () => {
+        await tick(120);
+        return { found: false, status: 'empty', missing: [] } as any;
+      },
+    } as any,
+    history: {} as any,
+  });
+  const directTimed = await direct('/api/live/club?name=Arsenal', 25);
+  assert.deepEqual(directTimed, { error: 'timed out' });
+});
+
+await test('shared snapshot builds and club manager lookups run outside caller TurnContext (immune to abort & maxCalls)', async () => {
+  const seenContexts: (unknown | undefined)[] = [];
+  const ac = new AbortController();
+  const ctx = createTurnContext({ visitorId: 'v-abort', signal: ac.signal, maxCalls: 0 });
+
+  const clubStore = createClubSnapshotStore({
+    read: async () => null,
+    write: async () => {},
+    research: async () => {
+      await tick(20);
+      seenContexts.push(getTurnContext());
+      return { calls: [], outcomes: [] };
+    },
+    summarize: async (club) => {
+      seenContexts.push(getTurnContext());
+      return {
+        club,
+        league: 'Premier League',
+        core: { club, league: 'Premier League', xi: [], form: [], absences: [], matchesRead: 0, fixtures: [] } as any,
+        story: { changed: 'x', distinctive: 'y', situations: [], unknowns: [] } as any,
+        sources: [],
+        builtAt: new Date().toISOString(),
+        version: 1,
+      };
+    },
+  });
+
+  const managerServer = createClubManagerServer({
+    db: null,
+    lookUp: async (club) => {
+      await tick(20);
+      seenContexts.push(getTurnContext());
+      return {
+        record: { club, coach: 'Test Coach', previousCoach: null, coachSince: null, sourceUrl: null, sourceDate: null, apiCoach: null, sourcesAgree: true, verifiedOn: '2026-11-30' },
+        searchFailed: false,
+      };
+    },
+  });
+
+  await runWithTurnContext(ctx, async () => {
+    const liveOutcome = Promise.resolve({
+      status: 'found' as const,
+      result: { kind: 'club_context' as const, label: 'Arsenal', content: 'ok', club: { team: 'Arsenal' } as any },
+      missing: [],
+    });
+    const snapPromise = clubStore.get('Arsenal', liveOutcome);
+    const mgrPromise = managerServer.get('Arsenal');
+    // Caller immediately disconnects while shared work is running.
+    ac.abort();
+    const [snap, mgr] = await Promise.all([snapPromise, mgrPromise]);
+    assert.equal(snap?.club, 'Arsenal');
+    assert.ok(mgr && 'record' in mgr && mgr.record.coach === 'Test Coach');
+  });
+
+  assert.equal(seenContexts.length, 3);
+  assert.ok(seenContexts.every((c) => c === undefined), 'shared work leaked caller TurnContext');
 });
 
 console.log(`${passed} passed, ${failed} failed`);

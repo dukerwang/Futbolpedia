@@ -12,7 +12,7 @@ import {
   type InitiativeToolHandlers,
 } from './aiClient';
 import { buildOngoingThreadBlock, CONTINUITY_REMINDER } from './chatContinuity';
-import { gatePromptLeaks } from './promptLeakGate';
+import { gatePromptLeaks, registerLeakCorpusSources } from './promptLeakGate';
 import { scopedConversationKey } from './turnContext';
 import {
   applyDossierPatch,
@@ -650,6 +650,12 @@ export const presentFactRules = (
 /** Who may be named as a club's coach. Shared with the chat loop, which also accepts a tool result's verified coach. */
 export const MANAGER_FIDELITY_RULE =
   "CRITICAL MANAGER FIDELITY: Never cite former or sacked managers from pre-trained memory. Name a club's current head coach only as given in <verified_managers>; for any club not listed there, describe the tactical setup and intrinsic player mechanics without naming a manager.";
+
+registerLeakCorpusSources([
+  presentFactRules('2026-27'),
+  MANAGER_FIDELITY_RULE,
+  CONTINUITY_REMINDER,
+]);
 
 /**
  * The stage writer's `<instructions>`: the answer guidance for the turn's mode, its notes (cards

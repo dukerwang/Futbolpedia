@@ -4,7 +4,7 @@ import { supabase } from './dossierCache';
 import { seasonSpan, toPlayerSlug } from './dossierCards';
 import { compactLedger, emptyLedger, type EvidenceEntry } from './evidenceLedger';
 import { executeCall, fileOutcomes, getLive, type ResearchCall, type ResearchToolset, type ToolOutcome } from './researchTools';
-import { getTurnContext } from './turnContext';
+import { exitTurnContext, getTurnContext } from './turnContext';
 
 /**
  * Permanent era snapshots, shared by every user like the daily club snapshots but kept for good,
@@ -166,18 +166,19 @@ export function createEraSnapshotStore(deps: EraStoreDeps): EraSnapshotSource {
     if (hit && hit.expiresAt > now()) return Promise.resolve(hit.snapshot);
     const pending = reads.get(key);
     if (pending) return pending;
-    const job = deps
-      .read(key)
-      .then((row) => {
-        const snapshot = row && row.version === ERA_SNAPSHOT_VERSION ? rowToSnapshot(row) : null;
-        if (snapshot) memory.set(key, { snapshot, expiresAt: Infinity });
-        return snapshot;
-      })
-      .catch((e) => {
-        console.warn('[EraSnapshots] Read failed:', e);
-        return null;
-      })
-      .finally(() => reads.delete(key));
+    const job = exitTurnContext(() =>
+      deps
+        .read(key)
+        .then((row) => {
+          const snapshot = row && row.version === ERA_SNAPSHOT_VERSION ? rowToSnapshot(row) : null;
+          if (snapshot) memory.set(key, { snapshot, expiresAt: Infinity });
+          return snapshot;
+        })
+        .catch((e) => {
+          console.warn('[EraSnapshots] Read failed:', e);
+          return null;
+        }),
+    ).finally(() => reads.delete(key));
     reads.set(key, job);
     return job;
   };
@@ -196,15 +197,17 @@ export function createEraSnapshotStore(deps: EraStoreDeps): EraSnapshotSource {
     if (cached && cached.expiresAt > now()) return cached.snapshot;
     const pending = builds.get(r.key);
     if (pending) return pending;
-    const job = (async () => {
-      const snapshot = await deps.build({ kind: req.kind, subject: r.subject, period: r.period, key: r.key }, r.facts).catch((e) => {
-        console.warn(`[EraSnapshots] Build failed for ${r.key}:`, e);
-        return null;
-      });
-      memory.set(r.key, { snapshot, expiresAt: snapshot ? Infinity : now() + FAILED_RETRY_MS });
-      if (snapshot) await deps.write(snapshotToRow(snapshot)).catch((e) => console.warn('[EraSnapshots] Write failed:', e));
-      return snapshot;
-    })().finally(() => builds.delete(r.key));
+    const job = exitTurnContext(() =>
+      (async () => {
+        const snapshot = await deps.build({ kind: req.kind, subject: r.subject, period: r.period, key: r.key }, r.facts).catch((e) => {
+          console.warn(`[EraSnapshots] Build failed for ${r.key}:`, e);
+          return null;
+        });
+        memory.set(r.key, { snapshot, expiresAt: snapshot ? Infinity : now() + FAILED_RETRY_MS });
+        if (snapshot) await deps.write(snapshotToRow(snapshot)).catch((e) => console.warn('[EraSnapshots] Write failed:', e));
+        return snapshot;
+      })(),
+    ).finally(() => builds.delete(r.key));
     builds.set(r.key, job);
     return job;
   }
