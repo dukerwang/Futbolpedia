@@ -15,6 +15,7 @@ import {
 import { fetchApiFootballPlayer, formatApiFootballFactSheetBlock } from './groundingService';
 import { attachVerifiedManager } from './profileManagerGrounding';
 import { scrubUnverifiedManagerText } from '../packages/engine/src/gates/managerMentions.ts';
+import { exitTurnContext, getTurnContext } from './turnContext';
 
 /**
  * A shared current card holds its ratings for a month (CARD_REFRESH_DAYS), but its Latest
@@ -92,24 +93,35 @@ export async function withFreshLatestUpdate(
 ): Promise<PlayerProfile> {
   if (!needsLatestUpdateRefresh(card)) return card;
   const key = getCardKey(card);
-  const pending = inFlight.get(key);
+  const trustedServer = Boolean(getTurnContext()?.trustedServer);
+  const flightKey = trustedServer ? `server:${key}` : key;
+  const pending = inFlight.get(flightKey);
   if (pending) return pending;
 
-  const job = (async () => {
-    const shared = await getCachedDossier(toDossierCardSlug(card.basicInfo.name)).catch(() => null);
-    if (shared && getCardKey(shared) === key && !needsLatestUpdateRefresh(shared)) return shared;
+  const job = exitTurnContext(() =>
+    (async () => {
+      const shared = await getCachedDossier(toDossierCardSlug(card.basicInfo.name)).catch(() => null);
+      if (shared && getCardKey(shared) === key && !needsLatestUpdateRefresh(shared)) return shared;
 
-    onStageChange?.(`Bringing ${card.basicInfo.name}'s card up to date...`);
-    try {
-      const refreshed = await rewriteLatestUpdate(shared && getCardKey(shared) === key ? shared : card);
-      if (refreshed.latestUpdateAsOf) void publishLatestUpdate(refreshed);
-      return refreshed;
-    } catch (e) {
-      console.warn('[LatestUpdate] Refresh failed:', e);
-      return card;
-    }
-  })().finally(() => inFlight.delete(key));
+      // On a shared server, never rewrite or publish a card object a browser sent when the shared
+      // store doesn't hold that card.
+      if (trustedServer && (!shared || getCardKey(shared) !== key)) return card;
 
-  inFlight.set(key, job);
+      onStageChange?.(`Bringing ${card.basicInfo.name}'s card up to date...`);
+      try {
+        const refreshed = await rewriteLatestUpdate(shared && getCardKey(shared) === key ? shared : card);
+        if (refreshed.latestUpdateAsOf) {
+          if (trustedServer) await publishLatestUpdate(refreshed);
+          else void publishLatestUpdate(refreshed);
+        }
+        return refreshed;
+      } catch (e) {
+        console.warn('[LatestUpdate] Refresh failed:', e);
+        return card;
+      }
+    })(),
+  ).finally(() => inFlight.delete(flightKey));
+
+  inFlight.set(flightKey, job);
   return job;
 }

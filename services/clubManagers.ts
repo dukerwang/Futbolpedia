@@ -6,6 +6,7 @@ import {
 import { toPlayerSlug } from './dossierCards';
 import { supabase } from './dossierCache';
 import { getLive } from './researchTools';
+import { exitTurnContext } from './turnContext';
 
 /**
  * Verified current head coach per club. API-Football lags managerial changes and model memory
@@ -215,12 +216,14 @@ export async function getClubManager(club: string | null | undefined): Promise<C
   const pending = inFlight.get(key);
   if (pending) return pending;
 
-  const job = (async (): Promise<ClubManagerRecord | null> => {
-    const answer = await source(name);
-    if (!answer) return null;
-    memoryCache.set(key, { record: answer.record, expiresAtMs: Date.now() + answer.freshForMs });
-    return answer.record;
-  })().finally(() => inFlight.delete(key));
+  const job = exitTurnContext(() =>
+    (async (): Promise<ClubManagerRecord | null> => {
+      const answer = await source(name);
+      if (!answer) return null;
+      memoryCache.set(key, { record: answer.record, expiresAtMs: Date.now() + answer.freshForMs });
+      return answer.record;
+    })(),
+  ).finally(() => inFlight.delete(key));
 
   inFlight.set(key, job);
   return job;

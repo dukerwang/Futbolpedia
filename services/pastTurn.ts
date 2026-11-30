@@ -1,6 +1,7 @@
 import { Type, type FunctionDeclaration } from '@google/genai';
 import type { PlayerProfile } from '../types';
 import { disagreementsFromSwaps, reportCardDisagreements, type CardDisagreement } from './cardDisagreements';
+import { extractDeclarationTexts, registerLeakCorpusSources } from './promptLeakGate';
 import {
   checkCommitment,
   formatCardOrder,
@@ -467,10 +468,29 @@ const post = (url: string, body: unknown) => {
   }
 };
 
-/** The app's routes: fire and forget. */
+let serverNetwork: PastNetwork | null = null;
+
+/** Installs direct server-side verdict handlers so server turns never loop back over HTTP. */
+export function useServerTurnNetwork(net: PastNetwork | null): void {
+  if (typeof window === 'undefined') serverNetwork = net;
+}
+
+/** The app's routes: direct on the server when installed, else browser fire-and-forget. */
 export const liveTurnNetwork: PastNetwork = {
-  settle: (body) => post('/api/debates/settle', body),
-  depart: (key) => post('/api/debates/departure', { key }),
+  settle: (body) => {
+    if (serverNetwork) {
+      serverNetwork.settle(body);
+      return;
+    }
+    post('/api/debates/settle', body);
+  },
+  depart: (key) => {
+    if (serverNetwork) {
+      serverNetwork.depart(key);
+      return;
+    }
+    post('/api/debates/departure', { key });
+  },
 };
 
 /**
@@ -533,3 +553,11 @@ export function pastInstructions(args: { notes: string }): string {
 3. ${CONTINUITY_REMINDER}
 </instructions>`;
 }
+
+registerLeakCorpusSources([
+  ...extractDeclarationTexts([COMMIT_VERDICT_DECLARATION]),
+  PAST_RESEARCH_NOTE,
+  CARD_ANCHOR_NOTE,
+  PAST_LOOP_RULES,
+  PAST_LOOP_FACT_RULES,
+]);

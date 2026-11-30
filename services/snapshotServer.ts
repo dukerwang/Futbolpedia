@@ -3,6 +3,7 @@ import { buildEraSnapshot, createEraSnapshotStore, eraSearches, isMissingTable, 
 import type { createHistoryFootball } from './historyFootball';
 import type { createLiveFootball } from './liveFootball';
 import { liveToolset, type LiveGet } from './researchTools';
+import { raceLiveGetTimeout } from './serverLiveGet';
 import type { ClubSnapshot } from './situationSnapshot';
 
 /**
@@ -30,32 +31,35 @@ export function parseAvailabilityNames(names: string): { name: string; club: str
 
 /** The research toolset's live and history routes, answered in-process instead of over HTTP. */
 export function inProcessGet(routes: { live: LiveFootball; history: HistoryFootball }): LiveGet {
-  return async <T>(url: string) => {
-    const u = new URL(url, 'http://local');
-    const q = (key: string) => u.searchParams.get(key) ?? '';
-    try {
-      switch (u.pathname) {
-        case '/api/live/club':
-          return { data: (await routes.live.club(q('name'))) as T };
-        case '/api/live/player':
-          return { data: (await routes.live.player(q('name'))) as T };
-        // In-process only: there is no HTTP route for it. Scores XI predictions (services/xiPredictions.ts).
-        case '/api/live/match':
-          return { data: (await routes.live.matchLineup(q('name'), q('match'))) as T };
-        case '/api/live/availability':
-          return { data: (await routes.live.availability(parseAvailabilityNames(q('names')))) as T };
-        case '/api/live/table':
-          return { data: (await routes.live.table(q('league'), q('country') || undefined)) as T };
-        case '/api/history/club-season':
-          return { data: (await routes.history.clubSeason(q('club'), q('season'))) as T };
-        case '/api/history/player':
-          return { data: (await routes.history.playerCareer(q('name'))) as T };
-        default:
-          return { error: 'HTTP 404' };
+  return <T>(url: string, timeoutMs?: number) => {
+    const work = (async (): Promise<{ data: T } | { error: string }> => {
+      const u = new URL(url, 'http://local');
+      const q = (key: string) => u.searchParams.get(key) ?? '';
+      try {
+        switch (u.pathname) {
+          case '/api/live/club':
+            return { data: (await routes.live.club(q('name'))) as T };
+          case '/api/live/player':
+            return { data: (await routes.live.player(q('name'))) as T };
+          // In-process only: there is no HTTP route for it. Scores XI predictions (services/xiPredictions.ts).
+          case '/api/live/match':
+            return { data: (await routes.live.matchLineup(q('name'), q('match'))) as T };
+          case '/api/live/availability':
+            return { data: (await routes.live.availability(parseAvailabilityNames(q('names')))) as T };
+          case '/api/live/table':
+            return { data: (await routes.live.table(q('league'), q('country') || undefined)) as T };
+          case '/api/history/club-season':
+            return { data: (await routes.history.clubSeason(q('club'), q('season'))) as T };
+          case '/api/history/player':
+            return { data: (await routes.history.playerCareer(q('name'))) as T };
+          default:
+            return { error: 'HTTP 404' };
+        }
+      } catch {
+        return { error: 'unreachable' };
       }
-    } catch {
-      return { error: 'unreachable' };
-    }
+    })();
+    return raceLiveGetTimeout<T>(work, timeoutMs);
   };
 }
 

@@ -194,11 +194,11 @@ export const getCachedEraCard = async (
 export const upsertCachedDossier = async (
   _slug: string,
   profile: PlayerProfile,
-  options: { supersede?: boolean } = {},
-): Promise<void> => {
-  if (profile.revision) return; // Personal revisions never replace the shared card
+  options: { supersede?: boolean; throwOnError?: boolean } = {},
+): Promise<{ writtenSlug: string | null; skipped?: boolean }> => {
+  if (profile.revision) return { writtenSlug: null }; // Personal revisions never replace the shared card
   const stamped = ensureDossierDated(profile, Date.now());
-  if (!stamped) return; // Enforce: undated dossiers cannot be used in the shared database
+  if (!stamped) return { writtenSlug: null }; // Enforce: undated dossiers cannot be used in the shared database
 
   const key = getCardKey(stamped);
   const alias = toDossierCardSlug(stamped.basicInfo.name, isPrimeCard(stamped));
@@ -213,7 +213,7 @@ export const upsertCachedDossier = async (
   }
 
   const db = writeClient();
-  if (!db) return;
+  if (!db) return { writtenSlug: null };
   try {
     const nowIso = new Date().toISOString();
     const rows: PlayerProfileRow[] = [];
@@ -221,21 +221,22 @@ export const upsertCachedDossier = async (
     // Season and era cards are some of many historical versions of a player: they live only
     // under their archive slug, so they never take the prime pointer.
     if (cardEdition(stamped) === 'season_snapshot' || cardEdition(stamped) === 'era') {
-      if (versioned) {
-        await db
-          .from('player_profiles')
-          .upsert([{ player_slug: versioned, player_data: stamped, updated_at: nowIso }], {
-            onConflict: 'player_slug',
-          });
-      }
-      return;
+      if (!versioned) return { writtenSlug: null };
+      const { error } = await db
+        .from('player_profiles')
+        .upsert([{ player_slug: versioned, player_data: stamped, updated_at: nowIso }], {
+          onConflict: 'player_slug',
+        });
+      if (error) throw new Error(error.message || 'Upsert failed');
+      return { writtenSlug: versioned };
     }
 
-    const { data: existing } = await db
+    const { data: existing, error: readError } = await db
       .from('player_profiles')
       .select('player_data, updated_at')
       .eq('player_slug', alias)
       .maybeSingle();
+    if (readError && options.throwOnError) throw new Error(readError.message || 'Read before upsert failed');
     if (existing?.player_data) {
       const prev = ensureDossierDated(
         existing.player_data as PlayerProfile,
@@ -252,7 +253,7 @@ export const upsertCachedDossier = async (
         rowTimeMs(existing.updated_at) >= CALIBRATION_EPOCH_MS &&
         isCardInRefreshWindow(prev)
       ) {
-        return;
+        return { writtenSlug: alias, skipped: true };
       }
       const prevSlug = prev ? toVersionedSlug(prev) : null;
       if (prev && prevSlug && getCardKey(prev) !== key) {
@@ -264,9 +265,13 @@ export const upsertCachedDossier = async (
     if (versioned) {
       rows.push({ player_slug: versioned, player_data: stamped, updated_at: nowIso });
     }
-    await db.from('player_profiles').upsert(rows, { onConflict: 'player_slug' });
+    const { error: writeError } = await db.from('player_profiles').upsert(rows, { onConflict: 'player_slug' });
+    if (writeError) throw new Error(writeError.message || 'Upsert failed');
+    return { writtenSlug: alias };
   } catch (e) {
     console.warn('[Cache] Upsert failed:', e);
+    if (options.throwOnError) throw e;
+    return { writtenSlug: null };
   }
 };
 

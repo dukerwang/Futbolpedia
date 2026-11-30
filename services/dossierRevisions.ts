@@ -8,6 +8,7 @@ import {
 } from './dossierCards';
 import { supabase } from './dossierCache';
 import { computePatchDeltas } from './dossierPatch';
+import { getTurnContext } from './turnContext';
 
 /**
  * Challenge proposals for shared cards. An accepted challenge stays the challenger's personal
@@ -33,8 +34,22 @@ export interface DossierRevisionRow {
   created_at?: string;
 }
 
-/** Anonymous per-browser id, so consensus counts people rather than repeated challenges. */
-const getClientId = (): string => {
+/** Anonymous per-browser id (or server keyed visitor hash), so consensus counts people without exposing raw IDs. */
+export const getClientId = (): string => {
+  const ctx = getTurnContext();
+  if (ctx) {
+    // Prefer an explicit keyed hash (`revisionClientId`). If only `visitorId` was provided,
+    // hash it deterministically so raw user/club/IP strings never land in publicly readable rows.
+    if (ctx.revisionClientId) return ctx.revisionClientId;
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b1;
+    for (let i = 0; i < ctx.visitorId.length; i++) {
+      const ch = ctx.visitorId.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 16777619) >>> 0;
+      h2 = Math.imul(h2 ^ (ch + i), 2246822519) >>> 0;
+    }
+    return `sv-${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+  }
   try {
     let id = localStorage.getItem(CLIENT_ID_KEY);
     if (!id) {

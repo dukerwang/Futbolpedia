@@ -1716,7 +1716,9 @@ export function liveCardReview(deps: LiveCardReviewDeps): { sources: CardReviewS
     ...(deps.disagreements ? { disagreements: deps.disagreements } : {}),
   };
   // The same write a visitor's rating makes: pointer and archive rows, through the server's secret-key writer.
-  const publishCard = async (card: PlayerProfile, options: { supersede: boolean }) => (await import('./dossierCache')).upsertCachedDossier('', card, options);
+  const publishCard = async (card: PlayerProfile, options: { supersede: boolean }): Promise<void> => {
+    await (await import('./dossierCache')).upsertCachedDossier('', card, { ...options, throwOnError: true });
+  };
   const actors = createCardActors({
     store: supabaseCardStore(deps.client, publishCard),
     drafter: deps.drafter ?? liveDrafter,

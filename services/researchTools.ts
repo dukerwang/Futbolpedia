@@ -22,6 +22,7 @@ import {
   type LookupStatus,
   type ResearchStage,
 } from './evidenceLedger';
+import { getServerLiveGet } from './serverLiveGet';
 
 /**
  * The lookups a chat turn's research can make. The brief picks them; `runCalls` runs a round in
@@ -126,6 +127,10 @@ export type LiveGet = <T>(url: string, timeoutMs?: number) => Promise<{ data: T 
 
 /** A live route's JSON, or why there's none: HTTP refusals and timeouts both count as failed. */
 export async function getLive<T>(url: string, timeoutMs = 8_000): Promise<{ data: T } | { error: string }> {
+  const serverGet = getServerLiveGet();
+  if (serverGet && url.startsWith('/')) {
+    return serverGet<T>(url, timeoutMs);
+  }
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) return { error: res.status === 429 || res.status === 403 ? `refused (HTTP ${res.status})` : `HTTP ${res.status}` };

@@ -2,6 +2,7 @@ import { Type } from '@google/genai';
 import type { PlayerProfile } from '../types';
 import { POSITION_CANON } from '../constants/ratingTiers';
 import { generateStructured } from './aiClient';
+import { exitTurnContext } from './turnContext';
 import { cardAbove, cardsSettle, toStanding, type CardStanding, type DebateCriterion } from './debateConsistency';
 import { cardEdition, getCardKey, isPrimeCard, toBasePlayerSlug } from './dossierCards';
 import { eraKey, isMissingTable, normalizePeriod } from './eraSnapshots';
@@ -732,17 +733,18 @@ export function createVerdictSettler(deps: VerdictSettlerDeps): VerdictSettler {
   return {
     callsToday: () => (rollDay(), spent),
 
-    async settle(body, source) {
-      if (!enabled) return { status: 'off', calls: 0 };
-      const req = readSettleRequest(body);
-      if (!req) return { status: 'invalid', calls: 0 };
-      if (!(await deps.db.ready().catch(() => false))) return { status: 'unavailable', calls: 0 };
-      const key = verdictKey(req.kind, req.criterion, req.subjects, req.scope);
-      const cooled = refused.get(key);
-      if (cooled !== undefined && now() - cooled < REFUSED_COOLDOWN_MS) return { status: 'cooling', calls: 0 };
-      if (inFlight.has(key)) return { status: 'busy', calls: 0 };
-      inFlight.add(key);
-      try {
+    settle(body, source) {
+      return exitTurnContext(async (): Promise<SettleOutcome> => {
+        if (!enabled) return { status: 'off', calls: 0 };
+        const req = readSettleRequest(body);
+        if (!req) return { status: 'invalid', calls: 0 };
+        if (!(await deps.db.ready().catch(() => false))) return { status: 'unavailable', calls: 0 };
+        const key = verdictKey(req.kind, req.criterion, req.subjects, req.scope);
+        const cooled = refused.get(key);
+        if (cooled !== undefined && now() - cooled < REFUSED_COOLDOWN_MS) return { status: 'cooling', calls: 0 };
+        if (inFlight.has(key)) return { status: 'busy', calls: 0 };
+        inFlight.add(key);
+        try {
         const cards = await deps.cards();
         const resolution = await resolve(req, cards);
         if (!Array.isArray(resolution)) {
@@ -812,9 +814,10 @@ export function createVerdictSettler(deps: VerdictSettlerDeps): VerdictSettler {
         departed.delete(key);
         log(`[verdicts] stored ${key} (${calls} calls; ${spent} of ${budget} today)`);
         return { status: 'stored', calls };
-      } finally {
-        inFlight.delete(key);
-      }
+        } finally {
+          inFlight.delete(key);
+        }
+      });
     },
 
     async depart(body, source) {

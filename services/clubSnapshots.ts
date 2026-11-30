@@ -3,6 +3,7 @@ import { toClubKey } from './clubManagers';
 import { supabase } from './dossierCache';
 import { emptyLedger, seasonStartDate } from './evidenceLedger';
 import { executeCall, fileOutcomes, getLive, type ResearchCall, type ResearchToolset, type ToolOutcome } from './researchTools';
+import { exitTurnContext } from './turnContext';
 import {
   buildSituation,
   deriveClubCore,
@@ -119,18 +120,19 @@ export function createClubSnapshotStore(deps: SnapshotStoreDeps): SnapshotSource
     if (cached !== undefined) return Promise.resolve(cached);
     const pending = reads.get(key);
     if (pending) return pending;
-    const job = deps
-      .read(key)
-      .then((row) => {
-        const snapshot = row && isSnapshotFresh(Date.parse(row.built_at), row.version, now()) ? rowToSnapshot(row) : null;
-        if (snapshot) memory.set(key, { snapshot, expiresAt: Date.parse(snapshot.builtAt) + SNAPSHOT_REFRESH_MS });
-        return snapshot;
-      })
-      .catch((e) => {
-        console.warn('[ClubSnapshots] Read failed:', e);
-        return null;
-      })
-      .finally(() => reads.delete(key));
+    const job = exitTurnContext(() =>
+      deps
+        .read(key)
+        .then((row) => {
+          const snapshot = row && isSnapshotFresh(Date.parse(row.built_at), row.version, now()) ? rowToSnapshot(row) : null;
+          if (snapshot) memory.set(key, { snapshot, expiresAt: Date.parse(snapshot.builtAt) + SNAPSHOT_REFRESH_MS });
+          return snapshot;
+        })
+        .catch((e) => {
+          console.warn('[ClubSnapshots] Read failed:', e);
+          return null;
+        }),
+    ).finally(() => reads.delete(key));
     reads.set(key, job);
     return job;
   };
@@ -153,18 +155,23 @@ export function createClubSnapshotStore(deps: SnapshotStoreDeps): SnapshotSource
     if (!key) return null;
     const pending = researches.get(key);
     if (pending) return pending;
-    const job = (async () => {
-      const outcome = await live.catch(() => null);
-      return outcome
-        ? deps.research(club, outcome).catch((e) => {
-            console.warn(`[ClubSnapshots] Research failed for ${club}:`, e);
-            return null;
-          })
-        : null;
-    })();
+    const job = exitTurnContext(() =>
+      (async () => {
+        const outcome = await live.catch(() => null);
+        return outcome
+          ? deps.research(club, outcome).catch((e) => {
+              console.warn(`[ClubSnapshots] Research failed for ${club}:`, e);
+              return null;
+            })
+          : null;
+      })(),
+    );
     researches.set(key, job);
     // The build that follows reads it; after that a new research pass starts fresh.
-    void job.then(() => setTimeout(() => researches.delete(key), 60_000));
+    void job.then(() => {
+      const t = setTimeout(() => researches.delete(key), 60_000);
+      (t as { unref?: () => void }).unref?.();
+    });
     return job;
   }
 
@@ -177,22 +184,24 @@ export function createClubSnapshotStore(deps: SnapshotStoreDeps): SnapshotSource
     if (cached !== undefined) return cached;
     const pending = builds.get(key);
     if (pending) return pending;
-    const job = (async () => {
-      const outcome = await live.catch(() => null);
-      const pass = outcome ? await research(club, live) : null;
-      const snapshot =
-        outcome && pass
-          ? await deps.summarize(club, outcome, pass).catch((e) => {
-              console.warn(`[ClubSnapshots] Build failed for ${club}:`, e);
-              return null;
-            })
-          : null;
-      memory.set(key, { snapshot, expiresAt: now() + (snapshot ? SNAPSHOT_REFRESH_MS : FAILED_RETRY_MS) });
-      if (snapshot) {
-        await deps.write(snapshotToRow(snapshot)).catch((e) => console.warn('[ClubSnapshots] Write failed:', e));
-      }
-      return snapshot;
-    })().finally(() => builds.delete(key));
+    const job = exitTurnContext(() =>
+      (async () => {
+        const outcome = await live.catch(() => null);
+        const pass = outcome ? await research(club, live) : null;
+        const snapshot =
+          outcome && pass
+            ? await deps.summarize(club, outcome, pass).catch((e) => {
+                console.warn(`[ClubSnapshots] Build failed for ${club}:`, e);
+                return null;
+              })
+            : null;
+        memory.set(key, { snapshot, expiresAt: now() + (snapshot ? SNAPSHOT_REFRESH_MS : FAILED_RETRY_MS) });
+        if (snapshot) {
+          await deps.write(snapshotToRow(snapshot)).catch((e) => console.warn('[ClubSnapshots] Write failed:', e));
+        }
+        return snapshot;
+      })(),
+    ).finally(() => builds.delete(key));
     builds.set(key, job);
     return job;
   }

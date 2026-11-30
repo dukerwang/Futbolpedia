@@ -95,13 +95,13 @@ export function allowedCorsOrigin(input: CorsCheckInput, options: CorsPolicyOpti
  */
 export function restrictedCorsMiddleware(options: CorsPolicyOptions = {}) {
   return (req: Request, res: Response, next: NextFunction): void => {
+    res.vary('Origin');
     const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
     if (!origin) {
       next();
       return;
     }
 
-    res.vary('Origin');
     const host = effectiveRequestHost({
       host: typeof req.headers.host === 'string' ? req.headers.host : undefined,
       'x-forwarded-host': req.headers['x-forwarded-host'],
