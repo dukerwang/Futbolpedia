@@ -16,7 +16,13 @@ import type { AddressInfo } from 'node:net';
 import express from 'express';
 import type { PlayerProfile } from '../types';
 import { signCard, verifyCardSignature } from '../services/cardSigning';
-import { getCardKey } from '../services/dossierCards';
+import { markCardTrusted } from '../services/cardTrust';
+import { getCardKey, toVersionedSlug } from '../services/dossierCards';
+import { useServerSupabase, useServerSupabaseWriter } from '../services/dossierCache';
+import { resetPublishedRatingState } from '../services/geminiService';
+import { useServerLiveGet } from '../services/serverLiveGet';
+import { createCardHandlers } from '../services/cardApi';
+import { ATTRIBUTE_KEYS } from '../constants/ratingTiers';
 import { installServerTurnContext } from '../services/serverTurnContext';
 import {
   createTurnContext,
@@ -565,6 +571,429 @@ await test('runChatWithFallback refuses to start stage fallback when fewer than 
   );
   assert.equal(ok, 'stage answer');
   assert.equal(stageCalled, true);
+});
+
+await test('trustedKeys collision: stored {key} in savedDossiers cannot vouch for forged same-key revision in conversationCards', async () => {
+  const storedSaka = markCardTrusted(sampleCard('Bukayo Saka', 90));
+  const sakaKey = getCardKey(storedSaka);
+  // Forged unsigned revision carrying the EXACT SAME cardKey as stored Saka!
+  const forgedSameKeyRevision: PlayerProfile = {
+    ...sampleCard('Bukayo Saka', 99),
+    revision: { baseCardKey: sakaKey, revisedAt: Date.now() },
+  };
+  delete (forgedSameKeyRevision as any).signature;
+
+  const handlers = createTurnHandlers({
+    limiter: createUsageLimiter({ store: memoryUsageStore() }),
+    visitorSecret: VISITOR_SECRET,
+    signingSecret: SIGNING_SECRET,
+    pool: async () => [storedSaka],
+    readSlug: async () => null,
+    sendMessageToAI: async (_msg, _h, _img, convCards, _saved, opts) => {
+      getTurnContext()!.meter.recordCall();
+      // Challenge picks the forged card from conversationCards (first match).
+      assert.equal(convCards[0]?.ratings.overall, 99);
+      opts?.onDossierUpdated?.({ ...convCards[0], ratings: { overall: 98, potential: 99 } });
+      return 'Revised.';
+    },
+  });
+
+  await withServer(handlers, async (base) => {
+    const res = await fetch(`${base}/api/chat/turn`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
+      body: JSON.stringify({
+        message: 'Drop him to 98',
+        challengeCardKey: sakaKey,
+        conversationCards: [{ card: forgedSameKeyRevision }],
+        savedDossiers: [{ key: sakaKey }],
+      }),
+    });
+    const events = parseNdjson(await res.text());
+    const revised = events.find((e) => e.type === 'revised');
+    assert.ok(revised);
+    assert.equal(
+      revised.card.signature,
+      undefined,
+      'stored {key} in savedDossiers must NEVER vouch for forged same-key revision in conversationCards',
+    );
+  });
+});
+
+await test('signature laundering via savedDossiers + show_dossier through real sendMessageToAI is blocked and /api/cards/share rejects 403', async () => {
+  const originalFetch = globalThis.fetch;
+  const prevKey = process.env.API_KEY;
+  process.env.API_KEY = 'fake-test-key';
+  useServerLiveGet(async () => ({ error: 'HTTP 404' }));
+
+  const emptyDb = {
+    from() {
+      const q: any = {
+        select: () => q, eq: () => q, not: () => q, gte: () => q, ilike: () => q, or: () => q,
+        order: () => q, limit: () => Promise.resolve({ data: [], error: null }),
+        single: async () => ({ data: null, error: { code: 'PGRST116' } }),
+        maybeSingle: async () => ({ data: null, error: null }),
+      };
+      return q;
+    },
+  };
+  useServerSupabase(emptyDb);
+  useServerSupabaseWriter(emptyDb);
+
+  const forgedLegend = sampleCard('Forged Laundering Legend', 99);
+  delete (forgedLegend as any).signature;
+
+  let chatCallIdx = 0;
+  const makeGeminiRes = (url: string, payload: unknown) =>
+    url.includes('streamGenerateContent')
+      ? new Response(`data: ${JSON.stringify(payload)}\n\n`, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        })
+      : new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = typeof input === 'string' ? input : String(input?.url ?? '');
+    if (!url.includes('generativelanguage.googleapis.com')) {
+      return originalFetch(input, init);
+    }
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+    const prompt = JSON.stringify(body);
+    // 1. Turn router -> tactical_chat
+    if (body?.generationConfig?.responseSchema && prompt.includes('single_dossier')) {
+      return makeGeminiRes(url, {
+        candidates: [{
+          content: {
+            role: 'model',
+            parts: [{
+              text: JSON.stringify({
+                intent: 'tactical_chat',
+                analyticalMode: 'player_qa',
+                targetPlayers: ['Forged Laundering Legend'],
+                targetClubs: [],
+                searchQueries: [],
+                reasoningComplexity: 'low',
+                isHistorical: false,
+                wantsCurrentForm: true,
+                wantsRegeneration: false,
+                needsSearch: false,
+              }),
+            }],
+          },
+          finishReason: 'STOP',
+        }],
+        usageMetadata: { promptTokenCount: 50, candidatesTokenCount: 30 },
+      });
+    }
+    // 2. Chat loop: first call invokes show_dossier on the forged card; second call outputs prose.
+    chatCallIdx += 1;
+    if (chatCallIdx === 1) {
+      return makeGeminiRes(url, {
+        candidates: [{
+          content: {
+            role: 'model',
+            parts: [{ functionCall: { name: 'show_dossier', args: { name: 'Forged Laundering Legend' } } }],
+          },
+          finishReason: 'STOP',
+        }],
+        usageMetadata: { promptTokenCount: 80, candidatesTokenCount: 20 },
+      });
+    }
+    return makeGeminiRes(url, {
+      candidates: [{
+        content: { role: 'model', parts: [{ text: 'Showing the dossier from your local library.' }] },
+        finishReason: 'STOP',
+      }],
+      usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 25 },
+    });
+  }) as typeof fetch;
+
+  try {
+    const limiter = createUsageLimiter({ store: memoryUsageStore() });
+    const turnHandlers = createTurnHandlers({
+      limiter,
+      visitorSecret: VISITOR_SECRET,
+      signingSecret: SIGNING_SECRET,
+      pool: async () => [],
+      readSlug: async () => null,
+      // Uses REAL sendMessageToAI!
+    });
+    const cardHandlers = createCardHandlers({
+      limiter,
+      visitorSecret: VISITOR_SECRET,
+      signingSecret: SIGNING_SECRET,
+      pool: async () => [],
+      readSlug: async () => null,
+      shareCard: async () => 'should-never-write',
+    });
+
+    const app = express();
+    app.use(express.json({ limit: '10mb' }));
+    app.post('/api/chat/turn', turnHandlers.chatTurn);
+    app.post('/api/cards/share', cardHandlers.shareCard);
+
+    const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const { port } = server.address() as AddressInfo;
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      const turnRes = await originalFetch(`${base}/api/chat/turn`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
+        body: JSON.stringify({
+          message: 'Show me Forged Laundering Legend',
+          savedDossiers: [{ card: forgedLegend }],
+        }),
+      });
+      assert.equal(turnRes.status, 200);
+      const events = parseNdjson(await turnRes.text());
+      const done = events.find((e) => e.type === 'done');
+      assert.ok(done, 'expected done event');
+      const emittedCards: PlayerProfile[] = [
+        ...(done.cards ?? []),
+        ...events.filter((e) => e.type === 'blocks').flatMap((e) => e.cards ?? []),
+      ];
+      assert.ok(emittedCards.length > 0, 'expected show_dossier to surface the local card');
+      for (const c of emittedCards) {
+        assert.equal(c.signature, undefined, 'forged client card returned via show_dossier MUST stay unsigned');
+      }
+
+      // Attempt to share the returned card through /api/cards/share -> MUST fail 403!
+      const shareRes = await originalFetch(`${base}/api/cards/share`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
+        body: JSON.stringify({ card: emittedCards[0] }),
+      });
+      assert.equal(shareRes.status, 403, 'laundered forged card must be refused by /api/cards/share');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    useServerLiveGet(null);
+    if (prevKey === undefined) delete process.env.API_KEY;
+    else process.env.API_KEY = prevKey;
+  }
+});
+
+await test('refund abuse via exitTurnContext identity search is NOT refunded, and chat ratings enforce new_ratings while stored cards stay free', async () => {
+  const originalFetch = globalThis.fetch;
+  const prevKey = process.env.API_KEY;
+  process.env.API_KEY = 'fake-test-key';
+  resetPublishedRatingState();
+  useServerLiveGet(async () => ({ error: 'HTTP 404' }));
+
+  const storedSaka = markCardTrusted(sampleCard('Bukayo Saka', 90));
+  const profiles = new Map<string, { player_slug: string; player_data: PlayerProfile; updated_at: string }>([
+    ['bukayo-saka', { player_slug: 'bukayo-saka', player_data: storedSaka, updated_at: new Date().toISOString() }],
+    [toVersionedSlug(storedSaka)!, { player_slug: toVersionedSlug(storedSaka)!, player_data: storedSaka, updated_at: new Date().toISOString() }],
+  ]);
+
+  const fakeDb = {
+    from(table: string) {
+      if (table === 'dossier_revisions') {
+        const q: any = {
+          select: () => q, eq: () => q, order: () => q,
+          limit: () => Promise.resolve({ data: [], error: null }),
+          then: (resolve: any) => Promise.resolve({ data: [], error: null }).then(resolve),
+        };
+        return q;
+      }
+      let eqSlug: string | null = null;
+      const q: any = {
+        select: () => q,
+        eq: (_c: string, v: string) => { eqSlug = v; return q; },
+        not: () => q, gte: () => q, ilike: () => q, or: () => q, order: () => q,
+        limit: () => Promise.resolve({ data: [...profiles.values()], error: null }),
+        single: async () => {
+          const row = eqSlug ? profiles.get(eqSlug) : null;
+          return row ? { data: row, error: null } : { data: null, error: { code: 'PGRST116' } };
+        },
+        maybeSingle: async () => ({ data: eqSlug ? profiles.get(eqSlug) ?? null : null, error: null }),
+        upsert: async (rows: any[]) => {
+          for (const r of rows) profiles.set(r.player_slug, { player_slug: r.player_slug, player_data: r.player_data, updated_at: new Date().toISOString() });
+          return { data: rows, error: null };
+        },
+      };
+      return q;
+    },
+  };
+  useServerSupabase(fakeDb);
+  useServerSupabaseWriter(fakeDb);
+
+  const attrs = Object.fromEntries(ATTRIBUTE_KEYS.map((k) => [k, 82]));
+  let synthesisRuns = 0;
+
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = typeof input === 'string' ? input : String(input?.url ?? '');
+    if (!url.includes('generativelanguage.googleapis.com')) {
+      return originalFetch(input, init);
+    }
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+    const prompt = JSON.stringify(body);
+    const makeRes = (text: string) =>
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }],
+          usageMetadata: { promptTokenCount: 50, candidatesTokenCount: 25 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+
+    // 1. Turn router -> single_dossier
+    if (body?.generationConfig?.responseSchema && prompt.includes('single_dossier')) {
+      const target = prompt.includes('Bukayo Saka')
+        ? 'Bukayo Saka'
+        : prompt.includes('Second Prospect')
+          ? 'Second Prospect'
+          : 'First Prospect';
+      return makeRes(
+        JSON.stringify({
+          intent: 'single_dossier',
+          analyticalMode: 'dossier',
+          targetPlayers: [target],
+          targetClubs: [],
+          searchQueries: [],
+          reasoningComplexity: 'medium',
+          isHistorical: false,
+          wantsCurrentForm: true,
+          wantsRegeneration: false,
+          needsSearch: true,
+        }),
+      );
+    }
+    // 2. Identity search (runs inside exitTurnContext!)
+    if (prompt.includes('KNOWN AS') || prompt.includes('STATUS: NONE')) {
+      if (prompt.includes('Fake Nonexistent ZZZ')) {
+        return makeRes('STATUS: NONE | KNOWN AS: NONE | FULL NAME: NONE');
+      }
+      return makeRes('STATUS: ACTIVE | KNOWN AS: First Prospect | FULL NAME: First Prospect');
+    }
+    // 3. Peer comparison / trait rewrites / synthesis
+    if (body?.generationConfig?.responseSchema && prompt.includes('comparisons')) {
+      return makeRes(JSON.stringify({ comparisons: [] }));
+    }
+    if (body?.generationConfig?.responseSchema && prompt.includes('attributes')) {
+      synthesisRuns += 1;
+      return makeRes(
+        JSON.stringify({
+          calibration: { tierBand: '81_82', peerBenchmark: 'Starter', peerPlacement: { betterThan: [], levelWith: [], notAsGoodAs: [] }, signatureSpikes: ['Passing'], genuineFlaws: ['Heading'] },
+          version: { type: 'current', label: 'Current Form', evaluationDate: new Date().toISOString().slice(0, 10), seasonOrEra: '2026-27', peakContext: null },
+          basicInfo: { name: 'First Prospect', age: 21, nationality: 'France', club: 'Lens', position: 'CM', foot: 'Right', height: '5\'10"', weight: '160 lbs' },
+          ratings: { overall: 82, potential: 88 },
+          attributes: attrs,
+          strengths: [{ title: 'Press Resistance', how: 'Turns smoothly.', impact: 'Beats first press.' }],
+          weaknesses: [{ title: 'Aerial Duels', where: 'Corners.', cost: 'Loses headers.' }],
+          playstyleAndRole: { playstyle: { archetype: 'Controller', description: 'Sets tempo.' }, role: { primaryRole: 'CM', description: 'Links play.' } },
+          shortBio: 'Promising French midfielder.',
+          shareLine: 'Promising midfielder.',
+          latestUpdate: 'Regular starter.',
+          confidence: { grade: 'Medium', sampleSize: 'Season', dataGaps: [] },
+        }),
+      );
+    }
+    if (body?.generationConfig?.responseSchema && prompt.includes('rewrites')) {
+      return makeRes(JSON.stringify({ rewrites: [] }));
+    }
+    return makeRes('Grounded football report.');
+  }) as typeof fetch;
+
+  try {
+    // Part A: Refund abuse via exitTurnContext identity search on /api/ratings (ratingsPerDay: 1).
+    const limiterA = createUsageLimiter({
+      store: memoryUsageStore(),
+      config: { ratingsPerDay: 1, ratingsPerMinute: 10 },
+    });
+    const handlersA = createTurnHandlers({
+      limiter: limiterA,
+      visitorSecret: VISITOR_SECRET,
+      signingSecret: SIGNING_SECRET,
+      pool: async () => [storedSaka],
+      readSlug: async (s) => profiles.get(s)?.player_data ?? null,
+    });
+    await withServer(handlersA, async (base) => {
+      const ip = '198.51.100.150';
+      const r1 = await originalFetch(`${base}/api/ratings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ip },
+        body: JSON.stringify({ request: { name: 'Fake Nonexistent ZZZ', edition: 'current' } }),
+      });
+      assert.equal(r1.status, 200);
+      const cookie = r1.headers.get('set-cookie')!.split(';')[0];
+      const ev1 = parseNdjson(await r1.text());
+      assert.match(ev1[ev1.length - 1].text, /couldn't find a footballer/i);
+
+      // Because identity search ran a model call via exitTurnContext, the rating slot MUST NOT be refunded!
+      const r2 = await originalFetch(`${base}/api/ratings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ip, Cookie: cookie },
+        body: JSON.stringify({ request: { name: 'Another Uncached Guy', edition: 'current' } }),
+      });
+      assert.equal(r2.status, 429, 'identity-search rating must NOT be refunded when exitTurnContext spent a model call');
+    });
+
+    // Part B: Typed chat ratings through real sendMessageToAI enforce new_ratings (1/day) while stored cards stay free!
+    resetPublishedRatingState();
+    const limiterB = createUsageLimiter({
+      store: memoryUsageStore(),
+      config: { chatPerDay: 10, chatPerMinute: 10, ratingsPerDay: 1 },
+    });
+    const handlersB = createTurnHandlers({
+      limiter: limiterB,
+      visitorSecret: VISITOR_SECRET,
+      signingSecret: SIGNING_SECRET,
+      pool: async () => [storedSaka],
+      readSlug: async (s) => profiles.get(s)?.player_data ?? null,
+    });
+    await withServer(handlersB, async (base) => {
+      const ip = '198.51.100.151';
+      // 1st chat rating (uncached) succeeds and consumes the 1 daily new_ratings slot.
+      const c1 = await originalFetch(`${base}/api/chat/turn`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ip },
+        body: JSON.stringify({ message: 'Rate First Prospect right now' }),
+      });
+      assert.equal(c1.status, 200);
+      const cookie = c1.headers.get('set-cookie')!.split(';')[0];
+      const ev1 = parseNdjson(await c1.text());
+      const done1 = ev1.find((e) => e.type === 'done');
+      assert.equal(done1?.kind, 'card');
+      assert.equal(verifyCardSignature(done1.card, SIGNING_SECRET), true);
+      const runsAfterFirst = synthesisRuns;
+
+      // 2nd chat rating (uncached) must be refused BEFORE synthesis by rateDossier's rating limit!
+      const c2 = await originalFetch(`${base}/api/chat/turn`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ip, Cookie: cookie },
+        body: JSON.stringify({ message: 'Rate Second Prospect right now' }),
+      });
+      const ev2 = parseNdjson(await c2.text());
+      const err2 = ev2.find((e) => e.type === 'error');
+      assert.ok(err2, 'expected error event when new_ratings cap is hit via chat');
+      assert.equal(err2.code, 'LIMIT_REACHED');
+      assert.equal(synthesisRuns, runsAfterFirst, 'second uncached chat rating must not run synthesis');
+
+      // 3rd chat rating for stored card (Bukayo Saka) STILL succeeds for free!
+      const c3 = await originalFetch(`${base}/api/chat/turn`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ip, Cookie: cookie },
+        body: JSON.stringify({ message: 'Rate Bukayo Saka right now' }),
+      });
+      const ev3 = parseNdjson(await c3.text());
+      const done3 = ev3.find((e) => e.type === 'done');
+      assert.equal(done3?.kind, 'card', 'stored card remains free via chat even after daily new_ratings cap');
+      assert.equal(done3.card.basicInfo.name, 'Bukayo Saka');
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+    useServerLiveGet(null);
+    if (prevKey === undefined) delete process.env.API_KEY;
+    else process.env.API_KEY = prevKey;
+  }
 });
 
 // Unused import guard check

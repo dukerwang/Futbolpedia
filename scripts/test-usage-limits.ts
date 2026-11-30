@@ -333,5 +333,113 @@ await test('global daily model-call cap counts calls made inside exitTurnContext
   }
 });
 
+await test('new cookies on a refused IP create zero extra counter rows, per-minute limits guard titles/shares/ratings, minuteBuckets stays bounded, and pruneOld cleans old buckets', async () => {
+  const store = memoryUsageStore();
+  let t = Date.parse('2026-11-30T12:00:00Z');
+  const limiter = createUsageLimiter({
+    store,
+    now: () => t,
+    maxMinuteBuckets: 10,
+    config: {
+      titlesPerDay: 1,
+      titlesPerMinute: 100,
+      sharesPerMinute: 2,
+      sharesPerDay: 20,
+      ratingsPerMinute: 2,
+      ratingsPerDay: 20,
+    },
+  });
+
+  // 40 title requests from the same IP, each with a brand-new cookie, at daily limit 1.
+  let allowed = 0;
+  for (let i = 0; i < 40; i++) {
+    const fresh = makeVisitor('', '198.51.100.200').visitor;
+    const res = await limiter.reserveTitle(fresh);
+    if (res.ok) allowed += 1;
+  }
+  assert.equal(allowed, 1);
+  // Only 2 rows should exist (IP + cookie from the single accepted request), NOT 41!
+  assert.equal(store.counterRowCount(), 2, `expected 2 rows in usage_counters, got ${store.counterRowCount()}`);
+
+  // Per-minute limits on shares and ratings.
+  const v2 = makeVisitor('', '198.51.100.201').visitor;
+  assert.equal((await limiter.reserveShare(v2)).ok, true);
+  assert.equal((await limiter.reserveShare(v2)).ok, true);
+  const s3 = await limiter.reserveShare(v2);
+  assert.equal(isLimitRefusal(s3), true);
+  if (isLimitRefusal(s3)) assert.equal(s3.code, 'RATE_LIMITED');
+
+  const r1 = await limiter.acquireRatingAttempt(v2);
+  assert.equal(r1.ok, true);
+  if (r1.ok) r1.release();
+  const r2 = await limiter.acquireRatingAttempt(v2);
+  assert.equal(r2.ok, true);
+  if (r2.ok) r2.release();
+  const r3 = await limiter.acquireRatingAttempt(v2);
+  assert.equal(isLimitRefusal(r3), true);
+  if (isLimitRefusal(r3)) assert.equal(r3.code, 'RATE_LIMITED');
+
+  // Bounded minuteBuckets under high IP churn.
+  for (let i = 0; i < 30; i++) {
+    const churn = makeVisitor('', `203.0.113.${i}`).visitor;
+    limiter.checkCardMetaRead(churn);
+  }
+  assert.ok(limiter.minuteBucketSize() <= 10, `minuteBuckets exceeded cap: ${limiter.minuteBucketSize()}`);
+
+  // pruneOld removes stale day buckets from both counters and distinct cards.
+  await store.consume('day:2026-10-01', 'titles', 'ip:old', 1, 10);
+  await store.recordDistinctCard('day:2026-10-01', 'ip:old', 'old:card:1', 10);
+  const beforeCounters = store.counterRowCount();
+  const beforeCards = store.distinctCardRowCount();
+  await store.pruneOld!(7);
+  assert.ok(store.counterRowCount() < beforeCounters, 'pruneOld removed old counter bucket');
+  assert.ok(store.distinctCardRowCount() < beforeCards, 'pruneOld removed old distinct-card bucket');
+});
+
+await test('when global model-call cap is full, Gaffa reports capacity reached rather than manager daily limit', async () => {
+  const { runGaffaChatTurn } = await import('../services/gaffaChatApi');
+  const store = memoryUsageStore();
+  const limiter = createUsageLimiter({
+    store,
+    config: { modelCallsGlobalPerDay: 1, gaffaTurnsPerDay: 10 },
+    onLog: () => {},
+  });
+  // Exhaust the global model-call cap.
+  await limiter.beforeModelCall();
+
+  const take = await limiter.takeGaffaTurn('mgr-global-test');
+  assert.equal(take.ok, false);
+  assert.equal(take.reason, 'global_capacity');
+
+  const prevKey = process.env.API_KEY;
+  process.env.API_KEY = 'fake-key';
+  try {
+    await assert.rejects(
+      () =>
+        runGaffaChatTurn(
+          {
+            message: 'Who starts for Arsenal?',
+            leagueId: '11111111-1111-4111-8111-111111111111',
+            clubId: '22222222-2222-4222-8222-222222222222',
+            userId: 'mgr-1',
+          },
+          () => {},
+          {
+            budget: {
+              take: (who) => limiter.takeGaffaTurn(who),
+              refund: (who) => limiter.refundGaffaTurn(who),
+              left: (who) => limiter.leftGaffaTurns(who),
+            },
+            fetchContext: async () => null,
+          },
+        ),
+      (err: any) => err?.status === 429 && /daily capacity/i.test(err?.message ?? '') && !/used today's 10/i.test(err?.message ?? ''),
+    );
+  } finally {
+    if (prevKey === undefined) delete process.env.API_KEY;
+    else process.env.API_KEY = prevKey;
+  }
+});
+
 console.log(`${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

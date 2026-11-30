@@ -12,7 +12,7 @@ import { GaffaMarketGrepParams, grepGaffaBag } from '../constants/gaffaRules';
 import { getRealWorldFootballSeason } from '../prompts/scoutCore';
 import { DossierGrepParams, grepDossiers } from './dossierStore';
 import { getServerLiveGet } from './serverLiveGet';
-import { assertTurnMayCallModel, getTurnContext, TurnAbortedError, type TurnContext } from './turnContext';
+import { assertTurnMayCallModel, getTurnContext, notifySharedModelCall, TurnAbortedError, type TurnContext } from './turnContext';
 
 export const FLASH_MODEL = DEFAULT_FAST_MODEL;
 
@@ -86,6 +86,7 @@ export function wrapMeteredAi<T extends { models: any; chats: any }>(raw: T): T 
           if (ctx) assertTurnMayCallModel(ctx);
           if (globalModelCallHook) await globalModelCallHook.beforeCall({ search, hasTurnContext: Boolean(ctx) });
           if (ctx) ctx.meter.recordCall({ search });
+          else notifySharedModelCall();
           const nextParams = ctx?.signal ? { ...params, config: withSignal(params?.config, ctx) } : params;
           const res = await val.call(target, nextParams);
           if (ctx) ctx.meter.recordUsage(res?.usageMetadata);
@@ -100,6 +101,7 @@ export function wrapMeteredAi<T extends { models: any; chats: any }>(raw: T): T 
           if (ctx) assertTurnMayCallModel(ctx);
           if (globalModelCallHook) await globalModelCallHook.beforeCall({ search, hasTurnContext: Boolean(ctx) });
           if (ctx) ctx.meter.recordCall({ search });
+          else notifySharedModelCall();
           const nextParams = ctx?.signal ? { ...params, config: withSignal(params?.config, ctx) } : params;
           const stream = await val.call(target, nextParams);
           return ctx || globalModelCallHook ? meterStream(stream, ctx) : stream;
@@ -127,6 +129,7 @@ export function wrapMeteredAi<T extends { models: any; chats: any }>(raw: T): T 
                   if (ctx) assertTurnMayCallModel(ctx);
                   if (globalModelCallHook) await globalModelCallHook.beforeCall({ search, hasTurnContext: Boolean(ctx) });
                   if (ctx) ctx.meter.recordCall({ search });
+                  else notifySharedModelCall();
                   // @google/genai uses `params.config ?? this.config`, so merge abortSignal into
                   // `msgParams.config ?? baseConfig` rather than overwriting `this.config`.
                   const effectiveConfig = msgParams?.config ?? baseConfig;
@@ -146,6 +149,7 @@ export function wrapMeteredAi<T extends { models: any; chats: any }>(raw: T): T 
                   if (ctx) assertTurnMayCallModel(ctx);
                   if (globalModelCallHook) await globalModelCallHook.beforeCall({ search, hasTurnContext: Boolean(ctx) });
                   if (ctx) ctx.meter.recordCall({ search });
+                  else notifySharedModelCall();
                   const effectiveConfig = msgParams?.config ?? baseConfig;
                   const next = ctx?.signal && msgParams && typeof msgParams === 'object'
                     ? { ...msgParams, config: withSignal(effectiveConfig, ctx) }

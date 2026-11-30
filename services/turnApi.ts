@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import type { ChatMessage, GaffaContextBag, PlayerProfile, RatingRequest, ReplyBlock } from '../types';
+import { isCardTrusted, markCardTrusted } from './cardTrust';
 import { effectiveRequestHost, SITE_ORIGIN_HOSTS } from './corsPolicy';
 import { originAllowed } from './geminiProxy';
 import { grantAuthorization, readGaffaClubContext } from './gaffaGrantProxy';
 import { isUuid, mapResponseToBag } from './gaffaContext';
 import { getCardKey, isPrimeCard, toDossierCardSlug } from './dossierCards';
+import { mergeConversationDossiers } from './dossierStore';
 import {
   fetchSupabaseCalibratedPool,
   getCachedDossier,
@@ -17,7 +19,7 @@ import { sanitizeRatingRequest } from './ratingCommand';
 import {
   prepareOutgoingCard,
   resolveCardRefs,
-  sanitizeIncomingCard,
+  resolveInlineCardObject,
 } from './publicCard';
 import {
   awaitPendingBackground,
@@ -37,7 +39,8 @@ import { resolveVisitor } from './visitorIdentity';
  *
  * Every route enforces same-site `Origin`, strict body/schema limits, dual-subject rate limits,
  * per-turn deadlines (270 s), 100 ms event throttling, 15 s heartbeat pings, post-`done`
- * background draining, sanitized errors, and signed public card outputs.
+ * background draining, sanitized errors, per-object card provenance (no signature laundering),
+ * and shared rating-quota enforcement across both chat and rating endpoints.
  */
 
 export const CHAT_TEXT_BODY_LIMIT = 1 * 1024 * 1024; // 1 MB
@@ -103,12 +106,18 @@ function checkSameSiteOrigin(req: Request, extraOrigins: readonly string[]): boo
   return originAllowed(origin, host, extraOrigins);
 }
 
+const isSafeUserMessage = (raw: string): boolean =>
+  raw.length > 0 && raw.length <= 240 && !/gemini|vertex|supabase|stack|http|\/api\//i.test(raw);
+
 /** Maps internal errors to safe user-facing messages — never leaks model names, routes, or stack traces. */
 export function sanitizeTurnError(err: unknown): { code: string; message: string } {
   if (err instanceof TurnBudgetError) {
+    const raw = typeof err.message === 'string' ? err.message.trim() : '';
     return {
       code: 'LIMIT_REACHED',
-      message: 'This turn hit its usage limit. Try a narrower question or try again later.',
+      message: isSafeUserMessage(raw) && !/Turn exceeded max model calls/i.test(raw)
+        ? raw
+        : 'This turn hit its usage limit. Try a narrower question or try again later.',
     };
   }
   if (err instanceof TurnAbortedError) {
@@ -126,7 +135,7 @@ export function sanitizeTurnError(err: unknown): { code: string; message: string
   }
   if (status >= 400 && status < 500) {
     const raw = typeof (err as any)?.message === 'string' ? (err as any).message.trim() : '';
-    if (raw && raw.length <= 240 && !/gemini|vertex|supabase|stack|http|\/api\//i.test(raw)) {
+    if (isSafeUserMessage(raw)) {
       return { code: 'BAD_REQUEST', message: raw };
     }
     return { code: 'BAD_REQUEST', message: 'Invalid request.' };
@@ -154,15 +163,16 @@ async function defaultLookupCachedRating(req: RatingRequest): Promise<PlayerProf
     const card = await getCachedDossier(toDossierCardSlug(req.name, false)).catch(() => null);
     return card && !isPrimeCard(card) ? card : null;
   }
-  // `auto`: serve fresh current card if cached (retired players fall through to pipeline's prime check).
   const cur = await getCachedDossier(toDossierCardSlug(req.name, false)).catch(() => null);
   return cur && !isPrimeCard(cur) ? cur : null;
 }
 
-/** Validates and normalizes the `history` array (last 40 turns, strict field allowlist). */
+/** Validates and normalizes the `history` array (last 40 turns, strict field allowlist, per-object card trust). */
 function sanitizeHistory(
   raw: unknown,
-  resolvedPool: Map<string, PlayerProfile>,
+  poolByKey: Map<string, PlayerProfile>,
+  trustedByKey: Map<string, PlayerProfile>,
+  signingSecret?: string,
 ): ChatMessage[] {
   if (!Array.isArray(raw)) return [];
   const out: ChatMessage[] = [];
@@ -180,9 +190,9 @@ function sanitizeHistory(
     } else if (m.content && typeof m.content === 'object') {
       const ref = m.content as Record<string, unknown>;
       if (typeof ref.key === 'string') {
-        content = resolvedPool.get(ref.key.trim()) ?? null;
+        content = trustedByKey.get(ref.key.trim()) ?? null;
       } else {
-        content = sanitizeIncomingCard(ref);
+        content = resolveInlineCardObject(ref, poolByKey, signingSecret);
       }
     }
     if (content === null) continue;
@@ -439,22 +449,48 @@ export function createTurnHandlers(deps: TurnApiDeps) {
       maxCalls: deps.limiter.config.turnMaxCalls,
       disagreementSource: visitor.disagreementSource,
       trustedServer: true,
+      // Enforce new_ratings (visitor + global) and prime_rerates inside `rateDossier` for typed chat ratings too!
+      authorizeRating: async (info) => {
+        const resSlot = await deps.limiter.consumeRatingSlot(visitor, info);
+        if (isLimitRefusal(resSlot)) {
+          return { ok: false, code: resSlot.code, message: resSlot.message };
+        }
+        return { ok: true, refund: resSlot.refund };
+      },
     });
+    const spentAnyModelCall = () => {
+      const s = turnCtx.meter.snapshot();
+      return s.calls > 0 || s.sharedCalls > 0;
+    };
 
     try {
       await runWithTurnContext(turnCtx, async () => {
+        const poolCards = await pool().catch(() => [] as PlayerProfile[]);
+        const poolByKey = new Map<string, PlayerProfile>();
+        for (const p of poolCards) poolByKey.set(getCardKey(p), markCardTrusted(p));
+        const cachedPool = async () => poolCards;
+
         const [convResolved, savedResolved, gaffaBag] = await Promise.all([
-          resolveCardRefs(body.conversationCards, { pool, readSlug, signingSecret: deps.signingSecret }, MAX_CONVERSATION_CARDS),
-          resolveCardRefs(body.savedDossiers, { pool, readSlug, signingSecret: deps.signingSecret }, MAX_SAVED_DOSSIERS),
+          resolveCardRefs(body.conversationCards, { pool: cachedPool, readSlug, signingSecret: deps.signingSecret }, MAX_CONVERSATION_CARDS),
+          resolveCardRefs(body.savedDossiers, { pool: cachedPool, readSlug, signingSecret: deps.signingSecret }, MAX_SAVED_DOSSIERS),
           gaffaClub ? loadGaffaBagForGrant(req.headers.authorization, gaffaClub.leagueId, gaffaClub.clubId) : Promise.resolve(null),
         ]);
 
-        const trustedKeys = new Set<string>([...convResolved.trustedKeys, ...savedResolved.trustedKeys]);
-        const resolvedByKey = new Map<string, PlayerProfile>();
-        for (const c of [...convResolved.cards, ...savedResolved.cards]) resolvedByKey.set(getCardKey(c), c);
+        const trustedByKey = new Map<string, PlayerProfile>(poolByKey);
+        for (const c of [...convResolved.cards, ...savedResolved.cards]) {
+          if (isCardTrusted(c)) trustedByKey.set(getCardKey(c), c);
+        }
 
-        const history = sanitizeHistory(body.history, resolvedByKey);
-        const challengeBaseTrusted = Boolean(challengeCardKey && trustedKeys.has(challengeCardKey));
+        const history = sanitizeHistory(body.history, poolByKey, trustedByKey, deps.signingSecret);
+
+        // Identify the EXACT object instance `sendMessageToAI` will pick for `challengeCardKey`
+        // (matching `mergeConversationDossiers(history, convCards)` then `[...conv, ...saved]`).
+        // Trust is verified strictly on THAT object, never via a merged key set!
+        const effectiveConvDossiers = mergeConversationDossiers(history, convResolved.cards);
+        const exactChallengeCard = challengeCardKey
+          ? [...effectiveConvDossiers, ...savedResolved.cards].find((c) => getCardKey(c) === challengeCardKey)
+          : undefined;
+        const challengeBaseTrusted = Boolean(exactChallengeCard && isCardTrusted(exactChallengeCard));
 
         let latestBlocks: ReplyBlock[] | undefined;
         let latestCards: PlayerProfile[] = [];
@@ -473,15 +509,16 @@ export function createTurnHandlers(deps: TurnApiDeps) {
             onStageChange: (label) => stream.writeImmediate({ type: 'stage', label }),
             onStreamChunk: (text) => stream.emitText(text),
             onBlocks: (blocks, extras) => {
-              const signedCards = extras.cards.map((c) =>
+              // Sign ONLY objects whose server provenance is marked (`isCardTrusted`), never untrusted client cards!
+              const outCards = extras.cards.map((c) =>
                 prepareOutgoingCard(c, { sign: true, secret: deps.signingSecret }),
               );
               latestBlocks = blocks;
-              latestCards = signedCards;
-              stream.emitBlocks(blocks, signedCards);
+              latestCards = outCards;
+              stream.emitBlocks(blocks, outCards);
             },
             onDossierUpdated: (revised) => {
-              // Derivatives of unsigned/edited cards stay unsigned; derivatives of trusted cards are signed.
+              if (challengeBaseTrusted) markCardTrusted(revised);
               const outCard = prepareOutgoingCard(revised, {
                 sign: challengeBaseTrusted,
                 secret: deps.signingSecret,
@@ -507,8 +544,8 @@ export function createTurnHandlers(deps: TurnApiDeps) {
           });
         }
 
-        // Refund the chat turn if no model call was made (e.g., cached card hit).
-        if (turnCtx.meter.snapshot().calls === 0) {
+        // Refund the chat turn ONLY if zero model calls (direct OR shared via exitTurnContext) started.
+        if (!spentAnyModelCall()) {
           await reservation.refund();
         }
       });
@@ -516,7 +553,7 @@ export function createTurnHandlers(deps: TurnApiDeps) {
       // Keep the response open (sending pings) until background work settles or deadline arrives.
       await awaitPendingBackground(turnCtx);
     } catch (err) {
-      if (turnCtx.meter.snapshot().calls === 0) {
+      if (!spentAnyModelCall()) {
         await reservation.refund();
       }
       const safe = sanitizeTurnError(err);
@@ -552,7 +589,6 @@ export function createTurnHandlers(deps: TurnApiDeps) {
       era: typeof rawReq.era === 'string' ? rawReq.era : undefined,
       rerate: rawReq.rerate === true,
     });
-    if (rawReq.rerate === true) sanitized.rerate = true;
 
     if (!sanitized.name || sanitized.name.length < 2) {
       return res.status(400).json({ code: 'BAD_REQUEST', message: 'Missing or invalid player name.' });
@@ -562,32 +598,39 @@ export function createTurnHandlers(deps: TurnApiDeps) {
       typeof body.turnId === 'string' && TURN_ID_RE.test(body.turnId) ? body.turnId : randomUUID();
     const visitor = resolveVisitor(req, res, deps.visitorSecret);
 
-    const isPrimeRerate = Boolean(sanitized.rerate && (sanitized.edition === 'prime' || sanitized.edition === 'auto'));
-    const reservation = await deps.limiter.reserveRating(visitor, { isPrimeRerate });
-    if (isLimitRefusal(reservation)) {
-      // Stored cards are free and keep working even when a visitor or the site hits the daily new-rating cap.
-      if (
-        !sanitized.rerate &&
-        (reservation.code === 'DAILY_RATING_LIMIT' ||
-          reservation.code === 'GLOBAL_RATING_LIMIT' ||
-          reservation.code === 'DAILY_CAPACITY_REACHED')
-      ) {
-        const cached = await lookupCachedRating(sanitized).catch(() => null);
-        if (cached) {
-          const stream = createNdjsonStream(res, { throttleMs, pingIntervalMs, now });
-          stream.writeImmediate({ type: 'accepted', turnId, remaining: 0 });
-          const outCard = prepareOutgoingCard(cached, { sign: true, secret: deps.signingSecret });
-          stream.writeImmediate({ type: 'done', kind: 'card', card: outCard });
-          stream.stop();
-          return;
-        }
+    // Always enforce concurrency and per-minute rating-attempt limits up front (even for invalid/fake names).
+    const attempt = await deps.limiter.acquireRatingAttempt(visitor);
+    if (isLimitRefusal(attempt)) {
+      return res.status(attempt.status).json({ code: attempt.code, message: attempt.message });
+    }
+
+    // Stored cards are free and keep working even when daily new-rating quotas are exhausted.
+    if (!sanitized.rerate) {
+      const cached = await lookupCachedRating(sanitized).catch(() => null);
+      if (cached) {
+        const stream = createNdjsonStream(res, { throttleMs, pingIntervalMs, now });
+        stream.writeImmediate({ type: 'accepted', turnId, remaining: deps.limiter.config.ratingsPerDay });
+        const outCard = prepareOutgoingCard(markCardTrusted(cached), { sign: true, secret: deps.signingSecret });
+        stream.writeImmediate({ type: 'done', kind: 'card', card: outCard });
+        stream.stop();
+        attempt.release();
+        return;
       }
-      return res.status(reservation.status).json({ code: reservation.code, message: reservation.message });
+    }
+
+    const isPrimeRerate = Boolean(sanitized.rerate && (sanitized.edition === 'prime' || sanitized.edition === 'auto'));
+    // Read-only peek so uncached requests past daily quota get a clean pre-stream HTTP 429 with zero DB writes.
+    const quotaPeek = await deps.limiter.checkRatingQuota(visitor, { isPrimeRerate });
+    if (isLimitRefusal(quotaPeek)) {
+      attempt.undoMinute();
+      attempt.release();
+      return res.status(quotaPeek.status).json({ code: quotaPeek.code, message: quotaPeek.message });
     }
 
     const stream = createNdjsonStream(res, { throttleMs, pingIntervalMs, now });
-    stream.writeImmediate({ type: 'accepted', turnId, remaining: reservation.remaining });
+    stream.writeImmediate({ type: 'accepted', turnId, remaining: Math.max(0, quotaPeek.remaining - 1) });
 
+    let ratingSlotAuthorized = false;
     // Ratings continue after a browser disconnects so a retry finds the published card.
     const turnCtx = createTurnContext({
       visitorId: visitor.visitorId,
@@ -598,7 +641,19 @@ export function createTurnHandlers(deps: TurnApiDeps) {
       maxCalls: deps.limiter.config.turnMaxCalls,
       disagreementSource: visitor.disagreementSource,
       trustedServer: true,
+      authorizeRating: async (info) => {
+        const resSlot = await deps.limiter.consumeRatingSlot(visitor, info);
+        if (isLimitRefusal(resSlot)) {
+          return { ok: false, code: resSlot.code, message: resSlot.message };
+        }
+        ratingSlotAuthorized = true;
+        return { ok: true, refund: resSlot.refund };
+      },
     });
+    const spentAnyModelCall = () => {
+      const s = turnCtx.meter.snapshot();
+      return s.calls > 0 || s.sharedCalls > 0;
+    };
 
     try {
       await runWithTurnContext(turnCtx, async () => {
@@ -607,9 +662,17 @@ export function createTurnHandlers(deps: TurnApiDeps) {
           onStageChange: (label) => stream.writeImmediate({ type: 'stage', label }),
         });
 
+        // If an injected test stub bypassed `rateDossier` and spent model calls, still charge the slot.
+        if (!ratingSlotAuthorized && spentAnyModelCall()) {
+          await deps.limiter.consumeRatingSlot(visitor, { isPrimeRerate });
+        }
+
         if (typeof reply === 'object' && reply && 'basicInfo' in reply) {
           deps.onCardPublished?.();
-          const outCard = prepareOutgoingCard(reply, { sign: true, secret: deps.signingSecret });
+          const outCard = prepareOutgoingCard(
+            deps.ratePlayer ? markCardTrusted(reply) : reply,
+            { sign: true, secret: deps.signingSecret },
+          );
           stream.writeImmediate({ type: 'done', kind: 'card', card: outCard });
         } else {
           stream.writeImmediate({
@@ -618,25 +681,17 @@ export function createTurnHandlers(deps: TurnApiDeps) {
             text: typeof reply === 'string' ? reply : '',
           });
         }
-
-        // Stored cards and joined in-flight ratings spend 0 model calls and are refunded.
-        if (turnCtx.meter.snapshot().calls === 0) {
-          await reservation.refund();
-        }
       });
 
       await awaitPendingBackground(turnCtx);
     } catch (err) {
-      if (turnCtx.meter.snapshot().calls === 0) {
-        await reservation.refund();
-      }
       const safe = sanitizeTurnError(err);
       if (safe.code === 'TURN_FAILED') {
         console.error('[api/ratings]', (err as Error)?.message || err);
       }
       stream.writeImmediate({ type: 'error', code: safe.code, message: safe.message });
     } finally {
-      reservation.release();
+      attempt.release();
       stream.stop();
     }
   };
@@ -676,18 +731,22 @@ export function createTurnHandlers(deps: TurnApiDeps) {
       disagreementSource: visitor.disagreementSource,
       trustedServer: true,
     });
+    const spentAnyModelCall = () => {
+      const s = turnCtx.meter.snapshot();
+      return s.calls > 0 || s.sharedCalls > 0;
+    };
 
     try {
       const title = await runWithTurnContext(turnCtx, async () => {
         const gen = deps.generateChatTitle ?? (await import('./chatTitle')).generateChatTitle;
         return gen(brief);
       });
-      if (turnCtx.meter.snapshot().calls === 0) {
+      if (!spentAnyModelCall()) {
         await reservation.refund();
       }
       return res.json({ title });
     } catch (err) {
-      if (turnCtx.meter.snapshot().calls === 0) {
+      if (!spentAnyModelCall()) {
         await reservation.refund();
       }
       const safe = sanitizeTurnError(err);

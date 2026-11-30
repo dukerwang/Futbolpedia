@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { Request, Response } from 'express';
-import type { ChatMessage, Conversation, PlayerProfile } from '../types';
+import type { ChatDossierRef, ChatMessage, Conversation, PlayerProfile, ReplyBlock } from '../types';
 import { cardPath, parsePath } from './cardPaths';
 import { verifyCardSignature } from './cardSigning';
+import { markCardTrusted } from './cardTrust';
 import { effectiveRequestHost, SITE_ORIGIN_HOSTS } from './corsPolicy';
 import {
   fetchGlobalHubDossiers,
@@ -25,8 +26,8 @@ import {
   type CardOutline,
 } from './publicCard';
 import { resolveCardPage, storeReads, type ShareReads } from './sharePages';
-import { isLimitRefusal, type UsageLimiter } from './usageLimits';
-import { resolveVisitor } from './visitorIdentity';
+import { isLimitRefusal, type LimitRefusal, type UsageLimiter } from './usageLimits';
+import { resolveVisitor, type VisitorIdentity } from './visitorIdentity';
 
 /**
  * Narrow, rate-limited card and shared-conversation routes (Phase 2):
@@ -34,8 +35,8 @@ import { resolveVisitor } from './visitorIdentity';
  *   - `GET  /api/cards/page?path=` — one card page (card, history, versions, banner)
  *   - `GET  /api/cards/card?key=`  — one full card by exact key or slug
  *   - `POST /api/cards/share`      — share a stored or server-signed card (64 KB)
- *   - `POST /api/chats`            — share a conversation with verified/replaced cards (256 KB)
- *   - `GET  /api/chats/:code`      — read one shared conversation by code
+ *   - `POST /api/chats`            — share a conversation with verified/replaced cards + distinct-card limit (256 KB)
+ *   - `GET  /api/chats/:code`      — read one shared conversation (re-verifies cards, never blindly signs, enforces distinct-card limit)
  */
 
 export const CARD_SHARE_BODY_LIMIT = 64 * 1024; // 64 KB
@@ -74,43 +75,133 @@ function checkSameSiteOrigin(req: Request, extraOrigins: readonly string[]): boo
   return originAllowed(origin, host, extraOrigins);
 }
 
-/** Verifies/replaces every card in a shared conversation payload, dropping unsigned or edited cards. */
+/** Builds a clean `ChatDossierRef` strictly from a verified server/signed `PlayerProfile`. */
+function dossierRefFromVerifiedCard(card: PlayerProfile): ChatDossierRef {
+  return {
+    cardKey: getCardKey(card),
+    name: card.basicInfo.name,
+    club: card.basicInfo.club,
+    position: card.basicInfo.position,
+    nationality: card.basicInfo.nationality,
+    age: card.basicInfo.age,
+    overall: card.ratings.overall,
+    potential: card.ratings.potential,
+    ...(card.evaluationDate ? { evaluationDate: card.evaluationDate } : {}),
+    ...(card.version ? { version: card.version } : {}),
+    ...(card.revision ? { revision: card.revision } : {}),
+  };
+}
+
+/** Sanitizes `blocks` on a shared chat message, rebuilding `card` blocks from verified cards only. */
+function sanitizeSharedBlocks(
+  rawBlocks: unknown,
+  verifiedByKey: Map<string, PlayerProfile>,
+): ReplyBlock[] | undefined {
+  if (!Array.isArray(rawBlocks)) return undefined;
+  const out: ReplyBlock[] = [];
+  for (const item of rawBlocks.slice(0, 60)) {
+    if (!item || typeof item !== 'object') continue;
+    const b = item as Record<string, unknown>;
+    const kind = typeof b.kind === 'string' ? b.kind : '';
+    const id = typeof b.id === 'string' && b.id.trim() ? b.id.trim().slice(0, 64) : `b-${out.length}`;
+
+    if (kind === 'prose' && typeof b.text === 'string') {
+      out.push({ kind: 'prose', id, text: b.text.slice(0, MAX_CHAT_MSG_CHARS) });
+      continue;
+    }
+    if (kind === 'card') {
+      if (b.status !== 'ready' || !b.data || typeof b.data !== 'object') continue;
+      const key = typeof (b.data as Record<string, unknown>).cardKey === 'string'
+        ? String((b.data as Record<string, unknown>).cardKey).trim()
+        : '';
+      const verified = key ? verifiedByKey.get(key) : undefined;
+      if (!verified) continue;
+      out.push({ kind: 'card', id, status: 'ready', data: dossierRefFromVerifiedCard(verified) });
+      continue;
+    }
+    if (
+      (kind === 'pitch' ||
+        kind === 'table' ||
+        kind === 'comparison' ||
+        kind === 'ranking' ||
+        kind === 'scoutOffer' ||
+        kind === 'ask' ||
+        kind === 'goDeeper' ||
+        kind === 'scorecard') &&
+      b.status === 'ready' &&
+      b.data &&
+      typeof b.data === 'object'
+    ) {
+      // Never allow embedded full PlayerProfile objects to piggyback inside other block kinds.
+      if ('attributes' in (b.data as object) && 'basicInfo' in (b.data as object)) continue;
+      out.push({ kind, id, status: 'ready', data: b.data } as ReplyBlock);
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/**
+ * Verifies/replaces every card in a shared conversation payload for `POST /api/chats`:
+ * - Unrevised cards matching a stored card are replaced with the server's OWN copy AND counted
+ *   against the visitor's distinct-card limit so skeleton uploads cannot harvest stored cards.
+ * - Signed personal revisions are kept; unsigned/tampered cards are dropped.
+ * - `dossier`, `cards[]`, and `blocks` of kind `'card'` are rebuilt from verified cards only.
+ */
 async function sanitizeSharedConversation(
   raw: Record<string, unknown>,
+  visitor: VisitorIdentity,
   deps: {
+    limiter: UsageLimiter;
     pool: () => Promise<PlayerProfile[]>;
     readSlug: (slug: string) => Promise<PlayerProfile | null>;
     signingSecret?: string;
     now: () => number;
   },
-): Promise<Conversation | null> {
-  if (!Array.isArray(raw.messages) || raw.messages.length === 0) return null;
+): Promise<{ ok: true; conversation: Conversation } | { ok: false; refusal?: LimitRefusal }> {
+  if (!Array.isArray(raw.messages) || raw.messages.length === 0) return { ok: false };
 
-  const verifyOrReplace = async (candidate: unknown): Promise<PlayerProfile | null> => {
+  const hydratedKeys = new Set<string>();
+  const keptProfilesByKey = new Map<string, PlayerProfile>();
+
+  const verifyOrReplace = async (
+    candidate: unknown,
+  ): Promise<{ card: PlayerProfile | null; refusal?: LimitRefusal }> => {
     const clean = sanitizeIncomingCard(candidate);
-    if (!clean) return null;
+    if (!clean) return { card: null };
     if (!clean.revision) {
       const stored = await findStoredMatch(clean, deps);
-      if (stored) return stored;
+      if (stored) {
+        const key = getCardKey(stored);
+        if (!hydratedKeys.has(key)) {
+          const check = await deps.limiter.checkCardRead(visitor, key);
+          if (isLimitRefusal(check)) return { card: null, refusal: check };
+          hydratedKeys.add(key);
+        }
+        return { card: markCardTrusted(stored) };
+      }
     }
     if (verifyCardSignature(clean, deps.signingSecret)) {
-      return clean;
+      return { card: markCardTrusted(clean) };
     }
-    return null;
+    return { card: null };
   };
 
-  const keptProfilesByKey = new Map<string, PlayerProfile>();
   if (Array.isArray(raw.allProfiles)) {
     for (const item of raw.allProfiles.slice(0, MAX_CHAT_PROFILES)) {
-      const verified = await verifyOrReplace(item);
-      if (verified) keptProfilesByKey.set(getCardKey(verified), verified);
+      const res = await verifyOrReplace(item);
+      if (res.refusal) return { ok: false, refusal: res.refusal };
+      if (res.card) keptProfilesByKey.set(getCardKey(res.card), res.card);
     }
   }
 
   let activeProfile: PlayerProfile | null = null;
   if (raw.activeProfile && typeof raw.activeProfile === 'object') {
-    activeProfile = await verifyOrReplace(raw.activeProfile);
-    if (activeProfile) keptProfilesByKey.set(getCardKey(activeProfile), activeProfile);
+    const res = await verifyOrReplace(raw.activeProfile);
+    if (res.refusal) return { ok: false, refusal: res.refusal };
+    if (res.card) {
+      activeProfile = res.card;
+      keptProfilesByKey.set(getCardKey(res.card), res.card);
+    }
   }
 
   const messages: ChatMessage[] = [];
@@ -125,10 +216,11 @@ async function sanitizeSharedConversation(
     if (typeof m.content === 'string') {
       content = m.content.slice(0, MAX_CHAT_MSG_CHARS);
     } else if (m.content && typeof m.content === 'object') {
-      const verified = await verifyOrReplace(m.content);
-      if (verified) {
-        keptProfilesByKey.set(getCardKey(verified), verified);
-        content = verified;
+      const res = await verifyOrReplace(m.content);
+      if (res.refusal) return { ok: false, refusal: res.refusal };
+      if (res.card) {
+        keptProfilesByKey.set(getCardKey(res.card), res.card);
+        content = res.card;
       }
     }
     if (content === null) continue;
@@ -145,27 +237,27 @@ async function sanitizeSharedConversation(
       cleanMsg.dossierKey = m.dossierKey.trim();
     }
     if (m.dossier && typeof m.dossier === 'object') {
-      const ref = m.dossier as Record<string, unknown>;
-      if (typeof ref.cardKey === 'string' && keptProfilesByKey.has(ref.cardKey)) {
-        cleanMsg.dossier = ref as unknown as ChatMessage['dossier'];
-      }
+      const refKey = typeof (m.dossier as Record<string, unknown>).cardKey === 'string'
+        ? String((m.dossier as Record<string, unknown>).cardKey).trim()
+        : '';
+      const verified = refKey ? keptProfilesByKey.get(refKey) : undefined;
+      if (verified) cleanMsg.dossier = dossierRefFromVerifiedCard(verified);
     }
     if (Array.isArray(m.cards)) {
-      const keptRefs = m.cards.filter(
-        (ref: any) => ref && typeof ref === 'object' && typeof ref.cardKey === 'string' && keptProfilesByKey.has(ref.cardKey),
-      );
-      if (keptRefs.length) cleanMsg.cards = keptRefs as ChatMessage['cards'];
+      const keptRefs: ChatDossierRef[] = [];
+      for (const ref of m.cards.slice(0, 20)) {
+        if (!ref || typeof ref !== 'object') continue;
+        const refKey = typeof (ref as Record<string, unknown>).cardKey === 'string'
+          ? String((ref as Record<string, unknown>).cardKey).trim()
+          : '';
+        const verified = refKey ? keptProfilesByKey.get(refKey) : undefined;
+        if (verified) keptRefs.push(dossierRefFromVerifiedCard(verified));
+      }
+      if (keptRefs.length) cleanMsg.cards = keptRefs;
     }
-    if (Array.isArray(m.blocks)) {
-      const keptBlocks = m.blocks.filter((b: any) => {
-        if (!b || typeof b !== 'object') return false;
-        if (b.kind === 'card' && b.status === 'ready') {
-          return typeof b.data?.cardKey === 'string' && keptProfilesByKey.has(b.data.cardKey);
-        }
-        return true;
-      });
-      if (keptBlocks.length) cleanMsg.blocks = keptBlocks as ChatMessage['blocks'];
-    }
+    const cleanBlocks = sanitizeSharedBlocks(m.blocks, keptProfilesByKey);
+    if (cleanBlocks) cleanMsg.blocks = cleanBlocks;
+
     if (Array.isArray(m.mentions)) {
       const mentions = m.mentions
         .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
@@ -187,7 +279,7 @@ async function sanitizeSharedConversation(
     messages.push(cleanMsg);
   }
 
-  if (messages.length === 0) return null;
+  if (messages.length === 0) return { ok: false };
 
   let gaffaClub: Conversation['gaffaClub'];
   if (raw.gaffaClub && typeof raw.gaffaClub === 'object') {
@@ -213,30 +305,109 @@ async function sanitizeSharedConversation(
     typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt) ? raw.createdAt : deps.now();
 
   return {
-    id,
-    title,
-    messages,
-    createdAt,
-    activeProfile,
-    allProfiles: [...keptProfilesByKey.values()],
-    ...(gaffaClub ? { gaffaClub } : {}),
+    ok: true,
+    conversation: {
+      id,
+      title,
+      messages,
+      createdAt,
+      activeProfile,
+      allProfiles: [...keptProfilesByKey.values()],
+      ...(gaffaClub ? { gaffaClub } : {}),
+    },
   };
 }
 
-/** Projects every card inside a retrieved shared conversation through the public allowlist and signs it. */
-function projectSharedConversation(conv: Conversation, signingSecret?: string): Conversation {
-  const project = (c: PlayerProfile) => prepareOutgoingCard(c, { sign: true, secret: signingSecret });
+/**
+ * Re-verifies every card inside a retrieved `shared_conversations` row before returning it on
+ * `GET /api/chats/:code`:
+ * - Unrevised cards matching server storage are replaced with the server's OWN copy (signed).
+ * - Cards carrying an already-valid server signature stay signed.
+ * - Unsigned/tampered cards (e.g. inserted directly into `shared_conversations` before Phase 5)
+ *   are NEVER signed; their `signature` field is stripped.
+ * - Every unique full card returned counts against the visitor's distinct-card limit.
+ */
+async function verifyRetrievedSharedConversation(
+  conv: Conversation,
+  deps: {
+    pool: () => Promise<PlayerProfile[]>;
+    readSlug: (slug: string) => Promise<PlayerProfile | null>;
+    signingSecret?: string;
+  },
+): Promise<{ conversation: Conversation; cardKeys: string[] }> {
+  const verifiedByKey = new Map<string, PlayerProfile>();
+  const cardKeys = new Set<string>();
+
+  const projectVerified = async (rawCard: PlayerProfile): Promise<PlayerProfile> => {
+    const key = getCardKey(rawCard);
+    cardKeys.add(key);
+
+    if (!rawCard.revision) {
+      const stored = await findStoredMatch(rawCard, deps);
+      if (stored) {
+        const out = prepareOutgoingCard(markCardTrusted(stored), { sign: true, secret: deps.signingSecret });
+        verifiedByKey.set(key, out);
+        return out;
+      }
+    }
+
+    const clean = sanitizeIncomingCard(rawCard);
+    if (clean && verifyCardSignature(clean, deps.signingSecret)) {
+      const out = prepareOutgoingCard(markCardTrusted(clean), { sign: true, secret: deps.signingSecret });
+      verifiedByKey.set(key, out);
+      return out;
+    }
+
+    // Never blindly sign an unverified card read from `shared_conversations`.
+    const unsigned = prepareOutgoingCard(rawCard, { sign: false });
+    verifiedByKey.set(key, unsigned);
+    return unsigned;
+  };
+
+  const allProfiles: PlayerProfile[] = [];
+  if (Array.isArray(conv.allProfiles)) {
+    for (const p of conv.allProfiles.filter(isPlayerProfile)) {
+      allProfiles.push(await projectVerified(p));
+    }
+  }
+
+  let activeProfile: PlayerProfile | null = null;
+  if (conv.activeProfile && isPlayerProfile(conv.activeProfile)) {
+    activeProfile = await projectVerified(conv.activeProfile);
+  }
+
+  const messages: ChatMessage[] = [];
+  if (Array.isArray(conv.messages)) {
+    for (const m of conv.messages) {
+      const nextContent = m.content && isPlayerProfile(m.content) ? await projectVerified(m.content) : m.content;
+      const nextBlocks = m.blocks ? sanitizeSharedBlocks(m.blocks, verifiedByKey) : undefined;
+      const nextDossier =
+        m.dossier?.cardKey && verifiedByKey.has(m.dossier.cardKey)
+          ? dossierRefFromVerifiedCard(verifiedByKey.get(m.dossier.cardKey)!)
+          : undefined;
+      const nextCards = Array.isArray(m.cards)
+        ? m.cards
+            .map((ref) => (ref?.cardKey && verifiedByKey.has(ref.cardKey) ? dossierRefFromVerifiedCard(verifiedByKey.get(ref.cardKey)!) : null))
+            .filter((x): x is ChatDossierRef => x !== null)
+        : undefined;
+      messages.push({
+        ...m,
+        content: nextContent,
+        ...(nextDossier ? { dossier: nextDossier } : m.dossier ? { dossier: undefined } : {}),
+        ...(nextCards && nextCards.length ? { cards: nextCards } : m.cards ? { cards: undefined } : {}),
+        ...(nextBlocks ? { blocks: nextBlocks } : m.blocks ? { blocks: undefined } : {}),
+      });
+    }
+  }
+
   return {
-    ...conv,
-    activeProfile: conv.activeProfile && isPlayerProfile(conv.activeProfile) ? project(conv.activeProfile) : null,
-    allProfiles: Array.isArray(conv.allProfiles)
-      ? conv.allProfiles.filter(isPlayerProfile).map(project)
-      : [],
-    messages: Array.isArray(conv.messages)
-      ? conv.messages.map((m) =>
-          m.content && isPlayerProfile(m.content) ? { ...m, content: project(m.content) } : m,
-        )
-      : [],
+    conversation: {
+      ...conv,
+      activeProfile,
+      allProfiles,
+      messages,
+    },
+    cardKeys: [...cardKeys],
   };
 }
 
@@ -317,7 +488,7 @@ export function createCardHandlers(deps: CardApiDeps) {
       deps.onCardView?.(page.card.basicInfo.name);
       return res.json({
         ...page,
-        card: prepareOutgoingCard(page.card, { sign: true, secret: deps.signingSecret }),
+        card: prepareOutgoingCard(markCardTrusted(page.card), { sign: true, secret: deps.signingSecret }),
       });
     }
 
@@ -353,7 +524,7 @@ export function createCardHandlers(deps: CardApiDeps) {
     }
     deps.onCardView?.(card.basicInfo.name);
     return res.json({
-      card: prepareOutgoingCard(card, { sign: true, secret: deps.signingSecret }),
+      card: prepareOutgoingCard(markCardTrusted(card), { sign: true, secret: deps.signingSecret }),
     });
   };
 
@@ -436,24 +607,31 @@ export function createCardHandlers(deps: CardApiDeps) {
       string,
       unknown
     >;
-    const sanitized = await sanitizeSharedConversation(rawConv, {
+    const visitor = resolveVisitor(req, res, deps.visitorSecret);
+    const sanitized = await sanitizeSharedConversation(rawConv, visitor, {
+      limiter: deps.limiter,
       pool,
       readSlug,
       signingSecret: deps.signingSecret,
       now,
     });
-    if (!sanitized) {
+    if (sanitized.ok === false) {
+      if (sanitized.refusal) {
+        return res.status(sanitized.refusal.status).json({
+          code: sanitized.refusal.code,
+          message: sanitized.refusal.message,
+        });
+      }
       return res.status(400).json({ code: 'BAD_REQUEST', message: 'Conversation has no shareable messages.' });
     }
 
-    const visitor = resolveVisitor(req, res, deps.visitorSecret);
     const reservation = await deps.limiter.reserveShare(visitor);
     if (isLimitRefusal(reservation)) {
       return res.status(reservation.status).json({ code: reservation.code, message: reservation.message });
     }
 
     try {
-      const code = await saveChatFn(sanitized);
+      const code = await saveChatFn(sanitized.conversation);
       return res.json({ code, path: `/c/${code}` });
     } catch (err: any) {
       await reservation.refund();
@@ -469,20 +647,39 @@ export function createCardHandlers(deps: CardApiDeps) {
       return res.status(400).json({ code: 'BAD_REQUEST', message: 'Invalid conversation code.' });
     }
     const visitor = resolveVisitor(req, res, deps.visitorSecret);
-    const metaCheck = deps.limiter.checkCardMetaRead(visitor);
-    if (isLimitRefusal(metaCheck)) {
-      return res.status(metaCheck.status).json({ code: metaCheck.code, message: metaCheck.message });
-    }
 
     try {
       const code = rawCode.toUpperCase();
       const conv = await readChatFn(code);
       if (!conv) {
+        const metaCheck = deps.limiter.checkCardMetaRead(visitor);
+        if (isLimitRefusal(metaCheck)) {
+          return res.status(metaCheck.status).json({ code: metaCheck.code, message: metaCheck.message });
+        }
         return res.status(404).json({ code: 'NOT_FOUND', message: 'Conversation not found.' });
       }
+
+      const verified = await verifyRetrievedSharedConversation(conv, {
+        pool,
+        readSlug,
+        signingSecret: deps.signingSecret,
+      });
+
+      if (verified.cardKeys.length > 0) {
+        const bulkCheck = await deps.limiter.checkBulkCardReads(visitor, verified.cardKeys);
+        if (isLimitRefusal(bulkCheck)) {
+          return res.status(bulkCheck.status).json({ code: bulkCheck.code, message: bulkCheck.message });
+        }
+      } else {
+        const metaCheck = deps.limiter.checkCardMetaRead(visitor);
+        if (isLimitRefusal(metaCheck)) {
+          return res.status(metaCheck.status).json({ code: metaCheck.code, message: metaCheck.message });
+        }
+      }
+
       return res.json({
         code,
-        conversation: projectSharedConversation(conv, deps.signingSecret),
+        conversation: verified.conversation,
       });
     } catch (err: any) {
       console.error('[api/chats/:code]', err?.message || err);

@@ -124,6 +124,13 @@ export async function runGaffaChatTurn(
   const who = userId ? `user:${userId}` : `club:${clubId}`;
   const spent = await deps.budget.take(who);
   if (!spent.ok) {
+    if (spent.reason === 'global_capacity') {
+      throw httpError(
+        'Futbolpedia has reached its daily capacity. Please try again tomorrow.',
+        429,
+        { turnsLeft: spent.left },
+      );
+    }
     throw httpError(
       `You've used today's ${GAFFA_CHAT_DAILY_TURNS} Futbolpedia questions in Gaffa. Continue in Futbolpedia to keep going.`,
       429,

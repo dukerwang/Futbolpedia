@@ -182,6 +182,7 @@ await test('wrapMeteredAi meters calls, searches, and tokens per visitor and enf
 
   assert.deepEqual(ctxA.meter.snapshot(), {
     calls: 3,
+    sharedCalls: 0,
     searches: 1,
     inputTokens: 180,
     outputTokens: 70,
@@ -189,6 +190,7 @@ await test('wrapMeteredAi meters calls, searches, and tokens per visitor and enf
   });
   assert.deepEqual(ctxB.meter.snapshot(), {
     calls: 1,
+    sharedCalls: 0,
     searches: 0,
     inputTokens: 25,
     outputTokens: 12,

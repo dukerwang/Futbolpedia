@@ -2,6 +2,7 @@ import type { PlayerProfile } from '../types';
 import { getAttributeLabel } from '../constants/ratingTiers';
 import { cardPath } from './cardPaths';
 import { signCard, verifyCardSignature } from './cardSigning';
+import { isCardTrusted, markCardTrusted } from './cardTrust';
 import { cardEdition, getCardKey, toBasePlayerSlug } from './dossierCards';
 import type { GlobalHubDossierItem } from './dossierCache';
 
@@ -208,13 +209,18 @@ export function toPublicCard(card: PlayerProfile): PlayerProfile {
   return out;
 }
 
-/** Projects a card through the public field list and optionally signs it with `CARD_SIGNING_SECRET`. */
+/**
+ * Projects a card through the public field list and signs it ONLY when the specific card object
+ * is server-trusted (`isCardTrusted(card)`) or the caller explicitly passes `forceSign: true`
+ * (for freshly synthesized/server-loaded objects). Never mints a signature for an untrusted card.
+ */
 export function prepareOutgoingCard(
   card: PlayerProfile,
-  options: { sign?: boolean; secret?: string } = {},
+  options: { sign?: boolean; forceSign?: boolean; secret?: string } = {},
 ): PlayerProfile {
   const pub = toPublicCard(card);
-  return options.sign !== false ? signCard(pub, options.secret) : pub;
+  const shouldSign = options.sign !== false && (options.forceSign === true || isCardTrusted(card));
+  return shouldSign ? signCard(pub, options.secret) : pub;
 }
 
 const VALID_KEY_RE = /^[a-z0-9-]+:[a-z_]+:[a-z0-9-]+$/i;
@@ -250,15 +256,35 @@ export function sanitizeIncomingCard(raw: unknown): PlayerProfile | null {
 
 export interface ResolvedCardRefs {
   cards: PlayerProfile[];
-  /** Card keys backed by either server storage or a valid server signature. */
-  trustedKeys: Set<string>;
+}
+
+/**
+ * Resolves a single browser-supplied inline card object:
+ * - If it has no `revision` and matches a server-stored card, returns the server's OWN stored
+ *   object marked trusted.
+ * - Otherwise returns the sanitized object, marked trusted ONLY if its incoming signature verifies.
+ * - Untrusted inline cards keep working as owner-only chat context and are NEVER marked trusted.
+ */
+export function resolveInlineCardObject(
+  rawCard: unknown,
+  poolByKey: Map<string, PlayerProfile>,
+  signingSecret?: string,
+): PlayerProfile | null {
+  const sanitized = sanitizeIncomingCard(rawCard);
+  if (!sanitized) return null;
+  const key = getCardKey(sanitized);
+  const stored = !sanitized.revision ? poolByKey.get(key) : undefined;
+  if (stored) return markCardTrusted(stored);
+  if (verifyCardSignature(sanitized, signingSecret)) {
+    return markCardTrusted(sanitized);
+  }
+  return sanitized;
 }
 
 /**
  * Resolves a list of card references (`{ key }` or `{ card }`) against the server's calibrated
- * pool and batched archive lookups. Stored cards are always replaced with the server's own copy;
- * personal revisions and unmatched local cards keep their body and are marked trusted only when
- * `verifyCardSignature` passes.
+ * pool and batched archive lookups. Trust is tracked strictly per returned object instance
+ * (`markCardTrusted`), never merged into a shared key set.
  */
 export async function resolveCardRefs(
   rawRefs: unknown,
@@ -270,15 +296,14 @@ export async function resolveCardRefs(
   maxCount: number,
 ): Promise<ResolvedCardRefs> {
   if (!Array.isArray(rawRefs) || rawRefs.length === 0) {
-    return { cards: [], trustedKeys: new Set() };
+    return { cards: [] };
   }
   const slice = rawRefs.slice(0, maxCount);
   const poolCards = await deps.pool().catch(() => [] as PlayerProfile[]);
   const poolByKey = new Map<string, PlayerProfile>();
-  for (const p of poolCards) poolByKey.set(getCardKey(p), p);
+  for (const p of poolCards) poolByKey.set(getCardKey(p), markCardTrusted(p));
 
   const cards: PlayerProfile[] = [];
-  const trustedKeys = new Set<string>();
   const seen = new Set<string>();
   const missingArchiveKeys: string[] = [];
 
@@ -291,8 +316,7 @@ export async function resolveCardRefs(
       const fromPool = poolByKey.get(k);
       if (fromPool) {
         seen.add(k);
-        cards.push(fromPool);
-        trustedKeys.add(k);
+        cards.push(markCardTrusted(fromPool));
       } else if (missingArchiveKeys.length < 30 && cardKeyToArchiveSlug(k)) {
         seen.add(k);
         missingArchiveKeys.push(k);
@@ -300,22 +324,12 @@ export async function resolveCardRefs(
       continue;
     }
     if (entry.card && typeof entry.card === 'object') {
-      const sanitized = sanitizeIncomingCard(entry.card);
-      if (!sanitized) continue;
-      const key = getCardKey(sanitized);
+      const resolved = resolveInlineCardObject(entry.card, poolByKey, deps.signingSecret);
+      if (!resolved) continue;
+      const key = getCardKey(resolved);
       if (seen.has(key)) continue;
       seen.add(key);
-      // If it's not a personal revision and the server already stores this exact card key, use the server's copy.
-      const stored = !sanitized.revision ? poolByKey.get(key) : undefined;
-      if (stored) {
-        cards.push(stored);
-        trustedKeys.add(key);
-      } else {
-        cards.push(sanitized);
-        if (verifyCardSignature(sanitized, deps.signingSecret)) {
-          trustedKeys.add(key);
-        }
-      }
+      cards.push(resolved);
     }
   }
 
@@ -329,13 +343,11 @@ export async function resolveCardRefs(
     );
     for (const card of fetched) {
       if (!card) continue;
-      const key = getCardKey(card);
-      cards.push(card);
-      trustedKeys.add(key);
+      cards.push(markCardTrusted(card));
     }
   }
 
-  return { cards, trustedKeys };
+  return { cards };
 }
 
 /** Resolves a single card by exact card key or exact pointer/archive slug (no wildcards). */
@@ -353,27 +365,28 @@ export async function lookupSingleStoredCard(
   if (clean.includes(':')) {
     const pool = await deps.pool().catch(() => [] as PlayerProfile[]);
     const inPool = pool.find((p) => getCardKey(p) === clean);
-    if (inPool) return inPool;
+    if (inPool) return markCardTrusted(inPool);
     const archiveSlug = cardKeyToArchiveSlug(clean);
     if (!archiveSlug) return null;
     const archived = await deps.readSlug(archiveSlug).catch(() => null);
-    if (archived) return archived;
+    if (archived) return markCardTrusted(archived);
     // Fallback to pointer slug for current/prime keys whose archive row may not exist for legacy cards.
     const [base, edition] = clean.split(':');
     if (edition === 'current') {
       const ptr = await deps.readSlug(base).catch(() => null);
-      return ptr && getCardKey(ptr) === clean ? ptr : null;
+      return ptr && getCardKey(ptr) === clean ? markCardTrusted(ptr) : null;
     }
     if (edition === 'prime') {
       const ptr = await deps.readSlug(`prime-${base}`).catch(() => null);
-      return ptr && getCardKey(ptr) === clean ? ptr : null;
+      return ptr && getCardKey(ptr) === clean ? markCardTrusted(ptr) : null;
     }
     return null;
   }
 
   // Exact slug format (`<slug>`, `prime-<slug>`, `<base>--<edition>--<moment>`)
   if (!/^[a-z0-9-]+(?:--[a-z_]+--[a-z0-9-]+(?:--rev-[a-z0-9]+)?)?$/i.test(clean)) return null;
-  return deps.readSlug(clean).catch(() => null);
+  const found = await deps.readSlug(clean).catch(() => null);
+  return found ? markCardTrusted(found) : null;
 }
 
 /** Checks if a card matches an unrevised server-stored copy by key (for sharing / trusted checks). */
@@ -387,12 +400,12 @@ export async function findStoredMatch(
   if (card.revision) return null;
   const key = getCardKey(card);
   const byKey = await lookupSingleStoredCard(key, deps);
-  if (byKey) return byKey;
+  if (byKey) return markCardTrusted(byKey);
   const base = toBasePlayerSlug(card.basicInfo.name);
   const edition = cardEdition(card);
   if (edition === 'current' || edition === 'prime') {
     const ptr = await deps.readSlug(edition === 'prime' ? `prime-${base}` : base).catch(() => null);
-    if (ptr && getCardKey(ptr) === key) return ptr;
+    if (ptr && getCardKey(ptr) === key) return markCardTrusted(ptr);
   }
   return null;
 }

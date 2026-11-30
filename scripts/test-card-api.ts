@@ -358,5 +358,109 @@ await test('POST /api/chats and GET /api/chats/:code replace stored cards, keep 
   });
 });
 
+await test('POST /api/chats skeleton hydration and GET /api/chats/:code enforce the distinct-card limit (no bulk bypass)', async () => {
+  const { handlers, sharedChats } = buildFixture();
+  await withServer(handlers, async (base) => {
+    const skeleton = (c: PlayerProfile) => ({
+      basicInfo: { name: c.basicInfo.name, age: 0, nationality: '', club: '', position: '' },
+      ratings: { overall: 60, potential: 60 },
+      attributes: {},
+      shortBio: '',
+      evaluationDate: c.evaluationDate,
+      version: c.version,
+    });
+
+    // Fixture has distinctCardsPerDay: 2. Sending 3 stored skeletons to POST /api/chats must be refused with 429!
+    const bulkCreate = await fetch(`${base}/api/chats`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': '198.51.100.90' },
+      body: JSON.stringify({
+        conversation: {
+          title: 'Bulk harvest attempt',
+          allProfiles: [skeleton(pedri), skeleton(rodri), skeleton(saka)],
+          messages: [{ id: '1', sender: 'user', content: 'hi' }],
+        },
+      }),
+    });
+    assert.equal(bulkCreate.status, 429, 'POST /api/chats enforces distinct-card limit on skeleton hydration');
+    assert.equal(sharedChats.size, 0, 'refused bulk share must not save a conversation');
+
+    // Seed a stored chat containing 3 full cards directly; GET /api/chats/:code must also enforce distinctCardsPerDay (2)!
+    sharedChats.set('BULK3CARDS', {
+      id: 'bulk-1',
+      title: 'Three cards',
+      createdAt: Date.now(),
+      activeProfile: null,
+      allProfiles: [pedri, rodri, saka],
+      messages: [{ id: '1', sender: 'user', content: 'three cards' }],
+    });
+    const bulkRead = await fetch(`${base}/api/chats/BULK3CARDS`, {
+      headers: { 'X-Forwarded-For': '198.51.100.91' },
+    });
+    assert.equal(bulkRead.status, 429, 'GET /api/chats/:code enforces distinct-card limit');
+  });
+});
+
+await test('GET /api/chats/:code never blindly signs forged cards in shared_conversations and sanitizes card blocks', async () => {
+  const { handlers, sharedChats } = buildFixture();
+  const forged = makeCard('Direct Insert Legend', 99);
+  const tamperedPedri = { ...toPublicCard(pedri), ratings: { overall: 99, potential: 99 } };
+
+  // Simulate an attacker inserting directly into shared_conversations before Phase 5 lockdown.
+  sharedChats.set('FORGEDROW1', {
+    id: 'forged-row',
+    title: 'Direct DB insert',
+    createdAt: Date.now(),
+    activeProfile: forged,
+    allProfiles: [forged, tamperedPedri],
+    messages: [
+      { id: '1', sender: 'user', content: 'check him' },
+      {
+        id: '2',
+        sender: 'ai',
+        content: 'Here he is',
+        blocks: [
+          { kind: 'prose', id: 'p1', text: 'Here he is' },
+          {
+            kind: 'card',
+            id: 'c1',
+            status: 'ready',
+            data: { cardKey: getCardKey(pedri), name: 'Pedri', overall: 99 },
+          },
+        ],
+      },
+    ],
+  });
+
+  await withServer(handlers, async (base) => {
+    const res = await fetch(`${base}/api/chats/FORGEDROW1`, {
+      headers: { 'X-Forwarded-For': '198.51.100.92' },
+    });
+    assert.equal(res.status, 200);
+    const { conversation } = (await res.json()) as { conversation: Conversation };
+
+    // Forged card must NOT receive a freshly minted signature!
+    const returnedForged = conversation.allProfiles.find((p) => p.basicInfo.name === 'Direct Insert Legend')!;
+    assert.ok(returnedForged);
+    assert.equal(returnedForged.signature, undefined, 'GET /api/chats/:code must never sign an unverified row card');
+    assert.equal(conversation.activeProfile?.signature, undefined);
+
+    // Tampered Pedri is replaced with server's own copy (91, not 99), and the card block is rebuilt from it!
+    const returnedPedri = conversation.allProfiles.find((p) => p.basicInfo.name === 'Pedri')!;
+    assert.equal(returnedPedri.ratings.overall, 91);
+    assert.equal(verifyCardSignature(returnedPedri, SIGNING_SECRET), true);
+    const cardBlock = conversation.messages[1].blocks?.find((b) => b.kind === 'card') as any;
+    assert.equal(cardBlock?.data?.overall, 91, 'card block rebuilt from verified server card');
+
+    // Forwarding the unverified card from GET /api/chats/:code to POST /api/cards/share must still fail 403!
+    const shareRes = await fetch(`${base}/api/cards/share`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
+      body: JSON.stringify({ card: returnedForged }),
+    });
+    assert.equal(shareRes.status, 403);
+  });
+});
+
 console.log(`${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

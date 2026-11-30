@@ -1,4 +1,4 @@
-import { GAFFA_CHAT_DAILY_TURNS } from './gaffaTurnBudget';
+import { GAFFA_CHAT_DAILY_TURNS, type TurnBudgetTake } from './gaffaTurnBudget';
 import { TurnBudgetError } from './turnContext';
 import type { VisitorIdentity } from './visitorIdentity';
 
@@ -7,9 +7,11 @@ import type { VisitorIdentity } from './visitorIdentity';
  *
  * - Daily caps are persisted in Supabase (`usage_counters` and `usage_distinct_cards`) via atomic
  *   RPC functions so limits hold across Cloud Run instances and deploys.
- * - Per-minute and concurrency caps stay in memory.
- * - Every per-visitor check enforces the stricter count across both the signed `HttpOnly` cookie
- *   and the keyed normalized IP hash.
+ * - Per-minute and concurrency caps stay in memory, with `minuteBuckets` bounded and periodically
+ *   swept so memory cannot grow unbounded under cookie/IP churn.
+ * - Every per-visitor check enforces the stricter count across both the keyed normalized IP hash
+ *   and the signed `HttpOnly` cookie, ALWAYS checking the IP address FIRST so refused requests
+ *   with freshly minted cookies never create rows in `usage_counters`.
  * - If the Supabase counter store is unreachable, daily limits fall back to tighter in-memory caps
  *   (half of normal limits, minimum 1) rather than failing open.
  */
@@ -17,10 +19,13 @@ import type { VisitorIdentity } from './visitorIdentity';
 export interface LimitConfig {
   chatPerMinute: number;
   chatPerDay: number;
+  ratingsPerMinute: number;
   ratingsPerDay: number;
   ratingsGlobalPerDay: number;
   primeReratesPerDay: number;
+  titlesPerMinute: number;
   titlesPerDay: number;
+  sharesPerMinute: number;
   sharesPerDay: number;
   sharesGlobalPerDay: number;
   cardReadsPerMinute: number;
@@ -47,10 +52,13 @@ export function loadLimitConfig(): LimitConfig {
   return {
     chatPerMinute: envInt('LIMIT_CHAT_PER_MINUTE', 6, 1),
     chatPerDay: envInt('LIMIT_CHAT_PER_DAY', 40, 1),
+    ratingsPerMinute: envInt('LIMIT_RATINGS_PER_MINUTE', 4, 1),
     ratingsPerDay: envInt('LIMIT_RATINGS_PER_DAY', 10, 1),
     ratingsGlobalPerDay: envInt('LIMIT_RATINGS_GLOBAL_PER_DAY', 150, 1),
     primeReratesPerDay: envInt('LIMIT_PRIME_RERATES_PER_DAY', 1, 1),
+    titlesPerMinute: envInt('LIMIT_TITLES_PER_MINUTE', 10, 1),
     titlesPerDay: envInt('LIMIT_TITLES_PER_DAY', 30, 1),
+    sharesPerMinute: envInt('LIMIT_SHARES_PER_MINUTE', 10, 1),
     sharesPerDay: envInt('LIMIT_SHARES_PER_DAY', 20, 1),
     sharesGlobalPerDay: envInt('LIMIT_SHARES_GLOBAL_PER_DAY', 300, 1),
     cardReadsPerMinute: envInt('LIMIT_CARD_READS_PER_MINUTE', 30, 1),
@@ -80,6 +88,7 @@ export interface UsageStore {
     cardKey: string,
     limit: number,
   ): Promise<{ allowed: boolean; count: number }>;
+  pruneOld?(keepDays: number): Promise<void>;
 }
 
 /** Supabase-backed atomic counter store (`service_role` client required). */
@@ -117,11 +126,21 @@ export function supabaseUsageStore(client: {
         count: Number(row?.current_count ?? 0),
       };
     },
+    async pruneOld(keepDays) {
+      try {
+        await client.rpc('usage_prune_old', { p_keep_days: keepDays });
+      } catch {
+        // Non-fatal if the pruning function has not been migrated yet.
+      }
+    },
   };
 }
 
 /** In-memory UsageStore with exact semantics of the Postgres functions (tests, dev, or fallback). */
-export function memoryUsageStore(): UsageStore {
+export function memoryUsageStore(): UsageStore & {
+  counterRowCount: () => number;
+  distinctCardRowCount: () => number;
+} {
   const counters = new Map<string, number>();
   const cards = new Map<string, Set<string>>();
   let lastBucket = '';
@@ -139,6 +158,12 @@ export function memoryUsageStore(): UsageStore {
   };
 
   return {
+    counterRowCount: () => counters.size,
+    distinctCardRowCount: () => {
+      let total = 0;
+      for (const s of cards.values()) total += s.size;
+      return total;
+    },
     async consume(bucket, metric, subject, delta, limit) {
       pruneIfNewDay(bucket);
       const key = `${bucket}|${metric}|${subject}`;
@@ -147,10 +172,12 @@ export function memoryUsageStore(): UsageStore {
         return { allowed: limit <= 0 || cur < limit, count: cur };
       }
       if (delta < 0) {
+        if (!counters.has(key)) return { allowed: true, count: 0 };
         const next = Math.max(0, cur + delta);
         counters.set(key, next);
         return { allowed: true, count: next };
       }
+      // Never create or mutate a row when refused.
       if (limit > 0 && cur + delta > limit) {
         return { allowed: false, count: cur };
       }
@@ -161,24 +188,37 @@ export function memoryUsageStore(): UsageStore {
     async recordDistinctCard(bucket, subject, cardKey, limit) {
       pruneIfNewDay(bucket);
       const key = `${bucket}|${subject}`;
-      let seen = cards.get(key);
-      if (!seen) {
-        seen = new Set<string>();
-        cards.set(key, seen);
-      }
-      if (seen.has(cardKey)) {
+      const seen = cards.get(key);
+      if (seen?.has(cardKey)) {
         return { allowed: true, count: seen.size };
       }
-      if (limit > 0 && seen.size >= limit) {
-        return { allowed: false, count: seen.size };
+      const size = seen?.size ?? 0;
+      if (limit > 0 && size >= limit) {
+        return { allowed: false, count: size };
       }
-      seen.add(cardKey);
-      return { allowed: true, count: seen.size };
+      if (!seen) {
+        cards.set(key, new Set([cardKey]));
+      } else {
+        seen.add(cardKey);
+      }
+      return { allowed: true, count: size + 1 };
+    },
+    async pruneOld(keepDays) {
+      const cutoff = `day:${new Date(Date.now() - Math.max(1, keepDays) * 86_400_000).toISOString().slice(0, 10)}`;
+      for (const k of counters.keys()) {
+        const b = k.split('|')[0];
+        if (b.startsWith('day:') && b < cutoff) counters.delete(k);
+      }
+      for (const k of cards.keys()) {
+        const b = k.split('|')[0];
+        if (b.startsWith('day:') && b < cutoff) cards.delete(k);
+      }
     },
   };
 }
 
 const MINUTE_MS = 60_000;
+export const MAX_MINUTE_BUCKETS = 10_000;
 const stricterFallbackLimit = (limit: number): number => (limit <= 0 ? 0 : Math.max(1, Math.floor(limit / 2)));
 
 export type LimitRefusal = { ok: false; status: 429; code: string; message: string };
@@ -193,6 +233,12 @@ export interface TurnReservation {
   remaining: number;
   refund: () => Promise<void>;
   release: () => void;
+}
+
+export interface RatingAttemptReservation {
+  ok: true;
+  release: () => void;
+  undoMinute: () => void;
 }
 
 export interface SimpleReservation {
@@ -211,6 +257,18 @@ export interface DailyTotals {
 export interface UsageLimiter {
   readonly config: LimitConfig;
   reserveChatTurn(visitor: VisitorIdentity): Promise<TurnReservation | LimitRefusal>;
+  /** Acquires concurrency + per-minute rating-attempt limit + global model budget check (no daily DB write yet). */
+  acquireRatingAttempt(visitor: VisitorIdentity): Promise<RatingAttemptReservation | LimitRefusal>;
+  /** Read-only check of whether visitor & global rating quotas have room (zero DB writes). */
+  checkRatingQuota(
+    visitor: VisitorIdentity,
+    options?: { isPrimeRerate?: boolean },
+  ): Promise<{ ok: true; remaining: number } | LimitRefusal>;
+  /** Atomically consumes daily `new_ratings` (visitor + global) and/or `prime_rerates` inside the rating path. */
+  consumeRatingSlot(
+    visitor: VisitorIdentity,
+    options?: { isPrimeRerate?: boolean; primeOnly?: boolean },
+  ): Promise<SimpleReservation | LimitRefusal>;
   reserveRating(
     visitor: VisitorIdentity,
     options?: { isPrimeRerate?: boolean },
@@ -218,10 +276,12 @@ export interface UsageLimiter {
   reserveTitle(visitor: VisitorIdentity): Promise<SimpleReservation | LimitRefusal>;
   reserveShare(visitor: VisitorIdentity): Promise<SimpleReservation | LimitRefusal>;
   checkCardRead(visitor: VisitorIdentity, cardKey: string): Promise<{ ok: true; distinctToday: number } | LimitRefusal>;
+  /** Enforces per-minute and distinct-card daily limits across a batch of unique card keys (e.g. shared chats). */
+  checkBulkCardReads(visitor: VisitorIdentity, cardKeys: string[]): Promise<{ ok: true } | LimitRefusal>;
   checkCardMetaRead(visitor: VisitorIdentity): { ok: true } | LimitRefusal;
   checkSharePageRead(ipSubject: string): Promise<{ ok: true } | LimitRefusal>;
   /** Gaffa panel per-manager daily turn budget backed by the same UsageStore. */
-  takeGaffaTurn(managerKey: string): Promise<{ ok: boolean; left: number }>;
+  takeGaffaTurn(managerKey: string): Promise<TurnBudgetTake>;
   refundGaffaTurn(managerKey: string): Promise<void>;
   leftGaffaTurns(managerKey: string): Promise<number>;
   /** Enforces and counts every server Gemini call, including calls inside `exitTurnContext`. */
@@ -232,41 +292,78 @@ export interface UsageLimiter {
     thoughtsTokenCount?: number;
   } | null | undefined): Promise<void>;
   getDailyTotals(): DailyTotals;
+  minuteBucketSize(): number;
 }
 
 export function createUsageLimiter(options: {
   store: UsageStore;
   fallbackStore?: UsageStore;
   config?: Partial<LimitConfig>;
+  maxMinuteBuckets?: number;
   now?: () => number;
   onLog?: (line: string) => void;
 }): UsageLimiter {
   const config: LimitConfig = { ...loadLimitConfig(), ...(options.config ?? {}) };
   const store = options.store;
   const fallbackStore = options.fallbackStore ?? memoryUsageStore();
+  const maxMinuteBuckets = options.maxMinuteBuckets ?? MAX_MINUTE_BUCKETS;
   const now = options.now ?? Date.now;
   const log = options.onLog ?? ((line) => console.log(line));
 
   const todayBucket = () => `day:${new Date(now()).toISOString().slice(0, 10)}`;
 
-  // In-memory sliding windows for per-minute checks.
+  // Bounded in-memory sliding windows for per-minute checks.
   const minuteBuckets = new Map<string, number[]>();
+  let lastMinuteSweepAt = 0;
+
+  const sweepMinuteBuckets = (t: number) => {
+    if (t - lastMinuteSweepAt < 30_000 && minuteBuckets.size < maxMinuteBuckets) return;
+    lastMinuteSweepAt = t;
+    for (const [key, list] of minuteBuckets.entries()) {
+      const fresh = list.filter((ts) => t - ts < MINUTE_MS);
+      if (fresh.length === 0) minuteBuckets.delete(key);
+      else minuteBuckets.set(key, fresh);
+    }
+    while (minuteBuckets.size >= maxMinuteBuckets) {
+      const oldest = minuteBuckets.keys().next().value;
+      if (oldest === undefined) break;
+      minuteBuckets.delete(oldest);
+    }
+  };
+
+  /**
+   * Checks per-minute windows across subjects in order (always pass IP FIRST, cookie SECOND so a
+   * refused IP never inserts a bucket for a fresh cookie!).
+   */
   const takeMinute = (metric: string, subjects: string[], limit: number): (() => void) | null => {
     const t = now();
+    sweepMinuteBuckets(t);
+
     const recentLists: Array<[string, number[]]> = [];
     for (const s of subjects) {
       const key = `${metric}|${s}`;
-      const list = (minuteBuckets.get(key) ?? []).filter((ts) => t - ts < MINUTE_MS);
+      const existing = minuteBuckets.get(key);
+      const list = existing ? existing.filter((ts) => t - ts < MINUTE_MS) : [];
       if (list.length >= limit) {
-        minuteBuckets.set(key, list);
+        if (list.length > 0) minuteBuckets.set(key, list);
+        else minuteBuckets.delete(key);
         return null;
       }
       recentLists.push([key, list]);
     }
+
     for (const [key, list] of recentLists) {
       list.push(t);
+      // Re-insert to maintain LRU order and enforce cap.
+      minuteBuckets.delete(key);
+      while (minuteBuckets.size >= maxMinuteBuckets) {
+        const oldest = minuteBuckets.keys().next().value;
+        if (oldest === undefined) break;
+        minuteBuckets.delete(oldest);
+      }
       minuteBuckets.set(key, list);
     }
+
     let undone = false;
     return () => {
       if (undone) return;
@@ -276,11 +373,12 @@ export function createUsageLimiter(options: {
         if (!list) continue;
         const idx = list.lastIndexOf(t);
         if (idx >= 0) list.splice(idx, 1);
+        if (list.length === 0) minuteBuckets.delete(key);
       }
     };
   };
 
-  // In-memory concurrency tracking per visitor (dual subject) and per instance.
+  // In-memory concurrency tracking per visitor (IP-first + cookie) and per instance.
   let activeInstance = 0;
   const activeBySubject = new Map<string, number>();
 
@@ -293,7 +391,7 @@ export function createUsageLimiter(options: {
         message: 'Futbolpedia is busy right now. Please try again in a few seconds.',
       };
     }
-    const subjects = [visitor.cookieSubject, visitor.ipSubject];
+    const subjects = [visitor.ipSubject, visitor.cookieSubject];
     for (const s of subjects) {
       if ((activeBySubject.get(s) ?? 0) >= config.concurrentPerVisitor) {
         return {
@@ -319,7 +417,7 @@ export function createUsageLimiter(options: {
     };
   };
 
-  // Daily telemetry & degraded-mode tracking.
+  // Daily telemetry, degraded-mode tracking, and lazy once-per-day pruning.
   let degradedWarnAt = 0;
   let lastLoggedDay = '';
   let observedCalls = 0;
@@ -333,6 +431,7 @@ export function createUsageLimiter(options: {
       observedCalls = 0;
       observedTokens = 0;
       lastLoggedCallMilestone = 0;
+      void store.pruneOld?.(7)?.catch(() => {});
     }
     lastLoggedDay = day;
   };
@@ -380,25 +479,29 @@ export function createUsageLimiter(options: {
     }
   };
 
-  /** Consumes 1 unit across both visitor subjects (stricter wins), rolling back on partial refusal. */
+  /**
+   * Consumes 1 unit across IP FIRST, then cookie (stricter wins).
+   * Checking the IP first prevents refused requests with freshly minted cookies from inserting
+   * rows in `usage_counters`.
+   */
   const consumeDualVisitor = async (
     bucket: string,
     metric: string,
     visitor: VisitorIdentity,
     limit: number,
   ): Promise<{ ok: true; remaining: number; refund: () => Promise<void> } | { ok: false }> => {
-    const first = await runConsume(bucket, metric, visitor.cookieSubject, 1, limit);
-    if (!first.allowed) return { ok: false };
+    const ipRes = await runConsume(bucket, metric, visitor.ipSubject, 1, limit);
+    if (!ipRes.allowed) return { ok: false };
 
-    const second = await runConsume(bucket, metric, visitor.ipSubject, 1, limit);
-    if (!second.allowed) {
-      await runConsume(bucket, metric, visitor.cookieSubject, -1, 0).catch(() => {});
+    const cookieRes = await runConsume(bucket, metric, visitor.cookieSubject, 1, limit);
+    if (!cookieRes.allowed) {
+      await runConsume(bucket, metric, visitor.ipSubject, -1, 0).catch(() => {});
       return { ok: false };
     }
 
     const remaining = Math.max(
       0,
-      Math.min(first.effectiveLimit - first.count, second.effectiveLimit - second.count),
+      Math.min(ipRes.effectiveLimit - ipRes.count, cookieRes.effectiveLimit - cookieRes.count),
     );
     let refunded = false;
     return {
@@ -408,10 +511,27 @@ export function createUsageLimiter(options: {
         if (refunded) return;
         refunded = true;
         await Promise.allSettled([
-          runConsume(bucket, metric, visitor.cookieSubject, -1, 0),
           runConsume(bucket, metric, visitor.ipSubject, -1, 0),
+          runConsume(bucket, metric, visitor.cookieSubject, -1, 0),
         ]);
       },
+    };
+  };
+
+  /** Read-only dual-subject check (`delta = 0`, zero DB writes). */
+  const peekDualVisitor = async (
+    bucket: string,
+    metric: string,
+    visitor: VisitorIdentity,
+    limit: number,
+  ): Promise<{ allowed: boolean; remaining: number }> => {
+    const ipRes = await runConsume(bucket, metric, visitor.ipSubject, 0, limit);
+    if (!ipRes.allowed) return { allowed: false, remaining: 0 };
+    const cookieRes = await runConsume(bucket, metric, visitor.cookieSubject, 0, limit);
+    if (!cookieRes.allowed) return { allowed: false, remaining: 0 };
+    return {
+      allowed: true,
+      remaining: Math.max(0, Math.min(ipRes.effectiveLimit - ipRes.count, cookieRes.effectiveLimit - cookieRes.count)),
     };
   };
 
@@ -440,6 +560,187 @@ export function createUsageLimiter(options: {
     return null;
   };
 
+  const acquireRatingAttemptImpl = async (
+    visitor: VisitorIdentity,
+  ): Promise<RatingAttemptReservation | LimitRefusal> => {
+    const bucket = todayBucket();
+    noteDayRollover(bucket.slice(4));
+
+    const release = acquireConcurrency(visitor);
+    if (typeof release !== 'function') return release;
+
+    const undoMinute = takeMinute('ratings', [visitor.ipSubject, visitor.cookieSubject], config.ratingsPerMinute);
+    if (!undoMinute) {
+      release();
+      return {
+        ok: false,
+        status: 429,
+        code: 'RATE_LIMITED',
+        message: 'Too many rating requests in a minute. Wait a moment and try again.',
+      };
+    }
+
+    const globalDenied = await checkGlobalModelBudget(bucket);
+    if (globalDenied) {
+      undoMinute();
+      release();
+      return globalDenied;
+    }
+
+    return { ok: true, release, undoMinute };
+  };
+
+  const checkRatingQuotaImpl = async (
+    visitor: VisitorIdentity,
+    opts: { isPrimeRerate?: boolean } = {},
+  ): Promise<{ ok: true; remaining: number } | LimitRefusal> => {
+    const bucket = todayBucket();
+    noteDayRollover(bucket.slice(4));
+
+    if (opts.isPrimeRerate) {
+      const primePeek = await peekDualVisitor(bucket, 'prime_rerates', visitor, config.primeReratesPerDay);
+      if (!primePeek.allowed) {
+        return {
+          ok: false,
+          status: 429,
+          code: 'PRIME_RERATE_LIMIT',
+          message: `You can re-rate at most ${config.primeReratesPerDay} prime card a day.`,
+        };
+      }
+    }
+
+    const visitorPeek = await peekDualVisitor(bucket, 'new_ratings', visitor, config.ratingsPerDay);
+    if (!visitorPeek.allowed) {
+      return {
+        ok: false,
+        status: 429,
+        code: 'DAILY_RATING_LIMIT',
+        message: `You've reached today's limit of ${config.ratingsPerDay} new ratings. Stored cards are still free to open.`,
+      };
+    }
+
+    const globalPeek = await runConsume(bucket, 'new_ratings', 'global', 0, config.ratingsGlobalPerDay);
+    if (!globalPeek.allowed) {
+      return {
+        ok: false,
+        status: 429,
+        code: 'GLOBAL_RATING_LIMIT',
+        message: 'Today’s new-rating capacity is full. Stored cards are still free to view.',
+      };
+    }
+
+    return {
+      ok: true,
+      remaining: Math.min(visitorPeek.remaining, Math.max(0, globalPeek.effectiveLimit - globalPeek.count)),
+    };
+  };
+
+  const consumeRatingSlotImpl = async (
+    visitor: VisitorIdentity,
+    opts: { isPrimeRerate?: boolean; primeOnly?: boolean } = {},
+  ): Promise<SimpleReservation | LimitRefusal> => {
+    const bucket = todayBucket();
+    noteDayRollover(bucket.slice(4));
+
+    const globalDenied = await checkGlobalModelBudget(bucket);
+    if (globalDenied) return globalDenied;
+
+    let primeRefund: (() => Promise<void>) | null = null;
+    if (opts.isPrimeRerate) {
+      const primeRes = await consumeDualVisitor(bucket, 'prime_rerates', visitor, config.primeReratesPerDay);
+      if (!primeRes.ok) {
+        return {
+          ok: false,
+          status: 429,
+          code: 'PRIME_RERATE_LIMIT',
+          message: `You can re-rate at most ${config.primeReratesPerDay} prime card a day.`,
+        };
+      }
+      primeRefund = primeRes.refund;
+      if (opts.primeOnly) {
+        return { ok: true, remaining: primeRes.remaining, refund: primeRes.refund };
+      }
+    }
+
+    const visitorRes = await consumeDualVisitor(bucket, 'new_ratings', visitor, config.ratingsPerDay);
+    if (!visitorRes.ok) {
+      if (primeRefund) await primeRefund();
+      return {
+        ok: false,
+        status: 429,
+        code: 'DAILY_RATING_LIMIT',
+        message: `You've reached today's limit of ${config.ratingsPerDay} new ratings. Stored cards are still free to open.`,
+      };
+    }
+
+    const globalRes = await runConsume(bucket, 'new_ratings', 'global', 1, config.ratingsGlobalPerDay);
+    if (!globalRes.allowed) {
+      await visitorRes.refund();
+      if (primeRefund) await primeRefund();
+      return {
+        ok: false,
+        status: 429,
+        code: 'GLOBAL_RATING_LIMIT',
+        message: 'Today’s new-rating capacity is full. Stored cards are still free to view.',
+      };
+    }
+
+    let refunded = false;
+    const refund = async () => {
+      if (refunded) return;
+      refunded = true;
+      await Promise.allSettled([
+        visitorRes.refund(),
+        runConsume(bucket, 'new_ratings', 'global', -1, 0),
+        ...(primeRefund ? [primeRefund()] : []),
+      ]);
+    };
+
+    const remaining = Math.min(visitorRes.remaining, Math.max(0, globalRes.effectiveLimit - globalRes.count));
+    return { ok: true, remaining, refund };
+  };
+
+  const checkCardReadImpl = async (
+    visitor: VisitorIdentity,
+    cardKey: string,
+  ): Promise<{ ok: true; distinctToday: number } | LimitRefusal> => {
+    const bucket = todayBucket();
+    noteDayRollover(bucket.slice(4));
+
+    const undoMinute = takeMinute('card_reads', [visitor.ipSubject, visitor.cookieSubject], config.cardReadsPerMinute);
+    if (!undoMinute) {
+      return {
+        ok: false,
+        status: 429,
+        code: 'CARD_RATE_LIMIT',
+        message: 'Too many card requests in a minute. Slow down and try again.',
+      };
+    }
+
+    // Check IP first so refused addresses never write distinct-card rows for freshly minted cookies.
+    const ipRes = await runDistinctCard(bucket, visitor.ipSubject, cardKey, config.distinctCardsPerDay);
+    if (!ipRes.allowed) {
+      undoMinute();
+      return {
+        ok: false,
+        status: 429,
+        code: 'DAILY_CARD_LIMIT',
+        message: `You've reached today's limit of ${config.distinctCardsPerDay} different player cards.`,
+      };
+    }
+    const cookieRes = await runDistinctCard(bucket, visitor.cookieSubject, cardKey, config.distinctCardsPerDay);
+    if (!cookieRes.allowed) {
+      undoMinute();
+      return {
+        ok: false,
+        status: 429,
+        code: 'DAILY_CARD_LIMIT',
+        message: `You've reached today's limit of ${config.distinctCardsPerDay} different player cards.`,
+      };
+    }
+    return { ok: true, distinctToday: Math.max(ipRes.count, cookieRes.count) };
+  };
+
   return {
     config,
 
@@ -450,7 +751,7 @@ export function createUsageLimiter(options: {
       const release = acquireConcurrency(visitor);
       if (typeof release !== 'function') return release;
 
-      const undoMinute = takeMinute('chat', [visitor.cookieSubject, visitor.ipSubject], config.chatPerMinute);
+      const undoMinute = takeMinute('chat', [visitor.ipSubject, visitor.cookieSubject], config.chatPerMinute);
       if (!undoMinute) {
         release();
         return {
@@ -491,83 +792,53 @@ export function createUsageLimiter(options: {
       };
     },
 
+    acquireRatingAttempt: acquireRatingAttemptImpl,
+    checkRatingQuota: checkRatingQuotaImpl,
+    consumeRatingSlot: consumeRatingSlotImpl,
+
     async reserveRating(visitor, opts = {}) {
-      const bucket = todayBucket();
-      noteDayRollover(bucket.slice(4));
-
-      const release = acquireConcurrency(visitor);
-      if (typeof release !== 'function') return release;
-
-      const globalDenied = await checkGlobalModelBudget(bucket);
-      if (globalDenied) {
-        release();
-        return globalDenied;
+      const attempt = await acquireRatingAttemptImpl(visitor);
+      if (isLimitRefusal(attempt)) return attempt;
+      const slot = await consumeRatingSlotImpl(visitor, opts);
+      if (isLimitRefusal(slot)) {
+        attempt.undoMinute();
+        attempt.release();
+        return slot;
       }
-
-      let primeRefund: (() => Promise<void>) | null = null;
-      if (opts.isPrimeRerate) {
-        const primeRes = await consumeDualVisitor(bucket, 'prime_rerates', visitor, config.primeReratesPerDay);
-        if (!primeRes.ok) {
-          release();
-          return {
-            ok: false,
-            status: 429,
-            code: 'PRIME_RERATE_LIMIT',
-            message: `You can re-rate at most ${config.primeReratesPerDay} prime card a day.`,
-          };
-        }
-        primeRefund = primeRes.refund;
-      }
-
-      const visitorRes = await consumeDualVisitor(bucket, 'new_ratings', visitor, config.ratingsPerDay);
-      if (!visitorRes.ok) {
-        if (primeRefund) await primeRefund();
-        release();
-        return {
-          ok: false,
-          status: 429,
-          code: 'DAILY_RATING_LIMIT',
-          message: `You've reached today's limit of ${config.ratingsPerDay} new ratings. Stored cards are still free to open.`,
-        };
-      }
-
-      const globalRes = await runConsume(bucket, 'new_ratings', 'global', 1, config.ratingsGlobalPerDay);
-      if (!globalRes.allowed) {
-        await visitorRes.refund();
-        if (primeRefund) await primeRefund();
-        release();
-        return {
-          ok: false,
-          status: 429,
-          code: 'GLOBAL_RATING_LIMIT',
-          message: 'Today’s new-rating capacity is full. Stored cards are still free to view.',
-        };
-      }
-
-      let refunded = false;
-      const refund = async () => {
-        if (refunded) return;
-        refunded = true;
-        await Promise.allSettled([
-          visitorRes.refund(),
-          runConsume(bucket, 'new_ratings', 'global', -1, 0),
-          ...(primeRefund ? [primeRefund()] : []),
-        ]);
+      return {
+        ok: true,
+        remaining: slot.remaining,
+        refund: async () => {
+          attempt.undoMinute();
+          await slot.refund();
+        },
+        release: attempt.release,
       };
-
-      const remaining = Math.min(visitorRes.remaining, Math.max(0, globalRes.effectiveLimit - globalRes.count));
-      return { ok: true, remaining, refund, release };
     },
 
     async reserveTitle(visitor) {
       const bucket = todayBucket();
       noteDayRollover(bucket.slice(4));
 
+      const undoMinute = takeMinute('titles', [visitor.ipSubject, visitor.cookieSubject], config.titlesPerMinute);
+      if (!undoMinute) {
+        return {
+          ok: false,
+          status: 429,
+          code: 'RATE_LIMITED',
+          message: 'Too many title requests in a minute. Slow down and try again.',
+        };
+      }
+
       const globalDenied = await checkGlobalModelBudget(bucket);
-      if (globalDenied) return globalDenied;
+      if (globalDenied) {
+        undoMinute();
+        return globalDenied;
+      }
 
       const dual = await consumeDualVisitor(bucket, 'titles', visitor, config.titlesPerDay);
       if (!dual.ok) {
+        undoMinute();
         return {
           ok: false,
           status: 429,
@@ -575,15 +846,33 @@ export function createUsageLimiter(options: {
           message: 'Daily title limit reached.',
         };
       }
-      return { ok: true, remaining: dual.remaining, refund: dual.refund };
+      return {
+        ok: true,
+        remaining: dual.remaining,
+        refund: async () => {
+          undoMinute();
+          await dual.refund();
+        },
+      };
     },
 
     async reserveShare(visitor) {
       const bucket = todayBucket();
       noteDayRollover(bucket.slice(4));
 
+      const undoMinute = takeMinute('shares', [visitor.ipSubject, visitor.cookieSubject], config.sharesPerMinute);
+      if (!undoMinute) {
+        return {
+          ok: false,
+          status: 429,
+          code: 'RATE_LIMITED',
+          message: 'Too many share requests in a minute. Slow down and try again.',
+        };
+      }
+
       const visitorRes = await consumeDualVisitor(bucket, 'shares', visitor, config.sharesPerDay);
       if (!visitorRes.ok) {
+        undoMinute();
         return {
           ok: false,
           status: 429,
@@ -594,6 +883,7 @@ export function createUsageLimiter(options: {
 
       const globalRes = await runConsume(bucket, 'shares', 'global', 1, config.sharesGlobalPerDay);
       if (!globalRes.allowed) {
+        undoMinute();
         await visitorRes.refund();
         return {
           ok: false,
@@ -610,6 +900,7 @@ export function createUsageLimiter(options: {
         refund: async () => {
           if (refunded) return;
           refunded = true;
+          undoMinute();
           await Promise.allSettled([
             visitorRes.refund(),
             runConsume(bucket, 'shares', 'global', -1, 0),
@@ -619,7 +910,7 @@ export function createUsageLimiter(options: {
     },
 
     checkCardMetaRead(visitor) {
-      if (!takeMinute('card_reads', [visitor.cookieSubject, visitor.ipSubject], config.cardReadsPerMinute)) {
+      if (!takeMinute('card_reads', [visitor.ipSubject, visitor.cookieSubject], config.cardReadsPerMinute)) {
         return {
           ok: false,
           status: 429,
@@ -630,44 +921,22 @@ export function createUsageLimiter(options: {
       return { ok: true };
     },
 
-    async checkCardRead(visitor, cardKey) {
-      const bucket = todayBucket();
-      noteDayRollover(bucket.slice(4));
+    checkCardRead: checkCardReadImpl,
 
-      if (!takeMinute('card_reads', [visitor.cookieSubject, visitor.ipSubject], config.cardReadsPerMinute)) {
-        return {
-          ok: false,
-          status: 429,
-          code: 'CARD_RATE_LIMIT',
-          message: 'Too many card requests in a minute. Slow down and try again.',
-        };
+    async checkBulkCardReads(visitor, cardKeys) {
+      const unique = [...new Set(cardKeys.filter(Boolean))];
+      for (const key of unique) {
+        const check = await checkCardReadImpl(visitor, key);
+        if (isLimitRefusal(check)) return check;
       }
-
-      const first = await runDistinctCard(bucket, visitor.cookieSubject, cardKey, config.distinctCardsPerDay);
-      if (!first.allowed) {
-        return {
-          ok: false,
-          status: 429,
-          code: 'DAILY_CARD_LIMIT',
-          message: `You've reached today's limit of ${config.distinctCardsPerDay} different player cards.`,
-        };
-      }
-      const second = await runDistinctCard(bucket, visitor.ipSubject, cardKey, config.distinctCardsPerDay);
-      if (!second.allowed) {
-        return {
-          ok: false,
-          status: 429,
-          code: 'DAILY_CARD_LIMIT',
-          message: `You've reached today's limit of ${config.distinctCardsPerDay} different player cards.`,
-        };
-      }
-      return { ok: true, distinctToday: Math.max(first.count, second.count) };
+      return { ok: true };
     },
 
     async checkSharePageRead(ipSubject) {
       const bucket = todayBucket();
       noteDayRollover(bucket.slice(4));
-      if (!takeMinute('share_pages', [ipSubject], config.sharePagesPerMinute)) {
+      const undoMinute = takeMinute('share_pages', [ipSubject], config.sharePagesPerMinute);
+      if (!undoMinute) {
         return {
           ok: false,
           status: 429,
@@ -677,6 +946,7 @@ export function createUsageLimiter(options: {
       }
       const daily = await runConsume(bucket, 'share_pages', ipSubject, 1, config.sharePagesPerDay);
       if (!daily.allowed) {
+        undoMinute();
         return {
           ok: false,
           status: 429,
@@ -691,9 +961,16 @@ export function createUsageLimiter(options: {
       const bucket = todayBucket();
       noteDayRollover(bucket.slice(4));
       const globalDenied = await checkGlobalModelBudget(bucket);
-      if (globalDenied) return { ok: false, left: 0 };
+      if (globalDenied) {
+        const left = await runConsume(bucket, 'gaffa_turns', `gaffa:${managerKey}`, 0, config.gaffaTurnsPerDay);
+        return {
+          ok: false,
+          left: Math.max(0, left.effectiveLimit - left.count),
+          reason: 'global_capacity',
+        };
+      }
       const res = await runConsume(bucket, 'gaffa_turns', `gaffa:${managerKey}`, 1, config.gaffaTurnsPerDay);
-      if (!res.allowed) return { ok: false, left: 0 };
+      if (!res.allowed) return { ok: false, left: 0, reason: 'manager_limit' };
       return { ok: true, left: Math.max(0, res.effectiveLimit - res.count) };
     },
 
@@ -745,6 +1022,10 @@ export function createUsageLimiter(options: {
       const day = todayBucket().slice(4);
       noteDayRollover(day);
       return { day, modelCalls: observedCalls, tokens: observedTokens, degraded: isDegraded };
+    },
+
+    minuteBucketSize() {
+      return minuteBuckets.size;
     },
   };
 }

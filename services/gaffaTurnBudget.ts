@@ -7,16 +7,22 @@
 
 export const GAFFA_CHAT_DAILY_TURNS = Number(process.env.GAFFA_CHAT_DAILY_TURNS) || 10;
 
+export interface TurnBudgetTake {
+  ok: boolean;
+  left: number;
+  reason?: 'manager_limit' | 'global_capacity';
+}
+
 export interface TurnBudget {
   /** Spends one turn. `ok` is false, with nothing spent, when the day's turns are used up. */
-  take(key: string): { ok: boolean; left: number };
+  take(key: string): TurnBudgetTake;
   /** Gives back a turn that failed before answering. */
   refund(key: string): void;
   left(key: string): number;
 }
 
 export interface AsyncTurnBudget {
-  take(key: string): { ok: boolean; left: number } | Promise<{ ok: boolean; left: number }>;
+  take(key: string): TurnBudgetTake | Promise<TurnBudgetTake>;
   refund(key: string): void | Promise<void>;
   left(key: string): number | Promise<number>;
 }
