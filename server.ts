@@ -1,6 +1,5 @@
 import express from "express";
 import { createServer as createViteServer } from "vite";
-import cors from "cors";
 import path from "path";
 import { promises as fs, existsSync, readFileSync } from "fs";
 import util from "util";
@@ -54,8 +53,11 @@ import { subjectKey } from "./services/kb/observations";
 import { setGroundingSink } from "./services/aiClient";
 import { lookup as dnsLookup } from "dns/promises";
 
+import { SITE_ORIGIN_HOSTS, restrictedCorsMiddleware } from "./services/corsPolicy";
+import { addressProbeHandler, createInstanceMeta, instanceLogMiddleware, streamProbeHandler } from "./services/platformProbes";
+
 /** The site's own hosts, allowed as `Origin` on the Gemini proxy beside the request's own host. */
-const PROXY_SITE_ORIGINS = ["futbolpedia.org", "www.futbolpedia.org", "futbolpedia.ai.studio", "localhost:3000"];
+const PROXY_SITE_ORIGINS = SITE_ORIGIN_HOSTS;
 import { eraEntry, rowToSnapshot } from "./services/eraSnapshots";
 import { getCardKey } from "./services/dossierCards";
 import {
@@ -109,7 +111,12 @@ async function startServer() {
     useServerSupabase(createSupabaseClient(supabaseUrl, supabasePublishableKey, { auth: { persistSession: false, autoRefreshToken: false } }));
   }
 
-  app.use(cors());
+  // Per-process instance ID for Phase 0 Cloud Run measurements (services/platformProbes.ts).
+  const instanceMeta = createInstanceMeta();
+  console.log(`[startup] instance id=${instanceMeta.id}`);
+
+  app.use(restrictedCorsMiddleware());
+  app.use(instanceLogMiddleware(instanceMeta));
   app.use(express.json({ limit: "10mb" }));
 
   // What the routes below resolved, counted for the scout's day (services/scoutDay.ts). Only names
@@ -131,6 +138,11 @@ async function startServer() {
   app.get("/api/health", (_req, res) => {
     res.json({ status: "ok" });
   });
+
+  // Temporary Phase 0 probes (services/platformProbes.ts), secret-gated with FUTBOLPEDIA_READ_SECRET
+  // (or PHASE0_PROBE_SECRET). Measure X-Forwarded-For shape and long NDJSON streaming on Cloud Run.
+  app.get("/api/probe/address", addressProbeHandler(instanceMeta));
+  app.get("/api/probe/stream", streamProbeHandler(instanceMeta));
 
   // Connect with Gaffa: the browser holds a read-only grant token and these routes forward it to
   // Gaffa. They never attach the shared read secret, which would let anyone read any club.
