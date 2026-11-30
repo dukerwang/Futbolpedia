@@ -270,7 +270,7 @@ async function main() {
     const system = m.opened[0].systemInstruction;
     assert.match(system, new RegExp(`Budget: ${RATER_BUDGET.ms / 1000} seconds, ${RATER_BUDGET.lookups} lookups, ${RATER_BUDGET.searches} web searches and ${RATER_BUDGET.rounds} rounds`));
     assert.ok(RATER_BUDGET.searches <= 2 && RATER_BUDGET.rounds <= 8);
-    for (const name of ['who_is', 'player_record', 'position_percentiles', 'player_timeline', 'team_strength', 'get_player_season', 'get_club_recent_team', 'player_career', 'era_snapshot', 'web_search', 'peer_cards', 'read_card', 'compare_peers', 'submit_card']) {
+    for (const name of ['who_is', 'player_record', 'position_percentiles', 'player_timeline', 'team_strength', 'observations', 'get_player_season', 'get_club_recent_team', 'player_career', 'era_snapshot', 'web_search', 'peer_cards', 'read_card', 'compare_peers', 'submit_card']) {
       assert.ok(m.opened[0].declarations.includes(name), name);
     }
     assert.equal(RATER_DECLARATIONS.length, m.opened[0].declarations.length);
@@ -479,6 +479,37 @@ async function main() {
     assert.equal(result.profile.version?.evaluationDate, today);
     assert.ok(result.profile.version?.formWindow);
     assert.match(result.evidence, /Test Player, born 1999/);
+  });
+
+  await test('observations are free, filed as dated evidence one excerpt at a time, and count against the free reads', async () => {
+    const { MAX_FREE_READS } = await import('../services/agenticRater');
+    const asked: string[] = [];
+    const observations = async (a: { player: string; topic?: string }) => {
+      asked.push(a.player);
+      return {
+        status: 'found',
+        player: a.player,
+        total: 2,
+        observations: [
+          { text: 'He scans before every receive.', publisher: 'Pub One', publishedOn: '2026-10-01', readOn: '2026-11-01', topics: ['decisions'], url: 'https://example.com/one' },
+          { text: 'He carries through the first line.', publisher: 'Pub Two', publishedOn: null, readOn: '2026-11-02', topics: ['carrying'], url: 'https://example.com/two' },
+        ],
+      } as any;
+    };
+    const m = scriptedModel((round) => {
+      if (round === 1) return { calls: Array.from({ length: MAX_FREE_READS + 1 }, () => call('observations', { player: 'Test Player' })) };
+      return { calls: [call('submit_card', { card: rawCard('prime') })] };
+    });
+    quiet();
+    const result = await runAgenticRater(baseParams({ pool: [] }), deps(m.model, { observations })).finally(loud);
+    const statuses = responses(m.sent[1]).map((r) => r.response.status);
+    assert.equal(statuses.filter((s) => s === 'found').length, MAX_FREE_READS);
+    assert.equal(statuses.at(-1), 'not_run');
+    assert.equal(asked.length, MAX_FREE_READS);
+    assert.equal(result.stats.lookups, 0);
+    assert.match(String(responses(m.sent[1])[0].response.data), /"He scans before every receive\." \(Pub One, published 2026-10-01/);
+    assert.match(result.evidence, /He carries through the first line/);
+    assert.match(result.evidence, /Test Player, Pub Two, undated, read 2026-11-02/);
   });
 
   await test('near the end of the budget each closing round offers only the tool the card needs next', async () => {

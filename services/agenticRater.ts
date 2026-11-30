@@ -21,6 +21,8 @@ import { lookUpRecord, PLAYER_RECORD_DECLARATION, POSITION_PERCENTILES_DECLARATI
 import { lookUpTeamStrength, runTeamStrength, TEAM_STRENGTH_DECLARATION } from './kb/teamStrengthTool';
 import { lookUpPlayerTimeline, PLAYER_TIMELINE_DECLARATION, runPlayerTimeline } from './kb/timelineTool';
 import type { TimelineResult } from './kb/timelineStore';
+import { lookUpObservations, OBSERVATIONS_DECLARATION, runObservations } from './kb/observationsTool';
+import type { ObservationsRead } from './kb/observationsStore';
 import {
   buildComparisonsBlock,
   fitComparisons,
@@ -82,7 +84,7 @@ export const MAX_SHOWN_PEERS = 12;
 const MAX_IDLE_ROUNDS = 1;
 
 const COUNTED = new Set(['get_player_season', 'get_club_recent_team', 'player_career', 'club_season', 'era_snapshot', 'web_search']);
-const FREE_READS = new Set(['who_is', 'player_record', 'position_percentiles', 'player_timeline', 'team_strength', 'read_card']);
+const FREE_READS = new Set(['who_is', 'player_record', 'position_percentiles', 'player_timeline', 'team_strength', 'observations', 'read_card']);
 
 // ---------------------------------------------------------------------------------------------
 // The model
@@ -245,6 +247,7 @@ const evidenceDeclarations: FunctionDeclaration[] = [
   PLAYER_RECORD_DECLARATION as FunctionDeclaration,
   POSITION_PERCENTILES_DECLARATION as FunctionDeclaration,
   PLAYER_TIMELINE_DECLARATION as FunctionDeclaration,
+  OBSERVATIONS_DECLARATION,
 ];
 
 const ratingDeclarations: FunctionDeclaration[] = [
@@ -371,6 +374,7 @@ export interface RaterDeps {
   playerRecord?: RecordLookUp;
   positionPercentiles?: RecordLookUp;
   playerTimeline?: (args: { player: string; hint?: string; from?: string; to?: string }) => Promise<TimelineResult>;
+  observations?: (args: { player: string; topic?: string }) => Promise<ObservationsRead>;
   budget?: Partial<RaterBudget>;
   now?: () => number;
   thinkingLevel?: ThinkingTier;
@@ -701,7 +705,7 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
 
   /** Runs calls in parallel and files what they found. */
   const runCalls = async (round: RaterCall[]): Promise<Array<{ response: Record<string, unknown> }>> => {
-    const jobs = round.map(async (call): Promise<{ response: Record<string, unknown>; filed?: { call: ResearchCall; outcome: ToolOutcome }; evidence?: Omit<EvidenceEntry, 'id'> | null }> => {
+    const jobs = round.map(async (call): Promise<{ response: Record<string, unknown>; filed?: { call: ResearchCall; outcome: ToolOutcome }; evidence?: Omit<EvidenceEntry, 'id'> | null; observed?: Omit<EvidenceEntry, 'id'>[] }> => {
       const args = call.args ?? {};
       stats.toolCalls.push(call.name);
       if (FREE_READS.has(call.name) && ++freeReads > MAX_FREE_READS) {
@@ -794,6 +798,11 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
             const read = await within(runPlayerTimeline(args, deps.playerTimeline ?? ((a) => lookUpPlayerTimeline(a, getLive))), timeLeft);
             return read ?? { response: { status: 'failed', reason: 'too slow: the time budget ran out' } };
           }
+          case 'observations': {
+            const read = await within(runObservations(args, deps.observations ?? ((a) => lookUpObservations(a, getLive))), timeLeft);
+            if (!read) return { response: { status: 'failed', reason: 'too slow: the time budget ran out' } };
+            return { response: read.response, observed: read.evidence };
+          }
           case 'peer_cards':
             return { response: peerCards(args) };
           case 'read_card':
@@ -813,6 +822,8 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     const done = await Promise.all(jobs);
     const filed = done.flatMap((d) => (d.filed ? [d.filed] : []));
     ledger = fileOutcomes(ledger, filed.map((f) => f.call), filed.map((f) => f.outcome));
+    // Each excerpt is its own dated entry, so it keeps its date and link.
+    for (const d of done) for (const e of d.observed ?? []) ledger = addEvidence(ledger, e);
     round.forEach((call, i) => {
       const d = done[i];
       if (d.evidence) ledger = addEvidence(ledger, d.evidence);

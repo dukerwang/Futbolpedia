@@ -224,9 +224,9 @@ const PINS: Record<string, string> = {
   "gaffaReasoning": '328d7195266c84a6668fe3c348e8d46a7259b4021de9f17ed849d45c466db63f',
   "initiativeTools": '1773e9ace68a304ee5d48177ea35393c9d5b7acd446ea92b81b98a6817820612',
   "chatTools": '41a5f376c585efd61bc1863fea5b47852634a627115c961b0a978909e56e65c9', // the who_is, team_strength, player_record, position_percentiles, player_timeline and observations declarations (2026-11-27-football-knowledge-base-design.md)
-  // 2026-11-29: the agentic rater's tools and budget (phase 4 of 2026-11-27-football-knowledge-base-design.md).
-  "raterRules": '0531ec0d00dd3aeae1438f9d20e320577b1480041b02fdcc7274036cf749ee07',
-  "raterTools": '4d06376fcffc1d6d58c345899f4d516026e70136cb85eae0bebc3a1afc398300',
+  // 2026-11-29: the agentic rater's tools and budget, observations among its free tools (phases 4 and 5 of 2026-11-27-football-knowledge-base-design.md).
+  "raterRules": 'f0a2a230eda0427019eb748eb582e43d044e36fe526173d04bb11c657101642a',
+  "raterTools": '8799a1eb494910f78d8ddf8bf04c8f343ff21a17ddcd3ef7b93aa6678d1400a3',
 };
 
 await test('every path builds the instructions it always did', () => {

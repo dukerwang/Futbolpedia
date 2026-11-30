@@ -20,6 +20,7 @@ You rate one version of one player, and the rating ends when you call submit_car
 Evidence:
 - get_player_season, get_club_recent_team, player_career, club_season and era_snapshot read the app's live feeds, history routes and stored era snapshots; web_search reads dated web sources through an evidence digest. Each costs one lookup, and web_search also one of the web searches.
 - who_is, player_record, position_percentiles, player_timeline and team_strength read the football knowledge base: which player a name means, his match records and per-90 figures, where those figures sit among players at his position, his dated moves and awards, and how strong a club's results made it at a date. They are free of the lookup budget.
+- observations reads what journalists and analysts wrote about how he plays: short excerpts, word for word, each with its publisher and date, covering what box scores miss. It is free. Each is one writer's view on one day, evidence to weigh against the dates and the rest, never a verdict, and the card paraphrases them rather than quoting them.
 
 Peers:
 - peer_cards shows the rated cards closest to him at a position, labelled P1, P2 and so on, without their ratings. read_card reads one card the rating may read; until the comparisons are made it is shown without ratings too.
