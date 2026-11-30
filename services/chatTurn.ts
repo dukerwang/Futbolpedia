@@ -1,5 +1,5 @@
 import { FunctionCallingConfigMode, Type, type Content, type FunctionDeclaration } from '@google/genai';
-import type { ChatMessage, GaffaContextBag, PlayerProfile, ReplyBlock } from '../types';
+import type { ChatMessage, GaffaContextBag, PlayerProfile } from '../types';
 import { grepGaffaBag, type GaffaMarketGrepParams } from '../constants/gaffaRules';
 import { resolveTaskModelConfig, samplingFor, type ThinkingTier } from '../constants/modelProfiles';
 import { buildConversationalScoutInstruction, viewRules } from '../prompts/chatPrompt';
@@ -588,35 +588,6 @@ const COMMIT_STILL_OPEN = 'If the answer is a judgment you have not yet recorded
 const formatBudget = (left: ResearchBudget): string =>
   `Budget left: ${Math.max(0, Math.round(left.ms / 1000))} s, ${Math.max(0, left.calls)} lookups, ${Math.max(0, left.searches)} web searches, ${Math.max(0, left.rounds)} rounds.`;
 
-/** Finish reasons that say the model began a tool call the API didn't pass on. */
-const LOST_CALL_REASONS = new Set(['MALFORMED_FUNCTION_CALL', 'UNEXPECTED_TOOL_CALL']);
-
-/** Why a written reply isn't finished: a call the API dropped, or a lead-in with nothing after it. */
-export type UnfinishedReply = 'lost_call' | 'lead_in';
-
-/** A colon as the last thing written, whatever Markdown closes after it. */
-const ENDS_ON_COLON = /[:\uFF1A][\s*_]*$/;
-
-/**
- * Whether a reply that has text came back unfinished: its last round's finish reason says a tool call
- * was dropped, or it ends on a colon with nothing drawn after it. A Scout offer under the prose isn't
- * something a lead-in points at, and a view that failed draws nothing. Pure.
- */
-export function unfinishedReply(answer: string, finishReason: string | undefined, blocks: ReplyBlock[]): UnfinishedReply | null {
-  if (finishReason && LOST_CALL_REASONS.has(finishReason)) return 'lost_call';
-  if (!ENDS_ON_COLON.test(answer)) return null;
-  const last = blocks.filter((b) => b.kind !== 'scoutOffer' && (b.kind === 'prose' || b.status !== 'failed')).pop();
-  return last?.kind === 'prose' ? 'lead_in' : null;
-}
-
-const FINISH_REPLY = 'Carry on from exactly where it stops, without repeating any of it or mentioning this note: call a show tool for a view that belongs there, or write what comes next.';
-
-/** What the model is told when its reply came back unfinished. Descriptive: it chooses how to finish. */
-export const UNFINISHED_NOTES: Record<UnfinishedReply, string> = {
-  lead_in: `A note from the app, not the user: your reply ends on a line that leads into something, and nothing follows it. The user sees no view there, because a view is drawn only when you call its show tool. ${FINISH_REPLY}`,
-  lost_call: `A note from the app, not the user: a tool call at the end of your last turn didn't come through, so nothing was run or drawn for it, and the user has your reply only up to where it stops. ${FINISH_REPLY}`,
-};
-
 /** A stored club snapshot as the loop's first round reads it. */
 const formatStoredSnapshots = (snapshots: ClubSnapshot[]): string =>
   snapshots.length
@@ -749,8 +720,6 @@ export interface TurnStats {
   stop: 'answered' | 'time' | 'calls' | 'searches' | 'rounds';
   /** The gate feedback round's counts (`gateFeedback.ts`); null when no round finished. A round that ran is also counted in `calls`. */
   gateFeedback: GateFeedbackStats | null;
-  /** Set when the written reply came back unfinished and the model was asked once to finish it. */
-  unfinished?: { why: UnfinishedReply; finishReason: string | null };
   /** Set only on a turn the cards anchor (past mode, or versions compared): its commitment and what it met. */
   past?: PastStats;
 }
@@ -1201,16 +1170,18 @@ ${
   };
 
   /**
-   * A round that allows only the named tools; the model may write instead. A model that refuses that
-   * mode gets the round again with function calling off, so the turn never fails over it.
+   * The round after a past turn's budget ran out, allowing only `commit_verdict`. A model that
+   * refuses that mode gets the round again with function calling off, as before, so the turn never
+   * fails over it.
    */
-  const sendOnly = async (payload: string | ChatToolResponse[], only: string[], round: string, final: boolean): Promise<ChatRoundReply> => {
+  const sendCommitOnly = async (results: ChatToolResponse[]): Promise<ChatRoundReply> => {
     try {
-      return await conversation.send(payload, { tools: true, only, onText: (t) => onText(t, final) });
+      // Its text may be a preamble to the commit, so it streams only once it is clearly the answer.
+      return await conversation.send(results, { tools: true, only: ['commit_verdict'], onText: (t) => onText(t, false) });
     } catch (e: any) {
-      console.warn(`[chat] ${round} round refused, writing without it: ${String(e?.message ?? e).slice(0, 120)}`);
-      perf?.(`${round} round refused`);
-      return conversation.send(payload, { tools: false, onText: (t) => onText(t, true) });
+      console.warn(`[chat] commit-only round refused, writing without it: ${String(e?.message ?? e).slice(0, 120)}`);
+      perf?.('commit-only round refused');
+      return conversation.send(results, { tools: false, onText: (t) => onText(t, true) });
     }
   };
 
@@ -1265,9 +1236,7 @@ ${
     for (const r of results) toolResults.push(JSON.stringify(r.response));
     params.onStageChange?.(over ? 'Writing scouting analysis...' : 'Weighing it up...');
     if (commitOpen) {
-      // The round after a past turn's budget ran out. Its text may be a preamble to the commit, so it
-      // streams only once it is clearly the answer.
-      reply = await sendOnly(results, ['commit_verdict'], 'commit-only', false);
+      reply = await sendCommitOnly(results);
       const commits = reply.calls.filter((c) => c.name === 'commit_verdict');
       if (commits.length) {
         toolCalls.push(...commits.map((c) => c.name));
@@ -1293,43 +1262,7 @@ ${
     const why = blockedOrEmptyResponseError(reply.finishReason).message;
     throw new ChatTurnFailure(stop === 'answered' ? 'empty' : 'budget', stop === 'answered' ? why : `the ${stop} budget was spent and no answer followed: ${why}`);
   }
-  let answer = answerSoFar(reply.text);
-  composer.setText(answer);
-
-  // A reply can come back with text and no call where a view was meant to follow: the model ended its
-  // turn after the lead-in, or the API dropped the call. It gets one chance to finish, with only the
-  // show tools (drawing costs nothing, and research stays closed). It chooses what to do with it.
-  const why = unfinishedReply(answer, reply.finishReason, composer.blocks());
-  let unfinished: TurnStats['unfinished'];
-  if (why) {
-    unfinished = { why, finishReason: reply.finishReason ?? null };
-    console.warn(`[chat] unfinished reply (${why}, finish reason ${reply.finishReason ?? 'none'}): asking the model to finish it`);
-    perf?.(`unfinished reply (${why}, finish reason ${reply.finishReason ?? 'none'})`);
-    kept = answer;
-    if (params.onStreamChunk) {
-      streamed = true;
-      publish(kept);
-    }
-    const showTools = [...PRESENTATION];
-    try {
-      let next = await sendOnly(UNFINISHED_NOTES[why], showTools, 'finishing', false);
-      while (next.calls.length > 0 && next.calls.every((c) => PRESENTATION.has(c.name)) && ++viewRounds <= MAX_REPLY_VIEWS) {
-        if (next.text.trim()) kept = answerSoFar(next.text);
-        composer.setText(kept);
-        toolCalls.push(...next.calls.map((c) => c.name));
-        perf?.(`finishing round: ${next.calls.map((c) => c.name).join(', ')}`);
-        const drawn = await runRound(next.calls);
-        for (const r of drawn) toolResults.push(JSON.stringify(r.response));
-        next = await sendOnly(drawn, showTools, 'finishing', false);
-      }
-      // Text beside any other call is a preamble, and the call isn't run.
-      if (next.calls.length === 0 && next.text.trim()) kept = answerSoFar(next.text);
-    } catch (e: any) {
-      // The reply as it stood, and anything already drawn, is still the answer.
-      console.warn(`[chat] couldn't finish the reply: ${String(e?.message ?? e).slice(0, 120)}`);
-    }
-    answer = kept;
-  }
+  const answer = answerSoFar(reply.text);
 
   verified = await within(managers(), 5_000).then((m) => m ?? verified);
   // A short answer held back while it might have been a preamble streams now.
@@ -1371,7 +1304,7 @@ ${
   composer.settle(parts);
   const finalText = parts.filter((p) => p.trim()).join('\n\n');
 
-  const stats: TurnStats = { rounds, calls, searches, toolCalls, stop, gateFeedback: feedback, ...(unfinished ? { unfinished } : {}) };
+  const stats: TurnStats = { rounds, calls, searches, toolCalls, stop, gateFeedback: feedback };
   if (commitTool) {
     const c = commitTool.state;
     const priors = pastContext?.settled ?? [];
@@ -1413,7 +1346,6 @@ registerLeakCorpusSources([
   researchRules(DEFAULT_RESEARCH_BUDGET),
   researchRules(PAST_BUDGET),
   CHAT_GAFFA_RULE,
-  ...Object.values(UNFINISHED_NOTES),
   chatInstructions({
     route: {
       intent: 'tactical_chat',
