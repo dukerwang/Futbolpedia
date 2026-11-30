@@ -22,7 +22,8 @@ export type EvidenceKind =
   | 'card_review'
   | 'team_strength'
   | 'match_record'
-  | 'percentiles';
+  | 'percentiles'
+  | 'timeline';
 
 /** Facts are the present (who plays, results, transfers, dates); analysis is read against them. */
 export type ResearchStage = 'facts' | 'analysis';
@@ -161,6 +162,7 @@ const KIND_NAMES: Record<EvidenceKind, string> = {
   team_strength: 'Team strength (an Elo rating computed by code from ESPN results)',
   match_record: "Match record (box scores added up by code from ESPN's match summaries; Wikipedia for earlier seasons)",
   percentiles: 'Position percentiles (computed by code from stored box scores)',
+  timeline: "Player timeline (dated moves and awards from Wikidata, FPL availability changes, recorded coach changes)",
 };
 
 const GAP_HEADINGS: Record<GapStatus, string> = {
