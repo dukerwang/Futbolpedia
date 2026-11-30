@@ -151,6 +151,18 @@ export const setSearchCache = (cache: SearchCache | null): void => {
   searchCache = cache;
 };
 
+/**
+ * Where the server hands the links its own grounded searches cite (the knowledge base's observations
+ * queue, `services/kb/observationsJob.ts`). Only `server.ts` installs one, so in the browser this
+ * stays null and nothing is recorded.
+ */
+let groundingSink: ((chunks: { uri: string; title: string | null }[]) => void) | null = null;
+
+/** Installs (or, with null, removes) the server's sink for cited links. */
+export const setGroundingSink = (sink: typeof groundingSink): void => {
+  groundingSink = sink;
+};
+
 export async function runGroundedSearch(
   query: string,
   options?: { datePrefix?: string; attempt?: number; digest?: SearchDigest; context?: string },
@@ -186,6 +198,17 @@ export async function runGroundedSearch(
     });
     const text = res.text?.trim() || '';
     const chunks = (res as any).candidates?.[0]?.groundingMetadata?.groundingChunks;
+    if (groundingSink && Array.isArray(chunks)) {
+      try {
+        groundingSink(
+          chunks
+            .filter((c: any) => typeof c?.web?.uri === 'string' && /^https?:\/\//i.test(c.web.uri))
+            .map((c: any) => ({ uri: String(c.web.uri), title: typeof c.web.title === 'string' ? c.web.title : null })),
+        );
+      } catch {
+        // Recording a citation never fails a search.
+      }
+    }
     const sources: string[] =
       chunks
         ?.filter((c: any) => c.web?.uri)

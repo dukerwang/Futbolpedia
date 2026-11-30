@@ -112,14 +112,29 @@ and lets sides from different seasons be compared on more than reputation. It is
 team ID, with the Wikidata crosswalk added once identity lands. It doesn't depend on identity, so
 it is built alongside phase 1.
 
-### 5. Observations (later)
+### 5. Observations
 
 The eye test, kept as cited claims about a player (pressing, 1v1 defending, progression), each
 with source, publisher and date. A grounded search returns the model's answer with source links,
 not the sources' own text, so a stored claim would be a model paraphrase. That's exactly the
-judgment this design keeps out. Observations wait for a fetch-and-quote path: the server fetches
-the cited page and stores only text that appears in it verbatim, with the model limited to
-choosing and tagging excerpts.
+judgment this design keeps out, so observations take a fetch-and-quote path with no model at all:
+the server fetches the cited page and stores only sentences that appear in it verbatim, chosen
+and tagged by code.
+
+- `kb_observations`: player key and name, the excerpt (one or two sentences, at most 300
+  characters), its topics from a code lexicon, URL, publisher, title, the page's publication date
+  and the day it was read. Capped at 30 rows a player (newest kept) and 30,000 in all, and nothing
+  is written while the database is over 300 MB.
+- Sources are a short allowlist of publishers' public football RSS feeds, read at most every
+  three hours with conditional GETs; an article is read when its title (else its description)
+  names a carded player in full. Cited links can't be: Google's grounding redirect, which every
+  grounding chunk uses, is disallowed by its robots.txt. The publisher domains the app's searches
+  cite are tallied on the server and only order the feeds. No search is added.
+- Fetching respects robots.txt, and treats a site that keeps known AI crawlers out, or says
+  `ai-input=no`, as a refusal. Most large football publishers do keep AI crawlers out, so the
+  allowlist is short.
+- A sentence is kept when it names one player with a card and speaks to how he plays. The tool's
+  reply paraphrases; code removes any reply sentence that repeats an excerpt at length.
 
 ## Tools
 
@@ -135,7 +150,7 @@ rather than a lookup from the budget, the same way card reads do.
 - `position_percentiles(player, window?, metrics?)`: where his box-score figures sit among
   players at his position in his league, computed by code.
 - `team_strength(club, date or season)`.
-- Later, `observations(player, topic?)`.
+- `observations(player, topic?)`: dated, credited verbatim excerpts about how a player plays.
 
 ## Agentic rater (phase 4)
 
@@ -159,7 +174,7 @@ rated.
 3. **Timeline.** `player_timeline`. Team strength (`team_strength`) is built alongside phase 1,
    since it keys on ESPN team IDs and needs no identity.
 4. **Agentic rater.**
-5. **Observations,** after a fetch-and-quote path exists.
+5. **Observations.** `kb_observations`, the fetch-and-quote path, `observations` in the chat loop.
 
 ## Risks
 
