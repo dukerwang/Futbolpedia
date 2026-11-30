@@ -47,6 +47,8 @@ const {
   runChatWithFallback,
   ChatTurnFailure,
   FALLBACK_STAGE_LABEL,
+  UNFINISHED_NOTES,
+  unfinishedReply,
 } = await import('../services/chatTurn');
 type PathInfo = import('../services/chatTurn').PathInfo;
 type ChatModel = import('../services/chatTurn').ChatModel;
@@ -749,6 +751,116 @@ await test('a loop that is slow but answers never falls back', async () => {
   assert.deepEqual(turn.paths, [{ path: 'chat' }]);
   assert.deepEqual(turn.warnings.filter((w) => w.includes('[chat] fallback')), []);
   assert.ok(!turn.stages.includes(FALLBACK_STAGE_LABEL));
+});
+
+// --- Unfinished replies -----------------------------------------------------------------------
+
+const LEAD = "Southside's midfield has been settled. Here is their first-choice XI:";
+const textOf = (s: Sent): string => (typeof s.message === 'string' ? s.message : '');
+
+/** `fakeModel`, also recording the functions each send was restricted to. `refuse` throws for a send. */
+function recording(script: Parameters<typeof fakeModel>[0], refuse: (sendNo: number, only?: string[]) => boolean = () => false) {
+  const fake = fakeModel(script);
+  const onlys: (string[] | undefined)[] = [];
+  let n = 0;
+  const model: ChatModel = {
+    open(args) {
+      const conversation = fake.model.open(args);
+      return {
+        async send(message, options) {
+          if (refuse(++n, options.only)) throw new Error('refused');
+          onlys.push(options.only);
+          return conversation.send(message, options);
+        },
+      };
+    },
+  };
+  return { ...fake, model, onlys };
+}
+
+await test('a reply that ends on a lead-in with nothing drawn is finished once, with only the show tools', async () => {
+  const composer = new ReplyComposer();
+  const fake = recording([
+    callsReply(call('get_club_recent_team', { team: 'Southside' })),
+    { text: LEAD, calls: [], finishReason: 'STOP' },
+    callsReply(call('show_pitch', { club: 'Southside' })),
+    answer('Main Nine leads the line.'),
+  ]);
+  const streamed: string[] = [];
+  let stats: import('../services/chatTurn').TurnStats | null = null;
+  const reply = await quietly(() =>
+    runChatTurn(
+      { ...baseParams('Q', composer), onStreamChunk: (t: string) => streamed.push(t) },
+      { model: fake.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, managers: async () => [], onStats: (s) => (stats = s) },
+    ),
+  );
+  assert.deepEqual(kindsOf(composer), ['prose', 'pitch', 'prose']);
+  assert.equal(reply, `${LEAD}\n\nMain Nine leads the line.`);
+  assert.equal(streamed.at(-1), reply);
+  assert.equal(textOf(fake.sent[2]), UNFINISHED_NOTES.lead_in);
+  const showTools = ['show_pitch', 'show_table', 'show_comparison', 'show_ranking', 'show_dossier'];
+  assert.deepEqual(fake.onlys.slice(2), [showTools, showTools]);
+  assert.deepEqual(stats!.unfinished, { why: 'lead_in', finishReason: 'STOP' });
+  assert.deepEqual(stats!.toolCalls, ['get_club_recent_team', 'show_pitch']);
+  assert.equal(stats!.calls, 1, 'finishing costs no lookup');
+});
+
+await test('a dropped tool call is finished too, whatever the text ends on', async () => {
+  for (const finishReason of ['MALFORMED_FUNCTION_CALL', 'UNEXPECTED_TOOL_CALL']) {
+    const composer = new ReplyComposer();
+    const fake = recording([{ text: 'The XI below shows it.', calls: [], finishReason }, callsReply(call('show_pitch', { club: 'Southside' })), answer('')]);
+    let stats: import('../services/chatTurn').TurnStats | null = null;
+    const reply = await run(fake, composer, { onStats: (s: import('../services/chatTurn').TurnStats) => (stats = s) });
+    assert.equal(textOf(fake.sent[1]), UNFINISHED_NOTES.lost_call);
+    assert.deepEqual(kindsOf(composer), ['prose', 'pitch']);
+    assert.equal(reply, 'The XI below shows it.');
+    assert.deepEqual(stats!.unfinished, { why: 'lost_call', finishReason });
+  }
+});
+
+await test('finishing happens once, and a lookup asked for while finishing is not run', async () => {
+  const composer = new ReplyComposer();
+  const clock = { t: 0 };
+  const { tools, events } = fakeTools(clock);
+  const again = recording([answer(LEAD), answer('Their midfield three, in short:')]);
+  assert.equal(await run(again, composer, {}, tools), `${LEAD}\n\nTheir midfield three, in short:`);
+  assert.equal(again.sent.length, 2, 'a second lead-in is left as it is');
+
+  const looks = recording([answer(LEAD), { text: 'Checking.', calls: [call('get_league_table', { league: 'LaLiga' })] }]);
+  assert.equal(await run(looks, new ReplyComposer(), {}, tools), LEAD);
+  assert.equal(looks.sent.length, 2);
+  assert.deepEqual(events, [], 'no lookup ran');
+});
+
+await test('a model that refuses the show-tools-only round writes the rest with calling off, and one that fails keeps the reply', async () => {
+  const refused = recording([answer(LEAD), answer('Anchor, Eight One and Eight Two.')], (n, only) => n === 2 && Boolean(only));
+  assert.equal(await run(refused, new ReplyComposer()), `${LEAD}\n\nAnchor, Eight One and Eight Two.`);
+  assert.deepEqual(refused.sent.map((s) => s.tools), [true, false]);
+
+  const broken = recording([answer(LEAD)], (n) => n > 1);
+  assert.equal(await run(broken, new ReplyComposer()), LEAD, 'no fallback: the reply stands');
+});
+
+await test('a finished reply gets no extra request, a colon ahead of a drawn view included', async () => {
+  const drawn = recording([{ text: LEAD, calls: [call('show_pitch', { club: 'Southside' })] }, answer('')]);
+  const composer = new ReplyComposer();
+  assert.equal(await run(drawn, composer), LEAD);
+  assert.equal(drawn.sent.length, 2);
+  assert.deepEqual(kindsOf(composer), ['prose', 'pitch']);
+
+  const plain = recording([answer('Their midfield: Anchor, Eight One and Eight Two.')]);
+  await run(plain, new ReplyComposer());
+  assert.equal(plain.sent.length, 1);
+});
+
+await test('unfinishedReply reads Markdown after the colon, and ignores a Scout offer and a failed view under the prose', () => {
+  const prose = { kind: 'prose' as const, id: 'p', status: 'ready' as const, data: { text: 'x' } } as any;
+  const view = (kind: string, status = 'ready') => ({ kind, id: kind, status }) as any;
+  assert.equal(unfinishedReply('**The midfield:**', 'STOP', [prose]), 'lead_in');
+  assert.equal(unfinishedReply(LEAD, undefined, [prose, view('scoutOffer')]), 'lead_in');
+  assert.equal(unfinishedReply(LEAD, 'STOP', [prose, view('pitch', 'failed')]), 'lead_in');
+  assert.equal(unfinishedReply(LEAD, 'STOP', [prose, view('card')]), null);
+  assert.equal(unfinishedReply('Done.', 'STOP', [prose]), null);
 });
 
 console.log(`${passes} passed, ${failures} failed`);
