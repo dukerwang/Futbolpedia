@@ -26,6 +26,7 @@ import type { ObservationsRead } from './kb/observationsStore';
 import {
   buildComparisonsBlock,
   fitComparisons,
+  JUDGMENT_DESCRIPTION,
   serializePeerForComparison,
   type ComparedPeer,
 } from './peerComparison';
@@ -292,7 +293,7 @@ const ratingDeclarations: FunctionDeclaration[] = [
               judgment: {
                 type: Type.STRING,
                 enum: ['better', 'level', 'not_as_good'],
-                description: 'Whether the player being rated, in this version, was a better footballer than this peer in his, level with him, or not as good.',
+                description: JUDGMENT_DESCRIPTION,
               },
               reason: {
                 type: Type.STRING,
