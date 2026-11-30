@@ -358,7 +358,7 @@ await test('POST /api/chats and GET /api/chats/:code replace stored cards, keep 
   });
 });
 
-await test('POST /api/chats skeleton hydration and GET /api/chats/:code enforce the distinct-card limit (no bulk bypass)', async () => {
+await test('POST /api/chats skeleton hydration, unique card cap, and GET /api/chats/:code enforce the distinct-card limit all-or-nothing', async () => {
   const { handlers, sharedChats } = buildFixture();
   await withServer(handlers, async (base) => {
     const skeleton = (c: PlayerProfile) => ({
@@ -370,10 +370,12 @@ await test('POST /api/chats skeleton hydration and GET /api/chats/:code enforce 
       version: c.version,
     });
 
-    // Fixture has distinctCardsPerDay: 2. Sending 3 stored skeletons to POST /api/chats must be refused with 429!
-    const bulkCreate = await fetch(`${base}/api/chats`, {
+    // Fixture has distinctCardsPerDay: 2, so unique cards per chat are capped at 2.
+    // Sending 3 skeletons (or 3 signed cards) is refused with 400 TOO_MANY_CARDS and burns 0 slots.
+    const ipCap = '198.51.100.90';
+    const tooManySkeletons = await fetch(`${base}/api/chats`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': '198.51.100.90' },
+      headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ipCap },
       body: JSON.stringify({
         conversation: {
           title: 'Bulk harvest attempt',
@@ -382,10 +384,54 @@ await test('POST /api/chats skeleton hydration and GET /api/chats/:code enforce 
         },
       }),
     });
-    assert.equal(bulkCreate.status, 429, 'POST /api/chats enforces distinct-card limit on skeleton hydration');
+    assert.equal(tooManySkeletons.status, 400, 'POST /api/chats caps unique cards per chat at distinctCardsPerDay');
+    assert.equal(((await tooManySkeletons.json()) as any).code, 'TOO_MANY_CARDS');
     assert.equal(sharedChats.size, 0, 'refused bulk share must not save a conversation');
 
-    // Seed a stored chat containing 3 full cards directly; GET /api/chats/:code must also enforce distinctCardsPerDay (2)!
+    const signed3 = [pedri, rodri, saka].map((c) => signCard(toPublicCard(c), SIGNING_SECRET));
+    const tooManySigned = await fetch(`${base}/api/chats`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ipCap },
+      body: JSON.stringify({
+        conversation: {
+          title: 'Too many signed cards',
+          allProfiles: signed3,
+          messages: [{ id: '1', sender: 'user', content: 'hi' }],
+        },
+      }),
+    });
+    assert.equal(tooManySigned.status, 400);
+    assert.equal(((await tooManySigned.json()) as any).code, 'TOO_MANY_CARDS');
+
+    // Read 1 card (1 daily slot remaining), then try to hydrate 2 skeletons in POST /api/chats -> 429 DAILY_CARD_LIMIT all-or-nothing!
+    const r1 = await fetch(`${base}/api/cards/card?key=${encodeURIComponent(getCardKey(pedri))}`, {
+      headers: { 'X-Forwarded-For': ipCap },
+    });
+    assert.equal(r1.status, 200);
+    const cookie = r1.headers.get('set-cookie')!.split(';')[0];
+
+    const overDaily = await fetch(`${base}/api/chats`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ipCap, Cookie: cookie },
+      body: JSON.stringify({
+        conversation: {
+          title: 'Two skeletons when only 1 slot left',
+          allProfiles: [skeleton(rodri), skeleton(saka)],
+          messages: [{ id: '1', sender: 'user', content: 'hi' }],
+        },
+      }),
+    });
+    assert.equal(overDaily.status, 429, 'POST /api/chats enforces distinct-card limit on skeleton hydration');
+    assert.equal(((await overDaily.json()) as any).code, 'DAILY_CARD_LIMIT');
+    assert.equal(sharedChats.size, 0, 'refused hydration must not save a conversation');
+
+    // All-or-nothing check: the 1 remaining slot was NOT burned by the refused 2-skeleton request!
+    const r2 = await fetch(`${base}/api/cards/card?key=${encodeURIComponent(getCardKey(rodri))}`, {
+      headers: { 'X-Forwarded-For': ipCap, Cookie: cookie },
+    });
+    assert.equal(r2.status, 200, 'all-or-nothing refusal must not burn remaining daily card slots');
+
+    // Seed a stored chat containing 3 full cards directly; GET /api/chats/:code must also enforce distinctCardsPerDay (2) all-or-nothing!
     sharedChats.set('BULK3CARDS', {
       id: 'bulk-1',
       title: 'Three cards',
@@ -394,10 +440,147 @@ await test('POST /api/chats skeleton hydration and GET /api/chats/:code enforce 
       allProfiles: [pedri, rodri, saka],
       messages: [{ id: '1', sender: 'user', content: 'three cards' }],
     });
+    const ipRead = '198.51.100.91';
     const bulkRead = await fetch(`${base}/api/chats/BULK3CARDS`, {
-      headers: { 'X-Forwarded-For': '198.51.100.91' },
+      headers: { 'X-Forwarded-For': ipRead },
     });
     assert.equal(bulkRead.status, 429, 'GET /api/chats/:code enforces distinct-card limit');
+    const cookieRead = bulkRead.headers.get('set-cookie')!.split(';')[0];
+    // Because GET refused all-or-nothing, visitor still has both daily slots intact!
+    assert.equal(
+      (
+        await fetch(`${base}/api/cards/card?key=${encodeURIComponent(getCardKey(pedri))}`, {
+          headers: { 'X-Forwarded-For': ipRead, Cookie: cookieRead },
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await fetch(`${base}/api/cards/card?key=${encodeURIComponent(getCardKey(rodri))}`, {
+          headers: { 'X-Forwarded-For': ipRead, Cookie: cookieRead },
+        })
+      ).status,
+      200,
+    );
+  });
+});
+
+await test('default limits allow sharing and opening 31-card and 40-card chats, opening a 20-card chat after 11 card views, and zero distinct-card charge for signed cards on POST', async () => {
+  const manyCards = Array.from({ length: 45 }, (_, i) => makeCard(`Squad Player ${i + 1}`, 80 + (i % 12)));
+  const bySlug = new Map<string, PlayerProfile>();
+  for (const c of manyCards) {
+    bySlug.set(toVersionedSlug(c)!, c);
+  }
+  const sharedChats = new Map<string, Conversation>();
+  let nextCode = 1;
+  const store = memoryUsageStore();
+  // Real defaults: cardReadsPerMinute: 30, distinctCardsPerDay: 150.
+  const limiter = createUsageLimiter({ store });
+
+  const handlers = createCardHandlers({
+    limiter,
+    visitorSecret: VISITOR_SECRET,
+    signingSecret: SIGNING_SECRET,
+    pool: async () => manyCards,
+    readSlug: async (slug) => bySlug.get(slug) ?? null,
+    saveChat: async (conv) => {
+      const code = `BIGCHAT00${nextCode++}`;
+      sharedChats.set(code, conv);
+      return code;
+    },
+    readChat: async (code) => sharedChats.get(code.toUpperCase()) ?? null,
+  });
+
+  await withServer(handlers, async (base) => {
+    const skeleton = (c: PlayerProfile) => ({
+      basicInfo: { name: c.basicInfo.name, age: 0, nationality: '', club: '', position: '' },
+      ratings: { overall: 60, potential: 60 },
+      attributes: {},
+      shortBio: '',
+      evaluationDate: c.evaluationDate,
+      version: c.version,
+    });
+
+    // 1. 31-card chat via skeleton hydration: share AND open succeed at default limits (1 per-minute slot each).
+    const share31 = await fetch(`${base}/api/chats`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': '203.0.113.10' },
+      body: JSON.stringify({
+        conversation: {
+          title: '31-card skeleton chat',
+          allProfiles: manyCards.slice(0, 31).map(skeleton),
+          messages: [{ id: '1', sender: 'user', content: '31 players' }],
+        },
+      }),
+    });
+    assert.equal(share31.status, 200, '31-card skeleton chat shares cleanly at defaults');
+    const { code: code31 } = (await share31.json()) as { code: string };
+
+    const open31 = await fetch(`${base}/api/chats/${code31}`, {
+      headers: { 'X-Forwarded-For': '203.0.113.11' },
+    });
+    assert.equal(open31.status, 200, '31-card chat opens cleanly at defaults');
+    const body31 = (await open31.json()) as { conversation: Conversation };
+    assert.equal(body31.conversation.allProfiles.length, 31);
+
+    // 2. 40-card chat with validly signed cards: POST charges ZERO distinct-card rows, and fresh visitor opens it (200).
+    const rowsBeforeSignedPost = store.distinctCardRowCount();
+    const signed40 = manyCards.slice(0, 40).map((c) => signCard(toPublicCard(c), SIGNING_SECRET));
+    const share40 = await fetch(`${base}/api/chats`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': '203.0.113.12' },
+      body: JSON.stringify({
+        conversation: {
+          title: '40-card signed chat',
+          allProfiles: signed40,
+          messages: [{ id: '1', sender: 'user', content: '40 signed players' }],
+        },
+      }),
+    });
+    assert.equal(share40.status, 200, '40-card signed chat shares cleanly at defaults');
+    assert.equal(
+      store.distinctCardRowCount(),
+      rowsBeforeSignedPost,
+      'validly signed cards on POST /api/chats must not consume distinct-card quota',
+    );
+    const { code: code40 } = (await share40.json()) as { code: string };
+
+    const open40 = await fetch(`${base}/api/chats/${code40}`, {
+      headers: { 'X-Forwarded-For': '203.0.113.13' },
+    });
+    assert.equal(open40.status, 200, '40-card chat opens cleanly at defaults');
+    const body40 = (await open40.json()) as { conversation: Conversation };
+    assert.equal(body40.conversation.allProfiles.length, 40);
+
+    // 3. 20-card chat still opens in the same minute after 11 individual card views (11 + 1 = 12 <= 30).
+    const share20 = await fetch(`${base}/api/chats`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': '203.0.113.14' },
+      body: JSON.stringify({
+        conversation: {
+          title: '20-card signed chat',
+          allProfiles: signed40.slice(0, 20),
+          messages: [{ id: '1', sender: 'user', content: '20 players' }],
+        },
+      }),
+    });
+    assert.equal(share20.status, 200);
+    const { code: code20 } = (await share20.json()) as { code: string };
+
+    const viewerIp = '203.0.113.15';
+    let viewerCookie = '';
+    for (let i = 0; i < 11; i++) {
+      const r = await fetch(`${base}/api/cards/card?key=${encodeURIComponent(getCardKey(manyCards[20 + i]))}`, {
+        headers: { 'X-Forwarded-For': viewerIp, ...(viewerCookie ? { Cookie: viewerCookie } : {}) },
+      });
+      assert.equal(r.status, 200);
+      if (!viewerCookie) viewerCookie = r.headers.get('set-cookie')!.split(';')[0];
+    }
+    const open20After11 = await fetch(`${base}/api/chats/${code20}`, {
+      headers: { 'X-Forwarded-For': viewerIp, Cookie: viewerCookie },
+    });
+    assert.equal(open20After11.status, 200, '20-card chat must open after 11 card views in the same minute');
   });
 });
 

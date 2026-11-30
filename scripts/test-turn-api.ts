@@ -19,7 +19,8 @@ import { signCard, verifyCardSignature } from '../services/cardSigning';
 import { markCardTrusted } from '../services/cardTrust';
 import { getCardKey, toVersionedSlug } from '../services/dossierCards';
 import { useServerSupabase, useServerSupabaseWriter } from '../services/dossierCache';
-import { resetPublishedRatingState } from '../services/geminiService';
+import { ratePlayer, resetPublishedRatingState } from '../services/geminiService';
+import { toPublicCard } from '../services/publicCard';
 import { useServerLiveGet } from '../services/serverLiveGet';
 import { createCardHandlers } from '../services/cardApi';
 import { ATTRIBUTE_KEYS } from '../constants/ratingTiers';
@@ -30,6 +31,7 @@ import {
   runWithTurnContext,
   trackBackground,
   TurnAbortedError,
+  TurnBudgetError,
 } from '../services/turnContext';
 import { runChatWithFallback, STAGE_FALLBACK_MIN_REMAINING_MS } from '../services/chatTurn';
 import { createUsageLimiter, memoryUsageStore } from '../services/usageLimits';
@@ -848,9 +850,9 @@ await test('refund abuse via exitTurnContext identity search is NOT refunded, an
     if (body?.generationConfig?.responseSchema && prompt.includes('single_dossier')) {
       const target = prompt.includes('Bukayo Saka')
         ? 'Bukayo Saka'
-        : prompt.includes('Second Prospect')
-          ? 'Second Prospect'
-          : 'First Prospect';
+        : prompt.includes('Mateo Soler')
+          ? 'Mateo Soler'
+          : 'Lucas Morel';
       return makeRes(
         JSON.stringify({
           intent: 'single_dossier',
@@ -867,23 +869,21 @@ await test('refund abuse via exitTurnContext identity search is NOT refunded, an
       );
     }
     // 2. Identity search (runs inside exitTurnContext!)
-    if (prompt.includes('KNOWN AS') || prompt.includes('STATUS: NONE')) {
+    if (!body?.generationConfig?.responseSchema && (prompt.includes('KNOWN AS') || prompt.includes('STATUS: NONE'))) {
       if (prompt.includes('Fake Nonexistent ZZZ')) {
         return makeRes('STATUS: NONE | KNOWN AS: NONE | FULL NAME: NONE');
       }
-      return makeRes('STATUS: ACTIVE | KNOWN AS: First Prospect | FULL NAME: First Prospect');
+      return makeRes('STATUS: ACTIVE | KNOWN AS: Lucas Morel | FULL NAME: Lucas Morel');
     }
-    // 3. Peer comparison / trait rewrites / synthesis
-    if (body?.generationConfig?.responseSchema && prompt.includes('comparisons')) {
-      return makeRes(JSON.stringify({ comparisons: [] }));
-    }
-    if (body?.generationConfig?.responseSchema && prompt.includes('attributes')) {
+    // 3. Synthesis / peer comparison / trait rewrites (check schema properties so system prompt words can't collide)
+    const schemaProps = body?.generationConfig?.responseSchema?.properties ?? {};
+    if ('attributes' in schemaProps) {
       synthesisRuns += 1;
       return makeRes(
         JSON.stringify({
           calibration: { tierBand: '81_82', peerBenchmark: 'Starter', peerPlacement: { betterThan: [], levelWith: [], notAsGoodAs: [] }, signatureSpikes: ['Passing'], genuineFlaws: ['Heading'] },
           version: { type: 'current', label: 'Current Form', evaluationDate: new Date().toISOString().slice(0, 10), seasonOrEra: '2026-27', peakContext: null },
-          basicInfo: { name: 'First Prospect', age: 21, nationality: 'France', club: 'Lens', position: 'CM', foot: 'Right', height: '5\'10"', weight: '160 lbs' },
+          basicInfo: { name: 'Lucas Morel', age: 21, nationality: 'France', club: 'Lens', position: 'CM', foot: 'Right', height: '5\'10"', weight: '160 lbs' },
           ratings: { overall: 82, potential: 88 },
           attributes: attrs,
           strengths: [{ title: 'Press Resistance', how: 'Turns smoothly.', impact: 'Beats first press.' }],
@@ -896,7 +896,10 @@ await test('refund abuse via exitTurnContext identity search is NOT refunded, an
         }),
       );
     }
-    if (body?.generationConfig?.responseSchema && prompt.includes('rewrites')) {
+    if ('comparisons' in schemaProps) {
+      return makeRes(JSON.stringify({ comparisons: [] }));
+    }
+    if ('rewrites' in schemaProps) {
       return makeRes(JSON.stringify({ rewrites: [] }));
     }
     return makeRes('Grounded football report.');
@@ -955,21 +958,23 @@ await test('refund abuse via exitTurnContext identity search is NOT refunded, an
       const c1 = await originalFetch(`${base}/api/chat/turn`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ip },
-        body: JSON.stringify({ message: 'Rate First Prospect right now' }),
+        body: JSON.stringify({ message: 'Rate Lucas Morel right now' }),
       });
       assert.equal(c1.status, 200);
       const cookie = c1.headers.get('set-cookie')!.split(';')[0];
       const ev1 = parseNdjson(await c1.text());
       const done1 = ev1.find((e) => e.type === 'done');
       assert.equal(done1?.kind, 'card');
+      assert.equal(done1.card.basicInfo.name, 'Lucas Morel');
       assert.equal(verifyCardSignature(done1.card, SIGNING_SECRET), true);
+      assert.equal(synthesisRuns, 1, 'first uncached chat rating must run synthesis once');
       const runsAfterFirst = synthesisRuns;
 
       // 2nd chat rating (uncached) must be refused BEFORE synthesis by rateDossier's rating limit!
       const c2 = await originalFetch(`${base}/api/chat/turn`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ip, Cookie: cookie },
-        body: JSON.stringify({ message: 'Rate Second Prospect right now' }),
+        body: JSON.stringify({ message: 'Rate Mateo Soler right now' }),
       });
       const ev2 = parseNdjson(await c2.text());
       const err2 = ev2.find((e) => e.type === 'error');
@@ -998,6 +1003,573 @@ await test('refund abuse via exitTurnContext identity search is NOT refunded, an
 
 // Unused import guard check
 assert.ok(typeof signCard === 'function');
+
+await test('stored-card shortcut on /api/ratings and typed/show_dossier stored cards on /api/chat/turn enforce distinctCardsPerDay (rereads stay free)', async () => {
+  const originalFetch = globalThis.fetch;
+  const prevKey = process.env.API_KEY;
+  process.env.API_KEY = 'fake-test-key';
+  resetPublishedRatingState();
+  useServerLiveGet(async () => ({ error: 'HTTP 404' }));
+
+  const pedri = markCardTrusted(sampleCard('Pedri', 91));
+  const rodri = markCardTrusted(sampleCard('Rodri', 93));
+  const saka = markCardTrusted(sampleCard('Bukayo Saka', 90));
+  const cardsBySlug = new Map<string, { player_slug: string; player_data: PlayerProfile; updated_at: string }>();
+  for (const [slug, card] of [
+    ['pedri', pedri],
+    ['rodri', rodri],
+    ['bukayo-saka', saka],
+  ] as const) {
+    const row = { player_slug: slug, player_data: card, updated_at: new Date().toISOString() };
+    cardsBySlug.set(slug, row);
+    cardsBySlug.set(toVersionedSlug(card)!, { ...row, player_slug: toVersionedSlug(card)! });
+  }
+
+  const fakeDb = {
+    from(table: string) {
+      if (table === 'dossier_revisions') {
+        const q: any = {
+          select: () => q, eq: () => q, order: () => q,
+          limit: () => Promise.resolve({ data: [], error: null }),
+          then: (resolve: any) => Promise.resolve({ data: [], error: null }).then(resolve),
+        };
+        return q;
+      }
+      let eqSlug: string | null = null;
+      const q: any = {
+        select: () => q,
+        eq: (c: string, v: string) => { if (c === 'player_slug') eqSlug = v; return q; },
+        not: () => q, gte: () => q, ilike: () => q, or: () => q, order: () => q,
+        limit: () => Promise.resolve({
+          data: eqSlug ? (cardsBySlug.has(eqSlug) ? [cardsBySlug.get(eqSlug)!] : []) : [...cardsBySlug.values()],
+          error: null,
+        }),
+        single: async () => {
+          const row = eqSlug ? cardsBySlug.get(eqSlug) : null;
+          return row ? { data: row, error: null } : { data: null, error: { code: 'PGRST116' } };
+        },
+        maybeSingle: async () => ({ data: eqSlug ? cardsBySlug.get(eqSlug) ?? null : null, error: null }),
+      };
+      return q;
+    },
+  };
+  useServerSupabase(fakeDb);
+  useServerSupabaseWriter(fakeDb);
+
+  const makeGeminiRes = (url: string, payload: unknown) =>
+    url.includes('streamGenerateContent')
+      ? new Response(`data: ${JSON.stringify(payload)}\n\n`, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        })
+      : new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+
+  let showDossierCallCount = 0;
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = typeof input === 'string' ? input : String(input?.url ?? '');
+    if (!url.includes('generativelanguage.googleapis.com')) {
+      return originalFetch(input, init);
+    }
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+    const prompt = JSON.stringify(body);
+
+    if (body?.generationConfig?.responseSchema && prompt.includes('single_dossier')) {
+      if (prompt.includes('Show cards')) {
+        return makeGeminiRes(url, {
+          candidates: [{
+            content: {
+              role: 'model',
+              parts: [{
+                text: JSON.stringify({
+                  intent: 'tactical_chat',
+                  analyticalMode: 'player_qa',
+                  targetPlayers: ['Pedri', 'Bukayo Saka'],
+                  targetClubs: [],
+                  searchQueries: [],
+                  reasoningComplexity: 'low',
+                  isHistorical: false,
+                  wantsCurrentForm: true,
+                  wantsRegeneration: false,
+                  needsSearch: false,
+                }),
+              }],
+            },
+            finishReason: 'STOP',
+          }],
+          usageMetadata: { promptTokenCount: 40, candidatesTokenCount: 20 },
+        });
+      }
+      const target = prompt.includes('Pedri')
+        ? 'Pedri'
+        : prompt.includes('Rodri')
+          ? 'Rodri'
+          : 'Bukayo Saka';
+      return makeGeminiRes(url, {
+        candidates: [{
+          content: {
+            role: 'model',
+            parts: [{
+              text: JSON.stringify({
+                intent: 'single_dossier',
+                analyticalMode: 'dossier',
+                targetPlayers: [target],
+                targetClubs: [],
+                searchQueries: [],
+                reasoningComplexity: 'low',
+                isHistorical: false,
+                wantsCurrentForm: true,
+                wantsRegeneration: false,
+                needsSearch: false,
+              }),
+            }],
+          },
+          finishReason: 'STOP',
+        }],
+        usageMetadata: { promptTokenCount: 40, candidatesTokenCount: 20 },
+      });
+    }
+
+    // Chat loop for "Show cards": emit show_dossier for Bukayo Saka (3rd distinct stored card) and Pedri (already read).
+    showDossierCallCount += 1;
+    if (showDossierCallCount === 1) {
+      return makeGeminiRes(url, {
+        candidates: [{
+          content: {
+            role: 'model',
+            parts: [
+              { functionCall: { name: 'show_dossier', args: { name: 'Pedri' } } },
+              { functionCall: { name: 'show_dossier', args: { name: 'Bukayo Saka' } } },
+            ],
+          },
+          finishReason: 'STOP',
+        }],
+        usageMetadata: { promptTokenCount: 60, candidatesTokenCount: 20 },
+      });
+    }
+    return makeGeminiRes(url, {
+      candidates: [{
+        content: { role: 'model', parts: [{ text: 'Comparing Pedri and Saka.' }] },
+        finishReason: 'STOP',
+      }],
+      usageMetadata: { promptTokenCount: 70, candidatesTokenCount: 20 },
+    });
+  }) as typeof fetch;
+
+  try {
+    // Part A: /api/ratings stored-card shortcut enforces distinctCardsPerDay: 2, rereads stay free, 0 new_ratings used.
+    const limiterA = createUsageLimiter({
+      store: memoryUsageStore(),
+      config: { distinctCardsPerDay: 2, ratingsPerDay: 1, ratingsPerMinute: 10 },
+    });
+    const handlersA = createTurnHandlers({
+      limiter: limiterA,
+      visitorSecret: VISITOR_SECRET,
+      signingSecret: SIGNING_SECRET,
+      lookupCachedRating: async (req) => {
+        const n = req.name.toLowerCase();
+        if (n.includes('pedri')) return pedri;
+        if (n.includes('rodri')) return rodri;
+        if (n.includes('saka')) return saka;
+        return null;
+      },
+      pool: async () => [pedri, rodri, saka],
+      readSlug: async (s) => cardsBySlug.get(s)?.player_data ?? null,
+    });
+
+    await withServer(handlersA, async (base) => {
+      const ip = '198.51.100.160';
+      const r1 = await originalFetch(`${base}/api/ratings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ip },
+        body: JSON.stringify({ request: { name: 'Pedri', edition: 'current' } }),
+      });
+      assert.equal(r1.status, 200);
+      const cookie = r1.headers.get('set-cookie')!.split(';')[0];
+      assert.equal(parseNdjson(await r1.text()).at(-1)?.kind, 'card');
+
+      // Rereading Pedri stays free.
+      const r1Again = await originalFetch(`${base}/api/ratings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ip, Cookie: cookie },
+        body: JSON.stringify({ request: { name: 'Pedri', edition: 'current' } }),
+      });
+      assert.equal(r1Again.status, 200);
+
+      // 2nd distinct stored card (Rodri) succeeds.
+      const r2 = await originalFetch(`${base}/api/ratings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ip, Cookie: cookie },
+        body: JSON.stringify({ request: { name: 'Rodri', edition: 'current' } }),
+      });
+      assert.equal(r2.status, 200);
+
+      // 3rd distinct stored card (Bukayo Saka) hits DAILY_CARD_LIMIT!
+      const r3 = await originalFetch(`${base}/api/ratings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ip, Cookie: cookie },
+        body: JSON.stringify({ request: { name: 'Bukayo Saka', edition: 'current' } }),
+      });
+      assert.equal(r3.status, 429, '/api/ratings stored-card shortcut must enforce distinctCardsPerDay');
+      assert.equal(((await r3.json()) as any).code, 'DAILY_CARD_LIMIT');
+    });
+
+    // Part B: /api/chat/turn typed ratings AND show_dossier blocks enforce distinctCardsPerDay: 2 via real sendMessageToAI.
+    const limiterB = createUsageLimiter({
+      store: memoryUsageStore(),
+      config: { distinctCardsPerDay: 2, chatPerDay: 10, chatPerMinute: 10, ratingsPerDay: 1 },
+    });
+    const handlersB = createTurnHandlers({
+      limiter: limiterB,
+      visitorSecret: VISITOR_SECRET,
+      signingSecret: SIGNING_SECRET,
+      pool: async () => [pedri, rodri, saka],
+      readSlug: async (s) => cardsBySlug.get(s)?.player_data ?? null,
+    });
+
+    await withServer(handlersB, async (base) => {
+      const ip = '198.51.100.161';
+      // 1st distinct stored card (Pedri) via typed chat rating -> succeeds.
+      const c1 = await originalFetch(`${base}/api/chat/turn`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ip },
+        body: JSON.stringify({ message: 'Rate Pedri right now' }),
+      });
+      assert.equal(c1.status, 200);
+      const cookie = c1.headers.get('set-cookie')!.split(';')[0];
+      const ev1 = parseNdjson(await c1.text());
+      assert.equal(ev1.find((e) => e.type === 'done')?.kind, 'card');
+
+      // Rereading Pedri via typed chat rating stays free!
+      const c1Again = await originalFetch(`${base}/api/chat/turn`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ip, Cookie: cookie },
+        body: JSON.stringify({ message: 'Rate Pedri right now' }),
+      });
+      assert.equal(parseNdjson(await c1Again.text()).find((e) => e.type === 'done')?.kind, 'card');
+
+      // 2nd distinct stored card (Rodri) via typed chat rating -> succeeds.
+      const c2 = await originalFetch(`${base}/api/chat/turn`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ip, Cookie: cookie },
+        body: JSON.stringify({ message: 'Rate Rodri right now' }),
+      });
+      assert.equal(parseNdjson(await c2.text()).find((e) => e.type === 'done')?.kind, 'card');
+
+      // 3rd distinct stored card (Bukayo Saka) via typed chat rating -> refused with DAILY_CARD_LIMIT!
+      const c3 = await originalFetch(`${base}/api/chat/turn`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ip, Cookie: cookie },
+        body: JSON.stringify({ message: 'Rate Bukayo Saka right now' }),
+      });
+      const ev3 = parseNdjson(await c3.text());
+      assert.equal(ev3.find((e) => e.type === 'error')?.code, 'DAILY_CARD_LIMIT');
+      assert.equal(ev3.some((e) => e.type === 'done' && e.kind === 'card'), false);
+
+      // Chat show_dossier trying to surface both Pedri (already read) and Bukayo Saka (3rd distinct stored card)
+      // via key-only savedDossiers refs: Pedri stays allowed, while Bukayo Saka is stripped from blocks and done.cards!
+      const c4 = await originalFetch(`${base}/api/chat/turn`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ip, Cookie: cookie },
+        body: JSON.stringify({
+          message: 'Show cards for Pedri and Saka',
+          savedDossiers: [{ key: getCardKey(pedri) }, { key: getCardKey(saka) }],
+        }),
+      });
+      const ev4 = parseNdjson(await c4.text());
+      const done4 = ev4.find((e) => e.type === 'done');
+      assert.equal(done4?.kind, 'prose');
+      const returnedNames = (done4.cards ?? []).map((c: PlayerProfile) => c.basicInfo.name);
+      assert.equal(returnedNames.includes('Bukayo Saka'), false, `over-limit stored card must not bypass distinctCardsPerDay via show_dossier (got ${JSON.stringify(returnedNames)})`);
+      assert.equal(returnedNames.includes('Pedri'), true, `already-read card remains allowed in show_dossier (got ${JSON.stringify(returnedNames)}, blocks=${JSON.stringify(done4.blocks)})`);
+      assert.equal(
+        (done4.blocks ?? []).some((b: any) => b.kind === 'card' && b.data?.cardKey === getCardKey(saka)),
+        false,
+        'denied stored card block must also be stripped from reply blocks',
+      );
+
+      // Conversely, if the browser ALREADY holds a validly signed Bukayo Saka card, showing it back is allowed!
+      showDossierCallCount = 0;
+      const signedSaka = signCard(toPublicCard(saka), SIGNING_SECRET);
+      const c5 = await originalFetch(`${base}/api/chat/turn`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': ip, Cookie: cookie },
+        body: JSON.stringify({
+          message: 'Show cards for Pedri and Saka',
+          savedDossiers: [{ key: getCardKey(pedri) }, { card: signedSaka }],
+        }),
+      });
+      const ev5 = parseNdjson(await c5.text());
+      const done5 = ev5.find((e) => e.type === 'done');
+      assert.equal(
+        (done5?.cards ?? []).some((c: PlayerProfile) => c.basicInfo.name === 'Bukayo Saka'),
+        true,
+        'validly client-signed card stays allowed in show_dossier without charging a new stored-card read',
+      );
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+    useServerLiveGet(null);
+    if (prevKey === undefined) delete process.env.API_KEY;
+    else process.env.API_KEY = prevKey;
+  }
+});
+
+await test('authorizeRating runs outside the shared inFlightRatings job so a first caller quota refusal never poisons a concurrent joiner', async () => {
+  const originalFetch = globalThis.fetch;
+  const prevKey = process.env.API_KEY;
+  process.env.API_KEY = 'fake-test-key';
+  resetPublishedRatingState();
+  useServerLiveGet(async () => ({ error: 'HTTP 404' }));
+
+  const profiles = new Map<string, { player_slug: string; player_data: PlayerProfile; updated_at: string }>();
+  const fakeDb = {
+    from(table: string) {
+      if (table === 'dossier_revisions') {
+        const q: any = {
+          select: () => q, eq: () => q, order: () => q,
+          limit: () => Promise.resolve({ data: [], error: null }),
+          then: (resolve: any) => Promise.resolve({ data: [], error: null }).then(resolve),
+        };
+        return q;
+      }
+      let eqSlug: string | null = null;
+      const q: any = {
+        select: () => q,
+        eq: (_c: string, v: string) => { eqSlug = v; return q; },
+        not: () => q, gte: () => q, ilike: () => q, or: () => q, order: () => q,
+        limit: () => Promise.resolve({ data: [...profiles.values()], error: null }),
+        single: async () => {
+          const row = eqSlug ? profiles.get(eqSlug) : null;
+          return row ? { data: row, error: null } : { data: null, error: { code: 'PGRST116' } };
+        },
+        maybeSingle: async () => ({ data: eqSlug ? profiles.get(eqSlug) ?? null : null, error: null }),
+        upsert: async (rows: any[]) => {
+          for (const r of rows) profiles.set(r.player_slug, { player_slug: r.player_slug, player_data: r.player_data, updated_at: new Date().toISOString() });
+          return { data: rows, error: null };
+        },
+      };
+      return q;
+    },
+  };
+  useServerSupabase(fakeDb);
+  useServerSupabaseWriter(fakeDb);
+
+  const attrs = Object.fromEntries(ATTRIBUTE_KEYS.map((k) => [k, 83]));
+  let synthesisCount = 0;
+
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = typeof input === 'string' ? input : String(input?.url ?? '');
+    if (!url.includes('generativelanguage.googleapis.com')) {
+      return originalFetch(input, init);
+    }
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+    const prompt = JSON.stringify(body);
+    const makeRes = (text: string) =>
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }],
+          usageMetadata: { promptTokenCount: 50, candidatesTokenCount: 25 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+
+    if (!body?.generationConfig?.responseSchema && (prompt.includes('KNOWN AS') || prompt.includes('STATUS: NONE'))) {
+      return makeRes('STATUS: ACTIVE | KNOWN AS: Enzo Valdes | FULL NAME: Enzo Valdes');
+    }
+    const schemaProps = body?.generationConfig?.responseSchema?.properties ?? {};
+    if ('attributes' in schemaProps) {
+      synthesisCount += 1;
+      await new Promise((r) => setTimeout(r, 80));
+      return makeRes(
+        JSON.stringify({
+          calibration: { tierBand: '83_84', peerBenchmark: 'Starter', peerPlacement: { betterThan: [], levelWith: [], notAsGoodAs: [] }, signatureSpikes: ['Passing'], genuineFlaws: ['Heading'] },
+          version: { type: 'current', label: 'Current Form', evaluationDate: new Date().toISOString().slice(0, 10), seasonOrEra: '2026-27', peakContext: null },
+          basicInfo: { name: 'Enzo Valdes', age: 22, nationality: 'Spain', club: 'Sevilla', position: 'CM', foot: 'Right', height: '5\'11"', weight: '165 lbs' },
+          ratings: { overall: 83, potential: 88 },
+          attributes: attrs,
+          strengths: [{ title: 'Press Resistance', how: 'Turns cleanly.', impact: 'Breaks press.' }],
+          weaknesses: [{ title: 'Aerial Duels', where: 'Corners.', cost: 'Loses headers.' }],
+          playstyleAndRole: { playstyle: { archetype: 'Controller', description: 'Sets tempo.' }, role: { primaryRole: 'CM', description: 'Links play.' } },
+          shortBio: 'Composed Spanish midfielder.',
+          shareLine: 'Composed midfielder.',
+          latestUpdate: 'Regular starter.',
+          confidence: { grade: 'Medium', sampleSize: 'Season', dataGaps: [] },
+        }),
+      );
+    }
+    if ('comparisons' in schemaProps) {
+      return makeRes(JSON.stringify({ comparisons: [] }));
+    }
+    if ('rewrites' in schemaProps) {
+      return makeRes(JSON.stringify({ rewrites: [] }));
+    }
+    return makeRes('Grounded football report.');
+  }) as typeof fetch;
+
+  try {
+    // Caller 1 starts first with a slow quota REFUSAL; Caller 2 starts concurrently with quota AVAILABLE;
+    // Caller 3 ALSO passes authorizeRating slightly after Caller 2 so it exercises the winner-refund join path!
+    let caller2Refunds = 0;
+    let caller3Refunds = 0;
+
+    const ctx1 = createTurnContext({
+      visitorId: 'v-refused',
+      revisionClientId: 'h-refused',
+      trustedServer: true,
+      authorizeRating: async () => {
+        await new Promise((r) => setTimeout(r, 35));
+        return { ok: false, code: 'DAILY_RATING_LIMIT', message: 'Daily rating limit reached.' };
+      },
+    });
+    const ctx2 = createTurnContext({
+      visitorId: 'v-allowed-2',
+      revisionClientId: 'h-allowed-2',
+      trustedServer: true,
+      authorizeRating: async () => {
+        await new Promise((r) => setTimeout(r, 10));
+        return {
+          ok: true,
+          refund: async () => {
+            caller2Refunds += 1;
+          },
+        };
+      },
+    });
+    const ctx3 = createTurnContext({
+      visitorId: 'v-allowed-3',
+      revisionClientId: 'h-allowed-3',
+      trustedServer: true,
+      authorizeRating: async () => {
+        await new Promise((r) => setTimeout(r, 25));
+        return {
+          ok: true,
+          refund: async () => {
+            caller3Refunds += 1;
+          },
+        };
+      },
+    });
+
+    const p1 = runWithTurnContext(ctx1, () =>
+      ratePlayer({ name: 'Enzo Valdes', edition: 'current' }, [], [], []),
+    );
+    const p2 = runWithTurnContext(ctx2, () =>
+      ratePlayer({ name: 'Enzo Valdes', edition: 'current' }, [], [], []),
+    );
+    const p3 = runWithTurnContext(ctx3, () =>
+      ratePlayer({ name: 'Enzo Valdes', edition: 'current' }, [], [], []),
+    );
+
+    const [r1, r2, r3] = await Promise.allSettled([p1, p2, p3]);
+    assert.equal(r1.status, 'rejected', 'Caller 1 with exhausted quota must be rejected');
+    if (r1.status === 'rejected') {
+      assert.ok(r1.reason instanceof TurnBudgetError);
+    }
+    assert.equal(r2.status, 'fulfilled', 'Caller 2 must NOT inherit Caller 1 quota refusal');
+    assert.equal(r3.status, 'fulfilled', 'Caller 3 must join Caller 2 cleanly');
+    if (r2.status === 'fulfilled' && typeof r2.value === 'object') {
+      assert.equal(r2.value.basicInfo.name, 'Enzo Valdes');
+    } else {
+      assert.fail('Caller 2 did not receive a PlayerProfile');
+    }
+    if (r3.status === 'fulfilled' && typeof r3.value === 'object') {
+      assert.equal(r3.value.basicInfo.name, 'Enzo Valdes');
+    } else {
+      assert.fail('Caller 3 did not receive a PlayerProfile');
+    }
+    assert.equal(synthesisCount, 1, 'Caller 2 and Caller 3 must share one synthesis');
+    assert.equal(caller2Refunds, 0, 'winning Caller 2 keeps its rating slot');
+    assert.equal(caller3Refunds, 1, 'joining Caller 3 refunds its unused rating slot');
+  } finally {
+    globalThis.fetch = originalFetch;
+    useServerLiveGet(null);
+    if (prevKey === undefined) delete process.env.API_KEY;
+    else process.env.API_KEY = prevKey;
+  }
+});
+
+await test('comparison views and revised cards count stored cards against distinctCardsPerDay', async () => {
+  const first = markCardTrusted(sampleCard('Compare Alpha', 88));
+  const second = markCardTrusted(sampleCard('Compare Beta', 87));
+  const side = (c: PlayerProfile) => ({ dossier: { cardKey: getCardKey(c), name: c.basicInfo.name }, attributes: c.attributes });
+  const comparison = { id: 'cmp-1', kind: 'comparison', status: 'ready', data: { a: side(first), b: side(second) } } as any;
+  const ratingOf = (c: PlayerProfile): PlayerProfile => ({ ...c, ratings: { ...c.ratings, overall: 91 }, revision: { baseCardKey: getCardKey(c), revisedAt: 1 } });
+
+  const run = async (limit: number, mode: 'comparison' | 'revised', ownSigned = false) => {
+    const limiter = createUsageLimiter({ store: memoryUsageStore(), config: { distinctCardsPerDay: limit } });
+    const handlers = createTurnHandlers({
+      limiter,
+      visitorSecret: VISITOR_SECRET,
+      signingSecret: SIGNING_SECRET,
+      pool: async () => [first, second],
+      readSlug: async () => null,
+      sendMessageToAI: async (...args: any[]) => {
+        const options = args[5];
+        getTurnContext()!.meter.recordCall();
+        if (mode === 'comparison') options.onBlocks([comparison], { cards: [] });
+        else options.onDossierUpdated(ratingOf(first));
+        return 'done';
+      },
+    } as any);
+    let events: any[] = [];
+    await withServer(handlers, async (base) => {
+      const signed = (c: PlayerProfile) => ({ card: signCard(toPublicCard(c), SIGNING_SECRET) });
+      const res = await fetch(`${base}/api/chat/turn`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
+        body: JSON.stringify({
+          message: 'compare them',
+          challengeCardKey: mode === 'revised' ? getCardKey(first) : undefined,
+          savedDossiers: ownSigned ? [signed(first), signed(second)] : [{ key: getCardKey(first) }],
+        }),
+      });
+      events = (await res.text()).split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    });
+    const done = events.find((e) => e.type === 'done');
+    return {
+      comparisonShown: events.some((e) => (e.blocks ?? []).some((b: any) => b.kind === 'comparison')),
+      doneBlocks: (done?.blocks ?? []).filter((b: any) => b.kind === 'comparison').length,
+      revisedSent: events.some((e) => e.type === 'revised'),
+    };
+  };
+
+  const over = await run(1, 'comparison');
+  assert.equal(over.comparisonShown, false, 'a comparison of two stored cards must not pass a limit of 1');
+  assert.equal(over.doneBlocks, 0);
+  const within = await run(2, 'comparison');
+  assert.equal(within.comparisonShown, true, 'a comparison within the limit is shown');
+  assert.equal(within.doneBlocks, 1);
+  const owned = await run(1, 'comparison', true);
+  assert.equal(owned.comparisonShown, true, 'cards the browser already holds signed cost nothing');
+
+  const revisedWithin = await run(1, 'revised');
+  assert.equal(revisedWithin.revisedSent, true, 'a revision of one stored card fits a limit of 1');
+  const spent = createUsageLimiter({ store: memoryUsageStore(), config: { distinctCardsPerDay: 1 } });
+  const handlers = createTurnHandlers({
+    limiter: { ...spent, checkCardRead: async () => ({ ok: false, status: 429, code: 'DAILY_CARD_LIMIT', message: 'limit' }), checkBulkCardReads: async () => ({ ok: false, status: 429, code: 'DAILY_CARD_LIMIT', message: 'limit' }) },
+    visitorSecret: VISITOR_SECRET,
+    signingSecret: SIGNING_SECRET,
+    pool: async () => [first],
+    readSlug: async () => null,
+    sendMessageToAI: async (...args: any[]) => {
+      getTurnContext()!.meter.recordCall();
+      args[5].onDossierUpdated(ratingOf(first));
+      return 'done';
+    },
+  } as any);
+  await withServer(handlers, async (base) => {
+    const res = await fetch(`${base}/api/chat/turn`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
+      body: JSON.stringify({ message: 'raise him', challengeCardKey: getCardKey(first), savedDossiers: [{ key: getCardKey(first) }] }),
+    });
+    const events = (await res.text()).split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    assert.equal(events.some((e) => e.type === 'revised'), false, 'no revised copy of a stored card past the limit');
+  });
+});
 
 console.log(`${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

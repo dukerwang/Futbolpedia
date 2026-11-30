@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import type { ChatMessage, GaffaContextBag, PlayerProfile, RatingRequest, ReplyBlock } from '../types';
+import { verifyCardSignature } from './cardSigning';
 import { isCardTrusted, markCardTrusted } from './cardTrust';
 import { effectiveRequestHost, SITE_ORIGIN_HOSTS } from './corsPolicy';
 import { originAllowed } from './geminiProxy';
@@ -105,6 +106,15 @@ function checkSameSiteOrigin(req: Request, extraOrigins: readonly string[]): boo
   });
   return originAllowed(origin, host, extraOrigins);
 }
+
+/** The card keys whose contents a ready block carries: a card block's own, or both sides of a comparison. */
+const blockCardKeys = (block: ReplyBlock): string[] => {
+  if (block.kind === 'card' && block.status === 'ready') return [block.data.cardKey];
+  if (block.kind === 'comparison' && block.status === 'ready') {
+    return [block.data.a.dossier.cardKey, block.data.b.dossier.cardKey].filter(Boolean);
+  }
+  return [];
+};
 
 const isSafeUserMessage = (raw: string): boolean =>
   raw.length > 0 && raw.length <= 240 && !/gemini|vertex|supabase|stack|http|\/api\//i.test(raw);
@@ -440,6 +450,23 @@ export function createTurnHandlers(deps: TurnApiDeps) {
     const stream = createNdjsonStream(res, { throttleMs, pingIntervalMs, now });
     stream.writeImmediate({ type: 'accepted', turnId, remaining: reservation.remaining });
 
+    // Collect card keys the browser already supplied with a valid server signature (they already
+    // own those cards, so showing them again in chat does not charge a fresh stored-card read).
+    const clientSignedCardKeys = new Set<string>();
+    const collectClientSigned = (list: unknown) => {
+      if (!Array.isArray(list)) return;
+      for (const item of list) {
+        if (!item || typeof item !== 'object') continue;
+        const rawCard = (item as Record<string, unknown>).card;
+        if (rawCard && typeof rawCard === 'object' && verifyCardSignature(rawCard as PlayerProfile, deps.signingSecret)) {
+          clientSignedCardKeys.add(getCardKey(rawCard as PlayerProfile));
+        }
+      }
+    };
+    collectClientSigned(body.conversationCards);
+    collectClientSigned(body.savedDossiers);
+
+    let ratingSlotCharged = false;
     const turnCtx = createTurnContext({
       visitorId: visitor.visitorId,
       revisionClientId: visitor.revisionClientId,
@@ -455,7 +482,14 @@ export function createTurnHandlers(deps: TurnApiDeps) {
         if (isLimitRefusal(resSlot)) {
           return { ok: false, code: resSlot.code, message: resSlot.message };
         }
-        return { ok: true, refund: resSlot.refund };
+        ratingSlotCharged = true;
+        return {
+          ok: true,
+          refund: async () => {
+            ratingSlotCharged = false;
+            await resSlot.refund();
+          },
+        };
       },
     });
     const spentAnyModelCall = () => {
@@ -494,6 +528,51 @@ export function createTurnHandlers(deps: TurnApiDeps) {
 
         let latestBlocks: ReplyBlock[] | undefined;
         let latestCards: PlayerProfile[] = [];
+        const chargedTurnCardKeys = new Set<string>();
+        const deniedTurnCardKeys = new Set<string>();
+        let blocksGate: Promise<void> = Promise.resolve();
+
+        const filterBlocksAndCards = (blocks: ReplyBlock[], cards: PlayerProfile[]) => {
+          const allowedCards = cards
+            .filter((c) => !deniedTurnCardKeys.has(getCardKey(c)))
+            .map((c) => prepareOutgoingCard(c, { sign: true, secret: deps.signingSecret }));
+          const filteredBlocks = blocks.filter((b) => !blockCardKeys(b).some((k) => deniedTurnCardKeys.has(k)));
+          return { filteredBlocks, allowedCards };
+        };
+
+        /**
+         * Counts stored cards about to reach the browser against the visitor's distinct-card limit.
+         * Cards the browser already holds with a valid signature cost nothing, and a key is only
+         * charged once a turn. A refused key lands in `deniedTurnCardKeys`.
+         */
+        const admitCards = async (keys: string[]): Promise<void> => {
+          const pending = [...new Set(keys)].filter(
+            (k) => !clientSignedCardKeys.has(k) && !chargedTurnCardKeys.has(k) && !deniedTurnCardKeys.has(k),
+          );
+          if (pending.length === 0) return;
+          const check = await deps.limiter.checkBulkCardReads(visitor, pending);
+          if (!isLimitRefusal(check)) {
+            for (const k of pending) chargedTurnCardKeys.add(k);
+            return;
+          }
+          if (pending.length === 1) {
+            deniedTurnCardKeys.add(pending[0]);
+            return;
+          }
+          // A mixed batch (an already-read card beside an over-limit new one) still allows the
+          // cards within budget while denying the ones over the limit.
+          for (const k of pending) {
+            const single = await deps.limiter.checkCardRead(visitor, k);
+            if (isLimitRefusal(single)) deniedTurnCardKeys.add(k);
+            else chargedTurnCardKeys.add(k);
+          }
+        };
+        // Card checks run in call order, so a later update never overtakes one still being checked.
+        const queueBehindCardChecks = (step: () => Promise<void>) => {
+          blocksGate = blocksGate.then(step).catch((e) => {
+            console.error('[api/chat/turn] card update dropped:', (e as Error)?.message || e);
+          });
+        };
 
         const send = deps.sendMessageToAI ?? (await import('./geminiService')).sendMessageToAI;
         const reply = await send(
@@ -509,28 +588,52 @@ export function createTurnHandlers(deps: TurnApiDeps) {
             onStageChange: (label) => stream.writeImmediate({ type: 'stage', label }),
             onStreamChunk: (text) => stream.emitText(text),
             onBlocks: (blocks, extras) => {
-              // Sign ONLY objects whose server provenance is marked (`isCardTrusted`), never untrusted client cards!
-              const outCards = extras.cards.map((c) =>
-                prepareOutgoingCard(c, { sign: true, secret: deps.signingSecret }),
-              );
-              latestBlocks = blocks;
-              latestCards = outCards;
-              stream.emitBlocks(blocks, outCards);
+              queueBehindCardChecks(async () => {
+                // Every stored card surfaced to the user counts: card blocks, and comparison views,
+                // which carry both cards' attributes.
+                await admitCards([
+                  ...extras.cards.filter((c) => isCardTrusted(c)).map((c) => getCardKey(c)),
+                  ...blocks.filter((block) => block.kind === 'comparison').flatMap(blockCardKeys),
+                ]);
+                const { filteredBlocks, allowedCards } = filterBlocksAndCards(blocks, extras.cards);
+                latestBlocks = filteredBlocks;
+                latestCards = allowedCards;
+                stream.emitBlocks(filteredBlocks, allowedCards);
+              });
             },
             onDossierUpdated: (revised) => {
+              // Marked now, not behind the gate: `onBlocks` may sign this same object next.
               if (challengeBaseTrusted) markCardTrusted(revised);
-              const outCard = prepareOutgoingCard(revised, {
-                sign: challengeBaseTrusted,
-                secret: deps.signingSecret,
+              queueBehindCardChecks(async () => {
+                if (challengeBaseTrusted && exactChallengeCard) {
+                  // A revision keeps its base card's key and is a full copy of it.
+                  const baseKey = getCardKey(exactChallengeCard);
+                  await admitCards([baseKey]);
+                  if (deniedTurnCardKeys.has(baseKey)) return;
+                }
+                const outCard = prepareOutgoingCard(revised, {
+                  sign: challengeBaseTrusted,
+                  secret: deps.signingSecret,
+                });
+                stream.flushPending();
+                stream.writeImmediate({ type: 'revised', card: outCard });
               });
-              stream.flushPending();
-              stream.writeImmediate({ type: 'revised', card: outCard });
             },
           },
         );
 
+        await blocksGate;
         stream.flushPending();
         if (typeof reply === 'object' && reply && 'basicInfo' in reply) {
+          // Typed chat rating returned a stored card (no new_ratings slot consumed): count against distinct-card limit.
+          if (!ratingSlotCharged) {
+            const cardCheck = await deps.limiter.checkCardRead(visitor, getCardKey(reply));
+            if (isLimitRefusal(cardCheck)) {
+              stream.writeImmediate({ type: 'error', code: cardCheck.code, message: cardCheck.message });
+              if (!spentAnyModelCall()) await reservation.refund();
+              return;
+            }
+          }
           deps.onCardPublished?.();
           const outCard = prepareOutgoingCard(reply, { sign: true, secret: deps.signingSecret });
           stream.writeImmediate({ type: 'done', kind: 'card', card: outCard });
@@ -604,10 +707,17 @@ export function createTurnHandlers(deps: TurnApiDeps) {
       return res.status(attempt.status).json({ code: attempt.code, message: attempt.message });
     }
 
-    // Stored cards are free and keep working even when daily new-rating quotas are exhausted.
+    // Stored cards don't spend a new_ratings slot, but every stored card returned still counts
+    // against the visitor's daily distinct-card limit (rereads of the same card stay free).
     if (!sanitized.rerate) {
       const cached = await lookupCachedRating(sanitized).catch(() => null);
       if (cached) {
+        const cardCheck = await deps.limiter.checkCardRead(visitor, getCardKey(cached));
+        if (isLimitRefusal(cardCheck)) {
+          attempt.undoMinute();
+          attempt.release();
+          return res.status(cardCheck.status).json({ code: cardCheck.code, message: cardCheck.message });
+        }
         const stream = createNdjsonStream(res, { throttleMs, pingIntervalMs, now });
         stream.writeImmediate({ type: 'accepted', turnId, remaining: deps.limiter.config.ratingsPerDay });
         const outCard = prepareOutgoingCard(markCardTrusted(cached), { sign: true, secret: deps.signingSecret });
@@ -631,6 +741,7 @@ export function createTurnHandlers(deps: TurnApiDeps) {
     stream.writeImmediate({ type: 'accepted', turnId, remaining: Math.max(0, quotaPeek.remaining - 1) });
 
     let ratingSlotAuthorized = false;
+    let ratingSlotCharged = false;
     // Ratings continue after a browser disconnects so a retry finds the published card.
     const turnCtx = createTurnContext({
       visitorId: visitor.visitorId,
@@ -647,7 +758,14 @@ export function createTurnHandlers(deps: TurnApiDeps) {
           return { ok: false, code: resSlot.code, message: resSlot.message };
         }
         ratingSlotAuthorized = true;
-        return { ok: true, refund: resSlot.refund };
+        ratingSlotCharged = true;
+        return {
+          ok: true,
+          refund: async () => {
+            ratingSlotCharged = false;
+            await resSlot.refund();
+          },
+        };
       },
     });
     const spentAnyModelCall = () => {
@@ -668,6 +786,14 @@ export function createTurnHandlers(deps: TurnApiDeps) {
         }
 
         if (typeof reply === 'object' && reply && 'basicInfo' in reply) {
+          // If the rating served a stored card (no new_ratings slot charged), count against distinct-card limit.
+          if (!ratingSlotCharged) {
+            const cardCheck = await deps.limiter.checkCardRead(visitor, getCardKey(reply));
+            if (isLimitRefusal(cardCheck)) {
+              stream.writeImmediate({ type: 'error', code: cardCheck.code, message: cardCheck.message });
+              return;
+            }
+          }
           deps.onCardPublished?.();
           const outCard = prepareOutgoingCard(
             deps.ratePlayer ? markCardTrusted(reply) : reply,

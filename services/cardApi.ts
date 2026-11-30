@@ -26,8 +26,8 @@ import {
   type CardOutline,
 } from './publicCard';
 import { resolveCardPage, storeReads, type ShareReads } from './sharePages';
-import { isLimitRefusal, type LimitRefusal, type UsageLimiter } from './usageLimits';
-import { resolveVisitor, type VisitorIdentity } from './visitorIdentity';
+import { isLimitRefusal, type UsageLimiter } from './usageLimits';
+import { resolveVisitor } from './visitorIdentity';
 
 /**
  * Narrow, rate-limited card and shared-conversation routes (Phase 2):
@@ -142,14 +142,15 @@ function sanitizeSharedBlocks(
 
 /**
  * Verifies/replaces every card in a shared conversation payload for `POST /api/chats`:
- * - Unrevised cards matching a stored card are replaced with the server's OWN copy AND counted
- *   against the visitor's distinct-card limit so skeleton uploads cannot harvest stored cards.
- * - Signed personal revisions are kept; unsigned/tampered cards are dropped.
+ * - Cards whose incoming server signature verifies are kept without burning a distinct-card read.
+ * - Key-only or unsigned/skeleton cards matching a stored card are replaced with the server's OWN
+ *   copy AND charged all-or-nothing in one `checkBulkCardReads` call (1 per-minute slot).
+ * - Unique cards per chat are capped at `min(MAX_CHAT_PROFILES, distinctCardsPerDay)` so a saved
+ *   chat can never exceed the daily distinct-card limit.
  * - `dossier`, `cards[]`, and `blocks` of kind `'card'` are rebuilt from verified cards only.
  */
 async function sanitizeSharedConversation(
   raw: Record<string, unknown>,
-  visitor: VisitorIdentity,
   deps: {
     limiter: UsageLimiter;
     pool: () => Promise<PlayerProfile[]>;
@@ -157,50 +158,65 @@ async function sanitizeSharedConversation(
     signingSecret?: string;
     now: () => number;
   },
-): Promise<{ ok: true; conversation: Conversation } | { ok: false; refusal?: LimitRefusal }> {
+): Promise<
+  | { ok: true; conversation: Conversation; hydratedKeys: string[] }
+  | { ok: false; error?: { status: number; code: string; message: string } }
+> {
   if (!Array.isArray(raw.messages) || raw.messages.length === 0) return { ok: false };
 
+  const maxUniqueCards = Math.min(MAX_CHAT_PROFILES, Math.max(1, deps.limiter.config.distinctCardsPerDay));
+  const signedKeys = new Set<string>();
   const hydratedKeys = new Set<string>();
   const keptProfilesByKey = new Map<string, PlayerProfile>();
 
-  const verifyOrReplace = async (
-    candidate: unknown,
-  ): Promise<{ card: PlayerProfile | null; refusal?: LimitRefusal }> => {
+  const verifyOrReplace = async (candidate: unknown): Promise<PlayerProfile | null> => {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return null;
+    const obj = candidate as Record<string, unknown>;
+    if (typeof obj.key === 'string' && !('basicInfo' in obj)) {
+      const stored = await lookupSingleStoredCard(obj.key.trim(), deps);
+      if (!stored) return null;
+      hydratedKeys.add(getCardKey(stored));
+      return markCardTrusted(stored);
+    }
     const clean = sanitizeIncomingCard(candidate);
-    if (!clean) return { card: null };
+    if (!clean) return null;
+    // Incoming valid server signature: the browser already holds the authentic card, so don't
+    // charge a distinct-card read for sharing it.
+    if (verifyCardSignature(clean, deps.signingSecret)) {
+      if (!clean.revision) {
+        const stored = await findStoredMatch(clean, deps);
+        if (stored) {
+          signedKeys.add(getCardKey(stored));
+          return markCardTrusted(stored);
+        }
+      }
+      signedKeys.add(getCardKey(clean));
+      return markCardTrusted(clean);
+    }
+    // Unsigned or skeleton copy of an unrevised stored card: hydrate from server and charge it.
     if (!clean.revision) {
       const stored = await findStoredMatch(clean, deps);
       if (stored) {
-        const key = getCardKey(stored);
-        if (!hydratedKeys.has(key)) {
-          const check = await deps.limiter.checkCardRead(visitor, key);
-          if (isLimitRefusal(check)) return { card: null, refusal: check };
-          hydratedKeys.add(key);
-        }
-        return { card: markCardTrusted(stored) };
+        hydratedKeys.add(getCardKey(stored));
+        return markCardTrusted(stored);
       }
     }
-    if (verifyCardSignature(clean, deps.signingSecret)) {
-      return { card: markCardTrusted(clean) };
-    }
-    return { card: null };
+    return null;
   };
 
   if (Array.isArray(raw.allProfiles)) {
-    for (const item of raw.allProfiles.slice(0, MAX_CHAT_PROFILES)) {
-      const res = await verifyOrReplace(item);
-      if (res.refusal) return { ok: false, refusal: res.refusal };
-      if (res.card) keptProfilesByKey.set(getCardKey(res.card), res.card);
+    for (const item of raw.allProfiles.slice(0, MAX_CHAT_PROFILES + 1)) {
+      const card = await verifyOrReplace(item);
+      if (card) keptProfilesByKey.set(getCardKey(card), card);
     }
   }
 
   let activeProfile: PlayerProfile | null = null;
   if (raw.activeProfile && typeof raw.activeProfile === 'object') {
-    const res = await verifyOrReplace(raw.activeProfile);
-    if (res.refusal) return { ok: false, refusal: res.refusal };
-    if (res.card) {
-      activeProfile = res.card;
-      keptProfilesByKey.set(getCardKey(res.card), res.card);
+    const card = await verifyOrReplace(raw.activeProfile);
+    if (card) {
+      activeProfile = card;
+      keptProfilesByKey.set(getCardKey(card), card);
     }
   }
 
@@ -216,11 +232,10 @@ async function sanitizeSharedConversation(
     if (typeof m.content === 'string') {
       content = m.content.slice(0, MAX_CHAT_MSG_CHARS);
     } else if (m.content && typeof m.content === 'object') {
-      const res = await verifyOrReplace(m.content);
-      if (res.refusal) return { ok: false, refusal: res.refusal };
-      if (res.card) {
-        keptProfilesByKey.set(getCardKey(res.card), res.card);
-        content = res.card;
+      const card = await verifyOrReplace(m.content);
+      if (card) {
+        keptProfilesByKey.set(getCardKey(card), card);
+        content = card;
       }
     }
     if (content === null) continue;
@@ -281,6 +296,19 @@ async function sanitizeSharedConversation(
 
   if (messages.length === 0) return { ok: false };
 
+  // Cap unique cards per chat so a saved chat can never exceed the daily distinct-card limit.
+  // Checked before charging any quota so an invalid oversized share burns zero slots.
+  if (keptProfilesByKey.size > maxUniqueCards) {
+    return {
+      ok: false,
+      error: {
+        status: 400,
+        code: 'TOO_MANY_CARDS',
+        message: `A shared conversation can include at most ${maxUniqueCards} unique player cards.`,
+      },
+    };
+  }
+
   let gaffaClub: Conversation['gaffaClub'];
   if (raw.gaffaClub && typeof raw.gaffaClub === 'object') {
     const gc = raw.gaffaClub as Record<string, unknown>;
@@ -315,6 +343,7 @@ async function sanitizeSharedConversation(
       allProfiles: [...keptProfilesByKey.values()],
       ...(gaffaClub ? { gaffaClub } : {}),
     },
+    hydratedKeys: [...hydratedKeys].filter((k) => !signedKeys.has(k)),
   };
 }
 
@@ -608,7 +637,7 @@ export function createCardHandlers(deps: CardApiDeps) {
       unknown
     >;
     const visitor = resolveVisitor(req, res, deps.visitorSecret);
-    const sanitized = await sanitizeSharedConversation(rawConv, visitor, {
+    const sanitized = await sanitizeSharedConversation(rawConv, {
       limiter: deps.limiter,
       pool,
       readSlug,
@@ -616,10 +645,10 @@ export function createCardHandlers(deps: CardApiDeps) {
       now,
     });
     if (sanitized.ok === false) {
-      if (sanitized.refusal) {
-        return res.status(sanitized.refusal.status).json({
-          code: sanitized.refusal.code,
-          message: sanitized.refusal.message,
+      if (sanitized.error) {
+        return res.status(sanitized.error.status).json({
+          code: sanitized.error.code,
+          message: sanitized.error.message,
         });
       }
       return res.status(400).json({ code: 'BAD_REQUEST', message: 'Conversation has no shareable messages.' });
@@ -628,6 +657,16 @@ export function createCardHandlers(deps: CardApiDeps) {
     const reservation = await deps.limiter.reserveShare(visitor);
     if (isLimitRefusal(reservation)) {
       return res.status(reservation.status).json({ code: reservation.code, message: reservation.message });
+    }
+
+    // Charge any hydrated (key-only or skeleton) cards all-or-nothing with ONE per-minute slot.
+    // Validly signed cards already held by the browser are not charged on POST.
+    if (sanitized.hydratedKeys.length > 0) {
+      const bulkCheck = await deps.limiter.checkBulkCardReads(visitor, sanitized.hydratedKeys);
+      if (isLimitRefusal(bulkCheck)) {
+        await reservation.refund();
+        return res.status(bulkCheck.status).json({ code: bulkCheck.code, message: bulkCheck.message });
+      }
     }
 
     try {

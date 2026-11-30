@@ -164,6 +164,8 @@ async function startServer() {
   const usageLimiter = createUsageLimiter({
     store: secretClient ? supabaseUsageStore(secretClient) : memoryUsageStore(),
   });
+  // Prune expired day buckets on startup as well as on UTC day rollover (non-fatal if migration pending).
+  void usageLimiter.pruneOld(7);
   // Count every server Gemini call — including shared work run inside exitTurnContext — against
   // the global daily model-call and token caps.
   setGlobalModelCallHook({

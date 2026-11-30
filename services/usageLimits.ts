@@ -88,6 +88,13 @@ export interface UsageStore {
     cardKey: string,
     limit: number,
   ): Promise<{ allowed: boolean; count: number }>;
+  recordDistinctCardsBatch?(
+    bucket: string,
+    subject: string,
+    cardKeys: string[],
+    limit: number,
+    dryRun?: boolean,
+  ): Promise<{ allowed: boolean; count: number }>;
   pruneOld?(keepDays: number): Promise<void>;
 }
 
@@ -120,6 +127,21 @@ export function supabaseUsageStore(client: {
         p_limit: limit,
       });
       if (error) throw new Error(error.message || 'usage_record_distinct_card failed');
+      const row = firstRow(data);
+      return {
+        allowed: Boolean(row?.allowed),
+        count: Number(row?.current_count ?? 0),
+      };
+    },
+    async recordDistinctCardsBatch(bucket, subject, cardKeys, limit, dryRun = false) {
+      const { data, error } = await client.rpc('usage_record_distinct_cards_batch', {
+        p_bucket: bucket,
+        p_subject: subject,
+        p_card_keys: cardKeys,
+        p_limit: limit,
+        p_dry_run: dryRun,
+      });
+      if (error) throw new Error(error.message || 'usage_record_distinct_cards_batch failed');
       const row = firstRow(data);
       return {
         allowed: Boolean(row?.allowed),
@@ -202,6 +224,26 @@ export function memoryUsageStore(): UsageStore & {
         seen.add(cardKey);
       }
       return { allowed: true, count: size + 1 };
+    },
+    async recordDistinctCardsBatch(bucket, subject, cardKeys, limit, dryRun = false) {
+      pruneIfNewDay(bucket);
+      const unique = [...new Set(cardKeys.filter(Boolean))];
+      const key = `${bucket}|${subject}`;
+      const seen = cards.get(key);
+      const existingSize = seen?.size ?? 0;
+      const newKeys = unique.filter((k) => !seen?.has(k));
+      if (limit > 0 && existingSize + newKeys.length > limit) {
+        return { allowed: false, count: existingSize };
+      }
+      if (dryRun || newKeys.length === 0) {
+        return { allowed: true, count: existingSize + (dryRun ? 0 : newKeys.length) };
+      }
+      if (!seen) {
+        cards.set(key, new Set(newKeys));
+      } else {
+        for (const k of newKeys) seen.add(k);
+      }
+      return { allowed: true, count: existingSize + newKeys.length };
     },
     async pruneOld(keepDays) {
       const cutoff = `day:${new Date(Date.now() - Math.max(1, keepDays) * 86_400_000).toISOString().slice(0, 10)}`;
@@ -293,6 +335,8 @@ export interface UsageLimiter {
   } | null | undefined): Promise<void>;
   getDailyTotals(): DailyTotals;
   minuteBucketSize(): number;
+  /** Runs `store.pruneOld` (e.g. at server startup). Never throws. */
+  pruneOld(keepDays?: number): Promise<void>;
 }
 
 export function createUsageLimiter(options: {
@@ -459,14 +503,28 @@ export function createUsageLimiter(options: {
     }
   };
 
-  const runDistinctCard = async (
+  const runDistinctCardsBatch = async (
     bucket: string,
     subject: string,
-    cardKey: string,
+    cardKeys: string[],
     limit: number,
+    dryRun = false,
   ): Promise<{ allowed: boolean; count: number }> => {
     try {
-      const res = await store.recordDistinctCard(bucket, subject, cardKey, limit);
+      let res: { allowed: boolean; count: number };
+      if (store.recordDistinctCardsBatch) {
+        res = await store.recordDistinctCardsBatch(bucket, subject, cardKeys, limit, dryRun);
+      } else if (dryRun) {
+        res = { allowed: true, count: 0 };
+      } else {
+        let count = 0;
+        for (const key of cardKeys) {
+          const r = await store.recordDistinctCard(bucket, subject, key, limit);
+          if (!r.allowed) return r;
+          count = r.count;
+        }
+        res = { allowed: true, count };
+      }
       isDegraded = false;
       return res;
     } catch (err: any) {
@@ -475,7 +533,10 @@ export function createUsageLimiter(options: {
         degradedWarnAt = now();
         console.warn('[usage] counter store unreachable; using tighter in-memory card limits:', err?.message || err);
       }
-      return fallbackStore.recordDistinctCard(bucket, subject, cardKey, stricterFallbackLimit(limit));
+      const tighter = stricterFallbackLimit(limit);
+      return fallbackStore.recordDistinctCardsBatch
+        ? fallbackStore.recordDistinctCardsBatch(bucket, subject, cardKeys, tighter, dryRun)
+        : fallbackStore.recordDistinctCard(bucket, subject, cardKeys[0] ?? '', tighter);
     }
   };
 
@@ -700,9 +761,14 @@ export function createUsageLimiter(options: {
     return { ok: true, remaining, refund };
   };
 
-  const checkCardReadImpl = async (
+  /**
+   * Charges ONE per-minute `card_reads` slot for the whole request and checks the daily distinct-card
+   * limit across ALL keys all-or-nothing (IP dry-run, cookie dry-run, then commit both) so a refusal
+   * never burns partial slots or creates rows for freshly minted cookies on a refused IP.
+   */
+  const checkCardsAtomic = async (
     visitor: VisitorIdentity,
-    cardKey: string,
+    cardKeys: string[],
   ): Promise<{ ok: true; distinctToday: number } | LimitRefusal> => {
     const bucket = todayBucket();
     noteDayRollover(bucket.slice(4));
@@ -717,9 +783,14 @@ export function createUsageLimiter(options: {
       };
     }
 
-    // Check IP first so refused addresses never write distinct-card rows for freshly minted cookies.
-    const ipRes = await runDistinctCard(bucket, visitor.ipSubject, cardKey, config.distinctCardsPerDay);
-    if (!ipRes.allowed) {
+    const unique = [...new Set(cardKeys.filter(Boolean))];
+    if (unique.length === 0) {
+      return { ok: true, distinctToday: 0 };
+    }
+
+    // Dry-run IP FIRST, then cookie: a refusal burns zero distinct-card slots on either subject.
+    const ipPeek = await runDistinctCardsBatch(bucket, visitor.ipSubject, unique, config.distinctCardsPerDay, true);
+    if (!ipPeek.allowed) {
       undoMinute();
       return {
         ok: false,
@@ -728,8 +799,8 @@ export function createUsageLimiter(options: {
         message: `You've reached today's limit of ${config.distinctCardsPerDay} different player cards.`,
       };
     }
-    const cookieRes = await runDistinctCard(bucket, visitor.cookieSubject, cardKey, config.distinctCardsPerDay);
-    if (!cookieRes.allowed) {
+    const cookiePeek = await runDistinctCardsBatch(bucket, visitor.cookieSubject, unique, config.distinctCardsPerDay, true);
+    if (!cookiePeek.allowed) {
       undoMinute();
       return {
         ok: false,
@@ -738,8 +809,34 @@ export function createUsageLimiter(options: {
         message: `You've reached today's limit of ${config.distinctCardsPerDay} different player cards.`,
       };
     }
-    return { ok: true, distinctToday: Math.max(ipRes.count, cookieRes.count) };
+
+    // Commit both subjects atomically.
+    const ipCommit = await runDistinctCardsBatch(bucket, visitor.ipSubject, unique, config.distinctCardsPerDay, false);
+    if (!ipCommit.allowed) {
+      undoMinute();
+      return {
+        ok: false,
+        status: 429,
+        code: 'DAILY_CARD_LIMIT',
+        message: `You've reached today's limit of ${config.distinctCardsPerDay} different player cards.`,
+      };
+    }
+    const cookieCommit = await runDistinctCardsBatch(bucket, visitor.cookieSubject, unique, config.distinctCardsPerDay, false);
+    if (!cookieCommit.allowed) {
+      undoMinute();
+      return {
+        ok: false,
+        status: 429,
+        code: 'DAILY_CARD_LIMIT',
+        message: `You've reached today's limit of ${config.distinctCardsPerDay} different player cards.`,
+      };
+    }
+
+    return { ok: true, distinctToday: Math.max(ipCommit.count, cookieCommit.count) };
   };
+
+  const checkCardReadImpl = (visitor: VisitorIdentity, cardKey: string) =>
+    checkCardsAtomic(visitor, [cardKey]);
 
   return {
     config,
@@ -924,11 +1021,8 @@ export function createUsageLimiter(options: {
     checkCardRead: checkCardReadImpl,
 
     async checkBulkCardReads(visitor, cardKeys) {
-      const unique = [...new Set(cardKeys.filter(Boolean))];
-      for (const key of unique) {
-        const check = await checkCardReadImpl(visitor, key);
-        if (isLimitRefusal(check)) return check;
-      }
+      const res = await checkCardsAtomic(visitor, cardKeys);
+      if (isLimitRefusal(res)) return res;
       return { ok: true };
     },
 
@@ -1026,6 +1120,14 @@ export function createUsageLimiter(options: {
 
     minuteBucketSize() {
       return minuteBuckets.size;
+    },
+
+    async pruneOld(keepDays = 7) {
+      try {
+        await store.pruneOld?.(keepDays);
+      } catch {
+        // Non-fatal.
+      }
     },
   };
 }

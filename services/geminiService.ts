@@ -415,6 +415,12 @@ const rateDossier = async (params: {
     }
   }
 
+  class JoinedExistingRating {
+    constructor(readonly promise: Promise<string | PlayerProfile>) {}
+  }
+
+  let publishToInFlight: (() => boolean) | null = null;
+
   const run = async (): Promise<string | PlayerProfile> => {
   // Rating-quota gate (new_ratings visitor + global, plus prime_rerates). Invoked right before
   // the first potential model call in `rateDossier` (for both `/api/ratings` and typed chat ratings
@@ -437,6 +443,18 @@ const rateDossier = async (params: {
     const auth = await callerCtx.authorizeRating({ isPrimeRerate: isPrime, primeOnly });
     if (auth.ok === false) {
       throw new TurnBudgetError((auth as { message: string }).message);
+    }
+    // Register in `inFlightRatings` only AFTER authorization succeeds so a joiner never receives
+    // this caller's quota refusal. If another caller already registered while we awaited auth,
+    // refund our slot and join their in-flight job.
+    if (!ratingAuthorized && flightKey) {
+      const winner = inFlightRatings.get(flightKey);
+      if (winner) {
+        await auth.refund();
+        if (callerCtx) trackBackground(winner.drain, callerCtx);
+        throw new JoinedExistingRating(winner.job);
+      }
+      publishToInFlight?.();
     }
     ratingAuthorized = true;
     if (isPrime) primeRerateAuthorized = true;
@@ -1046,7 +1064,9 @@ const rateDossier = async (params: {
   }
   };
 
-  if (!flightKey) return run();
+  if (!flightKey) {
+    return run().catch((err) => (err instanceof JoinedExistingRating ? err.promise : Promise.reject(err)));
+  }
   // Ratings continue after a caller disconnects and are shared with concurrent callers joining
   // `inFlightRatings`, so run in a detached server TurnContext with no caller abort signal while
   // keeping the initiating caller's meter.
@@ -1059,9 +1079,18 @@ const rateDossier = async (params: {
         trustedServer: true,
       }
     : null;
-  const job = exitTurnContext(() =>
+
+  let registered = false;
+  const rawJob = exitTurnContext(() =>
     detachedCtx ? runWithTurnContext(detachedCtx, run) : run(),
-  ).finally(() => inFlightRatings.delete(flightKey));
+  );
+  const job = rawJob
+    .catch((err) => (err instanceof JoinedExistingRating ? err.promise : Promise.reject(err)))
+    .finally(() => {
+      if (registered && inFlightRatings.get(flightKey)?.job === job) {
+        inFlightRatings.delete(flightKey);
+      }
+    });
   // Drain any background work registered on the detached rating context, and attach that drain to
   // both the initiating caller and any joined caller so their responses hold open until it settles.
   const drain = job.then(
@@ -1069,7 +1098,17 @@ const rateDossier = async (params: {
     () => (detachedCtx ? awaitPendingBackground(detachedCtx) : undefined),
   );
   if (callerCtx) trackBackground(drain, callerCtx);
-  inFlightRatings.set(flightKey, { job, drain });
+
+  publishToInFlight = () => {
+    if (registered || inFlightRatings.has(flightKey)) return false;
+    registered = true;
+    inFlightRatings.set(flightKey, { job, drain });
+    return true;
+  };
+  // Without an `authorizeRating` gate (e.g. direct unit tests), register immediately.
+  if (!callerCtx?.authorizeRating) {
+    publishToInFlight();
+  }
   return job;
 };
 

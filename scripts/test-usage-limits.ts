@@ -386,14 +386,45 @@ await test('new cookies on a refused IP create zero extra counter rows, per-minu
   }
   assert.ok(limiter.minuteBucketSize() <= 10, `minuteBuckets exceeded cap: ${limiter.minuteBucketSize()}`);
 
-  // pruneOld removes stale day buckets from both counters and distinct cards.
+  // pruneOld removes stale day buckets from both counters and distinct cards (including via UsageLimiter.pruneOld at startup).
   await store.consume('day:2026-10-01', 'titles', 'ip:old', 1, 10);
   await store.recordDistinctCard('day:2026-10-01', 'ip:old', 'old:card:1', 10);
   const beforeCounters = store.counterRowCount();
   const beforeCards = store.distinctCardRowCount();
-  await store.pruneOld!(7);
-  assert.ok(store.counterRowCount() < beforeCounters, 'pruneOld removed old counter bucket');
-  assert.ok(store.distinctCardRowCount() < beforeCards, 'pruneOld removed old distinct-card bucket');
+  await limiter.pruneOld(7);
+  assert.ok(store.counterRowCount() < beforeCounters, 'limiter.pruneOld removed old counter bucket');
+  assert.ok(store.distinctCardRowCount() < beforeCards, 'limiter.pruneOld removed old distinct-card bucket');
+});
+
+await test('checkBulkCardReads charges 1 per-minute slot per batch and enforces daily distinct limit all-or-nothing', async () => {
+  const store = memoryUsageStore();
+  const limiter = createUsageLimiter({
+    store,
+    config: { cardReadsPerMinute: 30, distinctCardsPerDay: 5 },
+  });
+  const v = makeVisitor('', '198.51.100.210').visitor;
+
+  // Read 2 individual cards (3 daily slots remain).
+  assert.equal((await limiter.checkCardRead(v, 'card:1')).ok, true);
+  assert.equal((await limiter.checkCardRead(v, 'card:2')).ok, true);
+  const rowsBeforeRefusal = store.distinctCardRowCount();
+
+  // Attempt a 4-card batch (2 + 4 = 6 > 5): must refuse AND burn zero of the 3 remaining slots!
+  const refused = await limiter.checkBulkCardReads(v, ['card:3', 'card:4', 'card:5', 'card:6']);
+  assert.equal(isLimitRefusal(refused), true);
+  if (isLimitRefusal(refused)) assert.equal(refused.code, 'DAILY_CARD_LIMIT');
+  assert.equal(store.distinctCardRowCount(), rowsBeforeRefusal, 'refused batch must write zero distinct-card rows');
+
+  // All 3 remaining daily slots are still usable (and rereading card:1 stays free).
+  assert.equal((await limiter.checkBulkCardReads(v, ['card:1', 'card:3', 'card:4', 'card:5'])).ok, true);
+  assert.equal((await limiter.checkCardRead(v, 'card:6')).ok, false);
+
+  // Batch of 40 cards at default 30/min limit succeeds with 1 per-minute slot!
+  const defaultLimiter = createUsageLimiter({ store: memoryUsageStore() });
+  const vDefault = makeVisitor('', '198.51.100.211').visitor;
+  const fortyKeys = Array.from({ length: 40 }, (_, i) => `player-${i}:current:2026-11-30`);
+  const bulk40 = await defaultLimiter.checkBulkCardReads(vDefault, fortyKeys);
+  assert.equal(bulk40.ok, true, '40-card batch must use 1 per-minute slot, not 40');
 });
 
 await test('when global model-call cap is full, Gaffa reports capacity reached rather than manager daily limit', async () => {

@@ -1,6 +1,9 @@
 -- Phase 2 follow-up migration:
 --   1. Avoid inserting zero-count rows in `usage_counters` when a request is refused.
 --   2. Add `usage_prune_old` to remove expired day buckets from both usage tables.
+--   3. Add `usage_record_distinct_cards_batch`, which checks or records several cards at once.
+--      Every card read calls it, so apply this before publishing the code that does. Without it the
+--      server falls back to tighter in-memory card limits (services/usageLimits.ts).
 --
 -- Additive / idempotent replacement on Phase 2 server-only tables; touches no other tables.
 
@@ -101,6 +104,68 @@ begin
 end;
 $$;
 
+-- Atomically check (and optionally record) a batch of distinct card keys for one visitor.
+-- All-or-nothing: if existing + new keys > `p_limit`, writes zero rows and returns allowed=false.
+create or replace function public.usage_record_distinct_cards_batch(
+  p_bucket text,
+  p_subject text,
+  p_card_keys text[],
+  p_limit integer,
+  p_dry_run boolean default false
+)
+returns table(allowed boolean, current_count integer)
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_existing integer;
+  v_new integer;
+begin
+  perform pg_advisory_xact_lock(hashtext(p_bucket || '|' || p_subject));
+
+  select count(*)::integer into v_existing
+    from public.usage_distinct_cards d
+   where d.bucket_key = p_bucket
+     and d.subject_key = p_subject;
+
+  select count(*)::integer into v_new
+    from (
+      select distinct k
+        from unnest(coalesce(p_card_keys, array[]::text[])) as k
+       where k is not null and k <> ''
+    ) incoming
+   where not exists (
+     select 1
+       from public.usage_distinct_cards d
+      where d.bucket_key = p_bucket
+        and d.subject_key = p_subject
+        and d.card_key = incoming.k
+   );
+
+  if p_limit > 0 and (v_existing + v_new) > p_limit then
+    return query select false, v_existing;
+    return;
+  end if;
+
+  if p_dry_run or v_new = 0 then
+    return query select true, (v_existing + case when p_dry_run then 0 else v_new end);
+    return;
+  end if;
+
+  insert into public.usage_distinct_cards (bucket_key, subject_key, card_key)
+  select p_bucket, p_subject, incoming.k
+    from (
+      select distinct k
+        from unnest(coalesce(p_card_keys, array[]::text[])) as k
+       where k is not null and k <> ''
+    ) incoming
+  on conflict (bucket_key, subject_key, card_key) do nothing;
+
+  return query select true, (v_existing + v_new);
+end;
+$$;
+
 -- Deletes day buckets older than `p_keep_days` UTC days from both usage tables.
 create or replace function public.usage_prune_old(p_keep_days integer default 7)
 returns table(deleted_counters bigint, deleted_cards bigint)
@@ -130,6 +195,8 @@ end;
 $$;
 
 revoke all on function public.usage_consume(text, text, text, bigint, bigint) from public, anon, authenticated;
+revoke all on function public.usage_record_distinct_cards_batch(text, text, text[], integer, boolean) from public, anon, authenticated;
 revoke all on function public.usage_prune_old(integer) from public, anon, authenticated;
 grant execute on function public.usage_consume(text, text, text, bigint, bigint) to service_role;
+grant execute on function public.usage_record_distinct_cards_batch(text, text, text[], integer, boolean) to service_role;
 grant execute on function public.usage_prune_old(integer) to service_role;
