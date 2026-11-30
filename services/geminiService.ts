@@ -72,11 +72,13 @@ import {
 } from './dossierStore';
 import { synthesizePlayerDossier } from './dossierSynthesizer';
 import { comparePeers } from './peerComparison';
+import { RaterFailure, RaterRetired, runAgenticRater, type RaterDeps } from './agenticRater';
 import { getClubManager, isSameClub } from './clubManagers';
 import { attachVerifiedManager } from './profileManagerGrounding';
 import { reviseCardTraits } from './cardTraits';
 import {
   type CareerStatus,
+  deterministicBioBlock,
   fetchApiFootballPlayer,
   gatherPlayerGrounding,
   gatherSearchFoundation,
@@ -349,6 +351,8 @@ const rateDossier = async (params: {
    * rated: a review's reason and evidence reach synthesis, never the comparison.
    */
   comparisonTask?: string;
+  /** Tests swap in the rater's model and tools. */
+  raterDeps?: RaterDeps;
 }): Promise<string | PlayerProfile> => {
   const { message, route, context, savedDossiers, imageData, options, perf, blind } = params;
   const {
@@ -612,16 +616,13 @@ const rateDossier = async (params: {
     ? priorDossiersPromise.then((prior) => prior.at(-1)?.basicInfo.name || identity.knownAs)
     : Promise.resolve(identity.knownAs);
 
-  // Prior cards and the career status check run alongside grounding, so active players wait
-  // for nothing.
-  let [grounding, priorDossiers, challengeRows, careerStatus, cardName] = await Promise.all([
-    gatherPlayerGrounding({
-      playerName: subjectName,
-      rawMessage: message,
-      isHistorical,
-      season,
-      era,
-    }),
+  // The API-Football bio record (no model call) runs beside prior cards and the career status
+  // check: it names a current player's registered club, position and age for the card, its peers
+  // and its manager. The evidence itself is gathered by the rater (services/agenticRater.ts).
+  const apiPlayerFor = (historical: boolean) =>
+    historical || imageData ? Promise.resolve(null) : fetchApiFootballPlayer(subjectName, 2800);
+  let [apiPlayer, priorDossiers, challengeRows, careerStatus, cardName] = await Promise.all([
+    apiPlayerFor(isHistorical),
     priorDossiersPromise,
     fromWikidata
       ? cardNamePromise.then((name) => fetchRevisionsForPlayer(name || subjectName))
@@ -632,7 +633,7 @@ const rateDossier = async (params: {
   if (fromWikidata && cardName && cardName !== identity.knownAs) {
     perf(`kept the name on his cards (${cardName}) over Wikidata's (${identity.knownAs ?? 'none'})`);
   }
-  perf('hybrid grounding');
+  perf('bio record');
 
   // The typed name may not be the card's ("neymar" for "Neymar Jr"), so the archive lookup
   // above can miss an era card the player's other cards hold.
@@ -644,21 +645,15 @@ const rateDossier = async (params: {
 
   // A retired player has no current form to rate, so he gets his prime, even when current form
   // was asked for: a coach or pundit who once played is rated as the player he was.
-  // When the status check is inconclusive, the grounding itself can still show it.
-  // A request for current form skips the early status check, so read the identity's.
+  // A request for current form skips the early status check, so read the identity's. When the
+  // status check is inconclusive, what the rating reads can still show it (`showsRetirement`).
   const status = careerStatus === 'unknown' ? identity.status : careerStatus;
-  const retired =
-    !isHistorical &&
-    !season &&
-    !era &&
-    (status === 'retired' ||
-      (status === 'unknown' &&
-        !imageData &&
-        groundingShowsRetirement(grounding.statusText ?? grounding.foundationText, grounding.apiPlayer)));
-  if (retired) {
+  const askedCurrent = !isHistorical && !season && !era;
+  const rawSlug = toPlayerSlug(primaryPlayer) || extractCandidateSlug(message);
+  /** Turns the request to his prime: his published prime when there is one, else null and the prime is rated. */
+  const switchToPrime = async (): Promise<PlayerProfile | null> => {
     isHistorical = true;
     perf('retired player: rating his prime');
-    const rawSlug = toPlayerSlug(primaryPlayer) || extractCandidateSlug(message);
     const primeCard = reratingPrime()
       ? null
       : await findSharedCard(
@@ -667,19 +662,24 @@ const rateDossier = async (params: {
           identity.knownAs,
           identity.fullName,
           ...(identity.aliases ?? []),
-          grounding.apiPlayer?.name,
+          apiPlayer?.name,
         );
     if (primeCard && !hasRevisionConsensus(await fetchRevisionsForCard(primeCard))) {
       return primeCard;
     }
     options?.onStageChange?.(`Studying ${subjectName}'s peak years...`);
-    grounding = await gatherPlayerGrounding({ playerName: subjectName, rawMessage: message, isHistorical });
+    apiPlayer = null;
+    return null;
+  };
+  if (askedCurrent && status === 'retired') {
+    const primeCard = await switchToPrime();
+    if (primeCard) return primeCard;
   }
 
   // The typed name may not match the shared card's ("pedro", a nickname, a fuller name).
-  // Grounding has resolved the registered name, so look for this month's shared card under it
-  // before synthesizing a duplicate.
-  const canonicalName = grounding.apiPlayer?.name;
+  // The bio record has resolved the registered name, so look for this month's shared card under
+  // it before rating a duplicate.
+  const canonicalName = apiPlayer?.name;
   if (
     !imageData &&
     !supersede &&
@@ -699,99 +699,174 @@ const rateDossier = async (params: {
     }
   }
 
-  options?.onStageChange?.(
-    `Writing ${grounding.apiPlayer?.name || subjectName || 'player'}'s dossier...`,
-  );
-
-  const freshReferencedDossiers = referencedDossiers
-    .filter(matchesRequestedEdition)
-    .filter(isFreshlyCalibrated);
-  const synthesisLockedBlock = route.wantsRegeneration
-    ? ''
-    : buildLockedDossiersBlock(freshReferencedDossiers);
   // A re-rating starts from scratch: the player's own earlier cards never anchor it.
   const ownSlugs = new Set(
     [primaryPlayer, subjectName, cardName, identity.fullName, canonicalName, ...(identity.aliases ?? [])].map((n) => toBasePlayerSlug(n ?? '')),
   );
-  const synthesisPeerLedgerOptions = {
-    ...peerLedgerOptions,
-    positionHint: grounding.apiPlayer?.position,
-    wholeLibrary: true,
-    // A prime, era or season rating is placed on the historical scale alone.
-    historical: isHistorical,
-    exclude: blind || reratingPrime() ? (p: PlayerProfile) => ownSlugs.has(toBasePlayerSlug(p.basicInfo.name)) : undefined,
-  };
-  // The peers are chosen now, from the whole served library: the turn's context was built before
-  // the shared pool had loaded, and a rating with no peers of his level has nothing to place
-  // him against.
-  await fetchSupabaseCalibratedPool();
-  const synthesisPeerLedger = selectPositionalPeerLedger(
-    savedDossiers,
-    conversationDossiers,
-    synthesisPeerLedgerOptions,
-  );
-  // The card this rating replaces centres the closest peers, read in full beside the one-line ledger.
-  const replacedForPeers = priorDossiers.filter(matchesRequestedEdition).at(-1);
-  const closestPeers = selectClosestPeers(synthesisPeerLedger, {
-    position: replacedForPeers?.basicInfo.position ?? priorDossiers.at(-1)?.basicInfo.position ?? grounding.apiPlayer?.position,
-    centre: blind ? null : replacedForPeers?.ratings.overall ?? null,
-    exclude: (p) => ownSlugs.has(toBasePlayerSlug(p.basicInfo.name)),
-  });
-  const synthesisPeerLedgerBlock =
-    buildPositionalPeerLedgerBlock(
+  // Challenges count only against the shared card this rating replaces: the newest prior card
+  // of the requested edition (priorDossiers is oldest first).
+  const replacedCardOf = () => priorDossiers.filter(matchesRequestedEdition).at(-1);
+
+  /**
+   * Rates the requested version: the rater's loop, and, when it gives up, the fixed pipeline once
+   * in its place (code gathers the evidence, one call compares, one writes the card).
+   */
+  const rateVersion = async (): Promise<{ profile: PlayerProfile; evidence: string }> => {
+    const freshReferencedDossiers = referencedDossiers
+      .filter(matchesRequestedEdition)
+      .filter(isFreshlyCalibrated);
+    const synthesisLockedBlock = route.wantsRegeneration
+      ? ''
+      : buildLockedDossiersBlock(freshReferencedDossiers);
+    const synthesisPeerLedgerOptions = {
+      ...peerLedgerOptions,
+      positionHint: apiPlayer?.position ?? undefined,
+      wholeLibrary: true,
+      // A prime, era or season rating is placed on the historical scale alone.
+      historical: isHistorical,
+      exclude: blind || reratingPrime() ? (p: PlayerProfile) => ownSlugs.has(toBasePlayerSlug(p.basicInfo.name)) : undefined,
+    };
+    // The peers are chosen now, from the whole served library: the turn's context was built before
+    // the shared pool had loaded, and a rating with no peers of his level has nothing to place
+    // him against.
+    await fetchSupabaseCalibratedPool();
+    const synthesisPeerLedger = selectPositionalPeerLedger(
+      savedDossiers,
+      conversationDossiers,
+      synthesisPeerLedgerOptions,
+    );
+    // The card this rating replaces centres the closest peers, read in full beside the one-line ledger.
+    const replacedForPeers = replacedCardOf();
+    const peerPosition = replacedForPeers?.basicInfo.position ?? priorDossiers.at(-1)?.basicInfo.position ?? apiPlayer?.position ?? null;
+    const peerCentre = blind ? null : replacedForPeers?.ratings.overall ?? null;
+    const notHim = (p: PlayerProfile) => ownSlugs.has(toBasePlayerSlug(p.basicInfo.name));
+    const ledgerBlock = buildPositionalPeerLedgerBlock(
       savedDossiers,
       conversationDossiers,
       synthesisPeerLedgerOptions,
       synthesisPeerLedger,
-    ) + buildClosestPeersBlock(closestPeers);
+    );
+    const replacedSlug = replacedForPeers ? toVersionedSlug(replacedForPeers) : null;
+    const replacedCardChallenges = challengeRows.filter((r) => r.card_slug === replacedSlug);
+    const ownCardsInView = !(blind || reratingPrime());
+    const priorTrajectoryBlock = ownCardsInView
+      ? buildPriorDossierTrajectoryBlock(priorDossiers, apiPlayer?.name || subjectName || 'player') +
+        buildRevisionProposalsBlock(replacedCardChallenges)
+      : '';
+    const verifiedFactsBlock = apiPlayer ? deterministicBioBlock(apiPlayer) : '';
 
-  // Challenges count only against the shared card this rating replaces: the newest prior card
-  // of the requested edition (priorDossiers is oldest first).
-  const replacedCard = priorDossiers.filter(matchesRequestedEdition).at(-1);
-  const replacedSlug = replacedCard ? toVersionedSlug(replacedCard) : null;
-  const replacedCardChallenges = challengeRows.filter((r) => r.card_slug === replacedSlug);
+    try {
+      const rated = await runAgenticRater(
+        {
+          subjectName: subjectName || apiPlayer?.name || 'the player',
+          cardName,
+          task: message,
+          comparisonTask: params.comparisonTask,
+          isHistorical,
+          requestedSeason: season,
+          requestedEra: era,
+          apiPlayer,
+          verifiedFactsBlock,
+          pool: synthesisPeerLedger,
+          position: peerPosition,
+          centre: peerCentre,
+          exclude: notHim,
+          ownCards: ownCardsInView ? priorDossiers : [],
+          ledgerBlock,
+          priorTrajectoryBlock,
+          lockedDossiersBlock: synthesisLockedBlock,
+          savedDossiersBlock,
+          showsRetirement:
+            askedCurrent && !isHistorical && status === 'unknown' && !imageData
+              ? (text) => groundingShowsRetirement(text, apiPlayer)
+              : undefined,
+          onStageChange: options?.onStageChange,
+        },
+        params.raterDeps,
+      );
+      perf('rated');
+      return { profile: rated.profile, evidence: rated.evidence };
+    } catch (e) {
+      if (e instanceof RaterRetired) throw e;
+      const reason = e instanceof RaterFailure ? e.reason : 'error';
+      console.warn(`[Rater] fallback (${reason}): ${String((e as Error)?.message ?? e).slice(0, 160)}`);
+      perf(`rater fallback (${reason})`);
+    }
 
-  const priorTrajectoryBlock = blind || reratingPrime()
-    ? ''
-    : buildPriorDossierTrajectoryBlock(
-        priorDossiers,
-        grounding.apiPlayer?.name || subjectName || 'player',
-      ) + buildRevisionProposalsBlock(replacedCardChallenges);
+    // The fixed pipeline, once: code gathers the evidence, one call compares, one writes the card.
+    const grounding = await gatherPlayerGrounding({
+      playerName: subjectName,
+      rawMessage: message,
+      isHistorical,
+      season,
+      era,
+    });
+    perf('hybrid grounding');
+    if (
+      askedCurrent &&
+      !isHistorical &&
+      status === 'unknown' &&
+      !imageData &&
+      groundingShowsRetirement(grounding.statusText ?? grounding.foundationText, grounding.apiPlayer)
+    ) {
+      throw new RaterRetired();
+    }
+    options?.onStageChange?.(
+      `Writing ${grounding.apiPlayer?.name || subjectName || 'player'}'s dossier...`,
+    );
+    const closestPeers = selectClosestPeers(synthesisPeerLedger, {
+      position: peerPosition,
+      centre: peerCentre,
+      exclude: notHim,
+    });
 
-  // Look up the club's verified manager while the card is synthesized; prime cards skip it.
+    // Comparison first: who was the better footballer, against each closest peer, before any number
+    // is in view. The comparisons set the range the card is written within (services/peerComparison.ts).
+    options?.onStageChange?.(`Weighing ${grounding.apiPlayer?.name || subjectName || 'him'} against his peers...`);
+    const comparison = await comparePeers({
+      subjectName: subjectName || grounding.apiPlayer?.name || 'the player',
+      subjectEvidence: grounding.foundationText,
+      task: params.comparisonTask ?? message,
+      peers: closestPeers,
+    });
+    perf('peer comparison');
+
+    const synthesized = await synthesizePlayerDossier({
+      rawMessage: message,
+      isHistorical: isHistorical,
+      foundationText: grounding.foundationText,
+      verifiedFacts: grounding.verifiedFacts,
+      verifiedFactsBlock: grounding.verifiedFactsBlock,
+      apiPlayer: grounding.apiPlayer,
+      lockedDossiersBlock: synthesisLockedBlock,
+      savedDossiersBlock,
+      peerLedgerBlock: ledgerBlock + buildClosestPeersBlock(closestPeers),
+      peerLedgerCards: synthesisPeerLedger,
+      peerComparisons: comparison.compared,
+      priorTrajectoryBlock,
+      requestedSeason: season,
+      requestedEra: era,
+      cardName,
+    });
+    perf('calibrated synthesis');
+    return { profile: synthesized, evidence: grounding.foundationText };
+  };
+
+  let rated: { profile: PlayerProfile; evidence: string };
+  try {
+    rated = await rateVersion();
+  } catch (e) {
+    if (!(e instanceof RaterRetired)) throw e;
+    const primeCard = await switchToPrime();
+    if (primeCard) return primeCard;
+    rated = await rateVersion();
+  }
+  const synthesized = rated.profile;
+  // The club's verified manager is looked up only once the rating stands as a current card: a
+  // player the rating found retired costs no coach lookup. It runs beside the trait check.
   const managerPromise = isHistorical
     ? Promise.resolve(null)
-    : getClubManager(grounding.apiPlayer?.currentClub).catch(() => null);
-
-  // Comparison first: who was the better footballer, against each closest peer, before any number
-  // is in view. The comparisons set the range the card is written within (services/peerComparison.ts).
-  options?.onStageChange?.(`Weighing ${grounding.apiPlayer?.name || subjectName || 'him'} against his peers...`);
-  const comparison = await comparePeers({
-    subjectName: subjectName || grounding.apiPlayer?.name || 'the player',
-    subjectEvidence: grounding.foundationText,
-    task: params.comparisonTask ?? message,
-    peers: closestPeers,
-  });
-  perf('peer comparison');
-
-  const synthesized = await synthesizePlayerDossier({
-    rawMessage: message,
-    isHistorical: isHistorical,
-    foundationText: grounding.foundationText,
-    verifiedFacts: grounding.verifiedFacts,
-    verifiedFactsBlock: grounding.verifiedFactsBlock,
-    apiPlayer: grounding.apiPlayer,
-    lockedDossiersBlock: synthesisLockedBlock,
-    savedDossiersBlock,
-    peerLedgerBlock: synthesisPeerLedgerBlock,
-    peerLedgerCards: synthesisPeerLedger,
-    peerComparisons: comparison.compared,
-    priorTrajectoryBlock,
-    requestedSeason: season,
-    requestedEra: era,
-    cardName,
-  });
-  perf('calibrated synthesis');
+    : getClubManager(apiPlayer?.currentClub).catch(() => null);
 
   // An era is defined by its years: when a card already rates these seasons (another era's,
   // the prime's, or the season's), that card is the answer, whatever this era is called.
@@ -812,14 +887,14 @@ const rateDossier = async (params: {
   let profile = await reviseCardTraits(
     synthesized,
     [...getSupabaseCalibratedPool(), ...savedDossiers, ...conversationDossiers],
-    grounding.foundationText,
+    rated.evidence,
   );
   perf('card traits');
   if (!isHistorical) {
     // API-Football's registered club decides whose manager is shown. The card's club stands in
     // only when API-Football has no record; when they disagree, nobody can say which club is
     // current, so no manager is named.
-    const apiClub = grounding.apiPlayer?.currentClub;
+    const apiClub = apiPlayer?.currentClub;
     const manager =
       apiClub || profile.basicInfo.club === 'N/A'
         ? await managerPromise

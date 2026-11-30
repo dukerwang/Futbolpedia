@@ -86,6 +86,14 @@ globalThis.fetch = (async (input: any, init?: any) => {
   const url = typeof input === 'string' ? input : input?.url ?? String(input);
   if (url.includes('generativelanguage.googleapis.com')) {
     const body = JSON.parse(init?.body ?? '{}');
+    // The agentic rater's loop (its requests declare `submit_card`) gets no call back, so a rating
+    // falls back to the fixed pipeline these tests count.
+    if (JSON.stringify(body.tools ?? []).includes('submit_card')) {
+      return new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts: [] }, finishReason: 'STOP' }], usageMetadata: {} }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
     const prompt = JSON.stringify([body.contents ?? '', body.systemInstruction ?? '']);
     geminiPrompts.push(prompt);
     const structured = JSON.stringify(body).includes('responseSchema') || JSON.stringify(body).includes('responseJsonSchema');

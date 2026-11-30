@@ -163,6 +163,18 @@ It supersedes the evidence code wires in today, including the 12-month window's 
 window rule itself stays. It needs its own eval-key check before it becomes the way cards are
 rated.
 
+Built on 2026-11-29 (`services/agenticRater.ts`, rules in `prompts/raterPrompt.ts`; CLAUDE.md's
+"The agentic rater" has the detail). Every rating `rateDossier` makes runs the loop. Comparison
+first carries over as tool rules: `peer_cards` and `read_card` show no rating until
+`compare_peers` is accepted, its reasons are checked and sent back once, its answer is the first
+place a rating appears (the range, the closest peers in full, the rating ledger, his earlier
+cards), and after it no peer or comparison can be added. `submit_card` runs the synthesizer's own
+post-processing (`finishSynthesisDraft`), so the range, the version rules, the invariants and the
+manager scrub are the code synthesis runs; a card that breaks one comes back with the reason at
+most twice. When the loop gives up, the fixed pipeline runs once in its place. Budget: 150 s, 8
+lookups, 2 web searches, 8 rounds and 120,000 input tokens from `usageMetadata`. The eval-key
+check is planned in `docs/superpowers/evals/agentic-rater-check.md` and hasn't been run.
+
 ## Phases
 
 1. **Identity.** `kb_entities`, Wikidata resolution and the crosswalk, `who_is` in the chat loop.
@@ -173,7 +185,8 @@ rated.
    seasons, `player_record` and `position_percentiles`.
 3. **Timeline.** `player_timeline`. Team strength (`team_strength`) is built alongside phase 1,
    since it keys on ESPN team IDs and needs no identity.
-4. **Agentic rater.**
+4. **Agentic rater.** Built 2026-11-29 (`services/agenticRater.ts`); its live check is planned in
+   `docs/superpowers/evals/agentic-rater-check.md`.
 5. **Observations.** `kb_observations`, the fetch-and-quote path, `observations` in the chat loop.
 
 ## Risks

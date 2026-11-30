@@ -393,7 +393,7 @@ export const PLAYER_PROFILE_SYNTHESIS_SCHEMA: Record<string, unknown> = {
   ],
 };
 
-interface RawSynthesizedProfile {
+export interface RawSynthesizedProfile {
   version?: Partial<Omit<DossierVersion, 'id'>>;
   calibration?: {
     tierBand: TierBandId;
@@ -1062,14 +1062,24 @@ export interface SynthesizeDossierParams {
   cardName?: string | null;
 }
 
-export async function synthesizePlayerDossier(
-  params: SynthesizeDossierParams,
-): Promise<PlayerProfile> {
+/** What a card's version is: the requested season, era, prime, or current form. */
+export interface RatingVersionParams {
+  isHistorical: boolean;
+  requestedSeason?: string | null;
+  requestedEra?: string | null;
+}
+
+/**
+ * The version rules a rating is written under: what the card rates (a season, an era, a prime
+ * window, or the 12-month current form window) and how it is dated. Shared by synthesis and the
+ * agentic rater (`agenticRater.ts`), so both write the same version of the player.
+ */
+export function buildTemporalRules(params: RatingVersionParams): string {
   const { year, month, currentSeason } = getCurrentSeasonInfo();
   const currentDateIso = todayIso();
   const formWindow = formWindowFor(currentDateIso);
 
-  const temporalRules = params.requestedSeason
+  return params.requestedSeason
     ? `
     - SEASON DATED CARD EVALUATION (${params.requestedSeason}): Rate the player exactly as he was in the ${params.requestedSeason} season — not his career peak, not his career as a whole, and not who he became later. Wherever he was in his development or decline that season, the card reflects it.
     - DATING REQUIREMENT: Set \`version.type\` = "season_snapshot", \`version.seasonOrEra\` = that season formatted YYYY-YY (for a bare year, the season the grounding shows he is best remembered for in that year), \`version.evaluationDate\` = a verified date from that season (YYYY-MM-DD), \`version.label\` = "Season (<Season>)", and \`version.peakContext\` = 1–2 sentences on his club, role and output that season.
@@ -1102,6 +1112,87 @@ export async function synthesizePlayerDossier(
     - Set \`calibration.verifiedCurrentHeadCoach\` ONLY if <factual_foundation> explicitly confirms the current head coach of the player's current club as of ${month} ${year}. Never name a head coach or manager anywhere in the card's prose; the app attaches the verified manager separately.
     - If grounding shows the player started a recent match, treat them as match fit.
     - Never write a stat-based qualifier in latestUpdate without a specific verified number from the grounding data.`;
+}
+
+/** What a draft is finished against: its version, its name, the comparisons and the facts that hold it. */
+export type FinishDraftParams = RatingVersionParams &
+  Pick<SynthesizeDossierParams, 'cardName' | 'apiPlayer' | 'peerComparisons' | 'peerLedgerCards' | 'verifiedFacts' | 'foundationText'>;
+
+/**
+ * Turns a model's draft into a card under the code rules, in 0ms: the name, the version rules, the
+ * API-Football bio backfill, the calibration invariants, the comparisons (or else the model's
+ * placement), and the manager scrub. Returns the card and what validation still finds wrong with
+ * it, which synthesis sends back for one retry and the agentic rater returns with `submit_card`.
+ */
+export function finishSynthesisDraft(raw: RawSynthesizedProfile, params: FinishDraftParams): { profile: PlayerProfile; issues: string[] } {
+  // One player, one name: the card always goes under the name he is commonly known by, so a
+  // request by his full name or a nickname never publishes a second card for him.
+  const named =
+    params.cardName && raw.basicInfo
+      ? { ...raw, basicInfo: { ...raw.basicInfo, name: params.cardName } }
+      : raw;
+  let profile = applyVersionRules(
+    sanitizeProfileData(named),
+    params.isHistorical,
+    params.requestedSeason,
+    params.requestedEra,
+  );
+  profile.basicInfo.position = resolveLiberoPosition(profile.basicInfo.position, params.isHistorical);
+
+  // Deterministically backfill missing bio fields from API-Football on active players
+  if (!params.isHistorical && params.apiPlayer) {
+    const api = params.apiPlayer;
+    if ((!profile.basicInfo.age || profile.basicInfo.age <= 0) && api.age) {
+      profile.basicInfo.age = api.age;
+    }
+    if (profile.basicInfo.nationality === 'N/A' && api.nationality) {
+      profile.basicInfo.nationality = api.nationality;
+    }
+    if (profile.basicInfo.height === 'N/A' && api.height) {
+      profile.basicInfo.height = api.height;
+    }
+    if (profile.basicInfo.weight === 'N/A' && api.weight) {
+      profile.basicInfo.weight = api.weight;
+    }
+    if (profile.basicInfo.club === 'N/A' && api.currentClub) {
+      profile.basicInfo.club = normalizeClub(api.currentClub);
+    }
+  }
+
+  // Enforce calibration invariants deterministically in 0ms
+  profile = enforceCalibrationInvariants(raw, profile, params.isHistorical);
+  // The Overall agrees with who was the better footballer: the head-to-head comparisons when
+  // any stand, else the model's own placement.
+  profile =
+    holdToComparisons(profile, params.peerComparisons ?? [], params.isHistorical) ??
+    applyPeerPlacement(profile, raw.calibration?.peerPlacement, params.peerLedgerCards ?? [], params.isHistorical);
+
+  const effectiveVerifiedFacts = resolveEffectiveVerifiedFacts(
+    raw,
+    profile,
+    params.verifiedFacts,
+    params.isHistorical,
+    params.foundationText,
+    params.apiPlayer,
+  );
+
+  // Surgically scrub any unverified manager mention in 0ms rather than firing a second 4s LLM call
+  if (effectiveVerifiedFacts) {
+    const managerIssues = findProfileManagerGroundingIssues(profile, effectiveVerifiedFacts);
+    if (managerIssues.length > 0) {
+      profile = scrubProfileManagerMentions(profile, effectiveVerifiedFacts);
+    }
+  }
+
+  return { profile, issues: findSynthesisValidationIssues(raw, profile, effectiveVerifiedFacts, params.requestedSeason) };
+}
+
+export async function synthesizePlayerDossier(
+  params: SynthesizeDossierParams,
+): Promise<PlayerProfile> {
+  const { year, month, currentSeason } = getCurrentSeasonInfo();
+  const currentDateIso = todayIso();
+  const temporalRules = buildTemporalRules(params);
 
   const basePrompt = `<context>System Date: ${month} ${year} (${currentDateIso}). Season: ${currentSeason}</context>
 <factual_foundation>
@@ -1140,66 +1231,9 @@ ${temporalRules}
       schema: PLAYER_PROFILE_SYNTHESIS_SCHEMA,
     });
 
-    // One player, one name: the card always goes under the name he is commonly known by, so a
-    // request by his full name or a nickname never publishes a second card for him.
-    const named =
-      params.cardName && raw.basicInfo
-        ? { ...raw, basicInfo: { ...raw.basicInfo, name: params.cardName } }
-        : raw;
-    let profile = applyVersionRules(
-      sanitizeProfileData(named),
-      params.isHistorical,
-      params.requestedSeason,
-      params.requestedEra,
-    );
-    profile.basicInfo.position = resolveLiberoPosition(profile.basicInfo.position, params.isHistorical);
-
-    // Deterministically backfill missing bio fields from API-Football on active players
-    if (!params.isHistorical && params.apiPlayer) {
-      const api = params.apiPlayer;
-      if ((!profile.basicInfo.age || profile.basicInfo.age <= 0) && api.age) {
-        profile.basicInfo.age = api.age;
-      }
-      if (profile.basicInfo.nationality === 'N/A' && api.nationality) {
-        profile.basicInfo.nationality = api.nationality;
-      }
-      if (profile.basicInfo.height === 'N/A' && api.height) {
-        profile.basicInfo.height = api.height;
-      }
-      if (profile.basicInfo.weight === 'N/A' && api.weight) {
-        profile.basicInfo.weight = api.weight;
-      }
-      if (profile.basicInfo.club === 'N/A' && api.currentClub) {
-        profile.basicInfo.club = normalizeClub(api.currentClub);
-      }
-    }
-
-    // Enforce calibration invariants deterministically in 0ms
-    profile = enforceCalibrationInvariants(raw, profile, params.isHistorical);
-    // The Overall agrees with who was the better footballer: the head-to-head comparisons when
-    // any stand, else the model's own placement.
-    profile =
-      holdToComparisons(profile, params.peerComparisons ?? [], params.isHistorical) ??
-      applyPeerPlacement(profile, raw.calibration?.peerPlacement, params.peerLedgerCards ?? [], params.isHistorical);
-
-    const effectiveVerifiedFacts = resolveEffectiveVerifiedFacts(
-      raw,
-      profile,
-      params.verifiedFacts,
-      params.isHistorical,
-      params.foundationText,
-      params.apiPlayer,
-    );
-
-    // Surgically scrub any unverified manager mention in 0ms rather than firing a second 4s LLM call
-    if (effectiveVerifiedFacts) {
-      const managerIssues = findProfileManagerGroundingIssues(profile, effectiveVerifiedFacts);
-      if (managerIssues.length > 0) {
-        profile = scrubProfileManagerMentions(profile, effectiveVerifiedFacts);
-      }
-    }
-
-    lastIssues = findSynthesisValidationIssues(raw, profile, effectiveVerifiedFacts, params.requestedSeason);
+    const finished = finishSynthesisDraft(raw, params);
+    const profile = finished.profile;
+    lastIssues = finished.issues;
 
     if (lastIssues.length === 0) {
       return profile;
