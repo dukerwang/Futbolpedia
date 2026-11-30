@@ -153,13 +153,14 @@ await test('third-party and malformed origins are refused', () => {
 await test('restrictedCorsMiddleware passes requests without Origin, allows site preflight, and blocks third-party preflight', () => {
   const mw = restrictedCorsMiddleware();
 
-  // No Origin (curl, server-to-server, same-origin GET) -> passes through without ACAO.
+  // No Origin (curl, server-to-server, same-origin GET) -> passes through without ACAO, with Vary: Origin.
   {
     const m = makeRes();
     let nextCalled = false;
     mw(makeReq({ method: 'GET', path: '/api/live/club' }), m.res, () => { nextCalled = true; });
     assert.equal(nextCalled, true);
     assert.equal(m.headers.has('access-control-allow-origin'), false);
+    assert.equal(m.headers.get('vary'), 'Origin');
   }
 
   // Allowed origin preflight -> 204 with exact origin and Vary: Origin.

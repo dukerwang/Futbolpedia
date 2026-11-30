@@ -8,6 +8,7 @@ import {
 } from './dossierCards';
 import { supabase } from './dossierCache';
 import { computePatchDeltas } from './dossierPatch';
+import { getTurnContext } from './turnContext';
 
 /**
  * Challenge proposals for shared cards. An accepted challenge stays the challenger's personal
@@ -33,8 +34,10 @@ export interface DossierRevisionRow {
   created_at?: string;
 }
 
-/** Anonymous per-browser id, so consensus counts people rather than repeated challenges. */
-const getClientId = (): string => {
+/** Anonymous per-browser id (or server visitor hash), so consensus counts people rather than repeated challenges. */
+export const getClientId = (): string => {
+  const ctx = getTurnContext();
+  if (ctx?.visitorId) return ctx.visitorId;
   try {
     let id = localStorage.getItem(CLIENT_ID_KEY);
     if (!id) {

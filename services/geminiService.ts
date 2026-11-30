@@ -88,13 +88,15 @@ import {
   type PlayerIdentity,
 } from './groundingService';
 import { withFreshLatestUpdate } from './latestUpdateRefresh';
-import { ratingTask, routeForRating } from './ratingCommand';
+import { ratingTask, requestFromRoute, routeForRating } from './ratingCommand';
 import { classifyTurn, extractCandidateSlug, type TurnRoute } from './turnRouter';
 import { startQuestionSearch } from './researchAgent';
 import { startDebateBrief } from './debateBrief';
 import { isGaffaTrade } from './gaffaTurn';
 import { liveDebateRecords } from './eraSnapshots';
 import { liveToolset } from './researchTools';
+import { gateCardPromptLeaks } from './promptLeakGate';
+import { getTurnContext } from './turnContext';
 
 export {
   supabase,
@@ -121,6 +123,17 @@ export {
 
 const isFreshlyCalibrated = (p?: PlayerProfile): boolean =>
   Boolean(p?.createdAt && p.createdAt >= CALIBRATION_EPOCH_MS);
+
+/** Global server cooldown for prime rerates: at most one rerate per player every 30 days. */
+export const PRIME_RERATE_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+const inFlightRatings = new Map<string, Promise<string | PlayerProfile>>();
+const recentPrimeRerates = new Map<string, number>();
+
+/** Clears in-flight rating joins and prime-rerate cooldown timestamps (for tests). */
+export const resetPublishedRatingState = (): void => {
+  inFlightRatings.clear();
+  recentPrimeRerates.clear();
+};
 
 /**
  * Retained for backward compatibility with App.tsx conversation switching.
@@ -354,29 +367,46 @@ const rateDossier = async (params: {
   /** Tests swap in the rater's model and tools. */
   raterDeps?: RaterDeps;
 }): Promise<string | PlayerProfile> => {
-  const { message, route, context, savedDossiers, imageData, options, perf, blind } = params;
-  const {
-    conversationDossiers,
-    savedResult,
-    savedDossiersBlock,
-    referencedDossiers,
-    peerLedgerOptions,
-    peerLedger,
-    peerLedgerBlock,
-  } = context;
+  const { route, context, imageData, options, perf, blind } = params;
+  const serverPublish = Boolean(getTurnContext()?.trustedServer) && !params.hold;
+  // On a shared server publishing to the shared library, browser-supplied cards and extra wording
+  // in a typed "rate" message never reach grounding, synthesis, or peer comparisons.
+  const savedDossiers = serverPublish ? [] : params.savedDossiers;
+  const conversationDossiers = serverPublish ? [] : context.conversationDossiers;
+  const savedResult = serverPublish ? { dossiers: [], reason: '' } : context.savedResult;
+  const savedDossiersBlock = serverPublish ? '' : context.savedDossiersBlock;
+  const referencedDossiers = serverPublish ? [] : context.referencedDossiers;
+  const { peerLedgerOptions } = context;
 
   const primaryPlayer =
     route.targetPlayers[0] ||
     referencedDossiers[0]?.basicInfo.name ||
-    extractCandidateSlug(message) ||
+    extractCandidateSlug(params.message) ||
     '';
 
+  const message = serverPublish
+    ? ratingTask(requestFromRoute(route, primaryPlayer))
+    : params.message;
+
+  const season = route.requestedSeason ?? null;
+  const initialEra = season ? null : route.requestedEra ?? null;
+  const flightKey =
+    serverPublish && !imageData && primaryPlayer
+      ? `${toBasePlayerSlug(primaryPlayer)}:${
+          season ? `season:${season}` : initialEra ? `era:${toEraKey(initialEra)}` : route.isHistorical ? 'prime' : 'current'
+        }${route.rerate ? ':rerate' : ''}`
+      : null;
+  if (flightKey) {
+    const existing = inFlightRatings.get(flightKey);
+    if (existing) return existing;
+  }
+
+  const run = async (): Promise<string | PlayerProfile> => {
   // A dossier rates one version of a player: today's form, his prime, a named past season, or
   // a named era ("PSG Neymar"). A retired player asked about with no timeframe gets his prime
   // (see below).
   let isHistorical = route.isHistorical;
-  const season = route.requestedSeason ?? null;
-  let era = season ? null : route.requestedEra ?? null;
+  let era = initialEra;
   // What the request says about which player a shared name means (a club era, a season), read
   // only when the knowledge base finds several footballers by the name.
   const identityHint = [season, era].filter(Boolean).join(', ');
@@ -533,6 +563,25 @@ const rateDossier = async (params: {
     }
     return null;
   };
+
+  // On a shared server, prime rerates are capped at one per player every 30 days across all visitors.
+  if (serverPublish && !imageData && !blind && reratingPrime()) {
+    const rawSlug = toPlayerSlug(primaryPlayer) || extractCandidateSlug(message);
+    if (rawSlug) {
+      const baseSlug = toBasePlayerSlug(primaryPlayer || rawSlug);
+      const cachedPrime =
+        (await findSharedCard(true, rawSlug)) ??
+        (await findSharedCard(true, ...(await identityNames())));
+      const lastRerate = Math.max(
+        recentPrimeRerates.get(baseSlug) ?? 0,
+        cachedPrime ? (cachedPrime.rerateAt ?? cachedPrime.createdAt ?? 0) : 0,
+      );
+      if (cachedPrime && lastRerate > 0 && Date.now() - lastRerate < PRIME_RERATE_COOLDOWN_MS) {
+        perf('prime rerate cooldown active');
+        return cachedPrime;
+      }
+    }
+  }
 
   // Shared cards: one current card per player per month, and prime cards are frozen, so even a
   // regeneration request gets the published card while it's in its refresh window. The one
@@ -905,16 +954,29 @@ const rateDossier = async (params: {
     perf('verified manager');
   }
 
+  profile = gateCardPromptLeaks(profile).card;
+
   const now = Date.now();
   const stampedProfile = stampDossier(reratingPrime() ? { ...profile, rerateAt: now } : profile, now);
   if (!params.hold) {
-    upsertCachedDossier(
-      toDossierCardSlug(stampedProfile.basicInfo.name, isHistorical),
-      stampedProfile,
-      { supersede: supersede || reratingPrime() },
-    );
+    const targetSlug = toDossierCardSlug(stampedProfile.basicInfo.name, isHistorical);
+    if (serverPublish) {
+      await upsertCachedDossier(targetSlug, stampedProfile, { supersede: supersede || reratingPrime() });
+      if (reratingPrime()) {
+        recentPrimeRerates.set(toBasePlayerSlug(stampedProfile.basicInfo.name), now);
+      }
+      const persisted = await getCachedDossier(targetSlug, false).catch(() => null);
+      return persisted && getCardKey(persisted) === getCardKey(stampedProfile) ? persisted : stampedProfile;
+    }
+    upsertCachedDossier(targetSlug, stampedProfile, { supersede: supersede || reratingPrime() });
   }
   return stampedProfile;
+  };
+
+  if (!flightKey) return run();
+  const job = run().finally(() => inFlightRatings.delete(flightKey));
+  inFlightRatings.set(flightKey, job);
+  return job;
 };
 
 export const sendMessageToAI = async (

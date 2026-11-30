@@ -118,6 +118,52 @@ export const requestForCard = (card: PlayerProfile): RatingRequest => {
 /** A shared-index outline carries only what a suggestion shows; the full card has attributes. */
 export const isFullCard = (card: PlayerProfile): boolean => Boolean(card.attributes && card.shortBio);
 
+const MAX_PLAYER_NAME_CHARS = 80;
+const MAX_ERA_CHARS = 60;
+const MAX_SEASON_CHARS = 16;
+
+const cleanField = (value: string | null | undefined, max: number): string =>
+  (value ?? '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[^\p{L}\p{N}\s'.\-/–]/gu, '')
+    .replace(/_/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+
+/** Strips prompt-injection characters and enforces strict field lengths on a rating request. */
+export const sanitizeRatingRequest = (request: RatingRequest): RatingRequest => {
+  const edition =
+    request.edition === 'current' ||
+    request.edition === 'prime' ||
+    request.edition === 'era' ||
+    request.edition === 'season'
+      ? request.edition
+      : 'auto';
+  const name = cleanField(request.name, MAX_PLAYER_NAME_CHARS);
+  const season = edition === 'season' ? cleanField(request.season, MAX_SEASON_CHARS) || undefined : undefined;
+  const era = edition === 'era' ? cleanField(request.era, MAX_ERA_CHARS) || undefined : undefined;
+  return { name, edition, ...(season ? { season } : {}), ...(era ? { era } : {}) };
+};
+
+/** Reconstructs a structured `RatingRequest` from a routed single-dossier turn, dropping extra message text. */
+export const requestFromRoute = (route: TurnRoute, fallbackName = ''): RatingRequest => {
+  const name = route.targetPlayers[0] || fallbackName;
+  if (route.requestedSeason) {
+    return sanitizeRatingRequest({ name, edition: 'season', season: route.requestedSeason });
+  }
+  if (route.requestedEra) {
+    return sanitizeRatingRequest({ name, edition: 'era', era: route.requestedEra });
+  }
+  if (route.wantsCurrentForm) {
+    return sanitizeRatingRequest({ name, edition: 'current' });
+  }
+  if (route.isHistorical) {
+    return sanitizeRatingRequest({ name, edition: 'prime' });
+  }
+  return sanitizeRatingRequest({ name, edition: 'auto' });
+};
+
 /** The version Scout's switch asks for. */
 export type ScoutVersion = 'current' | 'prime' | 'era' | 'season';
 

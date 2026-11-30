@@ -7,6 +7,8 @@
  * `conversationalScout.ts`, beside the helpers they call.
  */
 import type { AskPrompt } from '../types';
+import { getServerLiveGet } from './serverLiveGet';
+import { scopedConversationKey, trackBackground } from './turnContext';
 
 export const ASK_MIN_OPTIONS = 2;
 export const ASK_MAX_OPTIONS = 4;
@@ -92,11 +94,19 @@ const preparedFor = (conversationId: string): Set<string> => {
   return fresh;
 };
 
-/** Starts the server's snapshot build for a club, through the route a turn itself uses. Never awaited. */
+/** Starts the server's snapshot build for a club, in-process on the server or via fetch in the browser. */
 const startBuild = (club: string): void => {
-  void fetch(`/api/snapshots/club?${new URLSearchParams({ club })}`)
-    .then((res) => res.text())
-    .catch(() => {});
+  const url = `/api/snapshots/club?${new URLSearchParams({ club })}`;
+  const serverGet = getServerLiveGet();
+  if (serverGet) {
+    void trackBackground(serverGet(url, 60_000).catch(() => null));
+    return;
+  }
+  void trackBackground(
+    fetch(url)
+      .then((res) => res.text())
+      .catch(() => {}),
+  );
 };
 
 /**
@@ -108,12 +118,14 @@ const startBuild = (club: string): void => {
 export function createPreparer(conversationId: string, inPlay: string[], start: (club: string) => void = startBuild) {
   const thisTurn = new Set<string>();
   const turnClubs = new Set(inPlay.map(clubKey));
+  const uncachedDone = new Set<string>();
   return (args: { club?: unknown }): Record<string, unknown> => {
     const club = typeof args.club === 'string' ? collapse(args.club) : '';
     const key = clubKey(club);
     if (!key || club.length > 60) return { started: false, error: 'Missing or unusable club name' };
     if (turnClubs.has(key)) return { started: false, reason: 'This turn already reads that club.' };
-    const done = preparedFor(conversationId);
+    const scopedId = scopedConversationKey(conversationId);
+    const done = scopedId ? preparedFor(scopedId) : uncachedDone;
     if (done.has(key)) return { started: false, reason: 'Already prepared in this conversation.' };
     if (thisTurn.size >= PREPARE_PER_TURN) return { started: false, reason: `At most ${PREPARE_PER_TURN} clubs per reply.` };
     if (done.size >= PREPARE_PER_CONVERSATION) return { started: false, reason: `At most ${PREPARE_PER_CONVERSATION} clubs per conversation.` };

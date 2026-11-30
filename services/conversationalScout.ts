@@ -12,6 +12,8 @@ import {
   type InitiativeToolHandlers,
 } from './aiClient';
 import { buildOngoingThreadBlock, CONTINUITY_REMINDER } from './chatContinuity';
+import { gatePromptLeaks } from './promptLeakGate';
+import { scopedConversationKey } from './turnContext';
 import {
   applyDossierPatch,
   buildClosestPeersBlock,
@@ -99,17 +101,21 @@ const threadStates = new Map<string, ThreadState>();
 
 /** The state for a conversation, new when it's unknown or an hour idle. Oldest dropped past the limit. */
 export function threadStateFor(conversationId: string, now = Date.now()): ThreadState {
-  const existing = threadStates.get(conversationId);
+  const key = scopedConversationKey(conversationId);
+  if (!key) {
+    return { signature: '', grounding: '', situationSignature: '', situation: '', situationData: null, touchedAt: now };
+  }
+  const existing = threadStates.get(key);
   if (existing && now - existing.touchedAt < THREAD_STATE_TTL_MS) {
     existing.touchedAt = now;
     // Re-inserting keeps the map in least-recently-used order.
-    threadStates.delete(conversationId);
-    threadStates.set(conversationId, existing);
+    threadStates.delete(key);
+    threadStates.set(key, existing);
     return existing;
   }
   const fresh: ThreadState = { signature: '', grounding: '', situationSignature: '', situation: '', situationData: null, touchedAt: now };
-  threadStates.delete(conversationId);
-  threadStates.set(conversationId, fresh);
+  threadStates.delete(key);
+  threadStates.set(key, fresh);
   while (threadStates.size > THREAD_STATE_LIMIT) {
     const oldest = threadStates.keys().next().value;
     if (oldest === undefined) break;
@@ -185,8 +191,9 @@ function sanitizeStripped(
   // those seasons, which it would rewrite as "the current setup", so it doesn't run there.
   const scrubbed = managerCtx?.past ? stripped : scrubUnverifiedManagerText(stripped, managerGateContext(managerCtx));
   const reconciled = reconcileDossierNumbers(scrubbed, cardsInPlay).text;
-  if (!figures) return reconciled;
-  const gated = gateUnsupportedFigures(reconciled, figures.evidence(), figures.grounded, figures.options);
+  const leakFree = gatePromptLeaks(reconciled).text;
+  if (!figures) return leakFree;
+  const gated = gateUnsupportedFigures(leakFree, figures.evidence(), figures.grounded, figures.options);
   figures.onRemoved?.([...gated.removed, ...gated.trimmed]);
   return gated.text;
 }

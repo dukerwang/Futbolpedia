@@ -55,6 +55,11 @@ import { lookup as dnsLookup } from "dns/promises";
 
 import { SITE_ORIGIN_HOSTS, restrictedCorsMiddleware } from "./services/corsPolicy";
 import { addressProbeHandler, createInstanceMeta, instanceLogMiddleware, streamProbeHandler } from "./services/platformProbes";
+import { installServerTurnContext } from "./services/serverTurnContext";
+import { awaitPendingBackground, createTurnContext, getTurnContext, runWithTurnContext, trackBackground } from "./services/turnContext";
+import { useServerLiveGet } from "./services/serverLiveGet";
+import { useServerTurnNetwork } from "./services/pastTurn";
+import { readTopic } from "./services/kb/observations";
 
 /** The site's own hosts, allowed as `Origin` on the Gemini proxy beside the request's own host. */
 const PROXY_SITE_ORIGINS = SITE_ORIGIN_HOSTS;
@@ -91,24 +96,25 @@ function loadLocalEnv(): void {
 
 async function startServer() {
   loadLocalEnv();
+  installServerTurnContext();
   const app = express();
   const PORT = 3000;
 
-  // The chat pipeline also runs here, for Gaffa's panel. It fetches this app's routes with relative
-  // URLs ("/api/live/club"), which Node can't resolve, so those come back to this server.
-  const nodeFetch = globalThis.fetch;
-  globalThis.fetch = ((input: any, init?: any) =>
-    typeof input === "string" && input.startsWith("/")
-      ? nodeFetch(`http://127.0.0.1:${PORT}${input}`, init)
-      : nodeFetch(input, init)) as typeof fetch;
   // FUTBOLPEDIA_GEMINI_KEY, an ordinary secret, wins over the GEMINI_API_KEY that AI Studio injects
   // at publish (services/serverKey.ts).
   const keySource = applyServerKey(process.env);
   console.log(`[startup] Gemini key from ${keySource}`);
-  // Shared cards and snapshots, read with the same key and row-level security as a browser.
+  // Server-side Supabase reads and writes use the secret key when set (so closing public reads in
+  // Phase 5 never blinds the server), falling back to the publishable key only in local dev.
   {
-    const { supabasePublishableKey, useServerSupabase } = await import("./services/dossierCache");
-    useServerSupabase(createSupabaseClient(supabaseUrl, supabasePublishableKey, { auth: { persistSession: false, autoRefreshToken: false } }));
+    const { supabasePublishableKey, useServerSupabase, useServerSupabaseWriter } = await import("./services/dossierCache");
+    const secret = process.env.SUPABASE_SECRET_KEY;
+    const serverDb = createSupabaseClient(supabaseUrl, secret || supabasePublishableKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    useServerSupabase(serverDb);
+    if (secret) useServerSupabaseWriter(serverDb);
+    console.log(`[startup] server supabase: ${secret ? "secret key" : "publishable key (no SUPABASE_SECRET_KEY)"}`);
   }
 
   // Per-process instance ID for Phase 0 Cloud Run measurements (services/platformProbes.ts).
@@ -132,7 +138,10 @@ async function startServer() {
     const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",").map((s) => s.trim()).filter(Boolean).pop() ?? "";
     return createHash("sha256").update(`${disagreementSalt}|${forwarded}|${req.socket.remoteAddress ?? ""}`).digest("hex").slice(0, 16);
   };
-  setDisagreementSink((pairs) => pairs.forEach((p) => scoutTally.cardDisagreement(p, "server")));
+  setDisagreementSink((pairs) => {
+    const source = getTurnContext()?.disagreementSource ?? "server";
+    pairs.forEach((p) => scoutTally.cardDisagreement(p, source));
+  });
 
   // API Routes
   app.get("/api/health", (_req, res) => {
@@ -203,6 +212,21 @@ async function startServer() {
       };
     };
 
+    const controller = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) controller.abort();
+    });
+    const managerId = String(input.userId || input.clubId || "unknown").slice(0, 80);
+    const turnCtx = createTurnContext({
+      visitorId: `gaffa:${managerId}`,
+      conversationNamespace: `gaffa:${managerId}`,
+      signal: controller.signal,
+      deadlineMs: Date.now() + 270_000,
+      maxCalls: 40,
+      disagreementSource: `gaffa:${managerId}`,
+      trustedServer: true,
+    });
+
     if (body.stream === true) {
       res.status(200);
       res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
@@ -212,22 +236,29 @@ async function startServer() {
       const write = (event: unknown) => {
         if (!res.writableEnded) res.write(`${JSON.stringify(event)}\n`);
       };
-      try {
-        const result = await runGaffaChatTurn(input, write);
-        write({ type: "done", ...result });
-      } catch (err: any) {
-        const f = failure(err);
-        write({ type: "error", message: f.message, status: f.status, ...(f.turnsLeft != null ? { turnsLeft: f.turnsLeft } : {}) });
-      }
+      await runWithTurnContext(turnCtx, async () => {
+        try {
+          const result = await runGaffaChatTurn(input, write);
+          write({ type: "done", ...result });
+        } catch (err: any) {
+          const f = failure(err);
+          write({ type: "error", message: f.message, status: f.status, ...(f.turnsLeft != null ? { turnsLeft: f.turnsLeft } : {}) });
+        }
+        await awaitPendingBackground(turnCtx);
+      });
       return res.end();
     }
 
-    try {
-      return res.json(await runGaffaChatTurn(input));
-    } catch (err: any) {
-      const f = failure(err);
-      return res.status(f.status).json({ error: f.message, ...(f.turnsLeft != null ? { turnsLeft: f.turnsLeft } : {}) });
-    }
+    return runWithTurnContext(turnCtx, async () => {
+      try {
+        const result = await runGaffaChatTurn(input);
+        await awaitPendingBackground(turnCtx);
+        return res.json(result);
+      } catch (err: any) {
+        const f = failure(err);
+        return res.status(f.status).json({ error: f.message, ...(f.turnsLeft != null ? { turnsLeft: f.turnsLeft } : {}) });
+      }
+    });
   });
 
   // Continue in Futbolpedia: Gaffa's thread becomes a shared conversation, opened at #/c/<code>.
@@ -457,7 +488,7 @@ async function startServer() {
     return String(raw).trim() || null;
   };
 
-  app.get("/api/football/player", async (req, res) => {
+  const footballPlayerHandler = async (req: express.Request, res: express.Response) => {
     const rawName = typeof req.query.name === "string" ? req.query.name.trim() : "";
     const defaultSeason = getRealWorldFootballSeason().seasonStartYear;
     const season = typeof req.query.season === "string" ? parseInt(req.query.season, 10) || defaultSeason : defaultSeason;
@@ -613,7 +644,8 @@ async function startServer() {
       console.warn("[api/football/player] lookup failed:", error?.message || error);
       return res.json({ available: false, player: null });
     }
-  });
+  };
+  app.get("/api/football/player", footballPlayerHandler);
 
   app.get("/api/football/squad", async (req, res) => {
     try {
@@ -642,7 +674,7 @@ async function startServer() {
     }
   });
 
-  app.get("/api/football/fixtures", async (req, res) => {
+  const footballFixturesHandler = async (req: express.Request, res: express.Response) => {
     try {
       const rawTeam = typeof req.query.team === "string" ? req.query.team.trim() : "";
       if (!rawTeam) return res.status(400).json({ error: "Missing team name" });
@@ -679,7 +711,8 @@ async function startServer() {
       console.warn("[api/football/fixtures] lookup failed:", error?.message || error);
       return res.status(500).json({ error: "Failed to fetch fixtures from API-Football" });
     }
-  });
+  };
+  app.get("/api/football/fixtures", footballFixturesHandler);
 
   // Current-season facts for chat research and the writer's tools, from ESPN's public match data
   // and the Fantasy Premier League feed (services/liveFootball.ts). Both are free and keyless;
@@ -834,12 +867,6 @@ async function startServer() {
   const secretClient = SUPABASE_SECRET_KEY
     ? createSupabaseClient(supabaseUrl, SUPABASE_SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
     : null;
-  // Card review (services/cardReview.ts) rates and publishes cards on the server, so the shared
-  // cache writes with the secret key's client; reads stay on the publishable one.
-  if (secretClient) {
-    const { useServerSupabaseWriter } = await import("./services/dossierCache");
-    useServerSupabaseWriter(secretClient);
-  }
   // The football knowledge base, phase 1 (services/kb/): who a name means, read from Wikidata by
   // code. The store answers first; a miss asks Wikidata and keeps the answer. Without the secret key
   // (or before the migration is applied) answers are kept in this process's memory.
@@ -1225,6 +1252,156 @@ async function startServer() {
   );
   app.post("/api/debates/settle", settleHandler(verdicts, verdictSource));
   app.post("/api/debates/departure", departureHandler(verdicts, verdictSource));
+
+  // Direct in-process handlers for server-side pipeline calls (Gaffa's panel, card review, and
+  // future server turn routes), replacing the loopback fetch monkey-patch.
+  const invokeJsonRoute = async <T>(
+    handler: (req: express.Request, res: express.Response) => Promise<unknown> | unknown,
+    query: Record<string, string>,
+  ): Promise<{ data: T } | { error: string }> => {
+    let statusCode = 200;
+    let body: unknown = undefined;
+    let hasBody = false;
+    const fakeRes: any = {
+      status(code: number) {
+        statusCode = code;
+        return fakeRes;
+      },
+      json(payload: unknown) {
+        body = payload;
+        hasBody = true;
+        return fakeRes;
+      },
+      set() {
+        return fakeRes;
+      },
+      setHeader() {
+        return fakeRes;
+      },
+    };
+    await handler({ query, headers: {}, socket: {} } as any, fakeRes);
+    if (statusCode >= 400 || !hasBody) return { error: `HTTP ${statusCode}` };
+    return { data: body as T };
+  };
+
+  useServerLiveGet(async <T>(url: string, timeoutMs?: number): Promise<{ data: T } | { error: string }> => {
+    const u = new URL(url, "http://local");
+    const q = (key: string) => u.searchParams.get(key) ?? "";
+    const queryObj: Record<string, string> = {};
+    u.searchParams.forEach((v, k) => {
+      queryObj[k] = v;
+    });
+    try {
+      switch (u.pathname) {
+        case "/api/live/club":
+        case "/api/live/player":
+        case "/api/live/match":
+        case "/api/live/availability":
+        case "/api/live/table":
+        case "/api/history/club-season":
+        case "/api/history/player":
+          return await liveGet<T>(url, timeoutMs);
+        case "/api/snapshots/club/research": {
+          const research = await snapshots.clubResearch(q("club")).catch(() => null);
+          return { data: { research } as T };
+        }
+        case "/api/snapshots/club": {
+          const snapshot = await snapshots.club(q("club")).catch(() => null);
+          if (snapshot) {
+            xiLazy(snapshot.club);
+            scoutTally.club(snapshot.club);
+          }
+          return { data: { snapshot } as T };
+        }
+        case "/api/snapshots/era": {
+          const kind = q("kind") === "club_season" ? "club_season" : q("kind") === "player_window" ? "player_window" : null;
+          if (!kind || !q("subject") || !q("period")) return { error: "HTTP 400" };
+          const snapshot = await snapshots.era(kind, q("subject"), q("period")).catch(() => null);
+          return { data: { snapshot } as T };
+        }
+        case "/api/kb/who-is": {
+          const name = q("name").trim().slice(0, 80);
+          if (!name) return { error: "HTTP 400" };
+          const hint = q("hint").trim().slice(0, 80);
+          const { result } = await kb.whoIs(name, hint);
+          return { data: result as T };
+        }
+        case "/api/kb/timeline": {
+          const player = q("player").trim().slice(0, 80);
+          if (!player) return { error: "HTTP 400" };
+          const result = await timeline.timeline(player, {
+            hint: q("hint").trim().slice(0, 80),
+            from: q("from").trim().slice(0, 12),
+            to: q("to").trim().slice(0, 12),
+          });
+          return { data: result as T };
+        }
+        case "/api/kb/team-strength": {
+          const club = q("club").trim().slice(0, 80);
+          if (!club) return { error: "HTTP 400" };
+          const result = await strengthReader.lookup({
+            club,
+            date: q("date").trim().slice(0, 20) || undefined,
+            season: q("season").trim().slice(0, 20) || undefined,
+          });
+          return { data: result as T };
+        }
+        case "/api/kb/player-record": {
+          const player = q("player").trim().slice(0, 80);
+          if (!player) return { error: "HTTP 400" };
+          const result = await kbRecords.playerRecord({
+            player,
+            club: q("club").trim().slice(0, 80),
+            from: q("from").trim().slice(0, 80),
+            to: q("to").trim().slice(0, 80),
+            competition: q("competition").trim().slice(0, 80),
+          });
+          return { data: result as T };
+        }
+        case "/api/kb/position-percentiles": {
+          const player = q("player").trim().slice(0, 80);
+          if (!player) return { error: "HTTP 400" };
+          const result = await kbRecords.positionPercentiles({
+            player,
+            club: q("club").trim().slice(0, 80),
+            window: q("window").trim().slice(0, 80),
+            metrics: q("metrics").trim().slice(0, 80),
+          });
+          return { data: result as T };
+        }
+        case "/api/kb/observations": {
+          const player = q("player").trim().slice(0, 80);
+          if (!player) return { error: "HTTP 400" };
+          const rawTopic = q("topic").trim().slice(0, 80);
+          const topic = rawTopic ? readTopic(rawTopic) : null;
+          const result = await observationsStore.read(player, topic);
+          const payload = rawTopic && !topic
+            ? { ...result, topicNote: `"${rawTopic}" isn't a topic the excerpts are tagged with, so every topic is shown` }
+            : result;
+          return { data: payload as T };
+        }
+        case "/api/football/player":
+          return await invokeJsonRoute<T>(footballPlayerHandler, queryObj);
+        case "/api/football/fixtures":
+          return await invokeJsonRoute<T>(footballFixturesHandler, queryObj);
+        default:
+          return { error: "HTTP 404" };
+      }
+    } catch {
+      return { error: "unreachable" };
+    }
+  });
+
+  useServerTurnNetwork({
+    settle: (body) => {
+      const src = getTurnContext()?.disagreementSource ?? "server";
+      void trackBackground(verdicts.settle(body, src).catch(() => null));
+    },
+    depart: (key) => {
+      const src = getTurnContext()?.disagreementSource ?? "server";
+      void trackBackground(verdicts.depart({ key }, src).catch(() => null));
+    },
+  });
 
   // The browser's only way to Gemini (services/geminiProxy.ts). The browser holds no key: the SDK in
   // services/aiClient.ts sends its calls here, and this route adds the server's key. The route is

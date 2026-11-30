@@ -11,6 +11,8 @@ import {
 import { GaffaMarketGrepParams, grepGaffaBag } from '../constants/gaffaRules';
 import { getRealWorldFootballSeason } from '../prompts/scoutCore';
 import { DossierGrepParams, grepDossiers } from './dossierStore';
+import { getServerLiveGet } from './serverLiveGet';
+import { assertTurnMayCallModel, getTurnContext, TurnAbortedError, type TurnContext } from './turnContext';
 
 export const FLASH_MODEL = DEFAULT_FAST_MODEL;
 
@@ -24,11 +26,127 @@ export const FLASH_MODEL = DEFAULT_FAST_MODEL;
 const PROXY_PLACEHOLDER_KEY = 'browser-uses-server-proxy';
 const inBrowser = (): boolean => typeof window !== 'undefined' && typeof window.location?.origin === 'string';
 
+const usesGoogleSearch = (config: any): boolean =>
+  Array.isArray(config?.tools) && config.tools.some((t: any) => t && typeof t === 'object' && 'googleSearch' in t);
+
+const withSignal = (config: any, ctx: TurnContext): any => {
+  if (!ctx.signal || config?.abortSignal) return config;
+  return { ...(config ?? {}), abortSignal: ctx.signal };
+};
+
+async function* meterStream<T>(stream: AsyncIterable<T>, ctx: TurnContext): AsyncGenerator<T> {
+  let lastUsage: any = null;
+  try {
+    for await (const chunk of stream) {
+      if (ctx.signal?.aborted) throw new TurnAbortedError('Client disconnected');
+      const u = (chunk as any)?.usageMetadata;
+      if (u) lastUsage = u;
+      yield chunk;
+    }
+  } finally {
+    if (lastUsage) ctx.meter.recordUsage(lastUsage);
+  }
+}
+
+/**
+ * Wraps a `GoogleGenAI` client so every model call made inside a `TurnContext` checks the turn's
+ * abort signal, deadline and call ceiling, records calls and token usage into `ctx.meter`, and
+ * cancels cleanly on disconnect. Outside a `TurnContext`, calls pass straight through.
+ */
+export function wrapMeteredAi<T extends { models: any; chats: any }>(raw: T): T {
+  const models = new Proxy(raw.models, {
+    get(target, prop, receiver) {
+      const val = Reflect.get(target, prop, receiver);
+      if (prop === 'generateContent' && typeof val === 'function') {
+        return async (params: any) => {
+          const ctx = getTurnContext();
+          if (!ctx) return val.call(target, params);
+          assertTurnMayCallModel(ctx);
+          ctx.meter.recordCall({ search: usesGoogleSearch(params?.config) });
+          const nextParams = ctx.signal ? { ...params, config: withSignal(params?.config, ctx) } : params;
+          const res = await val.call(target, nextParams);
+          ctx.meter.recordUsage(res?.usageMetadata);
+          return res;
+        };
+      }
+      if (prop === 'generateContentStream' && typeof val === 'function') {
+        return async (params: any) => {
+          const ctx = getTurnContext();
+          if (!ctx) return val.call(target, params);
+          assertTurnMayCallModel(ctx);
+          ctx.meter.recordCall({ search: usesGoogleSearch(params?.config) });
+          const nextParams = ctx.signal ? { ...params, config: withSignal(params?.config, ctx) } : params;
+          const stream = await val.call(target, nextParams);
+          return meterStream(stream, ctx);
+        };
+      }
+      return typeof val === 'function' ? val.bind(target) : val;
+    },
+  });
+
+  const chats = new Proxy(raw.chats, {
+    get(target, prop, receiver) {
+      const val = Reflect.get(target, prop, receiver);
+      if (prop === 'create' && typeof val === 'function') {
+        return (createParams: any) => {
+          const chat = val.call(target, createParams);
+          const createUsesSearch = usesGoogleSearch(createParams?.config);
+          return new Proxy(chat, {
+            get(chatTarget, chatProp, chatReceiver) {
+              const chatVal = Reflect.get(chatTarget, chatProp, chatReceiver);
+              if (chatProp === 'sendMessage' && typeof chatVal === 'function') {
+                return async (msgParams: any) => {
+                  const ctx = getTurnContext();
+                  if (!ctx) return chatVal.call(chatTarget, msgParams);
+                  assertTurnMayCallModel(ctx);
+                  ctx.meter.recordCall({ search: createUsesSearch || usesGoogleSearch(msgParams?.config) });
+                  const next = ctx.signal && msgParams && typeof msgParams === 'object'
+                    ? { ...msgParams, config: withSignal(msgParams.config, ctx) }
+                    : msgParams;
+                  const res = await chatVal.call(chatTarget, next);
+                  ctx.meter.recordUsage(res?.usageMetadata);
+                  return res;
+                };
+              }
+              if (chatProp === 'sendMessageStream' && typeof chatVal === 'function') {
+                return async (msgParams: any) => {
+                  const ctx = getTurnContext();
+                  if (!ctx) return chatVal.call(chatTarget, msgParams);
+                  assertTurnMayCallModel(ctx);
+                  ctx.meter.recordCall({ search: createUsesSearch || usesGoogleSearch(msgParams?.config) });
+                  const next = ctx.signal && msgParams && typeof msgParams === 'object'
+                    ? { ...msgParams, config: withSignal(msgParams.config, ctx) }
+                    : msgParams;
+                  const stream = await chatVal.call(chatTarget, next);
+                  return meterStream(stream, ctx);
+                };
+              }
+              return typeof chatVal === 'function' ? chatVal.bind(chatTarget) : chatVal;
+            },
+          });
+        };
+      }
+      return typeof val === 'function' ? val.bind(target) : val;
+    },
+  });
+
+  return new Proxy(raw, {
+    get(target, prop, receiver) {
+      if (prop === 'models') return models;
+      if (prop === 'chats') return chats;
+      const val = Reflect.get(target, prop, receiver);
+      return typeof val === 'function' ? val.bind(target) : val;
+    },
+  });
+}
+
 let _ai: GoogleGenAI | null = null;
 export const getAi = (): GoogleGenAI =>
-  (_ai ??= inBrowser()
-    ? new GoogleGenAI({ apiKey: PROXY_PLACEHOLDER_KEY, httpOptions: { baseUrl: `${window.location.origin}/gemini-api-proxy` } })
-    : new GoogleGenAI({ apiKey: process.env.API_KEY as string }));
+  (_ai ??= wrapMeteredAi(
+    inBrowser()
+      ? new GoogleGenAI({ apiKey: PROXY_PLACEHOLDER_KEY, httpOptions: { baseUrl: `${window.location.origin}/gemini-api-proxy` } })
+      : new GoogleGenAI({ apiKey: process.env.API_KEY as string }),
+  ));
 
 // gemini-3.8-flash and gemini-4-hydrogen both reject ThinkingLevel.MINIMAL with HTTP 400; map
 // 'minimal' to LOW.
@@ -537,7 +655,15 @@ async function callNetworkTool(name: string, args: Record<string, unknown>): Pro
   const query = new URLSearchParams(
     Object.entries(route.args).flatMap(([arg, param]) => (args[arg] ? [[param, String(args[arg])]] : [])),
   );
-  const res = await fetch(`${route.path}?${query}`);
+  const url = `${route.path}?${query}`;
+  const serverGet = getServerLiveGet();
+  if (serverGet) {
+    const out = await serverGet<Record<string, unknown>>(url, 12_000);
+    if ('error' in out) return { error: `${route.label} lookup failed (${out.error})` };
+    const { report: _report, rows: _rows, ...rest } = out.data ?? {};
+    return rest;
+  }
+  const res = await fetch(url);
   if (!res.ok) return { error: `${route.label} lookup returned status ${res.status}` };
   // The structured club report and a table's rows are for research code and views; the model reads the text.
   const { report: _report, rows: _rows, ...rest } = await res.json();

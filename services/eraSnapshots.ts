@@ -4,6 +4,7 @@ import { supabase } from './dossierCache';
 import { seasonSpan, toPlayerSlug } from './dossierCards';
 import { compactLedger, emptyLedger, type EvidenceEntry } from './evidenceLedger';
 import { executeCall, fileOutcomes, getLive, type ResearchCall, type ResearchToolset, type ToolOutcome } from './researchTools';
+import { getTurnContext } from './turnContext';
 
 /**
  * Permanent era snapshots, shared by every user like the daily club snapshots but kept for good,
@@ -395,32 +396,48 @@ export interface DebateStore {
   write(record: DebateRecord): Promise<void>;
 }
 
+const DEBATE_MEMORY_LIMIT = 500;
+
 export function createDebateStore(deps: {
   read(key: string): Promise<EraRow | null>;
   write(row: EraRow): Promise<void>;
   /** Whether any debate row has this signature. */
   anyWithSubject?(subject: string): Promise<boolean>;
 }): DebateStore {
-  const memory = new Map<string, DebateRecord>();
+  const memory = new Map<string, { visitorId: string | null; record: DebateRecord }>();
+  const scopeKey = (key: string, visitorId: string | null) => (visitorId ? `${visitorId}|${key}` : key);
+  const putMemory = (key: string, visitorId: string | null, record: DebateRecord) => {
+    const mk = scopeKey(key, visitorId);
+    memory.delete(mk);
+    memory.set(mk, { visitorId, record });
+    while (memory.size > DEBATE_MEMORY_LIMIT) {
+      const oldest = memory.keys().next().value;
+      if (oldest === undefined) break;
+      memory.delete(oldest);
+    }
+  };
   return {
     async settledAny(signature) {
-      if ([...memory.values()].some((r) => r.signature === signature)) return true;
+      const visitorId = getTurnContext()?.visitorId ?? null;
+      if ([...memory.values()].some((e) => e.visitorId === visitorId && e.record.signature === signature)) return true;
       return deps.anyWithSubject ? deps.anyWithSubject(signature.slice(0, 200)).catch(() => false) : false;
     },
     async read(signature, cards) {
       const key = debateKey(signature, cards);
-      const hit = memory.get(key);
-      if (hit) return hit;
+      const visitorId = getTurnContext()?.visitorId ?? null;
+      const hit = memory.get(scopeKey(key, visitorId));
+      if (hit) return hit.record;
       const row = await deps.read(key).catch(() => null);
       const brief = row?.snapshot?.brief;
       if (!row || row.version !== ERA_SNAPSHOT_VERSION || !brief || typeof brief !== 'object') return null;
       const record: DebateRecord = { signature, cards, brief: brief as Record<string, unknown>, settledAt: row.built_at, version: row.version };
-      memory.set(key, record);
+      putMemory(key, visitorId, record);
       return record;
     },
     async write(record) {
       const key = debateKey(record.signature, record.cards);
-      memory.set(key, record);
+      const visitorId = getTurnContext()?.visitorId ?? null;
+      putMemory(key, visitorId, record);
       await deps
         .write({ snapshot_key: key, kind: 'debate', subject: record.signature.slice(0, 200), period: record.cards.slice(0, 40), snapshot: { brief: record.brief }, version: record.version, built_at: record.settledAt })
         .catch((e) => console.warn('[EraSnapshots] Debate write failed:', e));

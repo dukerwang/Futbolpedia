@@ -221,6 +221,8 @@ export interface PlayerProfile {
    * after synthesis. The model never writes it; card prose doesn't name managers.
    */
   clubManager?: ClubManagerSnapshot;
+  /** Server-issued HMAC-SHA256 signature proving an unstored/personal revision came from the server. */
+  signature?: string;
 }
 
 export interface ClubManagerSnapshot {
