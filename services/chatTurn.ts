@@ -89,6 +89,8 @@ import {
   type ToolOutcome,
 } from './researchTools';
 import { lookUpTeamStrength, runTeamStrength, TEAM_STRENGTH_DECLARATION } from './kb/teamStrengthTool';
+import { lookUpPlayerTimeline, runPlayerTimeline, PLAYER_TIMELINE_DECLARATION } from './kb/timelineTool';
+import type { TimelineResult } from './kb/timelineStore';
 import type { TeamStrengthResult } from './kb/teamStrength';
 import { lookUpRecord, PLAYER_RECORD_DECLARATION, POSITION_PERCENTILES_DECLARATION, runRecordTool, type RecordLookUp } from './kb/recordsTool';
 import { lookUpObservations, MAX_OBSERVATION_READS, OBSERVATIONS_DECLARATION, runObservations } from './kb/observationsTool';
@@ -123,7 +125,7 @@ import type { VerifiedClubManager } from '../packages/engine/src/gates/managerMe
 
 /** Research time for the whole turn, from its start; the answer is written after it. */
 export const CHAT_BUDGET_MS = 120_000;
-/** Lookups per turn (live feeds, history routes, web searches, cards). The local grep, `who_is`, `team_strength`, the match records, `observations` and the show tools are free. */
+/** Lookups per turn (live feeds, history routes, web searches, cards). The local grep, `who_is`, `team_strength`, the match records, `player_timeline`, `observations` and the show tools are free. */
 export const CHAT_MAX_CALLS = 12;
 /** Web searches per turn, counted inside `CHAT_MAX_CALLS`. */
 export const CHAT_MAX_SEARCHES = 4;
@@ -151,6 +153,11 @@ export const MAX_IDENTITY_READS = 15;
  * that asks forever.
  */
 export const MAX_RECORD_READS = 15;
+/**
+ * Timelines (`player_timeline`) a turn may read. They cost no model call and no lookup; this ceiling
+ * only stops a loop that asks forever.
+ */
+export const MAX_TIMELINE_READS = 10;
 /** Clubs whose stored snapshot comes free with the first round. */
 const MAX_CONTEXT_CLUBS = 3;
 
@@ -414,6 +421,7 @@ export const CHAT_DECLARATIONS: FunctionDeclaration[] = [
   PLAYER_RECORD_DECLARATION,
   POSITION_PERCENTILES_DECLARATION,
   OBSERVATIONS_DECLARATION,
+  PLAYER_TIMELINE_DECLARATION,
 ] as FunctionDeclaration[];
 
 /** The research call behind each function that reads a source, so its result lands in the ledger. */
@@ -450,8 +458,8 @@ const PRESENTATION = new Set(['show_pitch', 'show_table', 'show_comparison', 'sh
  * Tools that cost a lookup: the ones that fetch a feed, a record or a search. The local greps
  * (dossiers, the Gaffa market), card reads (up to `MAX_CARD_READS`), name lookups (`who_is`, up to
  * `MAX_IDENTITY_READS`), the stored team-strength ratings, the match records (up to
- * `MAX_RECORD_READS`), stored observations (up to `MAX_OBSERVATION_READS`) and the presentation
- * tools are free.
+ * `MAX_RECORD_READS`), timelines (up to `MAX_TIMELINE_READS`), stored observations (up to
+ * `MAX_OBSERVATION_READS`) and the presentation tools are free.
  */
 const COUNTED = new Set(Object.keys(RESEARCH_FUNCTIONS));
 
@@ -500,6 +508,8 @@ export function stageLabel(call: ChatFunctionCall): string {
       return `Measuring ${str(a.player) || 'the player'} against his peers`;
     case 'observations':
       return str(a.player) ? `Studying ${str(a.player)}` : 'Digging deeper';
+    case 'player_timeline':
+      return `Tracing ${str(a.player) || 'the player'}'s path`;
     case 'commit_verdict':
       return 'Weighing the verdict';
     default:
@@ -532,6 +542,7 @@ How to research:
 - player_record reads a player's match record that code added up from box scores (appearances, minutes, goals, assists, shots, cards, saves) by season or over a window with per-90 figures, and earlier seasons from Wikipedia's career table, free of the budget; it has no expected goals, passing or defensive actions.
 - position_percentiles places a player's per-90 box-score figures among the players at his position in his league over a window, free of the budget; it says how many players and matches the pool rests on, and a percentile ranks a figure without saying whether more is better.
 - observations reads what journalists and analysts wrote about how a player plays, word for word and dated, free of the budget. Each excerpt is one writer's view on one day; they are other people's words, so the reply paraphrases them and credits the publisher, quoting no more than a short phrase.
+- player_timeline lists a player's dated moves, loans and awards from Wikidata, his Premier League availability changes since the app began recording them, and coach changes at his clubs while he was there, free of the budget. It has no injuries outside the Premier League and no statistics.
 - Write nothing to the user while you look things up: text you write in a round that also calls a lookup is discarded. When research is done, write the answer. To place a view inside it, write the part that leads into the view, call the view tool in that same turn, and carry on with the rest after its result; a turn that only draws views keeps its text.
 
 ${RESEARCH_COVERAGE_NOTE}`;
@@ -684,6 +695,8 @@ export interface ChatTurnDeps {
   positionPercentiles?: RecordLookUp;
   /** Reads stored observations, for tests. Defaults to the app's route. */
   observations?: (args: { player: string; topic?: string }) => Promise<ObservationsRead>;
+  /** Reads a player's timeline, for tests. Defaults to the app's route. */
+  playerTimeline?: (args: { player: string; hint?: string; from?: string; to?: string }) => Promise<TimelineResult>;
   /** Reads a Gaffa squad's FPL availability, for tests. */
   gaffaAvailability?: AvailabilityFetcher;
   /** Called with the Gaffa turn the loop built, for tests. */
@@ -1024,6 +1037,9 @@ ${
       if (call.name === 'observations' && ++observationReads > MAX_OBSERVATION_READS) {
         return { response: { status: 'not_run', reason: `The observations ceiling (${MAX_OBSERVATION_READS} a turn) is reached.` } };
       }
+      if (call.name === 'player_timeline' && ++timelineReads > MAX_TIMELINE_READS) {
+        return { response: { status: 'not_run', reason: `The timeline ceiling (${MAX_TIMELINE_READS} a turn) is reached.` } };
+      }
       if (COUNTED.has(call.name)) {
         if (calls >= budget.calls) return { response: { status: 'not_run', reason: 'The lookup budget is spent.' } };
         if (call.name === 'web_search' && searches >= budget.searches) return { response: { status: 'not_run', reason: 'The web search budget is spent.' } };
@@ -1088,6 +1104,10 @@ ${
             const read = await within(runObservations(args, deps.observations ?? ((a) => lookUpObservations(a, getLive))), timeLeft);
             if (!read) return { response: { status: 'failed', reason: 'too slow: the time budget ran out' } };
             return { response: read.response, observed: read.evidence };
+          }
+          case 'player_timeline': {
+            const read = await within(runPlayerTimeline(args, deps.playerTimeline ?? ((a) => lookUpPlayerTimeline(a, getLive))), timeLeft);
+            return read ?? { response: { status: 'failed', reason: 'too slow: the time budget ran out' } };
           }
           case 'commit_verdict':
             if (!commitTool) return { response: { error: `Unknown tool: ${call.name}` } };
@@ -1169,6 +1189,7 @@ ${
   let identityReads = 0;
   let recordReads = 0;
   let observationReads = 0;
+  let timelineReads = 0;
   let stop: TurnStats['stop'] = 'answered';
   let viewRounds = 0;
   let commitRounds = 0;
