@@ -2,7 +2,8 @@
 /**
  * Offline checks for the knowledge base's observations layer (`services/kb/observations*.ts`,
  * `observationFeeds.ts`, `robots.ts`, `citations.ts`) and the chat loop's `observations` tool. Three
- * pages and one feed read on 2026-11-29 are kept trimmed to what the checks need (`scripts/fixtures/kb/`); the web,
+ * pages and one feed written for the tests, with invented players, clubs and prose, follow the markup
+ * of real ones (`scripts/fixtures/kb/`); the web,
  * robots.txt, the store's table, the clock and the chat model are faked. No network, Supabase,
  * model calls or API keys.
  *
@@ -73,10 +74,10 @@ globalThis.fetch = (async (input: any) => {
 }) as typeof fetch;
 
 const page = (file: string) => readFileSync(new URL(`./fixtures/kb/${file}`, import.meta.url), 'utf8');
-const TFA = page('observations-tfa.html');
-const GOAL = page('observations-goal.html');
-const TFA_URL = 'https://totalfootballanalysis.com/player-analysis/tyrick-mitchell-transfer';
-const GOAL_URL = 'https://www.goal.com/en/news/-borussia-dortmund-player-ratings-bayer-leverkusen-felix-nmecha-bvb-pressure-/blt0f1b60bcbb079ffc';
+const ANALYSIS = page('observations-analysis.html');
+const RATINGS = page('observations-ratings.html');
+const ANALYSIS_URL = 'https://halfspace.example/analysis/arlo-fenwick-northgate';
+const RATINGS_URL = 'https://www.ratings.example/news/harbour-city-player-ratings-riverside';
 const READ_ON = '2026-11-29';
 const subjects = (...names: string[]): ObservationSubject[] => names.map((name) => ({ name, key: subjectKey(name) }));
 /** A page's readable text as one string, for checking excerpts appear in it word for word. */
@@ -94,42 +95,45 @@ const quietly = async <T>(fn: () => Promise<T>): Promise<T> => {
 // --- Extraction -------------------------------------------------------------------------------
 
 await test('a tactical article gives its sentences about how a player plays, verbatim, dated and credited', () => {
-  const { observations, skipped, meta } = extractObservations(TFA, { url: TFA_URL, readOn: READ_ON }, subjects('Tyrick Mitchell', 'Luke Shaw', 'Patrick Dorgu'));
+  const { observations, skipped, meta } = extractObservations(ANALYSIS, { url: ANALYSIS_URL, readOn: READ_ON }, subjects('Arlo Fenwick', 'Dario Venn', 'Pim Ostrander'));
   assert.equal(skipped, undefined);
-  assert.deepEqual([meta.publisher, meta.published, meta.lang], ['Total Football Analysis', '2026-09-30', 'en']);
+  assert.deepEqual([meta.publisher, meta.published, meta.lang], ['Halfspace Review', '2026-09-30', 'en']);
   assert.deepEqual(
     observations.map((o) => o.text),
     [
-      'The report describes Mitchell’s one-versus-one defending as tested against Premier League wingers, making that recovery and isolation work central to the argument rather than an incidental strength.',
-      'Mitchell is characterised in the report as a strong traditional full-back: defend his opponent, win duels and support the winger.',
+      'Scouts describe Fenwick’s one-on-one defending as tested by the quickest wingers in the division, which puts his recovery work at the heart of the case rather than at its edge. His profile is that of a defender who guards the flank and still joins the overlap.',
+      'Fenwick is described as a classic full-back: stay with his man, win duels and support the winger.',
     ],
   );
-  const text = pageText(TFA);
+  const text = pageText(ANALYSIS);
   for (const o of observations) {
     assert.ok(text.includes(o.text), 'every excerpt appears on the page word for word');
     assert.ok(o.text.length <= MAX_EXCERPT_CHARS);
-    assert.deepEqual([o.playerName, o.playerKey, o.url, o.publishedOn, o.readOn], ['Tyrick Mitchell', 'tyrick mitchell', TFA_URL, '2026-09-30', READ_ON]);
+    assert.deepEqual([o.playerName, o.playerKey, o.url, o.publishedOn, o.readOn], ['Arlo Fenwick', 'arlo fenwick', ANALYSIS_URL, '2026-09-30', READ_ON]);
     assert.ok(o.topics.includes('defending_1v1'));
   }
-  // Luke Shaw is named only about his contract, which isn't how he plays; the author bio and the menu are left out.
-  assert.ok(!observations.some((o) => o.playerKey === 'luke shaw'));
-  assert.ok(!observations.some((o) => /formations|tactical journalism/.test(o.text)));
+  // Dario Venn is named only about his contract, which isn't how he plays; "If Fenwick moves" is
+  // no second Fenwick; the author bio and the menu are left out.
+  assert.ok(!observations.some((o) => o.playerKey === 'dario venn'));
+  assert.ok(!observations.some((o) => /formations|tactical writing/.test(o.text)));
 });
 
-await test('a ratings page: surnames under full-name headings, a following "He" sentence, no age gate or menu, the host as publisher', () => {
-  const { observations, meta } = extractObservations(GOAL, { url: GOAL_URL, readOn: READ_ON }, subjects('Gregor Kobel', 'Nico Schlotterbeck', 'Waldemar Anton'));
-  assert.deepEqual([meta.publisher, meta.published], ['goal.com', '2026-11-29']);
+await test('a ratings page: surnames under full-name headings, a following "He" sentence, no box-score lines, age gate or menu, the host as publisher', () => {
+  const { observations, meta } = extractObservations(RATINGS, { url: RATINGS_URL, readOn: READ_ON }, subjects('Bram Okonedo', 'Nils Haverkamp', 'Cass Delahaye'));
+  assert.deepEqual([meta.publisher, meta.published], ['ratings.example', '2026-11-29']);
   const byPlayer = Object.fromEntries(observations.map((o) => [o.playerName, o]));
-  assert.equal(byPlayer['Gregor Kobel'].text, "Kobel was arguably Dortmund's most important player for large stretches, producing five saves to keep Leverkusen at bay as the pressure mounted.", 'entities decoded, text kept as written');
-  assert.deepEqual(byPlayer['Gregor Kobel'].topics, ['goalkeeping']);
+  // "producing five saves" is a box score; the next sentence is how he keeps goal.
+  assert.equal(byPlayer['Bram Okonedo'].text, "Okonedo commands his area and claims crosses with an authority Riverside's forwards rarely tested.", 'entities decoded, text kept as written');
+  assert.ok(byPlayer['Bram Okonedo'].topics.includes('goalkeeping'));
   assert.equal(
-    byPlayer['Nico Schlotterbeck'].text,
-    'Schlotterbeck led the team with 11 defensive interventions, including five duel wins and a tackle. He was proactive in his distribution and nearly found a dramatic equaliser in the 90th minute with a header that went just wide.',
+    byPlayer['Nils Haverkamp'].text,
+    'Haverkamp led the side with 11 clearances, including five duel wins and a tackle. He was sharp in his distribution and nearly won it late with a header that flew just wide.',
   );
-  assert.ok(byPlayer['Nico Schlotterbeck'].topics.includes('aerial') && byPlayer['Nico Schlotterbeck'].topics.includes('passing'));
-  // "the movement of Schick and Maza" is about the players he faced, not Anton.
-  assert.equal(byPlayer['Waldemar Anton'], undefined);
-  const text = pageText(GOAL);
+  assert.ok(byPlayer['Nils Haverkamp'].topics.includes('aerial') && byPlayer['Nils Haverkamp'].topics.includes('passing'));
+  assert.ok(!byPlayer['Nils Haverkamp'].topics.includes('defending_1v1'), '"five duel wins" is counted, not observed');
+  // "the movement of Quill and Marsh" is about the players he faced, not Delahaye.
+  assert.equal(byPlayer['Cass Delahaye'], undefined);
+  const text = pageText(RATINGS);
   assert.ok(!/Help us verify|LiveTickets/.test(observations.map((o) => o.text).join(' ')));
   for (const o of observations) assert.ok(text.includes(o.text));
 });
@@ -142,10 +146,10 @@ await test('a name counts in full; a surname only when the article names him in 
   assert.deepEqual(names('Saka beat his man twice.').map((s) => s.name), ['Bukayo Saka']);
   assert.deepEqual(names('Rice won the ball back.').map((s) => s.name), [], 'never named in full here, so "Rice" is just a word');
   // Sentence openers and roles before a surname aren't another person.
-  const opener = namerFor('Tyrick Mitchell played. If Mitchell moves, Defender Mitchell changes.', subjects('Tyrick Mitchell'));
-  assert.deepEqual(opener('If Mitchell moves inside, he presses higher.').map((s) => s.name), ['Tyrick Mitchell']);
+  const opener = namerFor('Arlo Fenwick played. If Fenwick moves, Defender Fenwick changes.', subjects('Arlo Fenwick'));
+  assert.deepEqual(opener('If Fenwick moves inside, he presses higher.').map((s) => s.name), ['Arlo Fenwick']);
   // A possessive is the name.
-  assert.deepEqual(opener('Mitchell’s recovery runs are quick.').map((s) => s.name), ['Tyrick Mitchell']);
+  assert.deepEqual(opener('Fenwick’s recovery runs are quick.').map((s) => s.name), ['Arlo Fenwick']);
   // "Neymar Jr" is named as Neymar; a one-word name is its own full name.
   const short = namerFor('Neymar and Rodri met again.', subjects('Neymar Jr', 'Rodri'));
   assert.deepEqual(short('Neymar dribbled past three.').map((s) => s.name), ['Neymar Jr']);
@@ -209,14 +213,17 @@ await test('sentences split at full stops, not at abbreviations or initials', ()
     'Then rain.',
   ]);
   assert.deepEqual(splitSentences('He said: "It was great." Then he left.'), ['He said: "It was great."', 'Then he left.']);
-  assert.equal(decodeEntities('Dortmund&#x27;s &amp; Leverkusen&rsquo;s &eacute;lan'), 'Dortmund\'s & Leverkusen’s élan');
+  assert.equal(decodeEntities('Northgate&#x27;s &amp; Riverside&rsquo;s &eacute;lan'), 'Northgate\'s & Riverside’s élan');
 });
 
 await test('topics come from the lexicon, and a topic named loosely is read', () => {
   assert.deepEqual(topicsOf('He presses from the front and wins duels.'), ['pressing', 'defending_1v1']);
   assert.deepEqual(topicsOf('The fee was agreed on Tuesday.'), []);
-  assert.deepEqual(topicsOf('He struggled with the movement of Schick.'), []);
-  assert.deepEqual(topicsOf('His movement troubled Schick.'), ['movement']);
+  assert.deepEqual(topicsOf('He struggled with the movement of Quill.'), []);
+  assert.deepEqual(topicsOf('His movement troubled Quill.'), ['movement']);
+  assert.deepEqual(topicsOf('He made five saves and two key passes.'), [], 'counted figures are a box score');
+  assert.deepEqual(topicsOf('He made 3 successful tackles.'), []);
+  assert.deepEqual(topicsOf('His saves from close range kept them in it.'), ['goalkeeping']);
   assert.equal(readTopic('1v1 defending'), 'defending_1v1');
   assert.equal(readTopic('Pressing'), 'pressing');
   assert.equal(readTopic('passing range'), 'passing');
@@ -420,8 +427,8 @@ const groundedAnswer = {
       content: { role: 'model', parts: [{ text: 'Digest.' }] },
       groundingMetadata: {
         groundingChunks: [
-          { web: { uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQabc', title: 'goal.com' } },
-          { web: { uri: 'https://totalfootballanalysis.com/player-analysis/x', title: 'A page title' } },
+          { web: { uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQabc', title: 'ratings.example' } },
+          { web: { uri: 'https://halfspace.example/analysis/x', title: 'A page title' } },
           { retrievedContext: { uri: 'gs://bucket/x' } },
           { web: { uri: 'javascript:alert(1)', title: 'bad' } },
         ],
@@ -432,12 +439,12 @@ const groundedAnswer = {
 
 await test('cited links are read from a grounded answer: whole, streamed as JSON or as server-sent events', () => {
   const links = citedLinksOf(groundedAnswer);
-  assert.deepEqual(links.map((l) => l.uri), ['https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQabc', 'https://totalfootballanalysis.com/player-analysis/x']);
+  assert.deepEqual(links.map((l) => l.uri), ['https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQabc', 'https://halfspace.example/analysis/x']);
   assert.deepEqual(citedLinksFromBody(JSON.stringify(groundedAnswer)), links);
   assert.deepEqual(citedLinksFromBody(JSON.stringify([{ candidates: [] }, groundedAnswer, groundedAnswer])), links, 'repeats kept once');
   assert.deepEqual(citedLinksFromBody(`data: {"candidates":[]}\n\ndata: ${JSON.stringify(groundedAnswer)}\n\ndata: {"cut`), links);
   assert.deepEqual(citedLinksFromBody('not json'), []);
-  assert.deepEqual(links.map(publisherDomain), ['goal.com', 'totalfootballanalysis.com']);
+  assert.deepEqual(links.map(publisherDomain), ['ratings.example', 'halfspace.example']);
   assert.equal(requestsGrounding({ tools: [{ googleSearch: {} }] }), true);
   assert.equal(requestsGrounding({ tools: [{ functionDeclarations: [] }] }), false);
   assert.equal(requestsGrounding({}), false);
@@ -450,10 +457,10 @@ await test("the server's own grounded searches hand their cited links to the sin
   setGroundingSink((links) => seen.push(links));
   try {
     const before = geminiCalls;
-    const result = await runGroundedSearch('Tyrick Mitchell defending');
+    const result = await runGroundedSearch('Arlo Fenwick defending');
     assert.equal(geminiCalls - before, 1, 'the one search the app already makes, nothing added');
     assert.equal(result.text, 'Digest.');
-    assert.deepEqual(seen[0].map((l) => l.uri), ['https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQabc', 'https://totalfootballanalysis.com/player-analysis/x']);
+    assert.deepEqual(seen[0].map((l) => l.uri), ['https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQabc', 'https://halfspace.example/analysis/x']);
     setGroundingSink(() => {
       throw new Error('a broken sink');
     });
@@ -523,8 +530,8 @@ await test('a read finds the player by his name or a unique part of it, newest f
   await store.add([
     obs('Bukayo Saka', 'Bukayo Saka pressed the full-back all game.', '2026-03-01'),
     obs('Bukayo Saka', 'Bukayo Saka beat his man and crossed early.', '2026-05-01'),
-    obs('Tyrick Mitchell', 'Mitchell won duels against every winger he faced.', '2026-02-01'),
-    obs('Kevin Mitchell', 'Kevin Mitchell pressed the centre-backs throughout.', '2026-02-01'),
+    obs('Arlo Fenwick', 'Fenwick won duels against every winger he faced.', '2026-02-01'),
+    obs('Kit Fenwick', 'Kit Fenwick pressed the centre-backs throughout.', '2026-02-01'),
   ]);
   const saka = await store.read('Bukayo Saka');
   assert.equal(saka.status, 'found');
@@ -532,9 +539,9 @@ await test('a read finds the player by his name or a unique part of it, newest f
   assert.deepEqual(saka.observations.map((o) => o.publishedOn), ['2026-05-01', '2026-03-01']);
   const bySurname = await store.read('Saka');
   assert.equal(bySurname.status === 'found' && bySurname.player, 'Bukayo Saka');
-  const ambiguous = await store.read('Mitchell');
+  const ambiguous = await store.read('Fenwick');
   assert.equal(ambiguous.status, 'ambiguous');
-  assert.deepEqual(ambiguous.status === 'ambiguous' && ambiguous.candidates.sort(), ['Kevin Mitchell', 'Tyrick Mitchell']);
+  assert.deepEqual(ambiguous.status === 'ambiguous' && ambiguous.candidates.sort(), ['Arlo Fenwick', 'Kit Fenwick']);
   const topic = await store.read('Bukayo Saka', 'crossing');
   assert.deepEqual(topic.status === 'found' && topic.observations.map((o) => o.publishedOn), ['2026-05-01']);
   assert.equal((await store.read('Bukayo Saka', 'aerial')).status, 'not_found');
@@ -588,11 +595,12 @@ await test('the migration defines the size function as phases 2 and 3 do, and gi
 
 // --- Feeds and the job --------------------------------------------------------------------------
 
-const FEED_XML = page('observations-independent-feed.xml');
-const ISAK = page('observations-independent.html');
-const FEED_URL = 'https://www.independent.co.uk/sport/football/rss';
-const ISAK_URL = 'https://www.independent.co.uk/sport/football/alexander-isak-liverpool-everton-merseyside-derby-iraola-b3092939.html';
-const INDEPENDENT = OBSERVATION_FEEDS.find((f) => f.publisher === 'The Independent')!;
+const FEED_XML = page('observations-feed.xml');
+const FEATURE = page('observations-feature.html');
+const FEED_URL = 'https://sport.example.org/football/rss';
+const FEATURE_URL = 'https://sport.example.org/football/teo-marlowe-riverside-b100004.html';
+/** A feed like an allowlisted one, on a test site. */
+const TEST_FEED = { publisher: 'Example Sport Daily', url: FEED_URL };
 
 await test('the allowlist: four publishers, https feeds, one entry per site', () => {
   assert.deepEqual(OBSERVATION_FEEDS.map((f) => f.publisher), ['The Independent', '90min', 'These Football Times', 'Spielverlagerung']);
@@ -605,9 +613,9 @@ await test('a feed is read into items: RSS with CDATA and Atom, dated, links on 
   const items = parseFeed(FEED_XML, READ_ON);
   assert.equal(items.length, 4);
   assert.deepEqual(items[3], {
-    link: ISAK_URL,
-    title: 'How Liverpool finally unlocked Alexander Isak to solve big problem',
-    description: 'After a nightmarish first season at Anfield, Isak heads into Sunday’s Merseyside derby enjoying a superb second year thanks to Andoni Iraola’s tactical tweaks',
+    link: FEATURE_URL,
+    title: 'How Riverside finally unlocked Teo Marlowe up front',
+    description: 'After a hard first season, Marlowe heads into the derby enjoying a superb second year thanks to his coach’s tactical tweaks',
     published: '2026-11-29',
   });
   const atom = parseFeed(
@@ -615,25 +623,25 @@ await test('a feed is read into items: RSS with CDATA and Atom, dated, links on 
     READ_ON,
   );
   assert.deepEqual(atom, [{ link: 'https://example.org/saka', title: 'Saka & the art of the press', description: 'Arsenal’s winger presses.', published: '2026-11-20' }]);
-  assert.equal(canonicalLink('https://www.independent.co.uk/a.html?utm_source=RSS&page=2#comments', INDEPENDENT), 'https://www.independent.co.uk/a.html?page=2');
-  assert.equal(canonicalLink('https://elsewhere.example/a.html', INDEPENDENT), null, 'a feed never sends us to another site');
+  assert.equal(canonicalLink('https://sport.example.org/a.html?utm_source=RSS&page=2#comments', TEST_FEED), 'https://sport.example.org/a.html?page=2');
+  assert.equal(canonicalLink('https://elsewhere.example/a.html', TEST_FEED), null, 'a feed never sends us to another site');
 });
 
 await test('an item is about a player only when its title, else its description, names him in full or by his known-as name', () => {
-  const players = subjects('Alexander Isak', 'James Maddison', 'Jurrien Timber', 'Neymar Jr', 'Ben White');
+  const players = subjects('Teo Marlowe', 'Jory Castellane', 'Sami Rautio', 'Neymar Jr', 'Ben Ashdown');
   const named = parseFeed(FEED_XML, READ_ON).map((i) => itemPlayers(i, players).map((p) => p.name));
-  assert.deepEqual(named, [[], ['Jurrien Timber'], ['James Maddison'], ['Alexander Isak']]);
+  assert.deepEqual(named, [[], ['Sami Rautio'], ['Jory Castellane'], ['Teo Marlowe']]);
   const item = (title: string, description = '') => ({ link: 'https://example.org/x', title, description, published: null });
-  assert.deepEqual(itemPlayers(item('Isak leads the press'), players), [], 'a surname alone never matches');
-  assert.deepEqual(itemPlayers(item('Liverpool’s new striker', 'Alexander Isak is leading the press'), players).map((p) => p.name), ['Alexander Isak'], 'the description is the fallback');
-  assert.deepEqual(itemPlayers(item('White wins it late', 'Ben Davies and White combine'), players), [], 'a shared surname never matches');
+  assert.deepEqual(itemPlayers(item('Marlowe leads the press'), players), [], 'a surname alone never matches');
+  assert.deepEqual(itemPlayers(item('Riverside’s new striker', 'Teo Marlowe is leading the press'), players).map((p) => p.name), ['Teo Marlowe'], 'the description is the fallback');
+  assert.deepEqual(itemPlayers(item('Ashdown wins it late', 'Ben Hollis and Ashdown combine'), players), [], 'a shared surname never matches');
   assert.deepEqual(itemPlayers(item('Neymar’s return'), players).map((p) => p.name), ['Neymar Jr']);
 });
 
 await test('feeds are read with conditional GETs, at most once per interval, and a 304 queues nothing', async () => {
   const etags: (string | undefined)[] = [];
   const web = fakeWeb({
-    'https://www.independent.co.uk/robots.txt': robotsTxt('User-agent: *\nDisallow: /search/'),
+    'https://sport.example.org/robots.txt': robotsTxt('User-agent: *\nDisallow: /search/'),
     [FEED_URL]: () => ({ status: 200, headers: { 'content-type': 'text/xml; charset=utf-8', etag: 'W/"abc"', 'last-modified': 'Sun, 29 Nov 2026 22:55:35 GMT' }, body: FEED_XML }),
   });
   const get: HttpGet = async (url, opts) => {
@@ -648,8 +656,8 @@ await test('feeds are read with conditional GETs, at most once per interval, and
     createObservationsJob({
       fetcher: createPageFetcher({ get, cache, now: web.now, sleep: web.sleep, log: () => {} }),
       store: createObservationsStore(memoryObservationsDb(), { log: () => {} }),
-      subjects: async () => subjects('Alexander Isak'),
-      feeds: [INDEPENDENT],
+      subjects: async () => subjects('Teo Marlowe'),
+      feeds: [TEST_FEED],
       cache,
       now: web.now,
       log: () => {},
@@ -669,9 +677,9 @@ await test('feeds are read with conditional GETs, at most once per interval, and
 
 await test('the job reads feed articles once, extracts by code and stores; a feed its robots.txt refuses is never read', async () => {
   const web = fakeWeb({
-    'https://www.independent.co.uk/robots.txt': robotsTxt('User-agent: *\nDisallow: /search/'),
+    'https://sport.example.org/robots.txt': robotsTxt('User-agent: *\nDisallow: /search/'),
     [FEED_URL]: { status: 200, headers: { 'content-type': 'text/xml' }, body: FEED_XML },
-    [ISAK_URL]: html(ISAK),
+    [FEATURE_URL]: html(FEATURE),
     'https://closed.example.com/robots.txt': robotsTxt('User-agent: CCBot\nDisallow: /'),
   });
   const cache = memoryCache();
@@ -680,8 +688,8 @@ await test('the job reads feed articles once, extracts by code and stores; a fee
   const job = createObservationsJob({
     fetcher: createPageFetcher({ get: web.get, cache, now: web.now, sleep: web.sleep, log: () => {} }),
     store: createObservationsStore(db, { log: () => {} }),
-    subjects: async () => subjects('Alexander Isak', 'Bukayo Saka'),
-    feeds: [{ publisher: 'Closed', url: 'https://closed.example.com/feed' }, INDEPENDENT],
+    subjects: async () => subjects('Teo Marlowe', 'Bukayo Saka'),
+    feeds: [{ publisher: 'Closed', url: 'https://closed.example.com/feed' }, TEST_FEED],
     cache,
     now: web.now,
     log: (l) => lines.push(l),
@@ -691,25 +699,25 @@ await test('the job reads feed articles once, extracts by code and stores; a fee
   assert.equal(report.skipped['feed ai_opt_out'], 1);
   assert.ok(!web.requests.some((r) => r.url === 'https://closed.example.com/feed'));
   assert.match(lines[0], /\[kb\] observations: 1 feeds read, 1 articles queued; read 1 pages, 3 excerpts, 3 new rows; skipped feed ai_opt_out 1; 0 queued/);
-  assert.deepEqual(db.rows.map((r) => [r.player_name, r.publisher, r.published_on]), Array(3).fill(['Alexander Isak', 'The Independent', '2026-11-29']));
-  assert.ok(db.rows.some((r) => r.excerpt === 'Isak leads the line, and also the press.' && r.topics.includes('pressing')));
-  assert.ok(!web.requests.some((r) => /maddison|timber|palace/.test(r.url)), 'only articles about players in scope are fetched');
+  assert.deepEqual(db.rows.map((r) => [r.player_name, r.publisher, r.published_on]), Array(3).fill(['Teo Marlowe', 'Example Sport Daily', '2026-11-29']));
+  assert.ok(db.rows.some((r) => r.excerpt === 'Marlowe leads the line, and also the press.' && r.topics.includes('pressing')));
+  assert.ok(!web.requests.some((r) => /castellane|rautio|harbour-city/.test(r.url)), 'only articles about players in scope are fetched');
   web.advance(FEED_INTERVAL_MS + 1);
   const again = await job.pass();
   assert.equal(again.read, 0);
-  assert.equal(web.requests.filter((r) => r.url === ISAK_URL).length, 1, 'an article is read once');
+  assert.equal(web.requests.filter((r) => r.url === FEATURE_URL).length, 1, 'an article is read once');
 });
 
 await test('a spent budget keeps articles queued; with no players in scope nothing is fetched', async () => {
   const web = fakeWeb({
-    'https://www.independent.co.uk/robots.txt': robotsTxt(''),
+    'https://sport.example.org/robots.txt': robotsTxt(''),
     [FEED_URL]: { status: 200, headers: { 'content-type': 'text/xml' }, body: FEED_XML },
   });
   const job = createObservationsJob({
     fetcher: createPageFetcher({ get: web.get, now: web.now, sleep: web.sleep, log: () => {}, limits: { requestsPerDay: 2 } }),
     store: createObservationsStore(memoryObservationsDb(), { log: () => {} }),
-    subjects: async () => subjects('Alexander Isak', 'James Maddison'),
-    feeds: [INDEPENDENT],
+    subjects: async () => subjects('Teo Marlowe', 'Jory Castellane'),
+    feeds: [TEST_FEED],
     now: web.now,
     log: () => {},
   });
@@ -732,7 +740,7 @@ await test('cited publisher domains are tallied and only order the feeds; no cit
   const job = createObservationsJob({
     fetcher: { fetchPage: async () => ({ ok: false, skip: 'failed' }), left: async () => 1, pausedUntil: () => 0 },
     store: createObservationsStore(memoryObservationsDb(), { log: () => {} }),
-    subjects: async () => subjects('Alexander Isak'),
+    subjects: async () => subjects('Teo Marlowe'),
     log: () => {},
   });
   job.noteCited(citedLinksOf(groundedAnswer));
@@ -740,8 +748,8 @@ await test('cited publisher domains are tallied and only order the feeds; no cit
   assert.equal(job.status().queued, 0);
   assert.deepEqual(job.status().domains, [
     { domain: 'thesefootballtimes.co', cited: 2 },
-    { domain: 'goal.com', cited: 1 },
-    { domain: 'totalfootballanalysis.com', cited: 1 },
+    { domain: 'ratings.example', cited: 1 },
+    { domain: 'halfspace.example', cited: 1 },
   ]);
   const cited = new Map(job.status().domains.map((d) => [d.domain, d.cited]));
   assert.deepEqual(feedOrder(OBSERVATION_FEEDS, cited).map((f) => f.publisher), ['These Football Times', 'The Independent', '90min', 'Spielverlagerung']);
@@ -761,8 +769,8 @@ await test('a publisher that writes in English is read whatever language its pag
 
 const seededStore = async () => {
   const store = createObservationsStore(memoryObservationsDb(), { log: () => {} });
-  await store.add(extractObservations(TFA, { url: TFA_URL, readOn: READ_ON }, subjects('Tyrick Mitchell')).observations);
-  await store.add(extractObservations(GOAL, { url: GOAL_URL, readOn: READ_ON }, subjects('Nico Schlotterbeck')).observations);
+  await store.add(extractObservations(ANALYSIS, { url: ANALYSIS_URL, readOn: READ_ON }, subjects('Arlo Fenwick')).observations);
+  await store.add(extractObservations(RATINGS, { url: RATINGS_URL, readOn: READ_ON }, subjects('Nils Haverkamp')).observations);
   return store;
 };
 const res = () => {
@@ -779,15 +787,15 @@ await test('the route reads the store, parses the topic, and has limits', async 
     log: () => {},
   });
   const a = res();
-  await handler({ query: { player: 'Tyrick Mitchell', topic: '1v1 defending' }, who: 'one' }, a.r);
+  await handler({ query: { player: 'Arlo Fenwick', topic: '1v1 defending' }, who: 'one' }, a.r);
   assert.equal(a.out.code, 200);
   assert.equal(a.out.body.status, 'found');
   assert.equal(a.out.body.topic, 'defending_1v1');
   const b = res();
-  await handler({ query: { player: 'Mitchell', topic: 'his haircut' }, who: 'one' }, b.r);
+  await handler({ query: { player: 'Fenwick', topic: 'his haircut' }, who: 'one' }, b.r);
   assert.match(b.out.body.topicNote, /isn't a topic/);
   const c = res();
-  await handler({ query: { player: 'Mitchell' }, who: 'one' }, c.r);
+  await handler({ query: { player: 'Fenwick' }, who: 'one' }, c.r);
   assert.equal(c.out.code, 429);
   const d = res();
   await handler({ query: {}, who: 'two' }, d.r);
@@ -796,14 +804,14 @@ await test('the route reads the store, parses the topic, and has limits', async 
 
 await test('the tool returns dated, credited excerpts and files each one in the ledger as its own entry', async () => {
   const store = await seededStore();
-  const outcome = await runObservations({ player: 'Tyrick Mitchell' }, (a) => store.read(a.player, readTopic(a.topic)));
+  const outcome = await runObservations({ player: 'Arlo Fenwick' }, (a) => store.read(a.player, readTopic(a.topic)));
   assert.equal(outcome.response.status, 'found');
-  assert.match(String(outcome.response.data), /^Observations of Tyrick Mitchell: 2 of 2 stored excerpts, newest first\.\n1\. "The report describes Mitchell’s one-versus-one defending[^"]*" \(Total Football Analysis, published 2026-09-30; about defending 1v1, physicality\)/m);
+  assert.match(String(outcome.response.data), /^Observations of Arlo Fenwick: 2 of 2 stored excerpts, newest first\.\n1\. "Scouts describe Fenwick’s one-on-one defending[^"]*" \(Halfspace Review, published 2026-09-30; about defending 1v1, crossing\)/m);
   assert.match(String(outcome.response.data), /paraphrase them and credit the publisher, quoting at most a short phrase/);
   assert.equal(outcome.evidence.length, 2);
   assert.deepEqual(
     [outcome.evidence[0].kind, outcome.evidence[0].label, outcome.evidence[0].sources],
-    ['observation', 'Tyrick Mitchell, Total Football Analysis, published 2026-09-30', [TFA_URL]],
+    ['observation', 'Arlo Fenwick, Halfspace Review, published 2026-09-30', [ANALYSIS_URL]],
   );
   assert.equal((await runObservations({ player: 'Nobody' }, (a) => store.read(a.player))).response.status, 'empty');
   assert.equal((await runObservations({}, (a) => store.read(a.player))).response.status, 'not_run');
@@ -818,7 +826,7 @@ await test("the declaration says the excerpts are writers' words, verbatim, to p
   assert.match(d, /paraphrase them in the reply and credit the publisher, quoting at most a short phrase, never an excerpt whole/);
   assert.match(d, /Free\.$/);
   assert.deepEqual(OBSERVATIONS_DECLARATION.parameters!.required, ['player']);
-  assert.doesNotMatch(d, /Saka|Mitchell|Schlotterbeck/, 'the prompt names no player');
+  assert.doesNotMatch(d, /Saka|Fenwick|Haverkamp|Marlowe/, 'the prompt names no player');
 });
 
 const { runChatTurn, CHAT_DECLARATIONS, chatDeclarations } = await import('../services/chatTurn');
@@ -845,7 +853,7 @@ function fakeModel(script: ChatRoundReply[]) {
   return { model, sent, opened: () => opened! };
 }
 const params = (conversationId: string, extra: Record<string, unknown> = {}) => ({
-  message: 'How does Tyrick Mitchell defend?',
+  message: 'How does Arlo Fenwick defend?',
   route: { intent: 'tactical_chat', analyticalMode: 'player_qa', targetPlayers: [], targetClubs: [], searchQueries: [], isHistorical: false, wantsRegeneration: false, needsSearch: true } as any,
   history: [],
   isEAFCRequest: false,
@@ -861,7 +869,7 @@ const calls = (...list: { name: string; args: Record<string, unknown> }[]): Chat
 
 await test('in the chat loop observations costs no lookup, and each excerpt is filed as dated evidence', async () => {
   const store = await seededStore();
-  const fake = fakeModel([calls({ name: 'observations', args: { player: 'Tyrick Mitchell' } }), reply('Total Football Analysis rates his one-against-one defending against wingers.')]);
+  const fake = fakeModel([calls({ name: 'observations', args: { player: 'Arlo Fenwick' } }), reply('Halfspace Review rates his one-against-one defending against wingers.')]);
   let stats: import('../services/chatTurn').TurnStats | null = null;
   const text = await quietly(() =>
     runChatTurn(params('obs-free'), {
@@ -875,28 +883,28 @@ await test('in the chat loop observations costs no lookup, and each excerpt is f
       onStats: (s) => (stats = s),
     }),
   );
-  assert.equal(text, 'Total Football Analysis rates his one-against-one defending against wingers.');
+  assert.equal(text, 'Halfspace Review rates his one-against-one defending against wingers.');
   assert.deepEqual([stats!.calls, stats!.searches, stats!.rounds], [0, 0, 1]);
   const [result] = fake.sent[1] as ChatToolResponse[];
   assert.equal(result.response.status, 'found');
   assert.match(String(result.response.budget), /12 lookups, 4 web searches/);
   const grounding = threadStateFor('obs-free').grounding;
-  assert.match(grounding, /\[E1\] Observation \(a journalist's or analyst's own words about how he plays, verbatim; paraphrase it\) — Tyrick Mitchell, Total Football Analysis, published 2026-09-30\n"The report describes/);
-  assert.match(grounding, /Sources: https:\/\/totalfootballanalysis\.com\/player-analysis\/tyrick-mitchell-transfer/);
+  assert.match(grounding, /\[E1\] Observation \(a journalist's or analyst's own words about how he plays, verbatim; paraphrase it\) — Arlo Fenwick, Halfspace Review, published 2026-09-30\n"Scouts describe/);
+  assert.match(grounding, /Sources: https:\/\/halfspace\.example\/analysis\/arlo-fenwick-northgate/);
   assert.match(fake.opened().systemInstruction, /- observations reads what journalists and analysts wrote about how a player plays, word for word and dated, free of the budget\..*paraphrases them and credits the publisher, quoting no more than a short phrase/);
   assert.match(fake.opened().systemInstruction, /- position_percentiles[^\n]*\n- observations/, 'beside the other knowledge base tools');
 });
 
 await test('a reply sentence that repeats an excerpt at length goes; a short quotation and a paraphrase stay', () => {
-  const excerpt = 'Mitchell is characterised in the report as a strong traditional full-back: defend his opponent, win duels and support the winger.';
+  const excerpt = 'Fenwick is described as a classic full-back: stay with his man, win duels and support the winger.';
   const reply = [
-    'He is a classic defender. Mitchell is characterised in the report as a strong traditional full-back: defend his opponent, win duels and support the winger, says TFA.',
-    '- Mitchell is characterised in the report as a strong traditional full-back: defend his opponent, win duels and support the winger.',
-    '- Total Football Analysis calls him "a strong traditional full-back" who wins his duels.',
+    'He is a classic defender. Fenwick is described as a classic full-back: stay with his man, win duels and support the winger, says the review.',
+    '- Fenwick is described as a classic full-back: stay with his man, win duels and support the winger.',
+    '- Halfspace Review calls him "a classic full-back" who wins his duels.',
   ].join('\n');
   const { text, removed } = dropLongQuotes(reply, [excerpt]);
   assert.equal(removed, 2);
-  assert.equal(text, 'He is a classic defender.\n- Total Football Analysis calls him "a strong traditional full-back" who wins his duels.');
+  assert.equal(text, 'He is a classic defender.\n- Halfspace Review calls him "a classic full-back" who wins his duels.');
   // "full-back" counts as two words, so the first ten written words are the limit's eleven.
   const words = excerpt.split(' ');
   assert.equal(dropLongQuotes(`They wrote "${words.slice(0, MAX_QUOTED_WORDS - 1).join(' ')}" and more.`, [excerpt]).removed, 0, 'up to the limit is a short quotation');
@@ -906,8 +914,8 @@ await test('a reply sentence that repeats an excerpt at length goes; a short quo
 
 await test('in the chat loop a reply that copies an excerpt loses that sentence, on the stream and the final reply', async () => {
   const store = await seededStore();
-  const copied = 'Mitchell is characterised in the report as a strong traditional full-back: defend his opponent, win duels and support the winger.';
-  const fake = fakeModel([calls({ name: 'observations', args: { player: 'Tyrick Mitchell' } }), reply(`Total Football Analysis sees a defender first. ${copied}`)]);
+  const copied = 'Fenwick is described as a classic full-back: stay with his man, win duels and support the winger.';
+  const fake = fakeModel([calls({ name: 'observations', args: { player: 'Arlo Fenwick' } }), reply(`Halfspace Review sees a defender first. ${copied}`)]);
   const streamed: string[] = [];
   const text = await quietly(() =>
     runChatTurn({ ...params('obs-quote'), onStreamChunk: (t: string) => streamed.push(t) } as any, {
@@ -920,7 +928,7 @@ await test('in the chat loop a reply that copies an excerpt loses that sentence,
       observations: (a) => store.read(a.player, readTopic(a.topic)),
     }),
   );
-  assert.equal(text, 'Total Football Analysis sees a defender first.');
+  assert.equal(text, 'Halfspace Review sees a defender first.');
   assert.ok(streamed.length > 0 && streamed.every((t) => !t.includes('win duels and support the winger')));
 });
 
@@ -949,7 +957,7 @@ await test('observations is offered on every turn the loop takes and has a ceili
 
 await test('a question about the past has observations too', async () => {
   const store = await seededStore();
-  const fake = fakeModel([calls({ name: 'observations', args: { player: 'Schlotterbeck', topic: 'aerial play' } }), reply('Goal noted a late header.')]);
+  const fake = fakeModel([calls({ name: 'observations', args: { player: 'Haverkamp', topic: 'aerial play' } }), reply('The ratings noted a late header.')]);
   await quietly(() =>
     runChatTurn(params('obs-past', { historical: true, pastMode: true }), {
       model: fake.model,
@@ -963,7 +971,7 @@ await test('a question about the past has observations too', async () => {
     }),
   );
   assert.ok(fake.opened().declarations.includes('observations'));
-  assert.match(String((fake.sent[1] as ChatToolResponse[])[0].response.data), /Observations of Nico Schlotterbeck on aerial: 1 of 1/);
+  assert.match(String((fake.sent[1] as ChatToolResponse[])[0].response.data), /Observations of Nils Haverkamp on aerial: 1 of 1/);
 });
 
 console.log(`${passes} passed, ${failures} failed`);

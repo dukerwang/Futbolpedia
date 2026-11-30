@@ -52,9 +52,13 @@ export const OBSERVATION_TOPICS = {
 export type ObservationTopic = keyof typeof OBSERVATION_TOPICS;
 export const TOPIC_NAMES = Object.keys(OBSERVATION_TOPICS) as ObservationTopic[];
 
+/** A count just before a topic word ("five saves", "two key passes"): a box-score figure, not how he plays. */
+const COUNTED = /(?:^|[\s(])(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several)\s+(?:[a-z-]+\s+)?$/;
+
 /**
  * The topics a sentence speaks to, in lexicon order. A phrase that belongs to someone else ("the
- * movement of" another named player) doesn't count, since it isn't about the player the sentence names.
+ * movement of" another named player) doesn't count, since it isn't about the player the sentence
+ * names, and neither does a counted figure ("five saves"), which is a box score, not the eye test.
  */
 export function topicsOf(sentence: string): ObservationTopic[] {
   const text = sentence.toLowerCase();
@@ -62,7 +66,9 @@ export function topicsOf(sentence: string): ObservationTopic[] {
     const re = new RegExp(OBSERVATION_TOPICS[t].source, 'g');
     for (const m of text.matchAll(re)) {
       const after = sentence.slice((m.index ?? 0) + m[0].length);
-      if (!/^\s+of\s+(the\s+)?\p{Lu}/u.test(after)) return true;
+      if (/^\s+of\s+(the\s+)?\p{Lu}/u.test(after)) continue;
+      if (COUNTED.test(text.slice(0, m.index ?? 0))) continue;
+      return true;
     }
     return false;
   });
@@ -290,13 +296,13 @@ export interface ObservationSubject {
 /** The key a player's observations are stored and read under: his name folded. */
 export const subjectKey = (name: string): string => foldWords(name).join(' ');
 
-/** A text's words, folded, with possessives read as the name ("Mitchell’s" is Mitchell). */
+/** A text's words, folded, with possessives read as the name ("Fenwick’s" is Fenwick). */
 const textWords = (text: string): string[] => foldWords(text.replace(/(\p{L})['’]s\b/gu, '$1'));
 
 const NAME_SUFFIXES = new Set(['jr', 'junior', 'sr', 'ii', 'iii']);
 /**
  * Capitalised words that open a sentence or introduce a name without being a first name, so "If
- * Mitchell" or "Defender Mitchell" isn't read as a second Mitchell.
+ * Fenwick" or "Defender Fenwick" isn't read as a second Fenwick.
  */
 const NOT_FIRST_NAMES = new Set(
   (
