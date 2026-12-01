@@ -9,8 +9,9 @@
  * planner's card actions validated and budgeted apart from the scout's day budget, a current
  * re-rate that publishes, prime drafts that go to review and are never written first, each review
  * outcome and the rows it leaves, code refusing a band jump on a new record and a move past the
- * limit on a review opened because cards disagree, and a published review filed in the evidence
- * ledger.
+ * limit on a review opened because cards disagree, a published review filed in the evidence
+ * ledger, and the retry rules: a record already read for a gap and a review already refused on the
+ * same facts don't run again until something they rested on changes.
  *
  * Usage:
  *   npx tsx scripts/test-card-review.ts
@@ -33,6 +34,7 @@ import {
   formatCardSignals,
   gatherCardSignals,
   guardDraft,
+  liveCardReview,
   memoryCardReviewStore,
   neighboursOf,
   openedFor,
@@ -1106,6 +1108,204 @@ await test('contradicted peers: a current card is queued from the journal for th
   // Journal rows written before the count are still read.
   const { contradictedPeers: _none, ...before } = flagged;
   assert.ok(!queuedFromJournal([{ day: dayStr(T0), signals: { cardReview: before } }]).some((q) => /head-to-head/.test(q.reason)));
+});
+
+// --- Work already tried ----------------------------------------------------------------------------
+// The retry rules, through the same sources and actors the server wires up (liveCardReview), with
+// the database, the record cache, the model and the pipeline faked.
+
+const GAP = 'Tracking data for Northgate FC in 2003-04 was not found';
+const OTHER_GAP = 'Minutes for Northgate FC in 2004-05 were not found';
+
+function liveHarness(opts: { cards?: PlayerProfile[]; filled?: { gap: string; fact: string }[] } = {}) {
+  const cards = opts.cards ?? [prime('Pat Midfield', 89, '2002-05', { type: 'era', gaps: [GAP] })];
+  const records = new Map<string, { title: string; builtAt: string; text: string }>([
+    ['season-0304', { title: '2003–04 Northgate F.C. season', builtAt: new Date(T0 - 2 * DAY).toISOString(), text: 'He started 30 league matches.' }],
+  ]);
+  const stores = memoryScoutStores();
+  const reviews = memoryCardReviewStore();
+  const calls: string[] = [];
+  const slugOf = (c: PlayerProfile) => `${c.basicInfo.name.toLowerCase().replace(/ /g, '-')}--era--2002-05`;
+  const rows = () => cards.map((c) => ({ player_slug: slugOf(c), updated_at: new Date(RATED).toISOString(), ...c }));
+  const client = {
+    from(table: string) {
+      let slug: string | null = null;
+      const chain: any = {
+        select: () => chain,
+        order: () => chain,
+        limit: async () => ({ data: table === 'player_profiles' ? rows() : [], error: null }),
+        eq: (_column: string, value: string) => ((slug = value), chain),
+        maybeSingle: async () => {
+          const found = cards.find((c) => slugOf(c) === slug);
+          return { data: found ? { player_slug: slug, player_data: found, updated_at: new Date(RATED).toISOString() } : null, error: null };
+        },
+        update: (patch: { player_data: PlayerProfile }) => ({
+          eq: async (_column: string, value: string) => {
+            const at = cards.findIndex((c) => slugOf(c) === value);
+            if (at >= 0) cards[at] = patch.player_data;
+            return { error: null };
+          },
+        }),
+      };
+      return chain;
+    },
+  };
+  const live = liveCardReview({
+    client,
+    get: async <T>() => ({ error: 'offline' }) as { data: T } | { error: string },
+    storedSnapshots: async () => [],
+    recentJournal: (days) => stores.journal.recent(days),
+    history: {
+      entries: async () => [...records].map(([key, r]) => ({ key, title: r.title, builtAt: r.builtAt })),
+      text: async (key) => records.get(key)?.text ?? null,
+    },
+    reviews,
+    filler: {
+      fill: async (input) => {
+        calls.push(`fill ${input.gaps.join(' + ')}`);
+        return { filled: opts.filled ?? [] };
+      },
+    },
+  });
+  /** One day's pass: the planner fills every card the signals offer. */
+  const pass = async (at: number) => {
+    const day = createScoutDay({
+      sources: {
+        tally: createScoutTally(() => at),
+        snapshots: async () => [],
+        latestScored: async () => null,
+        nextFixture: async () => null,
+        cards: async () => [],
+        cardReview: (askedFn) => gatherCardSignals(live.sources, askedFn, at),
+      },
+      model: { plan: async (input) => ({ summary: 'cards', actions: (input.signals.cardReview?.historicalGaps ?? []).map((g) => ({ type: 'fill_facts', cardKey: g.cardKey, reason: 'a record covers its gap' })) }) },
+      actors: { rebuildSnapshot: async () => okResult(4), buildEra: async () => okResult(3), refreshLatestUpdate: async () => okResult(2), researchNote: async () => okResult(1), cards: live.actors },
+      journal: stores.journal,
+      now: () => at,
+    });
+    return (await day.tick())!;
+  };
+  return { cards, records, stores, reviews, calls, live, pass };
+}
+
+await test('retry: a record that settled nothing is not read for those gaps again', async () => {
+  const h = liveHarness();
+  const first = await h.pass(T0);
+  assert.equal(first.ran[0].detail, 'the record settles none of the gaps');
+  const second = await h.pass(T0 + DAY);
+  assert.deepEqual(second.signals.cardReview?.historicalGaps, []);
+  assert.equal(second.ran.length, 0);
+  assert.equal(h.calls.length, 1);
+});
+
+await test('retry: the same record fetched again is still the same record; new text or a new gap is read', async () => {
+  const h = liveHarness();
+  await h.pass(T0);
+  // The history cache is rebuilt (a wiped disk): a new time, the same text.
+  h.records.get('season-0304')!.builtAt = new Date(T0 + DAY / 2).toISOString();
+  assert.equal((await h.pass(T0 + DAY)).ran.length, 0, 'same text, nothing to read');
+  h.records.set('season-0304', { ...h.records.get('season-0304')!, builtAt: new Date(T0 + 1.5 * DAY).toISOString(), text: 'He covered 11 km a match, the club tracked.' });
+  assert.equal((await h.pass(T0 + 2 * DAY)).ran.length, 1, 'new text is read');
+  assert.equal((await h.pass(T0 + 3 * DAY)).ran.length, 0);
+  h.cards[0] = { ...h.cards[0], confidence: { ...h.cards[0].confidence!, dataGaps: [GAP, 'League goals for Northgate FC in 2003-04 were not found'] } };
+  const added = await h.pass(T0 + 4 * DAY);
+  assert.deepEqual(added.signals.cardReview?.historicalGaps[0].gaps, ['League goals for Northgate FC in 2003-04 were not found'], 'only the gap nobody asked about');
+  assert.equal(h.calls.at(-1), 'fill League goals for Northgate FC in 2003-04 were not found');
+});
+
+await test('retry: another record covering the same gap is read', async () => {
+  const h = liveHarness();
+  await h.pass(T0);
+  h.records.set('career', { title: 'Pat Midfield', builtAt: new Date(T0 + DAY / 2).toISOString(), text: 'Career figures.' });
+  const second = await h.pass(T0 + DAY);
+  assert.equal(second.signals.cardReview?.historicalGaps[0].coveredBy.subject, 'Pat Midfield');
+  assert.equal(second.ran.length, 1);
+  assert.equal((await h.pass(T0 + 2 * DAY)).ran.length, 0, 'and then neither is read again');
+});
+
+await test('retry: a partly filled card is not asked again about what the record left out', async () => {
+  const h = liveHarness({
+    cards: [prime('Pat Midfield', 89, '2002-05', { type: 'era', gaps: [GAP, 'Starts for Northgate FC in 2003-04 were not found'] })],
+    filled: [{ gap: 'Starts for Northgate FC in 2003-04 were not found', fact: 'He started 30 league matches in 2003-04.' }],
+  });
+  assert.equal((await h.pass(T0)).ran[0].ok, true);
+  assert.deepEqual(h.cards[0].confidence?.dataGaps, [GAP]);
+  assert.equal((await h.pass(T0 + DAY)).ran.length, 0);
+});
+
+await test('retry: a fill journaled before attempts were kept counts, and is remembered after its row ages out', async () => {
+  const h = liveHarness();
+  const first = await h.pass(T0);
+  // The shape the live journal holds today: what ran, with no record of what was asked beside it.
+  const { tried: _tried, ...old } = first.ran[0] as typeof first.ran[0] & { tried?: unknown };
+  await h.stores.journal.put({ ...first, ran: [old] });
+  assert.equal((await h.pass(T0 + DAY)).ran.length, 0);
+  // Daily passes for longer than the journal lookback: the memory is carried from row to row.
+  let last = first;
+  for (let d = 2; d <= 40; d++) last = await h.pass(T0 + d * DAY);
+  assert.equal(last.ran.length, 0);
+  assert.equal(h.calls.length, 1);
+  // A card that no longer lists the gap carries nothing forward.
+  h.cards[0] = { ...h.cards[0], confidence: { ...h.cards[0].confidence!, dataGaps: [OTHER_GAP] } };
+  assert.equal((await h.pass(T0 + 41 * DAY)).signals.cardReview?.fillsTried, undefined);
+});
+
+const EACH_ABOVE: StoredCard[] = [
+  row('prime-hector-lane', prime('Hector Lane', 93, '2001-04', { placement: P(['Ivo Marsh (2003-06)']) })),
+  row('prime-ivo-marsh', prime('Ivo Marsh', 94, '2003-06', { placement: P(['Hector Lane (2001-04)']) })),
+];
+
+/** The contradiction between two primes, reviewed through a store that keeps the trail. */
+function contradictionHarness(drafts: (PlayerProfile | string)[], answers: unknown[]) {
+  let rows = EACH_ABOVE;
+  const hector = () => rows[0].card;
+  const t = reviewDeps({ drafts, answers, store: fakeStore({ 'prime-hector-lane': hector() }) });
+  t.deps.pool = async () => servedPool(rows, T0);
+  const signals = () =>
+    gatherCardSignals(
+      { ...cardSources({ rows: async () => rows, coverage: async () => [], queued: async () => [], clubXi: async () => null, liveClub: async () => null }), recordText: async () => null, refusals: () => (t.reviews as any).refusals() } as CardReviewSources,
+      () => 0,
+      T0,
+    );
+  const review = async () => createCardActors(t.deps).reviewPrime('Hector Lane', { signals: await signals(), remaining: 24, reason: 'a two-way placement' });
+  return { ...t, signals, review, setRows: (next: StoredCard[]) => (rows = next) };
+}
+const hectorDraft = () => prime('Hector Lane', 93, '2001-04');
+
+await test('retry: a refused review does not run again on the same facts, and runs again when a card in them changes', async () => {
+  const t = contradictionHarness([hectorDraft(), hectorDraft(), hectorDraft()], [REFUSE, REFUSE, REFUSE]);
+  assert.equal((await t.review()).calls, 9);
+  const again = await t.review();
+  assert.equal(again.calls, 0);
+  assert.match(again.detail, /already refused on 2026-11-25/);
+  assert.equal(t.notes.length, 1);
+
+  const settled = await t.signals();
+  assert.ok(!cardTargets(settled).review.has('hector-lane'), 'the planner is no longer offered it');
+  assert.ok(cardTargets(settled).review.has('ivo-marsh'), 'a card nobody reviewed still is');
+  const kept = sanitizePlan({ summary: '', actions: [{ type: 'review_prime', player: 'Hector Lane', reason: 'r' }] }, scoutSignals(settled));
+  assert.equal(kept.plan.actions.length, 0);
+  assert.match(formatCardSignals(settled), /were all refused already[^\n]*\n- Hector Lane \[card [^\]]+\]: refused 2026-11-25/);
+
+  // The other card is re-rated: the same two cards still disagree, on new numbers.
+  t.setRows([EACH_ABOVE[0], row('prime-ivo-marsh', prime('Ivo Marsh', 95, '2003-06', { placement: P(['Hector Lane (2001-04)']) }))]);
+  assert.ok(cardTargets(await t.signals()).review.has('hector-lane'));
+  assert.equal((await t.review()).calls, 9);
+});
+
+await test("retry: code's refusal of a draft counts too; a missing card, a failed review or an empty budget does not", async () => {
+  const wrong = contradictionHarness([prime('Another Player', 93, '2001-04'), hectorDraft()], []);
+  assert.match((await wrong.review()).detail, /the draft rates Another Player, not Hector Lane/);
+  assert.equal((await wrong.review()).calls, 0);
+
+  const t = contradictionHarness(['The rating failed.', hectorDraft(), hectorDraft(), hectorDraft(), hectorDraft()], []);
+  t.deps.reviewer = { review: async () => { throw new Error('overloaded'); } };
+  assert.match((await t.review()).detail, /gave no card/);
+  assert.match((await t.review()).detail, /review call failed/, 'a missing card is tried again');
+  t.deps.reviewer = { review: async () => REVISE };
+  const short = await createCardActors(t.deps).reviewPrime('Hector Lane', { signals: await t.signals(), remaining: 9, reason: 'r' });
+  assert.match(short.detail, /No budget for draft 2/, 'a failed review call is tried again');
+  assert.equal((await t.review()).calls, 18, 'and so is a review the budget cut short');
 });
 
 console.log = realLog;
