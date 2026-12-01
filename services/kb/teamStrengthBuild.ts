@@ -25,7 +25,9 @@ import type { TeamStrengthStore } from './teamStrengthStore';
  * seasons (the backfill) is one request at a time, at least a second apart, and at most
  * `BACKFILL_REQUESTS_PER_DAY` a day: a first build carries on from the stored seasons each day and
  * takes about a week. The season in progress is read a few requests at a time. Either one stops for
- * an hour when ESPN stops answering (`PAUSE_AFTER` failures in a row). Nothing here calls a model.
+ * an hour when ESPN stops answering (`PAUSE_AFTER` failures in a row). A single address ESPN can't
+ * answer must never do that: the server's memory, and so which addresses failed, can be gone before
+ * the hour is up. Nothing here calls a model.
  */
 
 /** Requests in flight at once for a season that isn't settled yet. */
@@ -36,7 +38,11 @@ export const BUILD_DELAY_MS = 250;
 export const BACKFILL_DELAY_MS = 1_000;
 /** Requests for settled seasons, retries included, in one UTC day. Reads from disk are free. */
 export const BACKFILL_REQUESTS_PER_DAY = 1_500;
-/** Timeouts, unanswered requests, 429s and 5xx answers in a row that pause all fetching. */
+/**
+ * Timeouts, unanswered requests, 429s and 5xx answers in a row that pause all fetching. One address
+ * counts once however often it is tried, since some always fail (ESPN answers a 500 for a defunct
+ * club's schedule in every season); every 429 counts, since it is about this server.
+ */
 export const PAUSE_AFTER = 3;
 export const PAUSE_MS = 60 * 60 * 1000;
 /** Tries after the first, with a growing pause. */
@@ -153,6 +159,8 @@ export function createTeamStrengthJob(options: TeamStrengthJobOptions) {
       return;
     }
     if (troubled.has(url)) return;
+    // A retry of an address already counted says nothing more about whether ESPN is answering.
+    if (Number(error?.response?.status) !== 429 && streak.includes(url)) return;
     streak.push(url);
     if (streak.length < PAUSE_AFTER) return;
     streak.forEach((u) => troubled.add(u));
