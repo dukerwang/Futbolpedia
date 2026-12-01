@@ -71,9 +71,12 @@ export const ConversationsPanel: React.FC<ConversationsPanelProps> = ({
     }
   };
 
+  const [shareError, setShareError] = useState<string | null>(null);
+
   const handleShareClick = async (conv: Conversation, e: React.MouseEvent) => {
     e.stopPropagation();
     if (sharingId) return;
+    setShareError(null);
     setSharingId(conv.id);
     try {
       const { path } = await shareChatViaApi(conv);
@@ -83,7 +86,10 @@ export const ConversationsPanel: React.FC<ConversationsPanelProps> = ({
       setTimeout(() => setSharedId(null), 2000);
     } catch (err) {
       console.error('Failed to share conversation:', err);
-      if (err instanceof Error) window.alert(err.message);
+      if (err instanceof Error) {
+        setShareError(err.message);
+        setTimeout(() => setShareError(null), 4000);
+      }
     } finally {
       setSharingId(null);
     }
@@ -147,6 +153,11 @@ export const ConversationsPanel: React.FC<ConversationsPanelProps> = ({
             <span className="material-symbols-outlined text-[18px] btn-new-chat-icon">add_comment</span>
             New Briefing
           </button>
+          {shareError && (
+            <p role="status" className="mt-2 text-xs font-sans text-amber-800 dark:text-amber-300">
+              {shareError}
+            </p>
+          )}
         </div>
 
         {/* Scrollable Conversation List */}

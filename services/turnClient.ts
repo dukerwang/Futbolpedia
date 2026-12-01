@@ -1,6 +1,6 @@
 import type { ChatMessage, PlayerProfile, RatingRequest, ReplyBlock } from '../types';
 import { BUILD_ID_HEADER, getClientBuildId, STALE_BUILD_MESSAGE } from './buildId';
-import { getKnownStoredCardKeys, invalidateCardOutlinesCache } from './cardClient';
+import { invalidateCardOutlinesCache } from './cardClient';
 import type { CardRef } from './cardTypes';
 import { getCardKey } from './dossierCards';
 
@@ -65,17 +65,16 @@ function makeTurnId(): string {
   return `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+const CARD_KEY_RE = /^[^:\s]+:[^:\s]+:[^:\s]+$/;
+
 /**
  * Packs browser cards as compact `CardRef` entries:
- * - Unrevised stored cards known to exist in the shared library travel as `{ key }` (unless
- *   already carrying a server signature, which also avoids distinct-card charges when echoed).
- * - Personal revisions (signed or unsigned) and unmatched local cards travel inline as `{ card }`
- *   so they keep working as local chat context even when server signing is disabled.
+ * - Every unrevised card with a valid key travels as `{ key }` even before `/api/cards` outlines
+ *   have loaded, so the server resolves it from its own store in a few bytes.
+ * - Personal revisions (signed or unsigned) and cards without a valid key travel inline as
+ *   `{ card }` so they keep working as local chat context even when signing is disabled.
  */
-export function packCardRefs(
-  cards: PlayerProfile[],
-  knownStoredKeys: Set<string> = getKnownStoredCardKeys(),
-): CardRef[] {
+export function packCardRefs(cards: PlayerProfile[]): CardRef[] {
   const seen = new Set<string>();
   const refs: CardRef[] = [];
   for (const card of cards) {
@@ -83,7 +82,7 @@ export function packCardRefs(
     const key = getCardKey(card);
     if (seen.has(key)) continue;
     seen.add(key);
-    if (!card.revision && knownStoredKeys.has(key)) {
+    if (!card.revision && key.length <= 120 && CARD_KEY_RE.test(key)) {
       refs.push({ key });
     } else {
       refs.push({ card });
@@ -92,20 +91,105 @@ export function packCardRefs(
   return refs;
 }
 
+/** Projects an AI message's blocks down to only the tiny summary fields used for history stubs. */
+function packHistoryBlocks(blocks: ReplyBlock[] | undefined): Array<Record<string, unknown>> | undefined {
+  if (!Array.isArray(blocks) || blocks.length === 0) return undefined;
+  const packed: Array<Record<string, unknown>> = [];
+  for (const b of blocks) {
+    if (b.kind === 'prose') {
+      if (b.text.trim()) packed.push({ kind: 'prose', id: b.id, text: b.text });
+      continue;
+    }
+    if (b.status !== 'ready') continue;
+    switch (b.kind) {
+      case 'pitch':
+        packed.push({
+          kind: 'pitch',
+          id: b.id,
+          status: 'ready',
+          data: { club: b.data.club, ...(b.data.formation ? { formation: b.data.formation } : {}) },
+        });
+        break;
+      case 'table':
+        packed.push({
+          kind: 'table',
+          id: b.id,
+          status: 'ready',
+          data: { league: b.data.league, ...(b.data.season ? { season: b.data.season } : {}) },
+        });
+        break;
+      case 'comparison':
+        packed.push({
+          kind: 'comparison',
+          id: b.id,
+          status: 'ready',
+          data: {
+            a: { dossier: { name: b.data.a.dossier.name, overall: b.data.a.dossier.overall } },
+            b: { dossier: { name: b.data.b.dossier.name, overall: b.data.b.dossier.overall } },
+          },
+        });
+        break;
+      case 'ranking':
+        packed.push({
+          kind: 'ranking',
+          id: b.id,
+          status: 'ready',
+          data: {
+            title: b.data.title,
+            criterion: b.data.criterion,
+            entries: b.data.entries.slice(0, 20).map((e) => ({ name: e.name })),
+          },
+        });
+        break;
+      case 'card':
+        packed.push({
+          kind: 'card',
+          id: b.id,
+          status: 'ready',
+          data: {
+            name: b.data.name,
+            ...(b.data.versionLabel ? { versionLabel: b.data.versionLabel } : {}),
+            ...(b.data.overall != null ? { overall: b.data.overall } : {}),
+          },
+        });
+        break;
+      case 'scoutOffer':
+        packed.push({ kind: 'scoutOffer', id: b.id, status: 'ready', data: { name: b.data.name } });
+        break;
+      case 'ask':
+        packed.push({ kind: 'ask', id: b.id, status: 'ready', data: { options: b.data.options } });
+        break;
+      case 'scorecard':
+        packed.push({
+          kind: 'scorecard',
+          id: b.id,
+          status: 'ready',
+          data: { outgoing: b.data.outgoing, incoming: b.data.incoming, verdict: b.data.verdict },
+        });
+        break;
+      default:
+        break;
+    }
+  }
+  return packed.length > 0 ? packed : undefined;
+}
+
 /** Keeps the last 40 messages in the lean shape expected by `POST /api/chat/turn`. */
 export function packHistory(history: ChatMessage[]): Array<Record<string, unknown>> {
-  return history.slice(-MAX_HISTORY_MESSAGES).map((m) => ({
-    id: m.id,
-    sender: m.sender,
-    content: typeof m.content === 'string' || (m.content && typeof m.content === 'object' && 'basicInfo' in m.content)
-      ? m.content
-      : '',
-    ...(typeof m.timestamp === 'number' ? { timestamp: m.timestamp } : {}),
-    ...(m.dossierKey ? { dossierKey: m.dossierKey } : {}),
-    ...(m.dossier ? { dossier: m.dossier } : {}),
-    ...(m.cards?.length ? { cards: m.cards } : {}),
-    ...(m.blocks?.length ? { blocks: m.blocks } : {}),
-  }));
+  return history.slice(-MAX_HISTORY_MESSAGES).map((m) => {
+    const packedBlocks = m.sender === 'ai' ? packHistoryBlocks(m.blocks) : undefined;
+    return {
+      id: m.id,
+      sender: m.sender,
+      content: typeof m.content === 'string' || (m.content && typeof m.content === 'object' && 'basicInfo' in m.content)
+        ? m.content
+        : '',
+      ...(typeof m.timestamp === 'number' ? { timestamp: m.timestamp } : {}),
+      ...(m.dossierKey ? { dossierKey: m.dossierKey } : {}),
+      ...(m.mentions?.length ? { mentions: m.mentions } : {}),
+      ...(packedBlocks ? { blocks: packedBlocks } : {}),
+    };
+  });
 }
 
 /** Downscales large image data URLs in the browser before upload so they stay well under 6 MB. */

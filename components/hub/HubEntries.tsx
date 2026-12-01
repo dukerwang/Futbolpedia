@@ -68,6 +68,7 @@ export const signatureAttributes = (profile: PlayerProfile): Array<{ key: string
 /** Share, rename and remove, shared by both shapes of an entry. */
 const useEntryActions = (profile: PlayerProfile, onRename?: (name: string) => void) => {
   const [shareState, setShareState] = useState<'idle' | 'saving' | 'copied'>('idle');
+  const [shareError, setShareError] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
 
@@ -77,8 +78,15 @@ const useEntryActions = (profile: PlayerProfile, onRename?: (name: string) => vo
     return () => clearTimeout(timer);
   }, [shareState]);
 
+  useEffect(() => {
+    if (!shareError) return;
+    const timer = setTimeout(() => setShareError(null), 4000);
+    return () => clearTimeout(timer);
+  }, [shareError]);
+
   const share = async () => {
     if (shareState === 'saving') return;
+    setShareError(null);
     setShareState('saving');
     try {
       const { path } = await shareCardViaApi(profile);
@@ -87,7 +95,7 @@ const useEntryActions = (profile: PlayerProfile, onRename?: (name: string) => vo
     } catch (err) {
       console.error('Share failed:', err);
       setShareState('idle');
-      if (err instanceof Error) window.alert(err.message);
+      if (err instanceof Error) setShareError(err.message);
     }
   };
 
@@ -101,7 +109,7 @@ const useEntryActions = (profile: PlayerProfile, onRename?: (name: string) => vo
     setIsEditing(false);
   };
 
-  return { shareState, share, isEditing, setIsEditing, nameDraft, setNameDraft, startRename, saveRename };
+  return { shareState, shareError, share, isEditing, setIsEditing, nameDraft, setNameDraft, startRename, saveRename };
 };
 
 const menuItems = (shareState: string, canEdit: boolean, canOpenInPanel: boolean, canShare: boolean) => [
@@ -364,6 +372,11 @@ export const HubCard: React.FC<HubEntryProps> = (props) => {
           <ActionMenu label={`More for ${profile.basicInfo.name}`} items={menuItems(actions.shareState, !!onRename, false, !isUnshareableRevision(profile))} onAction={onMenu} />
         </div>
       </div>
+      {actions.shareError && (
+        <p role="status" className="mt-2 text-xs font-sans text-amber-800 dark:text-amber-300">
+          {actions.shareError}
+        </p>
+      )}
     </article>
   );
 };
@@ -434,6 +447,11 @@ export const HubRow: React.FC<HubEntryProps> = (props) => {
         </div>
         {archetype && (
           <p className="hidden lg:block mt-0.5 truncate font-serif italic text-[13px] text-emerald-700 dark:text-emerald-400">{archetype}</p>
+        )}
+        {actions.shareError && (
+          <p role="status" className="mt-1 text-xs font-sans text-amber-800 dark:text-amber-300">
+            {actions.shareError}
+          </p>
         )}
       </div>
 

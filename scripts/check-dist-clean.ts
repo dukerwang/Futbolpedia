@@ -38,18 +38,15 @@ export function extractPromptProbes(repoRoot = process.cwd()): Array<{ file: str
     } catch {
       continue;
     }
-    // Collect long prose lines (ignore import/export/type/comment syntax lines).
+    // Collect every long prose line (ignore import/export/type/comment syntax lines).
     const lines = src.split('\n');
-    let pickedForFile = 0;
     for (const rawLine of lines) {
-      if (pickedForFile >= 25) break;
       const trimmed = rawLine.trim();
       if (!trimmed || /^(import |export |const |let |type |interface |\/\/|\/\*|\*)/.test(trimmed)) continue;
       if (trimmed.includes('${')) continue;
       const words = normalizeWords(trimmed);
       if (words.length >= SLICE_WORDS) {
         probes.push({ file: rel, phrase: words.slice(0, SLICE_WORDS).join(' ') });
-        pickedForFile += 1;
       }
     }
   }

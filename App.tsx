@@ -122,6 +122,13 @@ const App: React.FC = () => {
   const [loadingMessage, setLoadingMessage] = useState<string>('Processing...');
   const [isLoading, setIsLoading] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   // Conversations State
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -1267,7 +1274,7 @@ const App: React.FC = () => {
     try {
       return await fetchSingleCardFromApi(key);
     } catch (err) {
-      if (err instanceof Error) window.alert(err.message);
+      if (err instanceof Error) setNotice(err.message);
       return null;
     }
   }, []);
@@ -1408,6 +1415,23 @@ const App: React.FC = () => {
         isConversationsOpen={isConversationsOpen}
         onOpenGuide={() => setWelcomeOpen(true)}
       />
+
+      {notice && (
+        <div
+          role="status"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-[75] max-w-md w-[calc(100%-2rem)] flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-amber-300 dark:border-amber-700/60 bg-cream-50 dark:bg-charcoal-surface shadow-float text-xs font-sans text-amber-900 dark:text-amber-200"
+        >
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="shrink-0 text-amber-800/70 dark:text-amber-200/70 hover:text-amber-950 dark:hover:text-white"
+            aria-label="Dismiss notice"
+          >
+            <span className="material-symbols-outlined text-[16px] block">close</span>
+          </button>
+        </div>
+      )}
       
       {/* Slide-out Dossier Panel - LEFT SIDED */}
       <SidePanel 

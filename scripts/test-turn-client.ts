@@ -16,6 +16,7 @@ import { getCardKey } from '../services/dossierCards';
 import {
   generateChatTitle,
   packCardRefs,
+  packHistory,
   ratePlayer,
   sendMessageToAI,
   TurnClientError,
@@ -189,17 +190,59 @@ await test('sendMessageToAI parses NDJSON lines split across chunks, forwards Ga
   assert.equal(capturedBody.conversationCards[0].card.ratings.overall, 92, 'unsigned revision sent inline as local context');
 });
 
-await test('packCardRefs sends known stored cards as keys and personal revisions (even unsigned) inline', () => {
+await test('packCardRefs sends every unrevised card with a valid key as { key } without needing outlines, and personal revisions inline', () => {
   const pedri = makeCard('Pedri', 91);
   const rodri = makeCard('Rodri', 93);
   const pedriRev = makeCard('Pedri', 92, {
     revision: { baseCardKey: getCardKey(pedri), revisedAt: Date.now() },
   });
-  const known = new Set<string>([getCardKey(pedri), getCardKey(rodri)]);
 
-  const refs = packCardRefs([rodri, pedriRev], known);
+  const refs = packCardRefs([rodri, pedriRev]);
   assert.deepEqual(refs[0], { key: getCardKey(rodri) });
   assert.equal('card' in refs[1] && refs[1].card?.ratings.overall, 92);
+});
+
+await test('packHistory drops ignored dossier/cards fields and compacts AI view blocks to stub fields only', () => {
+  const packed = packHistory([
+    {
+      id: 'u1',
+      sender: 'user',
+      content: 'Show Arsenal XI',
+      mentions: ['Arsenal'],
+      blocks: [{ kind: 'pitch', id: 'bad', status: 'ready', data: { club: 'Spoofed' } } as any],
+    },
+    {
+      id: 'a1',
+      sender: 'ai',
+      content: 'Here is Arsenal.',
+      dossier: { cardKey: 'pedri:current:2026-11-30', name: 'Pedri' } as any,
+      cards: [{ cardKey: 'pedri:current:2026-11-30', name: 'Pedri' } as any],
+      blocks: [
+        {
+          kind: 'pitch',
+          id: 'p1',
+          status: 'ready',
+          data: { club: 'Arsenal', formation: '4-3-3', starters: [{ name: 'Raya' }], bench: ['Neto'] },
+        } as any,
+        {
+          kind: 'goDeeper',
+          id: 'gd1',
+          status: 'ready',
+          data: { label: 'Dig deeper', prompt: 'More' },
+        } as any,
+        { kind: 'prose', id: 'pr1', text: 'Saka leads the right side.' },
+      ],
+    },
+  ]);
+
+  assert.equal('blocks' in packed[0], false, 'user messages never send blocks');
+  assert.deepEqual(packed[0].mentions, ['Arsenal']);
+  assert.equal('dossier' in packed[1], false, 'ignored dossier ref not sent');
+  assert.equal('cards' in packed[1], false, 'ignored cards refs not sent');
+  assert.deepEqual(packed[1].blocks, [
+    { kind: 'pitch', id: 'p1', status: 'ready', data: { club: 'Arsenal', formation: '4-3-3' } },
+    { kind: 'prose', id: 'pr1', text: 'Saka leads the right side.' },
+  ]);
 });
 
 await test('stream error events, truncated streams without done, and 409 stale build produce clean TurnClientError', async () => {
