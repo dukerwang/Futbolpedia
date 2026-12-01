@@ -307,6 +307,48 @@ await test('tool results land in the ledger, and the figure gate removes an unsu
   assert.equal(thread.signature, 'How are Southside doing?');
 });
 
+await test("a reply that quotes the club report's starts keeps them, with no correction call; a start count it doesn't state still goes", async () => {
+  // The report as the lookup returns it for a Premier League club: the recent XIs and the season list.
+  const club: LiveClubReport = {
+    ...report,
+    league: 'Premier League',
+    fplPlayers: [
+      { fullName: 'Eight One', webName: 'One', starts: 12, minutes: 970, goals: 3, assists: 1, status: 'a', news: '' },
+      { fullName: 'Anchor', webName: 'Anchor', starts: 11, minutes: 912, goals: 0, assists: 5, status: 'a', news: '' },
+    ] as unknown as LiveClubReport['fplPlayers'],
+  };
+  const { tools } = fakeTools({ t: 0 });
+  tools.clubRecentTeam = async () => ({
+    status: 'found',
+    result: { kind: 'club_context', label: 'Southside: recent matches', content: formatClubReport(club), stage: 'facts', club },
+    missing: [],
+  });
+  const reply = (extra: string) =>
+    `Southside's midfield has been settled:\n\n- **Eight One** has 3/3 starts and 12 Premier League starts.\n- **Anchor** has 3/3 starts and 11 Premier League starts.${extra}\n\nThat gives this midfield:`;
+  const run = async (text: string) => {
+    let corrections = 0;
+    const result = await quietly(() =>
+      runChatTurn(baseParams('Who has started in midfield for Southside?'), {
+        model: fakeModel([callsReply(call('get_club_recent_team', { team: 'Southside' })), answer(text)]).model,
+        tools,
+        snapshots: null,
+        managers: async () => [],
+        gateFeedback: async () => {
+          corrections++;
+          return { replacements: [] };
+        },
+      }),
+    );
+    return { text: result, corrections };
+  };
+  const clean = await run(reply(''));
+  assert.equal(clean.text, reply(''));
+  assert.equal(clean.corrections, 0);
+  const wrong = await run(reply('\n- **Eight Two** has 2/3 starts.\n- **Right Wing** has 13 Premier League starts.'));
+  assert.equal(wrong.text, reply(''));
+  assert.equal(wrong.corrections, 1);
+});
+
 await test('a follow-up in the same thread starts from the last turn\'s research', async () => {
   const conversationId = 'loop-follow-up';
   const thread = threadStateFor(conversationId);

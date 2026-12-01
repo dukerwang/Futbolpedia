@@ -10,6 +10,8 @@
  * table, only its cell is blanked. Judgment sentences without figures are never touched. Pure.
  */
 
+import { SEGMENT_MARK } from './replyBlocks/segmentGate';
+
 export type FigureKind = 'percent' | 'money' | 'decimal' | 'stat' | 'goal_difference' | 'position' | 'minute' | 'shirt' | 'quote';
 
 export interface FigureClaim {
@@ -58,6 +60,16 @@ const NUMBER_WORDS = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', '
 const NUMBER_WORD_SOURCE = NUMBER_WORDS.join('|');
 const wordValue = (w: string) => String(NUMBER_WORDS.indexOf(w.toLowerCase()) + 2);
 
+/**
+ * A count never starts right after a slash: the "4" of "3/4 starts" is half of a fraction, which is
+ * read whole, and the "26" of "2025/26" is the end of a season.
+ */
+const COUNT_START = '(?<!\\d/)\\b';
+
+/** "3/4 starts": one figure, both numbers. A bare "1/1" is left alone, like any small count. */
+const fraction = (m: RegExpMatchArray) =>
+  Number(m[2]) < 2 ? null : { value: `${m[1]}/${m[2]}`, ...statWords(m[3].toLowerCase()) };
+
 interface Pattern {
   kind: FigureKind;
   re: RegExp;
@@ -79,9 +91,12 @@ const PATTERNS: Pattern[] = [
     re: /([+−-]\d{1,2})\s?goal difference|goal difference of\s([+−-]?\d{1,2})/gi,
     read: (m) => ({ value: (m[1] ?? m[2]).replace(/^[+−-]/, ''), near: ['gd', 'goal difference'] }),
   },
+  // Fractions come before plain counts, so the whole fraction claims its text first.
+  { kind: 'stat', re: new RegExp(`(?<![\\d./])(\\d{1,3})/(\\d{1,3})\\s+(?:[A-Za-z-]+\\s+){0,2}?(${STAT_NOUN_SOURCE})\\b`, 'gi'), read: fraction },
+  { kind: 'stat', pastOnly: true, re: new RegExp(`(?<![\\d./])(\\d{1,3})/(\\d{1,3})\\s+(?:[A-Za-z'-]+\\s+){3,8}?(${HONOUR_NOUN_SOURCE})\\b`, 'gi'), read: fraction },
   {
     kind: 'stat',
-    re: new RegExp(`\\b(\\d{1,3})\\s+(?:[A-Za-z-]+\\s+){0,2}?(${STAT_NOUN_SOURCE})\\b`, 'gi'),
+    re: new RegExp(`${COUNT_START}(\\d{1,3})\\s+(?:[A-Za-z-]+\\s+){0,2}?(${STAT_NOUN_SOURCE})\\b`, 'gi'),
     read: (m) => {
       const n = Number(m[1]);
       // "the 2 goals" and "1 assist" are too common to judge; a bare small count is left alone.
@@ -92,7 +107,7 @@ const PATTERNS: Pattern[] = [
   {
     kind: 'stat',
     pastOnly: true,
-    re: new RegExp(`\\b(\\d{1,3})\\s+(?:[A-Za-z'-]+\\s+){3,8}?(${HONOUR_NOUN_SOURCE})\\b`, 'gi'),
+    re: new RegExp(`${COUNT_START}(\\d{1,3})\\s+(?:[A-Za-z'-]+\\s+){3,8}?(${HONOUR_NOUN_SOURCE})\\b`, 'gi'),
     read: (m) => (Number(m[1]) < 2 ? null : { value: m[1], ...statWords(m[2].toLowerCase()) }),
   },
   // A count written as a word: "three goals", "four consecutive Defender of the Year awards".
@@ -306,8 +321,71 @@ function fitsScope(corpus: string, at: number, end: number, scope: FigureScope):
   return true;
 }
 
-/** Whether the evidence holds this figure: the quote's words, the exact decimal, or the number beside one of its words. */
-export function isSupported(claim: FigureClaim, evidence: string, scope?: FigureScope): boolean {
+/**
+ * Where a line of the evidence begins: after a line break, which a tool result filed as JSON writes
+ * as the two characters "\n", or after a JSON key or the value before it.
+ */
+const LINE_BREAKS = ['\n', '\\n', "':'", "','"];
+const lineStartBefore = (corpus: string, at: number): number =>
+  Math.max(0, ...LINE_BREAKS.map((b) => {
+    const i = corpus.lastIndexOf(b, at);
+    return i < 0 ? 0 : i + b.length;
+  }));
+
+/**
+ * Whether the line holding a position is a list of starts: its lead-in, up to the first colon, says
+ * so ("Starts in these 4 matches: A 4/4, B 3/4", or an XI "from the last 4 starting XIs: ..."). The
+ * fractions further along such a list sit far from the only word that says what they count.
+ */
+const inStartsList = (corpus: string, at: number): boolean => {
+  const before = corpus.slice(lineStartBefore(corpus, at), at);
+  const colon = before.indexOf(': ');
+  return colon >= 0 && /\bstart(?:s|ing)\b/.test(before.slice(0, colon));
+};
+
+/**
+ * A club report's season list (`formatClubReport`) names its columns once, in its header, so an
+ * entry's starts ("Name 11, 912', 0G 5A") have no word beside them. Goals, assists and minutes carry
+ * their own marks.
+ */
+const SEASON_LIST_HEADER = 'premier league this season, by minutes (starts, minutes, goals, assists): ';
+/** One entry, and only a whole one: the list ends where the next text isn't another. */
+const SEASON_LIST_ENTRY = /([^;:\n\\]{1,80}? )(\d{1,2}), \d{1,4}', \d+g \d+a(?:; )?/y;
+
+/** Where each entry's starts sit in the evidence's season lists. */
+function seasonListStarts(corpus: string): { at: number; value: string }[] {
+  const found: { at: number; value: string }[] = [];
+  for (let i = corpus.indexOf(SEASON_LIST_HEADER); i >= 0; i = corpus.indexOf(SEASON_LIST_HEADER, i + 1)) {
+    const entry = new RegExp(SEASON_LIST_ENTRY);
+    entry.lastIndex = i + SEASON_LIST_HEADER.length;
+    for (let m = entry.exec(corpus); m; m = entry.exec(corpus)) found.push({ at: m.index + m[1].length, value: m[2] });
+  }
+  return found;
+}
+
+/** Leagues and spans the Premier League's list of this season's starts can't speak for. */
+const OUTSIDE_SEASON_LIST = /\b(?:championship|serie a|la ?liga|bundesliga|ligue 1|eredivisie|primeira liga|mls|(?:last|previous) (?:season|campaign|year))\b/;
+
+/**
+ * Whether a count of starts could be this season's Premier League count. A sentence that puts it in
+ * the league may; one whose own clause names nothing may only if no other part names a cup, Europe,
+ * internationals or a total.
+ */
+function fitsSeasonList(claim: FigureClaim, chunk: string): boolean {
+  const folded = fold(chunk);
+  if (OUTSIDE_SEASON_LIST.test(folded)) return false;
+  const own = scopeOf(claim, chunk).qualifier;
+  if (own) return own === 'league';
+  const anywhere = qualifierNear(folded, Math.max(0, folded.indexOf(fold(claim.text))));
+  return anywhere === null || anywhere === 'league';
+}
+
+/**
+ * Whether the evidence holds this figure: the quote's words, the exact decimal, or the number (or
+ * the whole fraction) beside one of its words or under a list heading that names it. `chunk` is the
+ * sentence or cell the figure sits in.
+ */
+export function isSupported(claim: FigureClaim, evidence: string, scope?: FigureScope, chunk: string = claim.text): boolean {
   const corpus = fold(evidence);
   if (claim.kind === 'quote') {
     const words = fold(claim.value).replace(/[^a-z0-9' ]/g, '').split(' ').filter(Boolean);
@@ -316,13 +394,20 @@ export function isSupported(claim: FigureClaim, evidence: string, scope?: Figure
   }
   // A decimal may be written rounded ("2.3" for 2.34); anything else must match exactly.
   const tail = claim.kind === 'decimal' ? '\\d*(?![\\d.])' : '(?![\\d]|\\.\\d)';
-  // A count the reply wrote as a word may be written either way in the evidence.
-  const num = new RegExp(`(?<![\\d.])${escape(claim.value)}${tail}${claim.word ? `|\\b${claim.word}\\b` : ''}`, 'g');
+  const isFraction = claim.value.includes('/');
+  const countsStarts = claim.near.includes('start');
+  if (countsStarts && !isFraction && fitsSeasonList(claim, chunk)) {
+    if (seasonListStarts(corpus).some((e) => e.value === claim.value && (!scope || fitsScope(corpus, e.at, e.at + e.value.length, scope)))) return true;
+  }
+  // A count the reply wrote as a word may be written either way in the evidence. A fraction must
+  // appear whole, and not as part of a longer run of slashed numbers.
+  const num = new RegExp(`(?<![\\d.${isFraction ? '/' : ''}])${escape(claim.value)}${isFraction ? '(?![\\d/]|\\.\\d)' : tail}${claim.word ? `|\\b${claim.word}\\b` : ''}`, 'g');
   for (const m of corpus.matchAll(num)) {
     const at = m.index ?? 0;
     const end = at + m[0].length;
     if (scope && !fitsScope(corpus, at, end, scope)) continue;
     if (claim.near.length === 0 && !claim.suffix?.length) return true;
+    if (isFraction && countsStarts && inStartsList(corpus, at)) return true;
     const before = corpus.slice(Math.max(0, at - BEFORE), at);
     const after = corpus.slice(end, end + AFTER);
     if (claim.near.some((w) => new RegExp(w, 'i').test(before) || new RegExp(w, 'i').test(after))) return true;
@@ -459,6 +544,32 @@ const labelName = (sentence: string): string | null => {
 /** What's left of an item when only its lead survived: a bold label, or text ending on a colon. */
 const LABEL_ONLY = /^(?:\*\*[^*]+\*\*[:.]?|[^.!?]*:)$/;
 
+/**
+ * The lines a lead-in introduces, by index: the list under it (under a list item, only the items
+ * indented further), else the paragraph, table or view that follows. A heading, or the end of the
+ * reply, is nothing it introduces.
+ */
+function introducedBy(shapes: Shape[], i: number): number[] {
+  const blank = (s: Shape) => s.kind === 'fixed' && !s.line.trim();
+  const listItem = (s: Shape): s is Extract<Shape, { kind: 'prose' }> => s.kind === 'prose' && s.marker !== '';
+  const indent = (marker: string) => marker.length - marker.trimStart().length;
+  const lead = shapes[i] as Extract<Shape, { kind: 'prose' }>;
+  let j = i + 1;
+  while (j < shapes.length && blank(shapes[j])) j++;
+  const next = shapes[j];
+  if (!next) return [];
+  if (next.kind === 'fixed') return next.line.trim() === SEGMENT_MARK ? [j] : [];
+  if (!listItem(next)) return lead.marker ? [] : [j];
+  const found: number[] = [];
+  for (; j < shapes.length; j++) {
+    const shape = shapes[j];
+    if (blank(shape)) continue;
+    if (!listItem(shape) || (lead.marker && indent(shape.marker) <= indent(lead.marker))) break;
+    found.push(j);
+  }
+  return found;
+}
+
 /** Sentences of a paragraph or list item: a stop followed by a space ends one, so "8.4" stays whole. */
 const sentences = (line: string): string[] => line.split(/(?<=[.!?])\s+(?=\S)/);
 
@@ -547,7 +658,7 @@ function runGate(text: string, evidence: string, grounded: string[], options: Fi
   const check = (piece: Piece): Unit => {
     const chunk = piece.text;
     const figures = findFigures(chunk, { past: options.scoped });
-    const bad = options.dropOnly || isGrounded(chunk) ? [] : figures.filter((c) => !isSupported(c, evidence, options.scoped ? scopeOf(c, chunk) : undefined));
+    const bad = options.dropOnly || isGrounded(chunk) ? [] : figures.filter((c) => !isSupported(c, evidence, options.scoped ? scopeOf(c, chunk) : undefined, chunk));
     removed.push(...bad);
     if (collect) {
       for (const claim of bad) findings.push({ claim, sentence: chunk.trim(), at: piece.at + (chunk.length - chunk.trimStart().length), evidence: nearestEvidence(claim, chunk, evidence) });
@@ -605,18 +716,37 @@ function runGate(text: string, evidence: string, grounded: string[], options: Fi
     else if (!first) carried = name;
   }
 
-  const lines = shapes.map((shape) => {
-    if (shape.kind === 'fixed') return shape.line;
-    if (shape.kind === 'table') return shape.cells.map((c) => (c.gone ? c.text.replace(/\S.*\S|\S/, '–') : c.text)).join('|');
+  // A list item or paragraph with nothing left goes. One left with only a label (a bold name, or a
+  // lead-in ending on a colon) is judged by what happened around it, from the end back, so an inner
+  // lead-in that goes counts as cut for the one above it:
+  // - a line the gate never touched goes only when everything it introduced was cut;
+  // - a line that lost a sentence goes, unless it is a paragraph's lead-in to something still there.
+  // Anything else keeps its marker.
+  const lines: (string | null)[] = new Array(shapes.length).fill(null);
+  for (let i = shapes.length - 1; i >= 0; i--) {
+    const shape = shapes[i];
+    if (shape.kind === 'fixed') {
+      lines[i] = shape.line;
+      continue;
+    }
+    if (shape.kind === 'table') {
+      lines[i] = shape.cells.map((c) => (c.gone ? c.text.replace(/\S.*\S|\S/, '–') : c.text)).join('|');
+      continue;
+    }
     const body = shape.parts
       .filter((p) => !p.gone)
       .map((p) => p.text)
       .join(' ')
       .trimEnd();
-    // A list item or paragraph with nothing left goes, as does one left with only a label; one that
-    // kept something keeps its marker.
-    return body && !LABEL_ONLY.test(body) ? `${shape.marker}${body}` : null;
-  });
+    if (!body) continue;
+    if (LABEL_ONLY.test(body)) {
+      const introduced = introducedBy(shapes, i);
+      const stillThere = introduced.some((j) => lines[j] !== null);
+      const lost = shape.parts.some((p) => p.gone);
+      if (lost ? !(stillThere && !shape.marker && body.endsWith(':')) : introduced.length > 0 && !stillThere) continue;
+    }
+    lines[i] = `${shape.marker}${body}`;
+  }
   const out = lines
     .filter((l): l is string => l !== null)
     .join('\n')

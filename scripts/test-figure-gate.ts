@@ -9,6 +9,9 @@
  */
 import assert from 'node:assert/strict';
 import { expandTables, findFigures, gateUnsupportedFigures, isSupported, matchesSlot, qualifierNear, scopeOf, seasonsIn } from '../services/figureGate';
+import { formatClubReport, type ClubMatch, type LiveClubReport } from '../services/liveFootball';
+import type { FplPlayer } from '../services/liveFootball';
+import { SEGMENT_MARK } from '../services/replyBlocks/segmentGate';
 
 let passes = 0;
 let failures = 0;
@@ -232,6 +235,126 @@ test('a list item left with only its marker or its label goes', () => {
 test('a label whose name holds a figure is never carried', () => {
   const reply = `* **The £34m signing (from Rivals):** Signed for £34m. He played on the right of a back four.`;
   assert.doesNotMatch(gateUnsupportedFigures(reply, EVIDENCE).text, /£34m/);
+});
+
+// --- Starts: fractions and the season list, on the club report the lookups return -------------
+
+const played = (day: number): ClubMatch => ({
+  id: `m${day}`, date: `2026-11-0${day}`, competition: 'Premier League', leagueSlug: 'eng.1', home: true, opponent: 'Rivals',
+  completed: true, goalsFor: 2, goalsAgainst: 0, penaltiesFor: null, penaltiesAgainst: null,
+});
+const fpl = (fullName: string, starts: number, minutes: number, goals: number, assists: number) =>
+  ({ fullName, webName: fullName, starts, minutes, goals, assists, status: 'a', news: '' }) as unknown as FplPlayer;
+const CLUB: LiveClubReport = {
+  team: 'Northside',
+  league: 'Premier League',
+  lineups: [4, 3, 2, 1].map((day) => ({
+    match: played(day),
+    formation: '4-3-3',
+    starters: [{ name: 'Ada Eight', role: 'CM-L' }, day > 1 ? { name: 'Bo Anchor', role: 'DM' } : { name: 'Cy Deputy', role: 'DM' }],
+    subsUsed: [],
+  })),
+  results: [],
+  fixtures: [],
+  fplPlayers: [fpl("Ada Eight", 12, 970, 3, 1), fpl('Bo Anchor', 11, 912, 0, 5), fpl("Cy O'Deputy", 2, 301, 1, 0)],
+  asOf: '2026-11-30',
+};
+const CLUB_TEXT = formatClubReport(CLUB);
+/** The report as the writer's tool result carries it into the evidence: one line of JSON. */
+const CLUB_JSON = JSON.stringify({ name: 'get_club_recent_team', response: { result: CLUB_TEXT, budget: 'Budget left: 90 s, 11 lookups.' } });
+const bothForms: [string, string][] = [['as text', CLUB_TEXT], ['as a JSON tool result', CLUB_JSON]];
+const cuts = (reply: string, evidence: string, scoped = false) => gateUnsupportedFigures(reply, evidence, [], { scoped }).removed.map((r) => r.text);
+
+test('a fraction is one figure, and it stands where the starts list states it', () => {
+  assert.deepEqual(findFigures('He has 3/4 starts.').map((c) => [c.text, c.value]), [['3/4 starts', '3/4']]);
+  const reply = 'Ada Eight has 4/4 starts. Bo Anchor has 3/4 starts. Cy Deputy has 1/4 recent starts.';
+  for (const [form, evidence] of bothForms) {
+    for (const scoped of [false, true]) assert.deepEqual(cuts(reply, evidence, scoped), [], `${form}, scoped ${scoped}`);
+  }
+});
+
+test('a fraction the evidence does not state is cut, whatever its two numbers say apart', () => {
+  for (const [form, evidence] of bothForms) assert.deepEqual(cuts('He has 2/4 starts. He has 3/5 starts. He has 13/14 starts.', evidence), ['2/4 starts', '3/5 starts', '13/14 starts'], form);
+  // The denominator, or the numerator, as a count of its own doesn't vouch for the pair.
+  assert.deepEqual(cuts('He has 3/4 starts.', 'He has made 4 starts and 3 starts in the cup.'), ['3/4 starts']);
+  // The same fraction about something else doesn't either, even on a line that mentions a start later.
+  assert.deepEqual(cuts('He has 3/4 starts.', 'Reviewers gave the display 3/4 overall. It was, all told, a bright start.'), ['3/4 starts']);
+  // A heading about starts covers its own line only.
+  assert.deepEqual(cuts('He has 3/4 starts.', 'Starts in these 4 matches: Ada Eight 4/4\nThe long-range shooting drew a score from the panel of 3/4'), ['3/4 starts']);
+});
+
+test('the other lists of starts the lookups write are read the same way', () => {
+  const sampled = 'Starts in 8 sampled league matches, spread across the season (ESPN slot most often filled): Ada Eight (CM) 8/8, Bo Anchor (DM) 5/8, Cy Deputy (DM) 3/8.';
+  assert.deepEqual(cuts('Cy Deputy made 3/8 starts. Cy Deputy made 4/8 starts.', sampled), ['4/8 starts']);
+  const snapshot = '- First-choice XI (4-3-3, from the last 4 starting XIs): CM Ada Eight (4/4) | CM Bo Anchor (4/4) | DM Cy Deputy (3/4)';
+  assert.deepEqual(cuts('Cy Deputy has 3/4 starts. He has 1/4 starts.', snapshot), ['1/4 starts']);
+});
+
+test('the end of a season written with a slash is not a count', () => {
+  assert.deepEqual(findFigures('His 2025/26 starts told the story.'), []);
+  assert.deepEqual(findFigures('They won the 2003/04 Premier League without a defeat, among other titles.', { past: true }), []);
+});
+
+test("the season list's starts stand, though only its header says what the column counts", () => {
+  const reply = 'Bo Anchor has 11 Premier League starts. Ada Eight has 12 Premier League starts. Bo Anchor has 11 starts.';
+  for (const [form, evidence] of bothForms) {
+    for (const scoped of [false, true]) assert.deepEqual(cuts(reply, evidence, scoped), [], `${form}, scoped ${scoped}`);
+  }
+});
+
+test('only the starts column vouches for a count of starts', () => {
+  for (const [form, evidence] of bothForms) {
+    // 13 is nowhere; 5 is an assists figure and 3 a goals figure; 912 is minutes.
+    assert.deepEqual(cuts('He has 13 league starts. He has 5 league starts. He has 3 league starts. He has 912 league starts.', evidence), ['13 league starts', '5 league starts', '3 league starts', '912 league starts'], form);
+    // And a starts figure vouches for nothing else.
+    assert.deepEqual(cuts('He has 11 goals. He has 12 assists.', evidence), ['11 goals', '12 assists'], form);
+  }
+  // Without the report's header, the same shape of line says nothing about starts.
+  assert.deepEqual(cuts('He has 11 starts.', "Bo Anchor 11, 912', 0G 5A."), ['11 starts']);
+  // Nor does text that only follows the list.
+  assert.deepEqual(cuts('He has 17 starts.', `${CLUB_TEXT}\nElsewhere: Dee Loan 17, 90', 0G 0A.`), ['17 starts']);
+});
+
+test("the Premier League list doesn't vouch for starts in another competition, league or season", () => {
+  const others = [
+    'He has 11 Champions League starts.',
+    'He has 11 starts in the Champions League.',
+    'In Europe, he has 11 starts.',
+    'He has 11 starts in all competitions.',
+    'He has 11 cup starts.',
+    'He has 11 international starts.',
+    'He has 11 La Liga starts.',
+    'He has 11 Championship starts.',
+    'He made 11 league starts last season.',
+  ];
+  for (const sentence of others) assert.equal(cuts(sentence, CLUB_TEXT).length, 1, sentence);
+  assert.deepEqual(cuts('He made 11 league starts in 2019-20.', `\n[E1] Live club data, 2026-27 — Northside\n${CLUB_TEXT}`, true), ['11 league starts']);
+});
+
+// --- Lead-ins ---------------------------------------------------------------------------------
+
+test('a line the gate never touched stays when a figure is cut elsewhere', () => {
+  const reply = 'Here is the shape:\n\n**Midfield**\n- Ada Eight runs it.\n\nThey allow a PPDA of 8.4 here. They press high.\n\nHere is the likely XI:';
+  assert.equal(gateUnsupportedFigures(reply, EVIDENCE).text, 'Here is the shape:\n\n**Midfield**\n- Ada Eight runs it.\n\nThey press high.\n\nHere is the likely XI:');
+});
+
+test('a lead-in goes when everything it introduced is cut', () => {
+  const list = 'They press high.\n\nThe numbers:\n- A PPDA of 8.4 here.\n- He has 11 dribbles.\n\n## Verdict\nThey lead.';
+  assert.equal(gateUnsupportedFigures(list, EVIDENCE).text, 'They press high.\n\n## Verdict\nThey lead.');
+  const paragraph = 'They press high.\n\nOne number says it:\n\nThey allow a PPDA of 8.4 here.\n\nThey lead.';
+  assert.equal(gateUnsupportedFigures(paragraph, EVIDENCE).text, 'They press high.\n\nThey lead.');
+  // A survivor in the list keeps it.
+  assert.equal(gateUnsupportedFigures('The numbers:\n- A PPDA of 8.4 here.\n- Main Nine has 6 goals.', EVIDENCE).text, 'The numbers:\n- Main Nine has 6 goals.');
+  // Nested: the inner lead-in goes with its items, and the outer one with the inner.
+  const nested = 'They press high.\n\nThe numbers:\n- **Pressing:**\n  - A PPDA of 8.4 here.\n- **Carrying:**\n  - He has 11 dribbles.';
+  assert.equal(gateUnsupportedFigures(nested, EVIDENCE).text, 'They press high.');
+});
+
+test('a lead-in to a view stays, with or without a sentence cut from its own line', () => {
+  assert.equal(gateUnsupportedFigures(`They allow a PPDA of 8.4 here.\n\nHere is the XI:\n\n${SEGMENT_MARK}\n\nThat is the side.`, EVIDENCE).text, `Here is the XI:\n\n${SEGMENT_MARK}\n\nThat is the side.`);
+  assert.equal(gateUnsupportedFigures(`They allow a PPDA of 8.4 here. Here is the XI:\n\n${SEGMENT_MARK}`, EVIDENCE).text, `Here is the XI:\n\n${SEGMENT_MARK}`);
+  // With nothing after it, what a cut left behind is still a fragment.
+  assert.equal(gateUnsupportedFigures('They press high.\n\nThey allow a PPDA of 8.4 here. Here is more:', EVIDENCE).text, 'They press high.');
 });
 
 console.log(`${passes} passed, ${failures} failed`);
