@@ -9,6 +9,64 @@ import type { PlayerProfile } from '../types';
  * Server-only: never import from browser code.
  */
 
+/** Minimum acceptable length for `CARD_SIGNING_SECRET` at server startup (32 characters / 128+ bits hex). */
+export const MIN_CARD_SIGNING_SECRET_LENGTH = 32;
+
+export type CardSigningSecretStatus =
+  | { status: 'ok'; secret: string }
+  | { status: 'missing' }
+  | { status: 'too_short'; length: number };
+
+/** Validates a `CARD_SIGNING_SECRET` value (trimmed) against the minimum length requirement. */
+export function validateCardSigningSecret(
+  raw = process.env.CARD_SIGNING_SECRET,
+): CardSigningSecretStatus {
+  const trimmed = raw?.trim() ?? '';
+  if (!trimmed) return { status: 'missing' };
+  if (trimmed.length < MIN_CARD_SIGNING_SECRET_LENGTH) {
+    return { status: 'too_short', length: trimmed.length };
+  }
+  return { status: 'ok', secret: trimmed };
+}
+
+/**
+ * Startup check for `CARD_SIGNING_SECRET`:
+ * - 32+ chars: returns the trimmed secret.
+ * - Missing: logs a loud warning and returns `undefined` (signing disabled).
+ * - Shorter than 32 chars: logs a loud error and disables signing (returns `undefined`) without
+ *   crashing startup, so chat keeps running while signed-card routes refuse requests until the
+ *   secret is rotated. Never logs the secret value itself.
+ */
+export function checkCardSigningSecretAtStartup(
+  raw = process.env.CARD_SIGNING_SECRET,
+  options: {
+    log?: (msg: string) => void;
+    warn?: (msg: string) => void;
+    error?: (msg: string) => void;
+  } = {},
+): string | undefined {
+  const log = options.log ?? console.log;
+  const warn = options.warn ?? console.warn;
+  const error = options.error ?? console.error;
+  const result = validateCardSigningSecret(raw);
+
+  if (result.status === 'ok') {
+    log(`[startup] CARD_SIGNING_SECRET set: true (length=${result.secret.length})`);
+    return result.secret;
+  }
+
+  if (result.status === 'missing') {
+    warn(
+      '[startup] WARNING: CARD_SIGNING_SECRET is not set; card signatures are disabled and personal revisions cannot be shared.',
+    );
+    return undefined;
+  }
+
+  const msg = `[startup] ERROR: CARD_SIGNING_SECRET is too short (${result.length} chars; minimum is ${MIN_CARD_SIGNING_SECRET_LENGTH}). Signing is disabled until a random ${MIN_CARD_SIGNING_SECRET_LENGTH}+ character secret is set (e.g. openssl rand -hex 32).`;
+  error(msg);
+  return undefined;
+}
+
 /** Deterministic JSON serialization with sorted object keys and `signature` omitted. */
 export function canonicalCardPayload(card: PlayerProfile): string {
   const serialize = (value: unknown, isRoot = false): string => {
