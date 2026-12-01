@@ -39,6 +39,7 @@ import {
   type ScoutSignals,
   type ScoutSources,
 } from '../services/scoutDay';
+import { gatherCardSignals, liveCardReview, memoryCardReviewStore } from '../services/cardReview';
 import { fileScoutNotes, scoutNoteEntry, type ScoutNote, type ScoutNoteSource } from '../services/scoutNotes';
 
 let passes = 0;
@@ -581,6 +582,93 @@ await test('a refresh writes the new line when the row accepts it and says so wh
   const fresh = fakeCards({ ...base, player_data: card('Ada Winger', 'Northgate FC', { evaluated: daysAgo(10), updated: daysAgo(1) }) }, 'allows');
   const left = await refreshLatestUpdateWith(fresh.client, 'Ada Winger', rewrite, T0);
   assert.deepEqual([left.ok, left.calls, fresh.state.updates], [false, 0, 0]);
+});
+
+// --- A moved card's line is written once per situation ---------------------------------------
+
+await test("a moved card's Latest Update is rewritten once for a situation, then waits until it changes or the line is old", async () => {
+  const stores = memoryScoutStores();
+  const written: { player: string; moved: boolean }[] = [];
+  let evaluated = daysAgo(10);
+  let line = daysAgo(9);
+  let liveClub = 'Southvale United';
+  let xiBuilt = new Date(T0 - DAY).toISOString();
+  const cardAt = (name: string, club: string): PlayerProfile => ({ ...card(name, club, { evaluated, updated: line }), ratings: { overall: 85, potential: 86 } }) as PlayerProfile;
+  const pass = async (at: number) => {
+    const rows = [
+      { slug: 'ada-winger', card: cardAt('Ada Winger', 'Eastport City'), rowAt: T0 - 9 * DAY },
+      { slug: 'di-holder', card: cardAt('Di Holder', 'Northgate FC'), rowAt: T0 - 9 * DAY },
+    ];
+    const sources = liveCardSources(rows);
+    const day = createScoutDay({
+      sources: {
+        tally: createScoutTally(() => at),
+        snapshots: async () => [],
+        latestScored: async () => null,
+        nextFixture: async () => null,
+        cards: async () => rows.map((r) => r.card),
+        cardReview: (asked) => gatherCardSignals(sources, asked, at),
+      },
+      // As the live planner did: refresh every card the signals list as moved.
+      model: { plan: async (input) => ({ summary: 'moved', actions: (input.signals.cardReview?.situationMoved ?? []).map((m) => ({ type: 'refresh_latest_update', player: m.player, reason: 'moved' })) }) },
+      actors: {
+        ...fakeActors([]),
+        refreshLatestUpdate: async (player, options) => (written.push({ player, moved: !!options?.moved }), { ok: true, calls: 2, detail: 'Latest Update now dated' }),
+      },
+      journal: stores.journal,
+      now: () => at,
+    });
+    return (await day.tick())!;
+  };
+  /** The server's own wiring of the journal into card review (liveCardReview). */
+  const liveCardSources = (rows: { slug: string; card: PlayerProfile; rowAt: number }[]) => {
+    const { sources } = liveCardReview({
+      client: null,
+      get: async <T>(url: string) =>
+        (url.includes('Ada') ? { data: { found: true, team: liveClub } } : { error: 'not covered' }) as { data: T } | { error: string },
+      storedSnapshots: async () => [{ club: 'Northgate FC', builtAt: xiBuilt, core: { xi: ['A One', 'B Two', 'C Three', 'D Four', 'E Five', 'F Six', 'G Seven', 'H Eight', 'I Nine'].map((name) => ({ name })) } }],
+      recentJournal: (days) => stores.journal.recent(days),
+      history: { entries: async () => [], text: async () => null },
+      reviews: memoryCardReviewStore(),
+    });
+    return { ...sources, rows: async () => rows, coverage: async () => [] };
+  };
+
+  const first = await pass(T0);
+  assert.deepEqual(written.map((w) => [w.player, w.moved]).sort(), [['Ada Winger', true], ['Di Holder', true]]);
+
+  // The next day nothing changed but the club snapshot's date, which is rebuilt daily.
+  xiBuilt = new Date(T0 + DAY - 3_600_000).toISOString();
+  line = dayStr(T0);
+  const second = await pass(T0 + DAY);
+  assert.equal(second.ran.length, 0);
+  assert.equal(written.length, 2);
+  // Both stay listed, so each is still queued for the day its window ends.
+  assert.deepEqual(second.signals.cardReview?.situationMoved.map((m) => [m.player, m.lineRewritten]).sort(), [['Ada Winger', dayStr(T0)], ['Di Holder', dayStr(T0)]]);
+  const prompt = buildPlanPrompt({ today: dayStr(T0 + DAY), season: '2026-27', budget: 29, cardBudget: 24, signals: second.signals });
+  assert.match(prompt, /already rewritten for the situation they are still in[\s\S]*Ada Winger[^\n]*rewritten 2026-11-25/);
+  assert.match(prompt, /whose situation moved \([^\n]*\):\nnone/);
+  // A plan naming one anyway is dropped by code.
+  assert.equal(sanitizePlan({ summary: '', actions: [{ type: 'refresh_latest_update', player: 'Ada Winger', reason: 'moved' }] }, second.signals).plan.actions.length, 0);
+  assert.equal((await pass(T0 + 2 * DAY)).ran.length, 0, 'still remembered a day later');
+
+  // A new situation is written.
+  liveClub = 'Westbridge';
+  await pass(T0 + 3 * DAY);
+  assert.deepEqual(written.slice(2), [{ player: 'Ada Winger', moved: true }]);
+
+  // Once the line is old it is refreshed on the age rule, like any current card.
+  const old = await pass(T0 + 8 * DAY);
+  assert.ok(old.signals.cards.staleLatestUpdate.some((c) => c.player === 'Di Holder'));
+  assert.equal(sanitizePlan({ summary: '', actions: [{ type: 'refresh_latest_update', player: 'Di Holder', reason: 'old line' }] }, old.signals).plan.actions.length, 1);
+
+  // A re-rated card starts over.
+  evaluated = dayStr(T0 + 8 * DAY);
+  line = dayStr(T0 + 8 * DAY);
+  const before = written.length;
+  await pass(T0 + 9 * DAY);
+  assert.equal(written.length, before + 2);
+  assert.ok(first.signals.cardReview);
 });
 
 // --- The scout's notes in the writer's evidence ----------------------------------------------

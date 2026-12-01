@@ -897,6 +897,45 @@ async function main() {
     assert.match(synthesisPrompt(), /choose the seasons when he played his best football/);
   });
 
+  await test("a review draft keeps the published card's name when the identity is that player", async () => {
+    const { draftPrimeRerate } = await import('../services/geminiService');
+    // The live case: coverage calls him by one word, which another rated player shares.
+    scenario = {
+      status: 'STATUS: RETIRED | KNOWN AS: Ronaldo | FULL NAME: Ronaldo Luís Nazário de Lima',
+      search: () => '- Summary of the player.',
+      name: 'Ronaldo',
+    };
+    quiet();
+    let draft: PlayerProfile;
+    try {
+      draft = (await draftPrimeRerate('Ronaldo Nazário', 'This rating reviews the published card.')) as PlayerProfile;
+    } finally {
+      loud();
+    }
+    assert.equal(draft.basicInfo.name, 'Ronaldo Nazário');
+    assert.match(synthesisPrompt(), /`basicInfo\.name` = \\"Ronaldo Nazário\\"/);
+  });
+
+  await test("a review draft that the identity gives to another player of that name keeps his name, so review refuses it", async () => {
+    const { draftPrimeRerate } = await import('../services/geminiService');
+    const { guardDraft } = await import('../services/cardReview');
+    scenario = {
+      status: 'STATUS: RETIRED | KNOWN AS: Ronaldo | FULL NAME: Ronaldo de Assis Moreira',
+      search: () => '- Summary of the player.',
+      name: 'Ronaldo',
+    };
+    quiet();
+    let draft: PlayerProfile;
+    try {
+      draft = (await draftPrimeRerate('Ronaldo Delima', 'This rating reviews the published card.')) as PlayerProfile;
+    } finally {
+      loud();
+    }
+    assert.equal(draft.basicInfo.name, 'Ronaldo');
+    const published = { ...draft, basicInfo: { ...draft.basicInfo, name: 'Ronaldo Delima' } };
+    assert.match(guardDraft(published, draft, { kind: 'new_record', summary: 's', evidence: 'e' }, []) ?? '', /the draft rates Ronaldo, not Ronaldo Delima/);
+  });
+
   // Last: it gives the shared cache a client, and the pool it loads stays in memory.
   await test("a review draft's note reaches synthesis and never the head-to-head comparison", async () => {
     const { draftPrimeRerate } = await import('../services/geminiService');

@@ -101,6 +101,21 @@ export function cardAliasesOf(entity: Pick<KbEntity, 'aliases' | 'label'>, known
     .slice(0, MAX_CARD_ALIASES);
 }
 
+/**
+ * Whether an identity's names are those of the footballer a published card names: one of them is
+ * the card's name, or, for a name of two words or more, holds every word of it. A shorter known-as
+ * name ("one of his names") never settles it alone, since another player may share it, so the
+ * full name or an alias has to carry the whole name.
+ */
+export function namesCardPlayer(cardName: string, identityNames: (string | null | undefined)[]): boolean {
+  const words = foldWords(cardName);
+  if (!words.length) return false;
+  return identityNames.some((name) => {
+    const theirs = foldWords(name ?? '');
+    return theirs.join(' ') === words.join(' ') || (words.length > 1 && words.every((w) => theirs.includes(w)));
+  });
+}
+
 export function cardIdentityOf(entity: KbEntity, thisYear: number): CardIdentity {
   const { status, why } = careerStatusOf(entity, thisYear);
   const knownAs = knownAsOf(entity);

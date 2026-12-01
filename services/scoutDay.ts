@@ -33,6 +33,7 @@ import {
   type CardReviewSources,
   type CardMoment,
   type CardReviewSignals,
+  type FillAttempt,
 } from './cardReview';
 
 /**
@@ -484,6 +485,9 @@ How to choose:
 ${formatSignals(i.signals)}
 </signals>`;
 
+/** Moved cards whose line hasn't been rewritten for the situation they are in. */
+const unwrittenMoves = (signals: ScoutSignals | undefined) => (signals?.cardReview?.situationMoved ?? []).filter((c) => !c.lineRewritten);
+
 /** What the planning call may name: a rebuild or an era needs a club the signals show, a refresh a card the signals list. */
 function knownNames(signals: ScoutSignals) {
   const key = (s: string) => toClubKey(s);
@@ -494,7 +498,7 @@ function knownNames(signals: ScoutSignals) {
       ...signals.staleStories.map((c) => key(c.club)),
       ...signals.fixtures.map((c) => key(c.club)),
     ]),
-    refreshable: new Set([...signals.cards.staleLatestUpdate.map((c) => toPlayerSlug(c.player)), ...(signals.cardReview?.situationMoved ?? []).map((c) => toPlayerSlug(c.player))]),
+    refreshable: new Set([...signals.cards.staleLatestUpdate.map((c) => toPlayerSlug(c.player)), ...unwrittenMoves(signals).map((c) => toPlayerSlug(c.player))]),
     cards: cardTargets(signals.cardReview),
   };
 }
@@ -620,6 +624,8 @@ export interface ActionResult {
   /** A card action's card before and after, for the journal. */
   before?: CardMoment;
   after?: CardMoment;
+  /** What a fill was asked and left unsettled, which later passes read back. */
+  tried?: FillAttempt;
 }
 
 /** What carries each action out. Tests swap in fakes; `liveScoutActors` is the real one. */
@@ -642,6 +648,7 @@ export interface RanEntry {
   ms: number;
   before?: CardMoment;
   after?: CardMoment;
+  tried?: FillAttempt;
 }
 export interface SkippedEntry {
   index: number;
@@ -680,7 +687,7 @@ async function runAction(a: ScoutAction, actors: ScoutActors, ctx: { signals?: S
     case 'build_era':
       return actors.buildEra(a.club, a.season);
     case 'refresh_latest_update': {
-      const moved = (ctx.signals?.cardReview?.situationMoved ?? []).some((c) => toPlayerSlug(c.player) === toPlayerSlug(a.player));
+      const moved = unwrittenMoves(ctx.signals).some((c) => toPlayerSlug(c.player) === toPlayerSlug(a.player));
       return moved ? actors.refreshLatestUpdate(a.player, { moved }) : actors.refreshLatestUpdate(a.player);
     }
     case 'research_note':
@@ -758,6 +765,7 @@ export async function executePlan(
       ms: now() - start,
       ...(result.before ? { before: result.before } : {}),
       ...(result.after ? { after: result.after } : {}),
+      ...(result.tried ? { tried: result.tried } : {}),
     };
     ran.push(entry);
     if (card) cardSpent += result.calls;
