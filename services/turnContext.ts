@@ -9,6 +9,8 @@
 
 export interface UsageSnapshot {
   calls: number;
+  /** Model calls started inside `exitTurnContext` (identity, snapshots, club managers) for this turn. */
+  sharedCalls: number;
   searches: number;
   inputTokens: number;
   outputTokens: number;
@@ -19,6 +21,7 @@ export interface UsageMeter {
   readonly maxCalls?: number;
   readonly snapshot: () => UsageSnapshot;
   recordCall(options?: { search?: boolean }): void;
+  recordSharedCall(): void;
   recordUsage(usage: {
     promptTokenCount?: number;
     candidatesTokenCount?: number;
@@ -44,16 +47,20 @@ export class TurnBudgetError extends Error {
 
 export function createUsageMeter(options: { maxCalls?: number } = {}): UsageMeter {
   let calls = 0;
+  let sharedCalls = 0;
   let searches = 0;
   let inputTokens = 0;
   let outputTokens = 0;
   let thinkingTokens = 0;
   return {
     maxCalls: options.maxCalls,
-    snapshot: () => ({ calls, searches, inputTokens, outputTokens, thinkingTokens }),
+    snapshot: () => ({ calls, sharedCalls, searches, inputTokens, outputTokens, thinkingTokens }),
     recordCall(opts) {
       calls += 1;
       if (opts?.search) searches += 1;
+    },
+    recordSharedCall() {
+      sharedCalls += 1;
     },
     recordUsage(usage) {
       if (!usage) return;
@@ -89,12 +96,26 @@ export interface TurnContext {
   pending: Promise<unknown>[];
   /** True when executing inside a server-managed turn (enables strict server-only rules). */
   trustedServer: boolean;
+  /**
+   * Server rating-quota gate invoked inside `rateDossier` right before its first model call, so
+   * both `/api/ratings` and typed chat ratings on `/api/chat/turn` enforce `new_ratings` and
+   * `prime_rerates` uniformly while keeping stored cards free.
+   */
+  authorizeRating?: (info: {
+    isPrimeRerate: boolean;
+    primeOnly?: boolean;
+  }) => Promise<
+    | { ok: true; refund: () => Promise<void> }
+    | { ok: false; code?: string; message: string }
+  >;
 }
 
 export interface TurnContextProvider {
   get(): TurnContext | undefined;
   run<T>(ctx: TurnContext, fn: () => T): T;
   exit<T>(fn: () => T): T;
+  /** Invokes the parent turn's shared-call attribution callback even inside `exit()`. */
+  notifySharedCall?: () => void;
 }
 
 let provider: TurnContextProvider | null = null;
@@ -132,17 +153,30 @@ export function runWithTurnContext<T>(ctx: TurnContext, fn: () => T): T {
 export function exitTurnContext<T>(fn: () => T): T {
   if (!provider) {
     const prev = fallbackCurrent;
+    const prevShared = fallbackSharedNotifier;
+    if (prev) fallbackSharedNotifier = () => prev.meter.recordSharedCall();
     fallbackCurrent = undefined;
     try {
       return fn();
     } finally {
       fallbackCurrent = prev;
+      fallbackSharedNotifier = prevShared;
     }
   }
   return provider.exit(fn);
 }
 
+/** Attributes a model call started inside `exitTurnContext` back to the triggering turn's meter. */
+export function notifySharedModelCall(): void {
+  if (provider?.notifySharedCall) {
+    provider.notifySharedCall();
+    return;
+  }
+  fallbackSharedNotifier?.();
+}
+
 let fallbackCurrent: TurnContext | undefined;
+let fallbackSharedNotifier: (() => void) | undefined;
 
 export function createTurnContext(input: {
   visitorId: string;
@@ -153,6 +187,7 @@ export function createTurnContext(input: {
   maxCalls?: number;
   disagreementSource?: string;
   trustedServer?: boolean;
+  authorizeRating?: TurnContext['authorizeRating'];
 }): TurnContext {
   return {
     visitorId: input.visitorId,
@@ -164,6 +199,7 @@ export function createTurnContext(input: {
     disagreementSource: input.disagreementSource ?? input.visitorId,
     pending: [],
     trustedServer: input.trustedServer ?? true,
+    ...(input.authorizeRating ? { authorizeRating: input.authorizeRating } : {}),
   };
 }
 

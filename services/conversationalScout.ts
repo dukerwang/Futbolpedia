@@ -655,6 +655,9 @@ registerLeakCorpusSources([
   presentFactRules('2026-27'),
   MANAGER_FIDELITY_RULE,
   CONTINUITY_REMINDER,
+  PAST_DEBATE_RULES,
+  PAST_CONVERSATION_RULES,
+  PAST_FACT_RULES,
 ]);
 
 /**

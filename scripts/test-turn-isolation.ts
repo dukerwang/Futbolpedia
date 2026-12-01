@@ -49,8 +49,8 @@ const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
 await test('interleaved visitors with the same conversationId share no thread state or preparer', async () => {
   resetPrepared();
-  const ctxA = createTurnContext({ visitorId: 'visitor-a' });
-  const ctxB = createTurnContext({ visitorId: 'visitor-b' });
+  const ctxA = createTurnContext({ visitorId: 'visitor-a', revisionClientId: 'keyed-hash-a' });
+  const ctxB = createTurnContext({ visitorId: 'visitor-b', revisionClientId: 'keyed-hash-b' });
   const startedA: string[] = [];
   const startedB: string[] = [];
 
@@ -63,9 +63,7 @@ await test('interleaved visitors with the same conversationId share no thread st
       assert.equal(prep({ club: 'Arsenal' }).started, true);
       await tick(15);
       assert.equal(threadStateFor('same-conv').grounding, 'visitor-a research');
-      const idA = getClientId();
-      assert.notEqual(idA, 'visitor-a');
-      assert.match(idA, /^sv-[0-9a-f]{16}$/);
+      assert.equal(getClientId(), 'keyed-hash-a');
     }),
     runWithTurnContext(ctxB, async () => {
       await tick(5);
@@ -75,9 +73,7 @@ await test('interleaved visitors with the same conversationId share no thread st
       state.grounding = 'visitor-b research';
       const prep = createPreparer('same-conv', [], (c) => startedB.push(c));
       assert.equal(prep({ club: 'Arsenal' }).started, true);
-      const idB = getClientId();
-      assert.notEqual(idB, 'visitor-b');
-      assert.notEqual(idB, getClientId.length ? 'visitor-a' : '');
+      assert.equal(getClientId(), 'keyed-hash-b');
     }),
   ]);
 
@@ -85,16 +81,14 @@ await test('interleaved visitors with the same conversationId share no thread st
   assert.deepEqual(startedB, ['Arsenal']);
 });
 
-await test('getClientId uses keyed revisionClientId and never exposes raw gaffa userId/clubId', () => {
+await test('getClientId requires keyed revisionClientId on server turns and refuses missing one', () => {
   const ctxWithHash = createTurnContext({ visitorId: 'gaffa:raw-user-123', revisionClientId: 'a1b2c3d4e5f6' });
   runWithTurnContext(ctxWithHash, () => {
     assert.equal(getClientId(), 'a1b2c3d4e5f6');
   });
-  const ctxRaw = createTurnContext({ visitorId: 'gaffa:raw-user-123' });
-  runWithTurnContext(ctxRaw, () => {
-    const id = getClientId();
-    assert.equal(id.includes('raw-user-123'), false);
-    assert.equal(id.includes('gaffa:'), false);
+  const ctxMissing = createTurnContext({ visitorId: 'gaffa:raw-user-123' });
+  runWithTurnContext(ctxMissing, () => {
+    assert.throws(() => getClientId(), /revisionClientId/);
   });
 });
 
@@ -188,6 +182,7 @@ await test('wrapMeteredAi meters calls, searches, and tokens per visitor and enf
 
   assert.deepEqual(ctxA.meter.snapshot(), {
     calls: 3,
+    sharedCalls: 0,
     searches: 1,
     inputTokens: 180,
     outputTokens: 70,
@@ -195,6 +190,7 @@ await test('wrapMeteredAi meters calls, searches, and tokens per visitor and enf
   });
   assert.deepEqual(ctxB.meter.snapshot(), {
     calls: 1,
+    sharedCalls: 0,
     searches: 0,
     inputTokens: 25,
     outputTokens: 12,

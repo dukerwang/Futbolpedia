@@ -38,17 +38,10 @@ export interface DossierRevisionRow {
 export const getClientId = (): string => {
   const ctx = getTurnContext();
   if (ctx) {
-    // Prefer an explicit keyed hash (`revisionClientId`). If only `visitorId` was provided,
-    // hash it deterministically so raw user/club/IP strings never land in publicly readable rows.
-    if (ctx.revisionClientId) return ctx.revisionClientId;
-    let h1 = 0x811c9dc5;
-    let h2 = 0x9e3779b1;
-    for (let i = 0; i < ctx.visitorId.length; i++) {
-      const ch = ctx.visitorId.charCodeAt(i);
-      h1 = Math.imul(h1 ^ ch, 16777619) >>> 0;
-      h2 = Math.imul(h2 ^ (ch + i), 2246822519) >>> 0;
+    if (!ctx.revisionClientId) {
+      throw new Error('Server TurnContext must provide a keyed revisionClientId');
     }
-    return `sv-${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+    return ctx.revisionClientId;
   }
   try {
     let id = localStorage.getItem(CLIENT_ID_KEY);

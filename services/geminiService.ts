@@ -97,7 +97,8 @@ import { isGaffaTrade } from './gaffaTurn';
 import { liveDebateRecords } from './eraSnapshots';
 import { liveToolset } from './researchTools';
 import { gateCardPromptLeaks } from './promptLeakGate';
-import { exitTurnContext, getTurnContext, runWithTurnContext, type TurnContext as RequestTurnContext } from './turnContext';
+import { markCardTrusted } from './cardTrust';
+import { awaitPendingBackground, exitTurnContext, getTurnContext, runWithTurnContext, trackBackground, TurnBudgetError, type TurnContext as RequestTurnContext } from './turnContext';
 
 export {
   supabase,
@@ -127,7 +128,7 @@ const isFreshlyCalibrated = (p?: PlayerProfile): boolean =>
 
 /** Global server cooldown for prime rerates: at most one rerate per player every 30 days. */
 export const PRIME_RERATE_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
-const inFlightRatings = new Map<string, Promise<string | PlayerProfile>>();
+const inFlightRatings = new Map<string, { job: Promise<string | PlayerProfile>; drain: Promise<void> }>();
 const recentPrimeRerates = new Map<string, number>();
 
 /** Clears in-flight rating joins and prime-rerate cooldown timestamps (for tests). */
@@ -411,10 +412,59 @@ const rateDossier = async (params: {
       : null;
   if (flightKey) {
     const existing = inFlightRatings.get(flightKey);
-    if (existing) return existing;
+    if (existing) {
+      if (callerCtx) trackBackground(existing.drain, callerCtx);
+      return existing.job;
+    }
   }
 
+  class JoinedExistingRating {
+    constructor(readonly promise: Promise<string | PlayerProfile>) {}
+  }
+
+  let publishToInFlight: (() => boolean) | null = null;
+
   const run = async (): Promise<string | PlayerProfile> => {
+  // Rating-quota gate (new_ratings visitor + global, plus prime_rerates). Invoked right before
+  // the first potential model call in `rateDossier` (for both `/api/ratings` and typed chat ratings
+  // on `/api/chat/turn`), leaving direct stored-card hits free. Any refund runs ONLY if zero model
+  // calls — direct OR shared via `exitTurnContext` — started during this rating.
+  const meterSnapshotTotal = () => {
+    const s = callerCtx?.meter.snapshot();
+    return (s?.calls ?? 0) + (s?.sharedCalls ?? 0);
+  };
+  const meterStartCalls = meterSnapshotTotal();
+  const ratingSpentModelCall = () => meterSnapshotTotal() > meterStartCalls;
+  let ratingAuthorized = false;
+  let primeRerateAuthorized = false;
+  const ratingRefunds: Array<() => Promise<void>> = [];
+
+  const ensureRatingAuthorized = async (isPrime: boolean): Promise<void> => {
+    if (!callerCtx?.authorizeRating) return;
+    if (ratingAuthorized && (!isPrime || primeRerateAuthorized)) return;
+    const primeOnly = ratingAuthorized && isPrime && !primeRerateAuthorized;
+    const auth = await callerCtx.authorizeRating({ isPrimeRerate: isPrime, primeOnly });
+    if (auth.ok === false) {
+      throw new TurnBudgetError((auth as { message: string }).message);
+    }
+    // Register in `inFlightRatings` only AFTER authorization succeeds so a joiner never receives
+    // this caller's quota refusal. If another caller already registered while we awaited auth,
+    // refund our slot and join their in-flight job.
+    if (!ratingAuthorized && flightKey) {
+      const winner = inFlightRatings.get(flightKey);
+      if (winner) {
+        await auth.refund();
+        if (callerCtx) trackBackground(winner.drain, callerCtx);
+        throw new JoinedExistingRating(winner.job);
+      }
+      publishToInFlight?.();
+    }
+    ratingAuthorized = true;
+    if (isPrime) primeRerateAuthorized = true;
+    ratingRefunds.push(auth.refund);
+  };
+
+  try {
   // A dossier rates one version of a player: today's form, his prime, a named past season, or
   // a named era ("PSG Neymar"). A retired player asked about with no timeframe gets his prime
   // (see below).
@@ -423,38 +473,41 @@ const rateDossier = async (params: {
   // What the request says about which player a shared name means (a club era, a season), read
   // only when the knowledge base finds several footballers by the name.
   const identityHint = [season, era].filter(Boolean).join(', ');
-  // An era named after the club he plays for now is his current form, unless he has retired.
-  if (era && primaryPlayer && !imageData) {
-    const apiPlayer = await fetchApiFootballPlayer(primaryPlayer);
-    if (
-      apiPlayer?.currentClub &&
-      isSameClub(apiPlayer.currentClub, era) &&
-      (await getCareerStatus(primaryPlayer, identityHint)) !== 'retired'
-    ) {
-      perf('era at his current club: rating current form');
-      era = null;
-      isHistorical = false;
-    }
-  }
   // An explicit "rerate" of a prime card regenerates it from scratch and replaces the frozen
   // shared card. Read after the retirement check too, since that can turn a request historical.
   const reratingPrime = (): boolean => Boolean(route.rerate) && isHistorical && !season && !era;
+
+  // An era named after the club he plays for now is his current form, unless he has retired.
+  if (era && primaryPlayer && !imageData) {
+    const apiPlayer = await fetchApiFootballPlayer(primaryPlayer);
+    if (apiPlayer?.currentClub && isSameClub(apiPlayer.currentClub, era)) {
+      await ensureRatingAuthorized(false);
+      if ((await getCareerStatus(primaryPlayer, identityHint)) !== 'retired') {
+        perf('era at his current club: rating current form');
+        era = null;
+        isHistorical = false;
+      }
+    }
+  }
   // Who the typed name refers to: the name he is commonly known by, his full name and his
-  // career status. With no timeframe it is asked right away, since his status picks the edition;
-  // otherwise only once no published card answers the request under the typed name.
+  // career status. Loaded lazily ONLY after direct stored-card lookups under the typed name miss,
+  // so stored cards spend zero model calls and never trigger rating limits.
   let identityPromise: Promise<PlayerIdentity> | null = null;
   const loadIdentity = (): Promise<PlayerIdentity> =>
-    (identityPromise ??=
-      imageData || !primaryPlayer
-        ? Promise.resolve({ status: 'unknown', knownAs: null, fullName: null })
-        : getPlayerIdentity(primaryPlayer, identityHint));
+    (identityPromise ??= (async () => {
+      if (imageData || !primaryPlayer) {
+        return { status: 'unknown' as const, knownAs: null, fullName: null };
+      }
+      await ensureRatingAuthorized(reratingPrime());
+      return getPlayerIdentity(primaryPlayer, identityHint);
+    })());
   // Every name his cards may be under: the known-as and full names, and Wikidata's aliases when
   // it named him (its article title can differ from the name on his cards).
   const identityNames = async (): Promise<(string | null)[]> => {
     const { knownAs, fullName, aliases = [] } = await loadIdentity();
     return [knownAs, fullName, ...aliases];
   };
-  const careerStatusPromise =
+  const getCareerStatusLazy = (): Promise<CareerStatus> =>
     !isHistorical && !season && !route.wantsCurrentForm && !imageData && primaryPlayer
       ? loadIdentity().then((identity) => identity.status)
       : Promise.resolve<CareerStatus>('unknown');
@@ -628,7 +681,7 @@ const rateDossier = async (params: {
       // the status check alone decides, so a retired player's prime needs no grounding.
       if (!cached && !isHistorical && !route.wantsCurrentForm && !route.rerate) {
         const primeCard = await findSharedCard(true, rawSlug, ...(await identityNames()));
-        if (primeCard && (await careerStatusPromise) === 'retired') {
+        if (primeCard && (await getCareerStatusLazy()) === 'retired') {
           perf('retired player: his published prime');
           isHistorical = true;
           cached = primeCard;
@@ -699,7 +752,7 @@ const rateDossier = async (params: {
     fromWikidata
       ? cardNamePromise.then((name) => fetchRevisionsForPlayer(name || subjectName))
       : fetchRevisionsForPlayer(subjectName),
-    careerStatusPromise,
+    getCareerStatusLazy(),
     cardNamePromise,
   ]);
   if (fromWikidata && cardName && cardName !== identity.knownAs) {
@@ -746,6 +799,9 @@ const rateDossier = async (params: {
   if (askedCurrent && status === 'retired') {
     const primeCard = await switchToPrime();
     if (primeCard) return primeCard;
+    if (reratingPrime()) {
+      await ensureRatingAuthorized(true);
+    }
   }
 
   // The typed name may not match the shared card's ("pedro", a nickname, a fuller name).
@@ -770,6 +826,9 @@ const rateDossier = async (params: {
       }
     }
   }
+
+  // Guarantee rating quota is enforced even when imageData bypassed `loadIdentity()`.
+  await ensureRatingAuthorized(reratingPrime());
 
   // A re-rating starts from scratch: the player's own earlier cards never anchor it.
   const ownSlugs = new Set(
@@ -997,20 +1056,28 @@ const rateDossier = async (params: {
         if (!persisted) {
           throw new Error(`Published card read-back failed for ${readSlug}`);
         }
-        if (skipped) return persisted;
+        if (skipped) return markCardTrusted(persisted);
         if (getCardKey(persisted) !== getCardKey(stampedProfile)) {
           throw new Error(`Published card read-back mismatch for ${readSlug}`);
         }
-        return persisted;
+        return markCardTrusted(persisted);
       }
-      return stampedProfile;
+      return markCardTrusted(stampedProfile);
     }
     void upsertCachedDossier(targetSlug, stampedProfile, { supersede: supersede || reratingPrime() });
   }
-  return stampedProfile;
+  return serverPublish ? markCardTrusted(stampedProfile) : stampedProfile;
+  } finally {
+    // Refund the rating slot ONLY if zero model calls (direct OR shared via exitTurnContext) started.
+    if (ratingRefunds.length > 0 && !ratingSpentModelCall()) {
+      await Promise.allSettled(ratingRefunds.map((fn) => fn()));
+    }
+  }
   };
 
-  if (!flightKey) return run();
+  if (!flightKey) {
+    return run().catch((err) => (err instanceof JoinedExistingRating ? err.promise : Promise.reject(err)));
+  }
   // Ratings continue after a caller disconnects and are shared with concurrent callers joining
   // `inFlightRatings`, so run in a detached server TurnContext with no caller abort signal while
   // keeping the initiating caller's meter.
@@ -1023,10 +1090,36 @@ const rateDossier = async (params: {
         trustedServer: true,
       }
     : null;
-  const job = exitTurnContext(() =>
+
+  let registered = false;
+  const rawJob = exitTurnContext(() =>
     detachedCtx ? runWithTurnContext(detachedCtx, run) : run(),
-  ).finally(() => inFlightRatings.delete(flightKey));
-  inFlightRatings.set(flightKey, job);
+  );
+  const job = rawJob
+    .catch((err) => (err instanceof JoinedExistingRating ? err.promise : Promise.reject(err)))
+    .finally(() => {
+      if (registered && inFlightRatings.get(flightKey)?.job === job) {
+        inFlightRatings.delete(flightKey);
+      }
+    });
+  // Drain any background work registered on the detached rating context, and attach that drain to
+  // both the initiating caller and any joined caller so their responses hold open until it settles.
+  const drain = job.then(
+    () => (detachedCtx ? awaitPendingBackground(detachedCtx) : undefined),
+    () => (detachedCtx ? awaitPendingBackground(detachedCtx) : undefined),
+  );
+  if (callerCtx) trackBackground(drain, callerCtx);
+
+  publishToInFlight = () => {
+    if (registered || inFlightRatings.has(flightKey)) return false;
+    registered = true;
+    inFlightRatings.set(flightKey, { job, drain });
+    return true;
+  };
+  // Without an `authorizeRating` gate (e.g. direct unit tests), register immediately.
+  if (!callerCtx?.authorizeRating) {
+    publishToInFlight();
+  }
   return job;
 };
 
