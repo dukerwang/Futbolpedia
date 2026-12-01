@@ -112,7 +112,7 @@ export function restrictedCorsMiddleware(options: CorsPolicyOptions = {}) {
       res.setHeader('Access-Control-Allow-Origin', allowed);
       if (req.method === 'OPTIONS') {
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Futbolpedia-Secret');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Futbolpedia-Secret, X-Futbolpedia-Build');
         res.setHeader('Access-Control-Max-Age', '600');
         res.status(204).end();
         return;

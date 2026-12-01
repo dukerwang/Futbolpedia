@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import type { PlayerProfile } from '../../types';
-import type { GlobalHubDossierItem } from '../../services/dossierCache';
+import type { GlobalHubDossierItem } from '../../services/cardClient';
 import { getCardKey, isPrimeCard } from '../../services/dossierCards';
 import { getShortTierLabel, positionCodes } from '../../constants/ratingTiers';
 import { EditionLabel } from '../EditionLabel';

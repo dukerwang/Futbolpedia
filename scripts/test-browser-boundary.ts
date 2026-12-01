@@ -1,20 +1,26 @@
 /**
- * Browser bundle boundary check (esbuild over `index.tsx`, no Tailwind needed).
- *
- * Phase 1 (report-only for cutover modules):
- * - ALWAYS FAILS if the browser bundle pulls in any `node:*` builtin, server-only module
- *   (`serverTurnContext`, `cardSigning`, `geminiProxy`, `snapshotServer`, `clubManagerServer`,
- *   `corsPolicy`, `platformProbes`), or a Google API key (`AIza...`).
- * - REPORTS (and fails under `--strict`, turned on in Phase 3) every remaining legacy browser
- *   import of `prompts/`, `@google/genai`, or server pipeline modules.
+ * Strict browser bundle boundary check (Phase 3): bundles `index.tsx` with esbuild (no Tailwind
+ * needed) and FAILS if:
+ *   - any `node:*` builtin, `@google/genai`, `prompts/`, Supabase module, or server-only pipeline
+ *     module enters the browser import graph, OR
+ *   - the bundled JS output contains a Google API key, Supabase publishable key/URL, or any long
+ *     slice of server-only prompt or Gaffa rules text.
  */
 import assert from 'node:assert/strict';
 import esbuild from 'esbuild';
+import { scanBrowserTexts } from './check-dist-clean';
 
-const strict = process.argv.includes('--strict');
-
-const ALWAYS_FORBIDDEN = [
+const FORBIDDEN_MODULES: RegExp[] = [
   /^node:/,
+  /^prompts\//,
+  /\/prompts\//,
+  /^@google\/genai/,
+  /node_modules\/@google\/genai/,
+  /^@supabase\/supabase-js/,
+  /node_modules\/@supabase\//,
+  /^constants\.ts$/,
+  /\/constants\.ts$/,
+  /constants\/gaffaRules\.ts$/,
   /services\/serverTurnContext\.ts$/,
   /services\/cardSigning\.ts$/,
   /services\/geminiProxy\.ts$/,
@@ -26,20 +32,24 @@ const ALWAYS_FORBIDDEN = [
   /services\/scoutDay\.ts$/,
   /services\/cardReview\.ts$/,
   /services\/xiPredictions\.ts$/,
-];
-
-const CUTOVER_TARGETS = [
-  /^prompts\//,
-  /\/prompts\//,
-  /^@google\/genai/,
-  /node_modules\/@google\/genai/,
   /services\/agenticRater\.ts$/,
   /services\/geminiService\.ts$/,
+  /services\/aiClient\.ts$/,
   /services\/chatTurn\.ts$/,
+  /services\/chatTitle\.ts$/,
   /services\/conversationalScout\.ts$/,
   /services\/researchAgent\.ts$/,
   /services\/debateBrief\.ts$/,
   /services\/promptLeakGate\.ts$/,
+  /services\/dossierCache\.ts$/,
+  /services\/dossierRevisions\.ts$/,
+  /services\/sharePages\.ts$/,
+  /services\/publicCard\.ts$/,
+  /services\/turnApi\.ts$/,
+  /services\/cardApi\.ts$/,
+  /services\/usageLimits\.ts$/,
+  /services\/visitorIdentity\.ts$/,
+  /services\/cardDisagreements\.ts$/,
 ];
 
 const result = await esbuild.build({
@@ -54,37 +64,31 @@ const result = await esbuild.build({
   // Externalize CSS/font imports so the check runs without Tailwind or PostCSS.
   external: ['*.css', '@fontsource/*'],
   define: {
-    'process.env.API_KEY': '""',
-    'process.env.GEMINI_API_KEY': '""',
+    __FUTBOLPEDIA_BUILD_ID__: '"test-build"',
     'process.env.NODE_ENV': '"production"',
   },
   logLevel: 'silent',
 });
 
 const inputs = Object.keys(result.metafile.inputs);
-const forbiddenHits = inputs.filter((file) => ALWAYS_FORBIDDEN.some((re) => re.test(file)));
-const cutoverHits = inputs.filter((file) => CUTOVER_TARGETS.some((re) => re.test(file)));
+const forbiddenHits = inputs.filter((file) => FORBIDDEN_MODULES.some((re) => re.test(file)));
 
-// Check output bundles for accidental Google API keys.
-const keyLeakFiles: string[] = [];
-for (const out of result.outputFiles) {
-  if (/AIza[0-9A-Za-z_-]{30,}/.test(out.text)) {
-    keyLeakFiles.push(out.path);
-  }
-}
+assert.deepEqual(
+  forbiddenHits,
+  [],
+  `Forbidden server/prompt/database modules reached browser graph: ${forbiddenHits.join(', ')}`,
+);
 
-assert.deepEqual(forbiddenHits, [], `Server-only modules reached browser graph: ${forbiddenHits.join(', ')}`);
-assert.deepEqual(keyLeakFiles, [], `Google API key leaked into browser output: ${keyLeakFiles.join(', ')}`);
+const scanHits = scanBrowserTexts(
+  result.outputFiles.map((f) => ({ name: f.path, text: f.text })),
+  process.cwd(),
+);
+assert.deepEqual(
+  scanHits,
+  [],
+  `Leaked keys, Supabase refs, or prompt text in browser bundle: ${scanHits.map((h) => `${h.asset}: ${h.reason}`).join('; ')}`,
+);
 
-console.log(`✓ browser graph (${inputs.length} modules) pulls in zero server-only modules or API keys`);
-if (cutoverHits.length > 0) {
-  const summary = `Phase 3 cutover targets still in browser graph (${cutoverHits.length}): ${cutoverHits.slice(0, 8).join(', ')}${cutoverHits.length > 8 ? ' ...' : ''}`;
-  if (strict) {
-    assert.fail(summary);
-  } else {
-    console.log(`ℹ [report-only] ${summary}`);
-  }
-} else {
-  console.log('✓ browser graph contains zero prompts or AI pipeline modules');
-}
+console.log(`✓ browser graph (${inputs.length} modules) pulls in zero server, prompt, Gemini SDK, or Supabase modules`);
+console.log(`✓ browser output (${result.outputFiles.length} chunks) contains zero keys, Supabase refs, or prompt slices`);
 console.log('2 passed, 0 failed');

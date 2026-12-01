@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PlayerProfile, RatingRequest } from '../types';
 import { getCardKey } from '../services/dossierCards';
-import { fetchCardIndex } from '../services/dossierCache';
+import { fetchCardIndexFromApi } from '../services/cardClient';
 import { searchPlayers } from '../services/playerSearch';
 import { getShortTierLabel } from '../constants/ratingTiers';
 import { PlayerPicker, cardRows, type PickerRow } from './PlayerPicker';
@@ -86,7 +86,7 @@ export const ScoutDesk: React.FC<ScoutDeskProps> = ({
 
   useEffect(() => {
     let live = true;
-    fetchCardIndex().then((cards) => live && setSharedCards(cards));
+    fetchCardIndexFromApi().then((cards) => live && setSharedCards(cards));
     return () => {
       live = false;
     };

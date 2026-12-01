@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
 import type { PlayerProfile } from '../types';
 import { getCardKey, toBasePlayerSlug } from '../services/dossierCards';
-import { fetchCardIndex } from '../services/dossierCache';
+import { fetchCardIndexFromApi } from '../services/cardClient';
 import { searchPlayers, type PlayerMatch } from '../services/playerSearch';
 import { PlayerPicker, cardRows, type PickerRow } from './PlayerPicker';
 import { cardReference } from './pills';
@@ -140,7 +140,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
   // The shared card index loads shortly after the page does, so the first @ doesn't wait.
   useEffect(() => {
-    const timer = setTimeout(() => void fetchCardIndex(), 2000);
+    const timer = setTimeout(() => void fetchCardIndexFromApi(), 2000);
     return () => clearTimeout(timer);
   }, []);
 
@@ -148,7 +148,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     if (!pickerOpen || sharedCards.length > 0) return;
     let live = true;
     setSearching(true);
-    fetchCardIndex()
+    fetchCardIndexFromApi()
       .then((cards) => live && setSharedCards(cards))
       .finally(() => live && setSearching(false));
     return () => {

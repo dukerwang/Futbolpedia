@@ -54,6 +54,7 @@ const TITLE_DEADLINE_MS = 25_000;
 const MAX_MESSAGE_CHARS = 8_000;
 const MAX_HISTORY_MESSAGES = 40;
 const MAX_HISTORY_TEXT_CHARS = 16_000;
+const MAX_HISTORY_BLOCKS = 12;
 const MAX_CONVERSATION_CARDS = 50;
 const MAX_SAVED_DOSSIERS = 500;
 const MAX_TITLE_BRIEF_CHARS = 2_000;
@@ -177,6 +178,154 @@ async function defaultLookupCachedRating(req: RatingRequest): Promise<PlayerProf
   return cur && !isPrimeCard(cur) ? cur : null;
 }
 
+/** Collapses whitespace/newlines and caps a short label field used to rebuild a history stub. */
+const cleanStubText = (raw: unknown, max: number): string =>
+  typeof raw === 'string' ? raw.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '';
+
+const cleanOverall = (raw: unknown): number | undefined =>
+  typeof raw === 'number' && Number.isFinite(raw) && raw >= 1 && raw <= 99 ? Math.round(raw) : undefined;
+
+/**
+ * Strictly whitelists and size-caps `blocks` from a previous AI reply down to ONLY the tiny
+ * summary fields `blockHistory` (`services/replyBlocks/blockText.ts`) needs to rebuild
+ * `[shown: ...]` / `[offered: ...]` stubs on follow-up turns. Arbitrary block payloads are dropped.
+ */
+function sanitizeHistoryBlocks(raw: unknown): ReplyBlock[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: ReplyBlock[] = [];
+
+  for (let i = 0; i < raw.length && out.length < MAX_HISTORY_BLOCKS; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const b = item as Record<string, unknown>;
+    const id = cleanStubText(b.id, 48) || `hb-${i}`;
+
+    if (b.kind === 'prose') {
+      const text = typeof b.text === 'string' ? b.text.slice(0, MAX_HISTORY_TEXT_CHARS) : '';
+      if (text.trim()) out.push({ kind: 'prose', id, text });
+      continue;
+    }
+
+    if (b.status !== 'ready' || !b.data || typeof b.data !== 'object' || Array.isArray(b.data)) {
+      continue;
+    }
+    const d = b.data as Record<string, unknown>;
+
+    switch (b.kind) {
+      case 'pitch': {
+        const club = cleanStubText(d.club, 80);
+        if (!club) break;
+        const formation = cleanStubText(d.formation, 24);
+        out.push({
+          kind: 'pitch',
+          id,
+          status: 'ready',
+          data: { club, ...(formation ? { formation } : {}) } as any,
+        });
+        break;
+      }
+      case 'table': {
+        const league = cleanStubText(d.league, 80);
+        if (!league) break;
+        const season = cleanStubText(d.season, 24);
+        out.push({
+          kind: 'table',
+          id,
+          status: 'ready',
+          data: { league, ...(season ? { season } : {}) } as any,
+        });
+        break;
+      }
+      case 'comparison': {
+        const aDossier = (d.a as Record<string, unknown> | undefined)?.dossier as Record<string, unknown> | undefined;
+        const bDossier = (d.b as Record<string, unknown> | undefined)?.dossier as Record<string, unknown> | undefined;
+        const nameA = cleanStubText(aDossier?.name, 80);
+        const nameB = cleanStubText(bDossier?.name, 80);
+        if (!nameA || !nameB) break;
+        const overallA = cleanOverall(aDossier?.overall);
+        const overallB = cleanOverall(bDossier?.overall);
+        out.push({
+          kind: 'comparison',
+          id,
+          status: 'ready',
+          data: {
+            a: { dossier: { name: nameA, ...(overallA !== undefined ? { overall: overallA } : {}) } },
+            b: { dossier: { name: nameB, ...(overallB !== undefined ? { overall: overallB } : {}) } },
+          } as any,
+        });
+        break;
+      }
+      case 'ranking': {
+        const title = cleanStubText(d.title, 120);
+        const criterion = cleanStubText(d.criterion, 80);
+        const entries = Array.isArray(d.entries)
+          ? d.entries
+              .slice(0, 20)
+              .map((e) => cleanStubText((e as Record<string, unknown> | undefined)?.name, 80))
+              .filter(Boolean)
+              .map((name) => ({ name }))
+          : [];
+        if (!title || !criterion || entries.length === 0) break;
+        out.push({
+          kind: 'ranking',
+          id,
+          status: 'ready',
+          data: { title, criterion, entries } as any,
+        });
+        break;
+      }
+      case 'card': {
+        const name = cleanStubText(d.name, 80);
+        if (!name) break;
+        const versionLabel = cleanStubText(d.versionLabel, 40);
+        const overall = cleanOverall(d.overall);
+        out.push({
+          kind: 'card',
+          id,
+          status: 'ready',
+          data: {
+            name,
+            ...(versionLabel ? { versionLabel } : {}),
+            ...(overall !== undefined ? { overall } : {}),
+          } as any,
+        });
+        break;
+      }
+      case 'scoutOffer': {
+        const name = cleanStubText(d.name, 80);
+        if (!name) break;
+        out.push({ kind: 'scoutOffer', id, status: 'ready', data: { name } });
+        break;
+      }
+      case 'ask': {
+        const options = Array.isArray(d.options)
+          ? d.options.slice(0, 6).map((opt) => cleanStubText(opt, 80)).filter(Boolean)
+          : [];
+        if (options.length === 0) break;
+        out.push({ kind: 'ask', id, status: 'ready', data: { question: '', options } });
+        break;
+      }
+      case 'scorecard': {
+        const outgoing = cleanStubText(d.outgoing, 80);
+        const incoming = cleanStubText(d.incoming, 80);
+        const verdict = cleanStubText(d.verdict, 40);
+        if (!outgoing || !incoming || !verdict) break;
+        out.push({
+          kind: 'scorecard',
+          id,
+          status: 'ready',
+          data: { outgoing, incoming, verdict } as any,
+        });
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  return out.length > 0 ? out : undefined;
+}
+
 /** Validates and normalizes the `history` array (last 40 turns, strict field allowlist, per-object card trust). */
 function sanitizeHistory(
   raw: unknown,
@@ -208,6 +357,7 @@ function sanitizeHistory(
     if (content === null) continue;
 
     const id = typeof m.id === 'string' && m.id.trim() ? m.id.trim().slice(0, 64) : `h-${i}`;
+    const blocks = sender === 'ai' ? sanitizeHistoryBlocks(m.blocks) : undefined;
     const msg: ChatMessage = {
       id,
       sender,
@@ -216,6 +366,7 @@ function sanitizeHistory(
       ...(typeof m.dossierKey === 'string' && m.dossierKey.trim()
         ? { dossierKey: m.dossierKey.trim().slice(0, 120) }
         : {}),
+      ...(blocks ? { blocks } : {}),
     };
     if (Array.isArray(m.mentions)) {
       const mentions = m.mentions

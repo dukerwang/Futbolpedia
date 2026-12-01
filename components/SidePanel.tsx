@@ -4,11 +4,14 @@ import { ATTRIBUTE_CATEGORIES, GK_ATTRIBUTE_CATEGORIES } from '../constants/rati
 import { getShortTierLabel, positionCodes } from '../constants/ratingTiers';
 import { latestUpdateLabel } from './pills';
 import { AttributeLine, CardSectionTitle, renderCardMarkdown as renderMarkdown } from './cardParts';
-import { cardPath } from '../services/cardPaths';
 import { EditionLabel, RevisionNote } from './EditionLabel';
 import { overallText } from './hub/editionInk';
 import { getCardKey, isPrimeCard } from '../services/dossierCards';
-import { shareDossierCard } from '../services/dossierCache';
+import {
+  isUnshareableRevision,
+  shareCardViaApi,
+  UNSIGNED_REVISION_SHARE_MESSAGE,
+} from '../services/cardClient';
 
 interface SidePanelProps {
   isOpen: boolean;
@@ -69,21 +72,31 @@ export const SidePanel: React.FC<SidePanelProps> = ({
     }
   }, [isOpen]);
 
+  const [shareNote, setShareNote] = useState<string | null>(null);
+  const revisionUnshareable = isUnshareableRevision(profile);
+
+  useEffect(() => {
+    setShareNote(null);
+  }, [profile]);
+
   const handleShare = async () => {
     if (!profile) return;
+    if (isUnshareableRevision(profile)) {
+      setShareNote(UNSIGNED_REVISION_SHARE_MESSAGE);
+      return;
+    }
+    setShareNote(null);
     setShareStatus('saving');
     try {
-        const slug = await shareDossierCard(profile);
-        // A shared card has its own page; a personal revision only has its archive slug.
-        const path = profile.revision ? null : cardPath(profile);
-        const shareUrl = `${window.location.origin}${path ?? `/#/p/${slug}`}`;
+        const { path } = await shareCardViaApi(profile);
+        const shareUrl = `${window.location.origin}${path}`;
         await navigator.clipboard.writeText(shareUrl);
         setShareStatus('copied');
         setTimeout(() => setShareStatus('idle'), 2000);
     } catch (err) {
         console.error(err);
         setShareStatus('idle');
-        if (err instanceof Error) window.alert(err.message);
+        if (err instanceof Error) setShareNote(err.message);
     }
   };
 
@@ -314,8 +327,13 @@ export const SidePanel: React.FC<SidePanelProps> = ({
 
                         <button 
                             onClick={handleShare} 
-                            className="p-1.5 text-charcoal/60 dark:text-cream-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors rounded-lg hover:bg-cream-200/50 dark:hover:bg-charcoal-light/30" 
-                            title="Share Profile"
+                            className={`p-1.5 rounded-lg transition-colors ${
+                              revisionUnshareable
+                                ? 'text-charcoal/30 dark:text-cream-400/35 hover:bg-cream-200/40 dark:hover:bg-charcoal-light/20'
+                                : 'text-charcoal/60 dark:text-cream-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-cream-200/50 dark:hover:bg-charcoal-light/30'
+                            }`}
+                            title={revisionUnshareable ? UNSIGNED_REVISION_SHARE_MESSAGE : 'Share Profile'}
+                            aria-label={revisionUnshareable ? UNSIGNED_REVISION_SHARE_MESSAGE : 'Share Profile'}
                         >
                             <span className="material-symbols-outlined text-[18px] block">{shareStatus === 'copied' ? 'check' : 'share'}</span>
                         </button>
@@ -328,6 +346,14 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                         </button>
                     </div>
                 </div>
+                {shareNote && (
+                    <p
+                        role="status"
+                        className="px-5 sm:px-8 pb-3 text-xs font-sans text-amber-800 dark:text-amber-300"
+                    >
+                        {shareNote}
+                    </p>
+                )}
             </div>
 
             {/* Content Scroll Area */}

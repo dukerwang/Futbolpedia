@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import type { Conversation } from '../types';
-import { shareConversation } from '../services/dossierCache';
+import { shareChatViaApi } from '../services/cardClient';
 import { displayTitle } from '../services/chatTitleText';
 
 interface ConversationsPanelProps {
@@ -71,18 +71,25 @@ export const ConversationsPanel: React.FC<ConversationsPanelProps> = ({
     }
   };
 
+  const [shareError, setShareError] = useState<string | null>(null);
+
   const handleShareClick = async (conv: Conversation, e: React.MouseEvent) => {
     e.stopPropagation();
     if (sharingId) return;
+    setShareError(null);
     setSharingId(conv.id);
     try {
-      const code = await shareConversation(conv);
-      const url = `${window.location.origin}/c/${code}`;
+      const { path } = await shareChatViaApi(conv);
+      const url = `${window.location.origin}${path}`;
       await navigator.clipboard.writeText(url);
       setSharedId(conv.id);
       setTimeout(() => setSharedId(null), 2000);
     } catch (err) {
       console.error('Failed to share conversation:', err);
+      if (err instanceof Error) {
+        setShareError(err.message);
+        setTimeout(() => setShareError(null), 4000);
+      }
     } finally {
       setSharingId(null);
     }
@@ -146,6 +153,11 @@ export const ConversationsPanel: React.FC<ConversationsPanelProps> = ({
             <span className="material-symbols-outlined text-[18px] btn-new-chat-icon">add_comment</span>
             New Briefing
           </button>
+          {shareError && (
+            <p role="status" className="mt-2 text-xs font-sans text-amber-800 dark:text-amber-300">
+              {shareError}
+            </p>
+          )}
         </div>
 
         {/* Scrollable Conversation List */}

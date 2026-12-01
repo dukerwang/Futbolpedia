@@ -1,10 +1,26 @@
 import path from 'path';
-import { defineConfig, loadEnv } from 'vite';
+import { execSync } from 'child_process';
+import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { iconFontHref, scanIconNames } from './scripts/iconNames';
 
-export default defineConfig(({ mode }) => {
-    const env = loadEnv(mode, '.', '');
+function resolveBuildId(): string {
+  const fromEnv = process.env.FUTBOLPEDIA_BUILD_ID?.trim() || process.env.BUILD_ID?.trim();
+  if (fromEnv) return fromEnv;
+  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
+  try {
+    const sha = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString('utf8')
+      .trim();
+    if (sha) return `${stamp}-${sha}`;
+  } catch {
+    /* git unavailable in container builds */
+  }
+  return stamp;
+}
+
+export default defineConfig(() => {
+    const buildId = resolveBuildId();
     return {
       server: {
         port: 3000,
@@ -24,7 +40,6 @@ export default defineConfig(({ mode }) => {
             // Libraries change far less often than the app, so they cache across deploys.
             manualChunks: (id: string) => {
               if (!id.includes('node_modules')) return undefined;
-              if (id.includes('@google/genai')) return 'genai';
               if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react';
               if (/node_modules\/(marked|dompurify)\//.test(id)) return 'markdown';
               return 'vendor';
@@ -32,12 +47,8 @@ export default defineConfig(({ mode }) => {
           },
         },
       },
-      // No key ever reaches the browser bundle: the browser calls Gemini through the server's
-      // /gemini-api-proxy (services/aiClient.ts, services/geminiProxy.ts). These stay defined, as
-      // empty strings, only so browser code that mentions them doesn't hit an undefined `process`.
       define: {
-        'process.env.API_KEY': JSON.stringify(''),
-        'process.env.GEMINI_API_KEY': JSON.stringify('')
+        __FUTBOLPEDIA_BUILD_ID__: JSON.stringify(buildId),
       },
       resolve: {
         alias: {

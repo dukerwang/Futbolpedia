@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import type { PlayerProfile } from '../../types';
-import { cardPath } from '../../services/cardPaths';
 import { getCardKey, isPrimeCard } from '../../services/dossierCards';
-import { shareDossierCard, type GlobalHubDossierItem } from '../../services/dossierCache';
+import {
+  isUnshareableRevision,
+  shareCardViaApi,
+  type GlobalHubDossierItem,
+} from '../../services/cardClient';
 import { getAttributeLabel, getShortTierLabel, positionCodes } from '../../constants/ratingTiers';
 import { ActionMenu } from './Menu';
 import { attributeBarFill, editionInkOf, INK_TEXT, overallText, shortEditionLabel } from './editionInk';
@@ -65,6 +68,7 @@ export const signatureAttributes = (profile: PlayerProfile): Array<{ key: string
 /** Share, rename and remove, shared by both shapes of an entry. */
 const useEntryActions = (profile: PlayerProfile, onRename?: (name: string) => void) => {
   const [shareState, setShareState] = useState<'idle' | 'saving' | 'copied'>('idle');
+  const [shareError, setShareError] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
 
@@ -74,18 +78,24 @@ const useEntryActions = (profile: PlayerProfile, onRename?: (name: string) => vo
     return () => clearTimeout(timer);
   }, [shareState]);
 
+  useEffect(() => {
+    if (!shareError) return;
+    const timer = setTimeout(() => setShareError(null), 4000);
+    return () => clearTimeout(timer);
+  }, [shareError]);
+
   const share = async () => {
     if (shareState === 'saving') return;
+    setShareError(null);
     setShareState('saving');
     try {
-      const slug = await shareDossierCard(profile);
-      const path = profile.revision ? null : cardPath(profile);
-      await navigator.clipboard.writeText(`${window.location.origin}${path ?? `/#/p/${slug}`}`);
+      const { path } = await shareCardViaApi(profile);
+      await navigator.clipboard.writeText(`${window.location.origin}${path}`);
       setShareState('copied');
     } catch (err) {
       console.error('Share failed:', err);
       setShareState('idle');
-      if (err instanceof Error) window.alert(err.message);
+      if (err instanceof Error) setShareError(err.message);
     }
   };
 
@@ -99,12 +109,14 @@ const useEntryActions = (profile: PlayerProfile, onRename?: (name: string) => vo
     setIsEditing(false);
   };
 
-  return { shareState, share, isEditing, setIsEditing, nameDraft, setNameDraft, startRename, saveRename };
+  return { shareState, shareError, share, isEditing, setIsEditing, nameDraft, setNameDraft, startRename, saveRename };
 };
 
-const menuItems = (shareState: string, canEdit: boolean, canOpenInPanel: boolean) => [
+const menuItems = (shareState: string, canEdit: boolean, canOpenInPanel: boolean, canShare: boolean) => [
   ...(canOpenInPanel ? [{ id: 'panel', label: 'Open in Side Panel', icon: 'left_panel_open' }] : []),
-  { id: 'share', label: shareState === 'copied' ? 'Link Copied' : 'Copy Link', icon: shareState === 'copied' ? 'check' : 'link' },
+  ...(canShare
+    ? [{ id: 'share', label: shareState === 'copied' ? 'Link Copied' : 'Copy Link', icon: shareState === 'copied' ? 'check' : 'link' }]
+    : []),
   ...(canEdit
     ? [
         { id: 'rename', label: 'Rename', icon: 'edit' },
@@ -357,9 +369,14 @@ export const HubCard: React.FC<HubEntryProps> = (props) => {
             <span aria-hidden="true" className="material-symbols-outlined text-[17px]">chat_bubble</span>
             Ask
           </button>
-          <ActionMenu label={`More for ${profile.basicInfo.name}`} items={menuItems(actions.shareState, !!onRename, false)} onAction={onMenu} />
+          <ActionMenu label={`More for ${profile.basicInfo.name}`} items={menuItems(actions.shareState, !!onRename, false, !isUnshareableRevision(profile))} onAction={onMenu} />
         </div>
       </div>
+      {actions.shareError && (
+        <p role="status" className="mt-2 text-xs font-sans text-amber-800 dark:text-amber-300">
+          {actions.shareError}
+        </p>
+      )}
     </article>
   );
 };
@@ -431,6 +448,11 @@ export const HubRow: React.FC<HubEntryProps> = (props) => {
         {archetype && (
           <p className="hidden lg:block mt-0.5 truncate font-serif italic text-[13px] text-emerald-700 dark:text-emerald-400">{archetype}</p>
         )}
+        {actions.shareError && (
+          <p role="status" className="mt-1 text-xs font-sans text-amber-800 dark:text-amber-300">
+            {actions.shareError}
+          </p>
+        )}
       </div>
 
       <div className="hidden lg:flex min-w-0">
@@ -471,7 +493,7 @@ export const HubRow: React.FC<HubEntryProps> = (props) => {
         </button>
         <ActionMenu
           label={`More for ${profile.basicInfo.name}`}
-          items={[{ id: 'ask', label: 'Ask in Chat', icon: 'chat_bubble' }, ...menuItems(actions.shareState, !!onRename, !!onOpenInPanel)]}
+          items={[{ id: 'ask', label: 'Ask in Chat', icon: 'chat_bubble' }, ...menuItems(actions.shareState, !!onRename, !!onOpenInPanel, !isUnshareableRevision(profile))]}
           onAction={onMenu}
         />
       </div>
