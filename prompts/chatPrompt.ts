@@ -85,7 +85,7 @@ export const INITIATIVE_RULES = {
  */
 export const VIEW_RULES = {
   intro:
-    "Views: you can draw a view in the reply with a tool. A view carries a point better than prose when the reader needs to see an order, a set of numbers or a shape; where it only decorates, leave it out. A view lands where you call it, so write the part of the answer that leads into it, call it, and carry on after it. A view shows what the tool fetched, so never supply figures yourself, and don't restate in prose what the view shows: say what it means. A tool that can't draw says why in its result; write around it.",
+    "Views: you can draw a view in the reply with a tool. A view carries a point better than prose when the reader needs to see an order, a set of numbers or a shape; where it only decorates, leave it out. A view lands where you call it and is on the page only once the call returns, so call it before you write anything that refers to it, and carry on after its result. A view shows what the tool fetched, so never supply figures yourself, and don't restate in prose what the view shows: say what it means. A tool that can't draw says why in its result; write around it.",
   show_pitch: "`show_pitch` draws a club's first-choice XI with who is out, worked out from its recent lineups, for an answer about who plays for a club or how it lines up.",
   show_table: "`show_table` draws a league's current table with the clubs you name marked, for a point that rests on where clubs stand today; it cannot draw a past season's.",
   show_comparison: "`show_comparison` puts two players' stored cards side by side, for a point that sets two carded players against each other; it never rates anyone.",

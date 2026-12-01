@@ -20,7 +20,7 @@ export const tableEntry: BlockEntry<'table'> = {
   tool: {
     name: 'show_table',
     description:
-      "Draws a league's current table in the reply, read from the live feed: position, club, played, goal difference and points for every club, with the clubs you name in highlight marked. Use it when a point rests on where clubs stand, and call it where the reader needs the table in your argument. It shows today's table only, never a past season's. Free: it doesn't count against your lookups.",
+      "Draws a league's current table in the reply, read from the live feed: position, club, played, goal difference and points for every club, with the clubs you name in highlight marked. Use it when a point rests on where clubs stand. It shows today's table only, never a past season's. Free: it doesn't count against your lookups.",
     parameters: {
       type: Type.OBJECT,
       properties: {

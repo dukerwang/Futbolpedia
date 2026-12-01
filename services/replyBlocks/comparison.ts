@@ -31,7 +31,7 @@ export const comparisonEntry: BlockEntry<'comparison'> = {
   tool: {
     name: 'show_comparison',
     description:
-      "Draws two players' stored dossier cards side by side in the reply: Overall and Potential, then their attributes in the card's own groups, from the cards and never from your memory. Use it when a point sets two carded players against each other, and call it where the reader needs the comparison in your argument. A player with no card can't be drawn; the result says so. Free: it doesn't count against your lookups.",
+      "Draws two players' stored dossier cards side by side in the reply: Overall and Potential, then their attributes in the card's own groups, from the cards and never from your memory. Use it when a point sets two carded players against each other. A player with no card can't be drawn; the result says so. Free: it doesn't count against your lookups.",
     parameters: {
       type: Type.OBJECT,
       properties: {

@@ -36,7 +36,7 @@ export const rankingEntry: BlockEntry<'ranking'> = {
   kind: 'ranking',
   tool: {
     name: 'show_ranking',
-    description: `Draws a ranked list of players in the reply: each name is tied to its stored dossier card where one exists (position, version and Overall) and opens it; a player with no card shows by name with a way to scout him. Up to ${MAX_RANKING_ENTRIES} names. Where the ranking claims who was better (criterion ${SETTLED_NAMES}), the cards' ratings settle the order of the carded players and the result tells you what moved, so your prose follows the order drawn; for other criteria your order stands. Use it when the answer is an order, and call it where the reader needs the order in your argument. Free: it doesn't count against your lookups.`,
+    description: `Draws a ranked list of players in the reply: each name is tied to its stored dossier card where one exists (position, version and Overall) and opens it; a player with no card shows by name with a way to scout him. Up to ${MAX_RANKING_ENTRIES} names. Where the ranking claims who was better (criterion ${SETTLED_NAMES}), the cards' ratings settle the order of the carded players and the result tells you what moved, so your prose follows the order drawn; for other criteria your order stands. Use it when the answer is an order. Free: it doesn't count against your lookups.`,
     parameters: {
       type: Type.OBJECT,
       properties: {
