@@ -64,6 +64,7 @@ import { createUsageLimiter, isLimitRefusal, memoryUsageStore, supabaseUsageStor
 import { extractClientIp } from "./services/visitorIdentity";
 import { CHAT_IMAGE_BODY_LIMIT, createTurnHandlers, RATING_BODY_LIMIT, TITLE_BODY_LIMIT } from "./services/turnApi";
 import { CARD_SHARE_BODY_LIMIT, CHAT_SHARE_BODY_LIMIT, createCardHandlers } from "./services/cardApi";
+import { checkCardSigningSecretAtStartup } from "./services/cardSigning";
 
 /** The site's own hosts, allowed as `Origin` on the Gemini proxy beside the request's own host. */
 const PROXY_SITE_ORIGINS = SITE_ORIGIN_HOSTS;
@@ -125,7 +126,9 @@ async function startServer() {
     if (secretClient) useServerSupabaseWriter(secretClient);
     console.log(`[startup] server supabase: ${secretClient ? "secret key" : "publishable key (no SUPABASE_SECRET_KEY)"}`);
   }
-  console.log(`[startup] CARD_SIGNING_SECRET set: ${!!process.env.CARD_SIGNING_SECRET}`);
+  // Validate CARD_SIGNING_SECRET at startup: refuses startup in production if shorter than 32 chars,
+  // and loudly warns + disables signing in non-production so a weak secret is never used.
+  const cardSigningSecret = checkCardSigningSecretAtStartup(process.env.CARD_SIGNING_SECRET);
 
   // Per-process instance ID for Phase 0 Cloud Run measurements (services/platformProbes.ts).
   const instanceMeta = createInstanceMeta();
@@ -186,7 +189,7 @@ async function startServer() {
   const disagreementSalt = randomBytes(16).toString("hex");
   const visitorSecret =
     process.env.VISITOR_COOKIE_SECRET ||
-    process.env.CARD_SIGNING_SECRET ||
+    cardSigningSecret ||
     process.env.FUTBOLPEDIA_READ_SECRET ||
     disagreementSalt;
   const disagreementSource = (req: express.Request): string => {
@@ -199,16 +202,18 @@ async function startServer() {
   });
 
   // Phase 2 server-side pipeline and card/chat endpoints (dark-launched before Phase 3 cutover).
+  // Pass "" (not undefined) when disabled so `signCard` never falls back to a rejected short env var.
+  const effectiveSigningSecret = cardSigningSecret ?? "";
   const cardHandlers = createCardHandlers({
     limiter: usageLimiter,
     visitorSecret,
-    signingSecret: process.env.CARD_SIGNING_SECRET,
+    signingSecret: effectiveSigningSecret,
     onCardView: (name) => scoutTally.cardView(name),
   });
   const turnHandlers = createTurnHandlers({
     limiter: usageLimiter,
     visitorSecret,
-    signingSecret: process.env.CARD_SIGNING_SECRET,
+    signingSecret: effectiveSigningSecret,
     onCardPublished: () => cardHandlers.invalidateOutlines(),
   });
   app.post("/api/chat/turn", turnHandlers.chatTurn);
@@ -310,7 +315,7 @@ async function startServer() {
     });
     const managerId = String(input.userId || input.clubId || "unknown").slice(0, 80);
     // Never write a raw Gaffa userId or clubId into public tables (`dossier_revisions`).
-    const revisionHashKey = process.env.CARD_SIGNING_SECRET || process.env.FUTBOLPEDIA_READ_SECRET || disagreementSalt;
+    const revisionHashKey = cardSigningSecret || process.env.FUTBOLPEDIA_READ_SECRET || disagreementSalt;
     const hashedGaffaClient = createHash("sha256")
       .update(`${revisionHashKey}|gaffa|${managerId}`)
       .digest("hex")

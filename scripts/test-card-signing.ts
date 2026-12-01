@@ -5,9 +5,12 @@
 import assert from 'node:assert/strict';
 import {
   canonicalCardPayload,
+  checkCardSigningSecretAtStartup,
   computeCardSignature,
   isTrustedCard,
+  MIN_CARD_SIGNING_SECRET_LENGTH,
   signCard,
+  validateCardSigningSecret,
   verifyCardSignature,
 } from '../services/cardSigning';
 import { sanitizeProfileData } from '../services/dossierSynthesizer';
@@ -85,6 +88,71 @@ await test('missing secret signs nothing and verifies nothing', () => {
   assert.equal(computeCardSignature(card, ''), null);
   assert.equal(signCard(card, '').signature, undefined);
   assert.equal(verifyCardSignature({ ...card, signature: 'anything' }, ''), false);
+});
+
+await test('startup secret check accepts 32+ chars, warns when missing, refuses short secrets in production, and never logs secret values', () => {
+  assert.equal(MIN_CARD_SIGNING_SECRET_LENGTH, 32);
+
+  assert.deepEqual(validateCardSigningSecret(undefined), { status: 'missing' });
+  assert.deepEqual(validateCardSigningSecret('   '), { status: 'missing' });
+  assert.deepEqual(validateCardSigningSecret('x'.repeat(31)), { status: 'too_short', length: 31 });
+  assert.deepEqual(validateCardSigningSecret(`  ${'x'.repeat(31)}  `), { status: 'too_short', length: 31 });
+  assert.deepEqual(validateCardSigningSecret(`  ${'a'.repeat(32)}  `), { status: 'ok', secret: 'a'.repeat(32) });
+
+  // 32-char secret passes in production and logs length without exposing the secret.
+  const okLogs: string[] = [];
+  const validSecret = 'k'.repeat(32);
+  const resolved = checkCardSigningSecretAtStartup(` ${validSecret} `, {
+    production: true,
+    log: (m) => okLogs.push(m),
+    warn: () => assert.fail('should not warn for valid secret'),
+    error: () => assert.fail('should not error for valid secret'),
+  });
+  assert.equal(resolved, validSecret);
+  assert.equal(okLogs.length, 1);
+  assert.match(okLogs[0], /length=32/);
+  assert.equal(okLogs[0].includes(validSecret), false);
+
+  // Missing secret warns loudly and returns undefined without crashing.
+  const missingWarnings: string[] = [];
+  const missing = checkCardSigningSecretAtStartup('', {
+    production: true,
+    log: () => {},
+    warn: (m) => missingWarnings.push(m),
+    error: () => assert.fail('missing secret should warn, not error'),
+  });
+  assert.equal(missing, undefined);
+  assert.equal(missingWarnings.length, 1);
+  assert.match(missingWarnings[0], /CARD_SIGNING_SECRET/);
+
+  // Short secret in production logs an error (never the value) and refuses startup.
+  const shortSecret = 'too-short-secret-123';
+  const prodErrors: string[] = [];
+  assert.throws(
+    () =>
+      checkCardSigningSecretAtStartup(shortSecret, {
+        production: true,
+        log: () => {},
+        warn: () => {},
+        error: (m) => prodErrors.push(m),
+      }),
+    /too short.*minimum is 32/i,
+  );
+  assert.equal(prodErrors.length, 1);
+  assert.equal(prodErrors[0].includes(shortSecret), false, 'error message must never leak the secret value');
+
+  // Short secret in non-production loudly logs an error and disables signing (returns undefined).
+  const devErrors: string[] = [];
+  const devResult = checkCardSigningSecretAtStartup(shortSecret, {
+    production: false,
+    log: () => {},
+    warn: () => {},
+    error: (m) => devErrors.push(m),
+  });
+  assert.equal(devResult, undefined);
+  assert.equal(devErrors.length, 1);
+  assert.match(devErrors[0], /too short/i);
+  assert.equal(devErrors[0].includes(shortSecret), false);
 });
 
 console.log(`${passed} passed, ${failed} failed`);
