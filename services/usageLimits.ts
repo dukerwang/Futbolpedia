@@ -48,6 +48,9 @@ const envInt = (name: string, fallback: number, min = 0): number => {
   return Number.isFinite(n) && n >= min ? Math.floor(n) : fallback;
 };
 
+/** The limit an admin visitor runs under: far above anything one person reaches, and safe as a Postgres integer. */
+const ADMIN_UNLIMITED = 1_000_000;
+
 export function loadLimitConfig(): LimitConfig {
   return {
     chatPerMinute: envInt('LIMIT_CHAT_PER_MINUTE', 6, 1),
@@ -354,6 +357,28 @@ export function createUsageLimiter(options: {
   const now = options.now ?? Date.now;
   const log = options.onLog ?? ((line) => console.log(line));
 
+  // The signed-in owner (`/admin`, services/adminAccess.ts) has no per-visitor or per-minute caps and
+  // no daily rating or share quota. The global model-call and token ceilings still apply: they are
+  // the backstop on the Gemini bill, and the same for everyone.
+  const adminConfig: LimitConfig = {
+    ...config,
+    chatPerMinute: ADMIN_UNLIMITED,
+    chatPerDay: ADMIN_UNLIMITED,
+    ratingsPerMinute: ADMIN_UNLIMITED,
+    ratingsPerDay: ADMIN_UNLIMITED,
+    ratingsGlobalPerDay: ADMIN_UNLIMITED,
+    primeReratesPerDay: ADMIN_UNLIMITED,
+    titlesPerMinute: ADMIN_UNLIMITED,
+    titlesPerDay: ADMIN_UNLIMITED,
+    sharesPerMinute: ADMIN_UNLIMITED,
+    sharesPerDay: ADMIN_UNLIMITED,
+    sharesGlobalPerDay: ADMIN_UNLIMITED,
+    cardReadsPerMinute: ADMIN_UNLIMITED,
+    distinctCardsPerDay: ADMIN_UNLIMITED,
+    concurrentPerVisitor: ADMIN_UNLIMITED,
+  };
+  const cfgFor = (visitor: Pick<VisitorIdentity, 'isAdmin'>): LimitConfig => (visitor.isAdmin ? adminConfig : config);
+
   const todayBucket = () => `day:${new Date(now()).toISOString().slice(0, 10)}`;
 
   // Bounded in-memory sliding windows for per-minute checks.
@@ -437,7 +462,7 @@ export function createUsageLimiter(options: {
     }
     const subjects = [visitor.ipSubject, visitor.cookieSubject];
     for (const s of subjects) {
-      if ((activeBySubject.get(s) ?? 0) >= config.concurrentPerVisitor) {
+      if ((activeBySubject.get(s) ?? 0) >= cfgFor(visitor).concurrentPerVisitor) {
         return {
           ok: false,
           status: 429,
@@ -630,7 +655,7 @@ export function createUsageLimiter(options: {
     const release = acquireConcurrency(visitor);
     if (typeof release !== 'function') return release;
 
-    const undoMinute = takeMinute('ratings', [visitor.ipSubject, visitor.cookieSubject], config.ratingsPerMinute);
+    const undoMinute = takeMinute('ratings', [visitor.ipSubject, visitor.cookieSubject], cfgFor(visitor).ratingsPerMinute);
     if (!undoMinute) {
       release();
       return {
@@ -659,28 +684,28 @@ export function createUsageLimiter(options: {
     noteDayRollover(bucket.slice(4));
 
     if (opts.isPrimeRerate) {
-      const primePeek = await peekDualVisitor(bucket, 'prime_rerates', visitor, config.primeReratesPerDay);
+      const primePeek = await peekDualVisitor(bucket, 'prime_rerates', visitor, cfgFor(visitor).primeReratesPerDay);
       if (!primePeek.allowed) {
         return {
           ok: false,
           status: 429,
           code: 'PRIME_RERATE_LIMIT',
-          message: `You can re-rate at most ${config.primeReratesPerDay} prime card a day.`,
+          message: `You can re-rate at most ${cfgFor(visitor).primeReratesPerDay} prime card a day.`,
         };
       }
     }
 
-    const visitorPeek = await peekDualVisitor(bucket, 'new_ratings', visitor, config.ratingsPerDay);
+    const visitorPeek = await peekDualVisitor(bucket, 'new_ratings', visitor, cfgFor(visitor).ratingsPerDay);
     if (!visitorPeek.allowed) {
       return {
         ok: false,
         status: 429,
         code: 'DAILY_RATING_LIMIT',
-        message: `You've reached today's limit of ${config.ratingsPerDay} new ratings. Stored cards are still free to open.`,
+        message: `You've reached today's limit of ${cfgFor(visitor).ratingsPerDay} new ratings. Stored cards are still free to open.`,
       };
     }
 
-    const globalPeek = await runConsume(bucket, 'new_ratings', 'global', 0, config.ratingsGlobalPerDay);
+    const globalPeek = await runConsume(bucket, 'new_ratings', 'global', 0, cfgFor(visitor).ratingsGlobalPerDay);
     if (!globalPeek.allowed) {
       return {
         ok: false,
@@ -708,13 +733,13 @@ export function createUsageLimiter(options: {
 
     let primeRefund: (() => Promise<void>) | null = null;
     if (opts.isPrimeRerate) {
-      const primeRes = await consumeDualVisitor(bucket, 'prime_rerates', visitor, config.primeReratesPerDay);
+      const primeRes = await consumeDualVisitor(bucket, 'prime_rerates', visitor, cfgFor(visitor).primeReratesPerDay);
       if (!primeRes.ok) {
         return {
           ok: false,
           status: 429,
           code: 'PRIME_RERATE_LIMIT',
-          message: `You can re-rate at most ${config.primeReratesPerDay} prime card a day.`,
+          message: `You can re-rate at most ${cfgFor(visitor).primeReratesPerDay} prime card a day.`,
         };
       }
       primeRefund = primeRes.refund;
@@ -723,18 +748,18 @@ export function createUsageLimiter(options: {
       }
     }
 
-    const visitorRes = await consumeDualVisitor(bucket, 'new_ratings', visitor, config.ratingsPerDay);
+    const visitorRes = await consumeDualVisitor(bucket, 'new_ratings', visitor, cfgFor(visitor).ratingsPerDay);
     if (!visitorRes.ok) {
       if (primeRefund) await primeRefund();
       return {
         ok: false,
         status: 429,
         code: 'DAILY_RATING_LIMIT',
-        message: `You've reached today's limit of ${config.ratingsPerDay} new ratings. Stored cards are still free to open.`,
+        message: `You've reached today's limit of ${cfgFor(visitor).ratingsPerDay} new ratings. Stored cards are still free to open.`,
       };
     }
 
-    const globalRes = await runConsume(bucket, 'new_ratings', 'global', 1, config.ratingsGlobalPerDay);
+    const globalRes = await runConsume(bucket, 'new_ratings', 'global', 1, cfgFor(visitor).ratingsGlobalPerDay);
     if (!globalRes.allowed) {
       await visitorRes.refund();
       if (primeRefund) await primeRefund();
@@ -773,7 +798,7 @@ export function createUsageLimiter(options: {
     const bucket = todayBucket();
     noteDayRollover(bucket.slice(4));
 
-    const undoMinute = takeMinute('card_reads', [visitor.ipSubject, visitor.cookieSubject], config.cardReadsPerMinute);
+    const undoMinute = takeMinute('card_reads', [visitor.ipSubject, visitor.cookieSubject], cfgFor(visitor).cardReadsPerMinute);
     if (!undoMinute) {
       return {
         ok: false,
@@ -789,46 +814,46 @@ export function createUsageLimiter(options: {
     }
 
     // Dry-run IP FIRST, then cookie: a refusal burns zero distinct-card slots on either subject.
-    const ipPeek = await runDistinctCardsBatch(bucket, visitor.ipSubject, unique, config.distinctCardsPerDay, true);
+    const ipPeek = await runDistinctCardsBatch(bucket, visitor.ipSubject, unique, cfgFor(visitor).distinctCardsPerDay, true);
     if (!ipPeek.allowed) {
       undoMinute();
       return {
         ok: false,
         status: 429,
         code: 'DAILY_CARD_LIMIT',
-        message: `You've reached today's limit of ${config.distinctCardsPerDay} different player cards.`,
+        message: `You've reached today's limit of ${cfgFor(visitor).distinctCardsPerDay} different player cards.`,
       };
     }
-    const cookiePeek = await runDistinctCardsBatch(bucket, visitor.cookieSubject, unique, config.distinctCardsPerDay, true);
+    const cookiePeek = await runDistinctCardsBatch(bucket, visitor.cookieSubject, unique, cfgFor(visitor).distinctCardsPerDay, true);
     if (!cookiePeek.allowed) {
       undoMinute();
       return {
         ok: false,
         status: 429,
         code: 'DAILY_CARD_LIMIT',
-        message: `You've reached today's limit of ${config.distinctCardsPerDay} different player cards.`,
+        message: `You've reached today's limit of ${cfgFor(visitor).distinctCardsPerDay} different player cards.`,
       };
     }
 
     // Commit both subjects atomically.
-    const ipCommit = await runDistinctCardsBatch(bucket, visitor.ipSubject, unique, config.distinctCardsPerDay, false);
+    const ipCommit = await runDistinctCardsBatch(bucket, visitor.ipSubject, unique, cfgFor(visitor).distinctCardsPerDay, false);
     if (!ipCommit.allowed) {
       undoMinute();
       return {
         ok: false,
         status: 429,
         code: 'DAILY_CARD_LIMIT',
-        message: `You've reached today's limit of ${config.distinctCardsPerDay} different player cards.`,
+        message: `You've reached today's limit of ${cfgFor(visitor).distinctCardsPerDay} different player cards.`,
       };
     }
-    const cookieCommit = await runDistinctCardsBatch(bucket, visitor.cookieSubject, unique, config.distinctCardsPerDay, false);
+    const cookieCommit = await runDistinctCardsBatch(bucket, visitor.cookieSubject, unique, cfgFor(visitor).distinctCardsPerDay, false);
     if (!cookieCommit.allowed) {
       undoMinute();
       return {
         ok: false,
         status: 429,
         code: 'DAILY_CARD_LIMIT',
-        message: `You've reached today's limit of ${config.distinctCardsPerDay} different player cards.`,
+        message: `You've reached today's limit of ${cfgFor(visitor).distinctCardsPerDay} different player cards.`,
       };
     }
 
@@ -848,7 +873,7 @@ export function createUsageLimiter(options: {
       const release = acquireConcurrency(visitor);
       if (typeof release !== 'function') return release;
 
-      const undoMinute = takeMinute('chat', [visitor.ipSubject, visitor.cookieSubject], config.chatPerMinute);
+      const undoMinute = takeMinute('chat', [visitor.ipSubject, visitor.cookieSubject], cfgFor(visitor).chatPerMinute);
       if (!undoMinute) {
         release();
         return {
@@ -866,7 +891,7 @@ export function createUsageLimiter(options: {
         return globalDenied;
       }
 
-      const dual = await consumeDualVisitor(bucket, 'chat_turns', visitor, config.chatPerDay);
+      const dual = await consumeDualVisitor(bucket, 'chat_turns', visitor, cfgFor(visitor).chatPerDay);
       if (!dual.ok) {
         undoMinute();
         release();
@@ -874,7 +899,7 @@ export function createUsageLimiter(options: {
           ok: false,
           status: 429,
           code: 'DAILY_CHAT_LIMIT',
-          message: `You've reached today's limit of ${config.chatPerDay} chat turns. Come back tomorrow, or browse existing cards in the hub.`,
+          message: `You've reached today's limit of ${cfgFor(visitor).chatPerDay} chat turns. Come back tomorrow, or browse existing cards in the hub.`,
         };
       }
 
@@ -917,7 +942,7 @@ export function createUsageLimiter(options: {
       const bucket = todayBucket();
       noteDayRollover(bucket.slice(4));
 
-      const undoMinute = takeMinute('titles', [visitor.ipSubject, visitor.cookieSubject], config.titlesPerMinute);
+      const undoMinute = takeMinute('titles', [visitor.ipSubject, visitor.cookieSubject], cfgFor(visitor).titlesPerMinute);
       if (!undoMinute) {
         return {
           ok: false,
@@ -933,7 +958,7 @@ export function createUsageLimiter(options: {
         return globalDenied;
       }
 
-      const dual = await consumeDualVisitor(bucket, 'titles', visitor, config.titlesPerDay);
+      const dual = await consumeDualVisitor(bucket, 'titles', visitor, cfgFor(visitor).titlesPerDay);
       if (!dual.ok) {
         undoMinute();
         return {
@@ -957,7 +982,7 @@ export function createUsageLimiter(options: {
       const bucket = todayBucket();
       noteDayRollover(bucket.slice(4));
 
-      const undoMinute = takeMinute('shares', [visitor.ipSubject, visitor.cookieSubject], config.sharesPerMinute);
+      const undoMinute = takeMinute('shares', [visitor.ipSubject, visitor.cookieSubject], cfgFor(visitor).sharesPerMinute);
       if (!undoMinute) {
         return {
           ok: false,
@@ -967,18 +992,18 @@ export function createUsageLimiter(options: {
         };
       }
 
-      const visitorRes = await consumeDualVisitor(bucket, 'shares', visitor, config.sharesPerDay);
+      const visitorRes = await consumeDualVisitor(bucket, 'shares', visitor, cfgFor(visitor).sharesPerDay);
       if (!visitorRes.ok) {
         undoMinute();
         return {
           ok: false,
           status: 429,
           code: 'DAILY_SHARE_LIMIT',
-          message: `You've reached today's limit of ${config.sharesPerDay} shared links.`,
+          message: `You've reached today's limit of ${cfgFor(visitor).sharesPerDay} shared links.`,
         };
       }
 
-      const globalRes = await runConsume(bucket, 'shares', 'global', 1, config.sharesGlobalPerDay);
+      const globalRes = await runConsume(bucket, 'shares', 'global', 1, cfgFor(visitor).sharesGlobalPerDay);
       if (!globalRes.allowed) {
         undoMinute();
         await visitorRes.refund();
@@ -1007,7 +1032,7 @@ export function createUsageLimiter(options: {
     },
 
     checkCardMetaRead(visitor) {
-      if (!takeMinute('card_reads', [visitor.ipSubject, visitor.cookieSubject], config.cardReadsPerMinute)) {
+      if (!takeMinute('card_reads', [visitor.ipSubject, visitor.cookieSubject], cfgFor(visitor).cardReadsPerMinute)) {
         return {
           ok: false,
           status: 429,

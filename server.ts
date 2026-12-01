@@ -60,6 +60,7 @@ import { awaitPendingBackground, createTurnContext, exitTurnContext, getTurnCont
 import { useServerLiveGet } from "./services/serverLiveGet";
 import { useServerTurnNetwork } from "./services/pastTurn";
 import { readTopic } from "./services/kb/observations";
+import { registerAdminRoutes } from "./services/adminAccess";
 import { createUsageLimiter, isLimitRefusal, memoryUsageStore, supabaseUsageStore } from "./services/usageLimits";
 import { extractClientIp } from "./services/visitorIdentity";
 import { CHAT_IMAGE_BODY_LIMIT, createTurnHandlers, RATING_BODY_LIMIT, TITLE_BODY_LIMIT } from "./services/turnApi";
@@ -1649,6 +1650,8 @@ async function startServer() {
     return next();
   };
   app.use(["/p", "/c", "/og"], sharePageRateLimit);
+  // Owner access: the same app with the per-visitor limits lifted (services/adminAccess.ts).
+  registerAdminRoutes(app, { visitorSecret, clientIp: extractClientIp });
   const { registerShareRoutes, builtIndexHtml } = await import("./services/shareServer");
 
   // Vite middleware for development

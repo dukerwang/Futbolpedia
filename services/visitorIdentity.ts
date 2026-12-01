@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Request, Response } from 'express';
+import { hasAdminCookie } from './adminAccess';
 
 /**
  * Visitor identification for server-side rate limiting and revision consensus.
@@ -149,6 +150,8 @@ export interface VisitorIdentity {
   disagreementSource: string;
   /** True when this request minted a new signed visitor cookie. */
   isNewCookie: boolean;
+  /** True when the request carries a valid admin cookie (`/admin`); the limiter lifts the per-visitor caps. */
+  isAdmin?: boolean;
 }
 
 const isHttpsRequest = (req: Pick<Request, 'headers'>): boolean => {
@@ -166,6 +169,7 @@ export function resolveVisitor(
   req: Pick<Request, 'headers' | 'socket'>,
   res: Pick<Response, 'append' | 'setHeader' | 'getHeader'> | null,
   secret: string,
+  options: { adminKey?: string; now?: number } = {},
 ): VisitorIdentity {
   const cookieHeader = typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined;
   const rawCookie = parseCookieHeader(cookieHeader, VISITOR_COOKIE_NAME);
@@ -208,5 +212,6 @@ export function resolveVisitor(
     visitorId: `c:${cookieHash}`,
     disagreementSource: ipHash.slice(0, 16),
     isNewCookie,
+    isAdmin: hasAdminCookie(cookieHeader, secret, options.adminKey, options.now),
   };
 }
