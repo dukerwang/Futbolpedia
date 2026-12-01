@@ -548,12 +548,21 @@ export interface LineRewrite {
   day: string;
 }
 
-/** A refused prime review whose draft was judged, and what it was judged on. */
+/**
+ * A refused prime review that limits when the card is reviewed again: one that judged a draft, with
+ * what it was judged on, or one whose draft wasn't the card under review (`fault`).
+ */
 export interface Refusal {
   card_key: string;
-  basis: string;
+  /** What a judged refusal rested on; null when nothing was judged. */
+  basis: string | null;
   day: string;
+  /** The pipeline drafted another player or another version, so the card waits PIPELINE_FAULT_WAIT_DAYS. */
+  fault?: boolean;
 }
+
+/** How long a card waits for another review after the pipeline drafted the wrong card for it. */
+export const PIPELINE_FAULT_WAIT_DAYS = 7;
 
 /** What the journal keeps of a pass, as card review reads it back. */
 export interface PastPass {
@@ -673,6 +682,8 @@ export interface CardReviewSignals {
   contradictedPeers?: ContradictedPeer[];
   /** Primes whose every reason that holds today was already refused on the same facts. */
   reviewsSettled?: { player: string; cardKey: string; refusedOn: string }[];
+  /** Primes waiting after the pipeline drafted the wrong card: no review before `until`. */
+  reviewsHeld?: { player: string; cardKey: string; refusedOn: string; until: string }[];
   /** Fill attempts carried from earlier passes, for gaps the cards still list. */
   fillsTried?: FillAttempt[];
 }
@@ -918,13 +929,19 @@ export async function gatherCardSignals(
   };
   const refusals = (await sources.refusals?.().catch(() => [] as Refusal[])) ?? [];
   const settled: NonNullable<CardReviewSignals['reviewsSettled']> = [];
+  const held: NonNullable<CardReviewSignals['reviewsHeld']> = [];
   for (const slug of cardTargets(signals).review) {
     const prime = pool.find((p) => cardEdition(p) === 'prime' && toBasePlayerSlug(p.basicInfo.name) === slug);
     if (!prime || !refusals.some((r) => r.card_key === getCardKey(prime))) continue;
+    const hold = faultHold(prime, refusals, nowMs);
+    if (hold) {
+      held.push({ player: prime.basicInfo.name, cardKey: getCardKey(prime), ...hold });
+      continue;
+    }
     const opened = await openedFor(prime.basicInfo.name, signals, { recordText: textOf, pool: async () => pool, refusedOn: refusedOnFor(prime, refusals) });
     if (opened?.refusedOn) settled.push({ player: prime.basicInfo.name, cardKey: getCardKey(prime), refusedOn: opened.refusedOn });
   }
-  return settled.length ? { ...signals, reviewsSettled: settled } : signals;
+  return { ...signals, ...(settled.length ? { reviewsSettled: settled } : {}), ...(held.length ? { reviewsHeld: held } : {}) };
 }
 
 const refText = (r: CardRef) => `${r.player} (${r.edition}${r.window ? `, ${r.window}` : ''}; Overall ${r.overall})`;
@@ -969,6 +986,10 @@ ${
   s.reviewsSettled?.length
     ? `Primes whose reasons for review were all refused already, on the same facts (no review until a card, a record or the evidence changes):\n${list(s.reviewsSettled.map((c) => `${c.player} [card ${c.cardKey}]: refused ${c.refusedOn}`))}\n\n`
     : ''
+}${
+  s.reviewsHeld?.length
+    ? `Primes whose last draft wasn't the card under review, another player or version, which judged nothing (no review before the day given):\n${list(s.reviewsHeld.map((c) => `${c.player} [card ${c.cardKey}]: drafted ${c.refusedOn}, waits until ${c.until}`))}\n\n`
+    : ''
 }Each position's Overall distribution against the whole pool (a reported figure, not a reason to review a card):
 ${list(s.coherence.positions.map((p) => `${p.position}: ${p.cards} cards, mean ${p.mean}, median ${p.median} (pool mean ${p.poolMean}, median ${p.poolMedian})`))}`;
 }
@@ -985,7 +1006,7 @@ const describeVia = (via: Partial<Record<DisagreementPath, number>>): string =>
 
 /** Players and cards each card action may name, from the signals. */
 export function cardTargets(s: CardReviewSignals | null | undefined) {
-  const settled = new Set((s?.reviewsSettled ?? []).map((c) => toBasePlayerSlug(c.player)));
+  const closed = new Set([...(s?.reviewsSettled ?? []), ...(s?.reviewsHeld ?? [])].map((c) => toBasePlayerSlug(c.player)));
   const primeFrom = (refs: CardRef[]) => refs.filter((r) => r.edition === 'prime').map((r) => toBasePlayerSlug(r.player));
   return {
     rerate: new Set((s?.expiredCurrent ?? []).map((c) => toBasePlayerSlug(c.player))),
@@ -998,7 +1019,7 @@ export function cardTargets(s: CardReviewSignals | null | undefined) {
       ...primeFrom((s?.disagreements ?? []).flatMap((d) => [d.higher, d.lower])),
       ...primeFrom((s?.contradictedPeers ?? []).map((c) => c.peer)),
       ...(s?.supersededPlacements ?? []).filter((c) => c.edition === 'prime').map((c) => toBasePlayerSlug(c.player)),
-    ].filter((slug) => !settled.has(slug))),
+    ].filter((slug) => !closed.has(slug))),
   };
 }
 
@@ -1015,6 +1036,8 @@ export interface Opened {
   basis?: string;
   /** Set when the only reasons that hold were each refused already: the day of the refusal. */
   refusedOn?: string;
+  /** On a stored row: the draft wasn't the card under review, so nothing was judged. */
+  fault?: boolean;
 }
 
 interface OpenedReads {
@@ -1022,6 +1045,19 @@ interface OpenedReads {
   pool(): Promise<PlayerProfile[]>;
   /** The day a review of this card on these facts was refused, or null. */
   refusedOn?(basis: string): string | null;
+}
+
+/**
+ * The wait a published card is under after a draft that wasn't it: from the latest such draft, for
+ * PIPELINE_FAULT_WAIT_DAYS. It holds every reason to review the card, since the fault is in the
+ * pipeline: the next reason would be drafted the same way.
+ */
+export function faultHold(card: PlayerProfile, refusals: Refusal[], nowMs: number): { refusedOn: string; until: string } | null {
+  const key = getCardKey(card);
+  const last = refusals.filter((r) => r.fault && r.card_key === key).map((r) => r.day).sort().at(-1);
+  if (!last) return null;
+  const until = dayOf(Date.parse(`${last}T00:00:00Z`) + PIPELINE_FAULT_WAIT_DAYS * DAY_MS);
+  return dayOf(nowMs) < until ? { refusedOn: last, until } : null;
 }
 
 /** The refusals of one published card, as `openedFor` asks about them. */
@@ -1199,6 +1235,16 @@ const windowSeasons = (p: PlayerProfile): number | null => {
 };
 
 /**
+ * Why a draft isn't the card under review at all, another version or another player, or null. Such
+ * a draft shows the pipeline produced the wrong thing and judges nothing about the review's facts.
+ */
+export function wrongDraft(old: PlayerProfile, draft: PlayerProfile): string | null {
+  if (cardEdition(draft) !== 'prime') return `the draft is a ${cardEdition(draft)} card, not a prime`;
+  if (toBasePlayerSlug(draft.basicInfo.name) !== toBasePlayerSlug(old.basicInfo.name)) return `the draft rates ${draft.basicInfo.name}, not ${old.basicInfo.name}`;
+  return null;
+}
+
+/**
  * Code's checks on a prime draft before the reviewer sees it. Returns why the draft is refused, or
  * null. A review opened on a new record may cross more than one tier band only when the record is
  * in its evidence; any other opening comes from cards disagreeing, and moves the Overall at most
@@ -1206,8 +1252,8 @@ const windowSeasons = (p: PlayerProfile): number | null => {
  * today's pool.
  */
 export function guardDraft(old: PlayerProfile, draft: PlayerProfile, opened: Opened, pool: PlayerProfile[]): string | null {
-  if (cardEdition(draft) !== 'prime') return `the draft is a ${cardEdition(draft)} card, not a prime`;
-  if (toBasePlayerSlug(draft.basicInfo.name) !== toBasePlayerSlug(old.basicInfo.name)) return `the draft rates ${draft.basicInfo.name}, not ${old.basicInfo.name}`;
+  const wrong = wrongDraft(old, draft);
+  if (wrong) return wrong;
   const seasons = windowSeasons(draft);
   if (seasons !== null && seasons > MAX_WINDOW_SEASONS) return `the draft's window covers ${seasons} seasons, more than ${MAX_WINDOW_SEASONS}`;
   if (seasons !== null && seasons < MIN_WINDOW_SEASONS) return `the draft's window covers one season; a prime spans at least ${MIN_WINDOW_SEASONS}`;
@@ -1410,7 +1456,7 @@ export interface CardReviewRow {
 
 export interface CardReviewStore {
   put(row: CardReviewRow): Promise<void>;
-  /** Refused prime reviews whose drafts were judged, newest first. */
+  /** Refused prime reviews that judged a draft or drafted the wrong card, newest first. */
   refusals(): Promise<Refusal[]>;
 }
 
@@ -1421,7 +1467,11 @@ export const memoryCardReviewStore = (): CardReviewStore & { rows: CardReviewRow
     put: async (row) => void rows.push(row),
     refusals: async () =>
       rows
-        .flatMap((r) => (r.action === 'review_prime' && r.verdict === 'refuse' && 'basis' in r.opened && r.opened.basis ? [{ card_key: r.card_key, basis: r.opened.basis, day: r.day }] : []))
+        .flatMap((r) => {
+          if (r.action !== 'review_prime' || r.verdict !== 'refuse') return [];
+          const { basis, fault } = r.opened as Partial<Opened>;
+          return basis || fault ? [{ card_key: r.card_key, basis: basis ?? null, day: r.day, ...(fault ? { fault } : {}) }] : [];
+        })
         .reverse(),
   };
 };
@@ -1437,13 +1487,16 @@ export function supabaseCardReviewStore(writer: any | null): CardReviewStore {
       if (!writer) return [];
       const { data, error } = await writer
         .from('card_reviews')
-        .select('card_key, day, basis:opened->>basis')
+        .select('card_key, day, basis:opened->>basis, fault:opened->>fault')
         .eq('action', 'review_prime')
         .eq('verdict', 'refuse')
         .order('created_at', { ascending: false })
         .limit(500);
       if (error) throw new Error(`card_reviews read failed: ${error.message ?? error}`);
-      return (data ?? []).filter((r: Partial<Refusal>) => r.card_key && r.basis) as Refusal[];
+      // `->>` reads the stored flag back as text.
+      return (data ?? [])
+        .filter((r: { card_key?: string; basis?: string | null; fault?: string | null }) => r.card_key && (r.basis || r.fault === 'true'))
+        .map((r: { card_key: string; day: string; basis: string | null; fault: string | null }) => ({ card_key: r.card_key, day: r.day, basis: r.basis ?? null, ...(r.fault === 'true' ? { fault: true } : {}) }));
     },
   };
 }
@@ -1666,6 +1719,8 @@ export function createCardActors(deps: CardActorDeps): CardActors {
         console.warn('[card-review] past refusals not read:', (e as Error)?.message ?? e);
         return [] as Refusal[];
       });
+      const hold = faultHold(old, refusals, now());
+      if (hold) return { ok: false, calls: 0, detail: `held until ${hold.until}: the draft of ${hold.refusedOn} wasn't this card`, before: momentOf(old) };
       const opened = await openedFor(player, ctx.signals, { recordText: deps.recordText, pool: deps.pool, refusedOn: refusedOnFor(old, refusals) });
       if (!opened) return { ok: false, calls: 0, detail: 'the signals give no reason to review this card', before: momentOf(old) };
       if (opened.refusedOn) return { ok: false, calls: 0, detail: `already refused on ${opened.refusedOn}, and nothing it rested on has changed`, before: momentOf(old) };
@@ -1697,8 +1752,10 @@ export async function reviewPrimeCard(
   let final: Verdict = 'refuse';
   let reasons: string[] = [];
   // Whether the refusal judged a draft: only then do the same facts stay refused. A missing
-  // card, a failed call or an empty budget says nothing about them.
+  // card, a failed call or an empty budget says nothing about them. A draft that wasn't this card
+  // judges nothing either, but makes the card wait (`faultHold`).
   let judged = false;
+  let fault = false;
 
   for (const round of [1, 2] as const) {
     judged = false;
@@ -1717,7 +1774,8 @@ export async function reviewPrimeCard(
     draft = result.rerateAt ? result : { ...result, rerateAt: util.now() };
     const guard = guardDraft(old, draft, opened, pool);
     if (guard) {
-      judged = true;
+      fault = wrongDraft(old, draft) !== null;
+      judged = !fault;
       reasons = [`Refused by code: ${guard}.`];
       rounds.push({ round, by: 'code', verdict: 'refuse', reasons, draftOverall: draft.ratings.overall });
       break;
@@ -1760,7 +1818,7 @@ export async function reviewPrimeCard(
     edition: 'prime',
     reason: text(`${opened.summary}${ctx.reason ? ` Planner: ${ctx.reason}` : ''}`, 600),
     // The stored column is capped, and a long record must not cost the row its place.
-    opened: { ...opened, evidence: opened.evidence?.slice(0, 8000) ?? null, basis: final === 'refuse' && judged ? opened.basis : undefined },
+    opened: { ...opened, evidence: opened.evidence?.slice(0, 8000) ?? null, basis: final === 'refuse' && judged ? opened.basis : undefined, ...(fault ? { fault } : {}) },
     old_card: old,
     draft,
     verdict: final,

@@ -11,7 +11,8 @@
  * outcome and the rows it leaves, code refusing a band jump on a new record and a move past the
  * limit on a review opened because cards disagree, a published review filed in the evidence
  * ledger, and the retry rules: a record already read for a gap and a review already refused on the
- * same facts don't run again until something they rested on changes.
+ * same facts don't run again until something they rested on changes, and a draft that wasn't the
+ * card under review makes the card wait a week instead.
  *
  * Usage:
  *   npx tsx scripts/test-card-review.ts
@@ -42,6 +43,7 @@ import {
   reviewPrimeCard,
   sanitizeReview,
   servedPool,
+  supabaseCardReviewStore,
   type CardActors,
   type CardActorDeps,
   type CardReviewSignals,
@@ -1261,14 +1263,17 @@ function contradictionHarness(drafts: (PlayerProfile | string)[], answers: unkno
   const hector = () => rows[0].card;
   const t = reviewDeps({ drafts, answers, store: fakeStore({ 'prime-hector-lane': hector() }) });
   t.deps.pool = async () => servedPool(rows, T0);
+  let at = T0;
+  t.deps.now = () => at;
   const signals = () =>
     gatherCardSignals(
       { ...cardSources({ rows: async () => rows, coverage: async () => [], queued: async () => [], clubXi: async () => null, liveClub: async () => null }), recordText: async () => null, refusals: () => (t.reviews as any).refusals() } as CardReviewSources,
       () => 0,
-      T0,
+      at,
     );
+  // New actors every time, so only the stored rows carry anything between reviews.
   const review = async () => createCardActors(t.deps).reviewPrime('Hector Lane', { signals: await signals(), remaining: 24, reason: 'a two-way placement' });
-  return { ...t, signals, review, setRows: (next: StoredCard[]) => (rows = next) };
+  return { ...t, signals, review, setRows: (next: StoredCard[]) => (rows = next), onDay: (d: number) => (at = T0 + d * DAY) };
 }
 const hectorDraft = () => prime('Hector Lane', 93, '2001-04');
 
@@ -1293,10 +1298,18 @@ await test('retry: a refused review does not run again on the same facts, and ru
   assert.equal((await t.review()).calls, 9);
 });
 
-await test("retry: code's refusal of a draft counts too; a missing card, a failed review or an empty budget does not", async () => {
-  const wrong = contradictionHarness([prime('Another Player', 93, '2001-04'), hectorDraft()], []);
-  assert.match((await wrong.review()).detail, /the draft rates Another Player, not Hector Lane/);
-  assert.equal((await wrong.review()).calls, 0);
+await test("retry: code's refusal of a judged draft counts too; a missing card, a failed review or an empty budget does not", async () => {
+  // A move past the limit, and a one-season window: the draft was this card, and code judged it.
+  const oneSeason = hectorDraft();
+  oneSeason.version = { ...oneSeason.version!, primeWindow: { startSeason: '2001-02', endSeason: '2001-02' } };
+  for (const [draft, reason] of [[prime('Hector Lane', 96, '2001-04'), /more than 2 points/], [oneSeason, /covers one season/]] as const) {
+    const judged = contradictionHarness([draft, hectorDraft()], []);
+    assert.match((await judged.review()).detail, reason);
+    judged.onDay(30);
+    const later = await judged.review();
+    assert.equal(later.calls, 0);
+    assert.match(later.detail, /already refused on 2026-11-25/);
+  }
 
   const t = contradictionHarness(['The rating failed.', hectorDraft(), hectorDraft(), hectorDraft(), hectorDraft()], []);
   t.deps.reviewer = { review: async () => { throw new Error('overloaded'); } };
@@ -1306,6 +1319,74 @@ await test("retry: code's refusal of a draft counts too; a missing card, a faile
   const short = await createCardActors(t.deps).reviewPrime('Hector Lane', { signals: await t.signals(), remaining: 9, reason: 'r' });
   assert.match(short.detail, /No budget for draft 2/, 'a failed review call is tried again');
   assert.equal((await t.review()).calls, 18, 'and so is a review the budget cut short');
+});
+
+const WRONG_DRAFTS = [
+  ['another player', () => prime('Another Player', 93, '2001-04'), /the draft rates Another Player, not Hector Lane/],
+  ['another version', () => prime('Hector Lane', 93, '2001-04', { type: 'era' }), /the draft is a era card, not a prime/],
+] as const;
+
+for (const [what, wrongCard, reason] of WRONG_DRAFTS) {
+  await test(`retry: a draft of ${what} judges nothing, and the card waits seven days before it is drafted again`, async () => {
+    const t = contradictionHarness([wrongCard(), wrongCard(), hectorDraft()], [REFUSE]);
+    const first = await t.review();
+    assert.equal(first.calls, 8);
+    assert.match(first.detail, reason);
+    assert.equal((t.reviews.rows[0].opened as Opened).basis, undefined, 'nothing is recorded as judged');
+    assert.match((await t.review()).detail, /held until 2026-12-02: the draft of 2026-11-25 wasn't this card/);
+
+    t.onDay(6);
+    const waiting = await t.signals();
+    assert.ok(!cardTargets(waiting).review.has('hector-lane'), 'the planner is not offered it');
+    assert.ok(cardTargets(waiting).review.has('ivo-marsh'));
+    assert.equal(sanitizePlan({ summary: '', actions: [{ type: 'review_prime', player: 'Hector Lane', reason: 'r' }] }, scoutSignals(waiting)).plan.actions.length, 0);
+    assert.match(formatCardSignals(waiting), /judged nothing[^\n]*\n- Hector Lane \[card [^\]]+\]: drafted 2026-11-25, waits until 2026-12-02/);
+    assert.equal(waiting.reviewsSettled, undefined);
+    // New facts don't end the wait: the next draft would come out of the same pipeline.
+    t.setRows([EACH_ABOVE[0], row('prime-ivo-marsh', prime('Ivo Marsh', 95, '2003-06', { placement: P(['Hector Lane (2001-04)']) }))]);
+    assert.equal((await t.review()).calls, 0);
+    t.setRows(EACH_ABOVE);
+
+    // The same facts run again once the wait is over; another wrong draft starts another wait.
+    t.onDay(7);
+    assert.ok(cardTargets(await t.signals()).review.has('hector-lane'));
+    assert.equal((await t.review()).calls, 8);
+    t.onDay(13);
+    assert.equal((await t.review()).calls, 0);
+    // A right draft is judged, and that refusal stands for good.
+    t.onDay(14);
+    assert.equal((await t.review()).calls, 9);
+    t.onDay(60);
+    assert.match((await t.review()).detail, /already refused on 2026-12-09/);
+  });
+}
+
+await test('retry: a pipeline that always drafts the wrong card costs one draft a week, a wrong second draft included', async () => {
+  const daily = contradictionHarness(Array.from({ length: 28 }, () => prime('Another Player', 93, '2001-04')), []);
+  for (let d = 0; d < 28; d++) {
+    daily.onDay(d);
+    await daily.review();
+  }
+  assert.equal(daily.notes.length, 4);
+
+  const second = contradictionHarness([hectorDraft(), prime('Another Player', 93, '2001-04'), hectorDraft()], [REVISE]);
+  assert.equal((await second.review()).calls, 17);
+  assert.match((await second.review()).detail, /held until 2026-12-02/);
+});
+
+await test('retry: the stored rows give both kinds of refusal back, and skip rows that limit nothing', async () => {
+  let selected = '';
+  const data = [
+    { card_key: 'a', day: '2026-11-25', basis: null, fault: 'true' },
+    { card_key: 'b', day: '2026-11-24', basis: 'contradiction:x', fault: null },
+    { card_key: 'c', day: '2026-11-23', basis: null, fault: null },
+  ];
+  const chain: any = { select: (s: string) => ((selected = s), chain), eq: () => chain, order: () => chain, limit: async () => ({ data, error: null }) };
+  assert.deepEqual(await supabaseCardReviewStore({ from: () => chain }).refusals(), [
+    { card_key: 'a', day: '2026-11-25', basis: null, fault: true },
+    { card_key: 'b', day: '2026-11-24', basis: 'contradiction:x' },
+  ]);
+  assert.match(selected, /fault:opened->>fault/);
 });
 
 console.log = realLog;
