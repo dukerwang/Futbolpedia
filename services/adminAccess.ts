@@ -4,7 +4,7 @@ import type { Express, Request, RequestHandler, Response } from 'express';
 /**
  * Owner access (`/admin`): the same app with the per-visitor limits lifted.
  *
- * The owner sets `ADMIN_KEY` (16 characters or more) on the server. `/admin` asks for it once and
+ * The owner sets `ADMIN_KEY` (11 characters or more) on the server. `/admin` asks for it once and
  * answers with a signed `HttpOnly` cookie (`fp_admin`); the limiter reads that cookie through
  * `resolveVisitor` and skips the per-visitor, per-minute and daily rating caps. Nothing about the
  * key reaches the browser's code, and the cookie's signature is keyed with `ADMIN_KEY` itself, so
@@ -14,7 +14,7 @@ import type { Express, Request, RequestHandler, Response } from 'express';
  */
 
 export const ADMIN_COOKIE_NAME = 'fp_admin';
-export const ADMIN_KEY_MIN_LENGTH = 16;
+export const ADMIN_KEY_MIN_LENGTH = 11;
 export const ADMIN_COOKIE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const ADMIN_LOGIN_MAX_FAILURES = 5;
 export const ADMIN_LOGIN_WINDOW_MS = 15 * 60 * 1000;
@@ -185,7 +185,7 @@ export function registerAdminRoutes(
   const subjectOf = (req: Request): string =>
     createHash('sha256').update(`${options.visitorSecret}|admin-login|${options.clientIp(req)}`).digest('hex').slice(0, 24);
 
-  if (!key) log('[admin] ADMIN_KEY is not set (16 characters or more); /admin sign-in is off');
+  if (!key) log('[admin] ADMIN_KEY is not set (11 characters or more); /admin sign-in is off');
 
   const page: RequestHandler = (req, res) => {
     res.setHeader('Cache-Control', 'no-store');

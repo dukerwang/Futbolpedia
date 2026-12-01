@@ -14,6 +14,7 @@ import express from 'express';
 import {
   ADMIN_COOKIE_MAX_AGE_MS,
   ADMIN_COOKIE_NAME,
+  ADMIN_KEY_MIN_LENGTH,
   ADMIN_LOGIN_MAX_FAILURES,
   adminKeyMatches,
   registerAdminRoutes,
@@ -57,6 +58,11 @@ await test('a signed admin cookie verifies, and tampering, expiry, another key o
   assert.equal(verifyAdminCookie(value, null, SECRET, NOW), false, 'no key, no admin');
   const short = 'short';
   assert.equal(verifyAdminCookie(signAdminCookie(short, SECRET, exp), short, SECRET, NOW), false, 'a short key is never trusted');
+  const eleven = 'a'.repeat(ADMIN_KEY_MIN_LENGTH);
+  assert.equal(ADMIN_KEY_MIN_LENGTH, 11);
+  assert.equal(verifyAdminCookie(signAdminCookie(eleven, SECRET, exp), eleven, SECRET, NOW), true, 'a key at the minimum length works');
+  const ten = 'a'.repeat(ADMIN_KEY_MIN_LENGTH - 1);
+  assert.equal(verifyAdminCookie(signAdminCookie(ten, SECRET, exp), ten, SECRET, NOW), false, 'one under the minimum does not');
   assert.equal(verifyAdminCookie(`${NOW + 10 * ADMIN_COOKIE_MAX_AGE_MS}.${value.split('.')[1]}`, KEY, SECRET, NOW), false, 'a far-future expiry is refused');
   assert.equal(verifyAdminCookie('nonsense', KEY, SECRET, NOW), false);
   assert.equal(verifyAdminCookie(undefined, KEY, SECRET, NOW), false);
