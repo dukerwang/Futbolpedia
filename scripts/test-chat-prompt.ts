@@ -190,31 +190,31 @@ const pathOutputs = (): Record<string, string> => {
  * the two were identical. A deliberate change to a builder updates its hash here.
  */
 const PINS: Record<string, string> = {
-  "stage head_to_head": 'cc41eaedf609c94f0a785c8242a98d275da0bdda508eed08546e8c00f1a476b5',
+  "stage head_to_head": '6a929ef2516ae582f75cc034c89c5792fed861ef5526436b8abc82ff6e68afc8',
   "chat head_to_head": 'f26470877551af744a93df5edc98ed289f5119bec2c065685ba95d3ecdf2cbc0',
-  "stage archive": '6f725a70705cf9edbf6e5df25c977021b8d2f1d1744fa64471c06b50d332c35c',
+  "stage archive": '312fb4fb8d24ca659f1cefac73f741a728ac22e452cb9f36b60a173dd54002ad',
   "chat archive": 'd73b7880f0eacce29f9d1156716d30ddc02b8ec627a527770962ee7a6df6f5cd',
-  "stage player_qa": '576fa6b8254cd4fb21503757e33dcb17ec13ba2490f6c74f549d858b7911e704',
+  "stage player_qa": '5ae9226766d73e2dcd2c182103455995e4ae577ec505e470257b76f1696c1068',
   "chat player_qa": '32145f50eb5203c47b8feb8ff38e910a09e01fcdd1b8554802338bf300692852',
-  "stage ranking_or_tierlist": 'ceb65d5961580b2074812bdc1eaa807049ebc77f6fb425b43696eee4e2065a8c',
+  "stage ranking_or_tierlist": '1b1271fb4bcfb5668f2fcb280f796ec9d47427d6df850bcca068b62d4050a015',
   "chat ranking_or_tierlist": '2050814cbaa7b3ff347729572334da256122829bd59ce059a80e42f2a797ab13',
-  "stage tactical_or_system": 'ae98336b3b00b6514d2838148c9610337d5c146543b4adc43b2de4d867d8774c',
+  "stage tactical_or_system": '1e51284687e71ace11e713b44c4e13c3fb45a4ee64fdb52e8e8fdde9ccd5a538',
   "chat tactical_or_system": 'dd828f986166b9b7677c46b63f15865923c7ee150a1d87662cf30fbb3558954f',
-  "stage squad_or_recruitment": '9a17e31554d6d762122ef2e62849c6ece131124cdad1a16885e8eb1ff2dd6d73',
+  "stage squad_or_recruitment": 'd6714b6301166dccfae4b9c8f89d74aaaafafef632c312d5b826b30fe4488a18',
   "chat squad_or_recruitment": '0e55f3211a44ec7e1c44b87ee3c459510a4dd4d9c091f04685942d8270efda11',
-  "stage debate_or_verdict": '33ba56cc824d3f74e571d3b05f677d167f32689820e274f13fcb8113940efed3',
+  "stage debate_or_verdict": 'e893fcb99f8944f11d0dca728c8cf5f778ef8939525cb368645ed6181480d41f',
   "chat debate_or_verdict": 'bfb7d737d756393656eb4bf1ac51291daa331588f85b6334d104c37b7f398371',
-  "stage dossier": '01f3ec4f0ad592c7fde7ffd0a1df7cfcc7c3b217af00bf21afc714d536f57437',
+  "stage dossier": '94784e36cc35e3813a953d3091a157878a7671ba3cd0263e8db965ab9b75c4e1',
   "chat dossier": 'b793cf5f4dd78ce357ee255f680832bb6c9ee53935d09ab1b5dd0e9fc0448ff0',
   "stage compare": '4486d9877f68466da3a8a4fc6111f290458804ebe03f1addea9f67d5f2da24b9',
   "chat gaffa": '02e3cbb3b085a37c522b1128596582d03e6843fe0864121fc726b69ebb47daac',
-  "stage past head_to_head": 'a6d6afd823cd8b5ab7477dd3f43ea65a9bfb968b8fb9a84dc52be8b485bde74b',
-  "stage past ranking": 'a6d6afd823cd8b5ab7477dd3f43ea65a9bfb968b8fb9a84dc52be8b485bde74b',
-  "stage past single": 'a6d6afd823cd8b5ab7477dd3f43ea65a9bfb968b8fb9a84dc52be8b485bde74b',
-  "stage past other": '89c071de1fdcec6cd7395db1ea77dbb2dc44e15e9e3a3133e864cd4abc3c0849',
+  "stage past head_to_head": '182c57b6a6ad2717e8fb662d09f21ec2a9e30f8126f2e8a9abdc84602833a197',
+  "stage past ranking": '182c57b6a6ad2717e8fb662d09f21ec2a9e30f8126f2e8a9abdc84602833a197',
+  "stage past single": '182c57b6a6ad2717e8fb662d09f21ec2a9e30f8126f2e8a9abdc84602833a197',
+  "stage past other": 'b0214f55b970a4259189697185ea0c4bf01fd88f248cfe25eb1e6b929a61d9f8',
   // 2026-11-28: the placement is always filled, and a moved Overall is checked head to head.
   "challenge": '1377d084a4818c3887835a8b1e06314eec96823220824f0caba264b7ec5604e6',
-  "researchRules": 'd5716785c78ff94025617dbe7c34cd1c40e01faf973094a448b6981f71ae8b39', // the who_is, team_strength, player_record, position_percentiles, player_timeline and observations lines (2026-11-27-football-knowledge-base-design.md)
+  "researchRules": '3a51b3274adab09eff4f17655786e371920c8028883ad375595fbdc0a53b6e3d', // 2026-11-30: views are drawn before the text that refers to them
   "lockedDossiers": '3ffe99ef18557cdb462c8ba157a36603189bd3f41db0476f8a20db8cbe37992f',
   "savedDossiers": '97c351563c4a3e9f56e9f25df0be73f1876c69dab353401289bc837383d491ee',
   "savedArchive": '5a8a8e5a33893fd8c4ccd22894c0c1a2fd2d8e34abe71f7372c62445aabc2177',
@@ -223,7 +223,7 @@ const PINS: Record<string, string> = {
   "need": 'bfcc163544f552921dc2f6bc26d47395d640d53326a93625400fe469ec06a718',
   "gaffaReasoning": '328d7195266c84a6668fe3c348e8d46a7259b4021de9f17ed849d45c466db63f',
   "initiativeTools": '1773e9ace68a304ee5d48177ea35393c9d5b7acd446ea92b81b98a6817820612',
-  "chatTools": '41a5f376c585efd61bc1863fea5b47852634a627115c961b0a978909e56e65c9', // the who_is, team_strength, player_record, position_percentiles, player_timeline and observations declarations (2026-11-27-football-knowledge-base-design.md)
+  "chatTools": '317496ee28da170b14717bfa1f4296374428594aae38b58ff50ef0365c754d75', // 2026-11-30: views are drawn before the text that refers to them
   // 2026-11-29: the agentic rater's tools and budget, observations among its free tools (phases 4 and 5 of 2026-11-27-football-knowledge-base-design.md).
   "raterRules": '9b24e82706b6861949d03e30a8854e854de3da95e55ea5f97cc71a0f7ba1cf95',
   "raterTools": '73cad5de090f505d865f40d7c4d6f013599f0a1a2b7a325a969e62a92de11db4',

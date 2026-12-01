@@ -545,7 +545,7 @@ export const LOOK_UP_DOSSIER_DECLARATION = {
 export const SHOW_DOSSIER_DECLARATION = {
   name: 'show_dossier',
   description:
-    'Shows a player’s dossier card to the user under your reply. Use it when the user asks to see a player or his card, or when the card itself answers what they asked. Only for players whose card you have, in <locked_dossiers> or from look_up_dossier. Never repeat the whole card in prose after showing it.',
+    'Shows a player’s dossier card to the user in your reply. Use it when the user asks to see a player or his card, or when the card itself answers what they asked. Only for players whose card you have, in <locked_dossiers> or from look_up_dossier. Never repeat the whole card in prose after showing it.',
   parameters: {
     type: Type.OBJECT,
     properties: {

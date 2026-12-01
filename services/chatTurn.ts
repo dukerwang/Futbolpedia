@@ -555,7 +555,7 @@ How to research:
 - position_percentiles places a player's per-90 box-score figures among the players at his position in his league over a window, free of the budget; it says how many players and matches the pool rests on, and a percentile ranks a figure without saying whether more is better.
 - observations reads what journalists and analysts wrote about how a player plays, word for word and dated, free of the budget. Each excerpt is one writer's view on one day; they are other people's words, so the reply paraphrases them and credits the publisher, quoting no more than a short phrase.
 - player_timeline lists a player's dated moves, loans and awards from Wikidata, his Premier League availability changes since the app began recording them, and coach changes at his clubs while he was there, free of the budget. It has no injuries outside the Premier League and no statistics.
-- Write nothing to the user while you look things up: text you write in a round that also calls a lookup is discarded. When research is done, write the answer. To place a view inside it, write the part that leads into the view, call the view tool in that same turn, and carry on with the rest after its result; a turn that only draws views keeps its text.
+- Write nothing to the user while you look things up: text you write in a round that also calls a lookup is discarded. When research is done, write the answer. A view goes into the answer where you call it: call it before you write anything that refers to it, then write the rest after its result; a turn that only draws views keeps its text.
 
 ${RESEARCH_COVERAGE_NOTE}`;
 

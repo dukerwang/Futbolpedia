@@ -13,7 +13,7 @@ export const pitchEntry: BlockEntry<'pitch'> = {
   kind: 'pitch',
   tool: {
     name: 'show_pitch',
-    description: `Draws a club's first-choice XI under your reply, worked out by code from its recent starting XIs and injury list (the data get_club_recent_team returns), with who is out. Use it when the answer is about who plays for the club or how it lines up. Call it where the reader needs the XI in your argument. Free: it doesn't count against your lookups.`,
+    description: `Draws a club's first-choice XI in your reply, worked out by code from its recent starting XIs and injury list (the data get_club_recent_team returns), with who is out. Use it when the answer is about who plays for the club or how it lines up. Free: it doesn't count against your lookups.`,
     parameters: {
       type: Type.OBJECT,
       properties: { club: { type: Type.STRING, description: 'The club name.' } },
