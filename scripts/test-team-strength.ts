@@ -4,7 +4,8 @@
  * (fixtures trimmed from real answers, both shapes of a penalty shoot-out among them), the Elo
  * update on hand-built matches, burn-in, how a European match links two leagues, the stored
  * snapshots and the build that writes them (ESPN faked), the backfill's pacing, daily allowance,
- * carry-over and pause (clock faked), the Supabase store (client faked), the
+ * carry-over and pause (clock faked), among them a server that restarts before a pause ends with one
+ * address always failing, the Supabase store (client faked), the
  * public route and its limits, and `team_strength` in the chat loop (model and tools faked). No
  * network, Supabase or API keys.
  *
@@ -266,9 +267,11 @@ const answered = (status: number) => () => Object.assign(new Error(`HTTP ${statu
  * ESPN with two clubs in each league's table, seasons 2003 to `lastYear`. Club 5 is in neither
  * league: it is met only in Europe, so only following opponents finds it, and club 9 only its
  * schedule sees. A season is 7 requests. A URL holding one of `fail`'s strings gets `failure`.
+ * `fillers` adds that many clubs with no matches to a table, so one unread schedule stays under the
+ * share of failures a build allows.
  */
-function fakeEspn(lastYear = 2006) {
-  const tables: Record<string, string[]> = { 'eng.1': ['1', '2'], 'esp.1': ['3', '4'] };
+function fakeEspn(lastYear = 2006, fillers = 0) {
+  const tables: Record<string, string[]> = { 'eng.1': ['1', '2', ...Array.from({ length: fillers }, (_, i) => String(600 + i))], 'esp.1': ['3', '4'] };
   const season: Record<number, StrengthMatch[]> = {};
   for (let y = 2003; y <= lastYear; y++) {
     season[y] = [
@@ -289,7 +292,7 @@ function fakeEspn(lastYear = 2006) {
     const table = url.match(/soccer\/([^/]+)\/standings\?season=(\d+)/);
     if (table) {
       const ids = season[Number(table[2])] ? tables[table[1]] ?? [] : [];
-      return { children: [{ standings: { entries: ids.map((id) => ({ team: { id, displayName: NAMES[id] } })) } }] };
+      return { children: [{ standings: { entries: ids.map((id) => ({ team: { id, displayName: NAMES[id] ?? `Club ${id}` } })) } }] };
     }
     const schedule = url.match(/teams\/(\d+)\/schedule\?season=(\d+)/)!;
     const [, id, y] = schedule;
@@ -540,17 +543,25 @@ await test("without a disk cache the backfill still moves on each day, because i
   assert.deepEqual([daily.summary.status, daily.seasons], ['stored', [2007, 2008]]);
 });
 
-for (const [what, failure] of [['timeouts', timedOut], ['429s', answered(429)], ['5xx answers', answered(503)]] as const) {
+// How often each failing address is asked before the third trouble pauses everything: a 429 counts
+// every time, anything else once per address.
+const pauses = [
+  ['timeouts from three addresses', timedOut, [3, 3, 1]],
+  ['429s', answered(429), [3]],
+  ['5xx answers from three addresses', answered(503), [3, 3, 1]],
+] as const;
+for (const [what, failure, tries] of pauses) {
   await test(`three ${what} in a row pause the backfill for an hour`, async () => {
     const espn = fakeEspn();
-    espn.fail.add('season=2004');
+    espn.fail.add('schedule?season=2004');
     espn.settings.failure = failure;
     const store = memoryTeamStrengthStore();
     const clock = { t: noon('2005-12-15') };
     const built = timed(espn, store, clock, { cache: mapCache() });
     await built.tick();
-    assert.equal(espn.asked.filter((u) => u.includes('season=2004')).length, 3, 'nothing is asked after the third');
-    assert.equal(espn.asked.length, 10, "2003-04's seven, then the three");
+    const failed = espn.asked.filter((u) => u.includes('schedule?season=2004'));
+    assert.deepEqual([...new Set(failed)].map((u) => failed.filter((v) => v === u).length), [...tries]);
+    assert.equal(espn.asked.length, 9 + failed.length, "2003-04's seven and 2004-05's two tables, then nothing after the third trouble");
     assert.ok(built.lines.some((l) => l.startsWith('[kb] team strength paused until 2005-12-15T13:00:00.000Z: 3 timeouts, 429s or 5xx answers in a row')), built.lines.join('\n'));
     espn.fail.clear();
     espn.asked.length = 0;
@@ -572,12 +583,14 @@ await test('the season in progress obeys the same pause', async () => {
   const clock = { t: noon('2005-12-15') };
   const built = timed(espn, store, clock, { cache });
   await built.tick();
-  espn.fail.add('season=2005');
+  espn.fail.add('schedule?season=2005');
   espn.settings.failure = answered(502);
   espn.asked.length = 0;
   clock.t = noon('2005-12-16');
   await built.tick();
-  assert.ok(espn.asked.every((u) => seasonAsked(u) === 2005) && espn.asked.length >= 3 && espn.asked.length <= 4, String(espn.asked.length));
+  // The two tables, then three schedules in flight at once: three addresses, so the third pauses.
+  assert.ok(espn.asked.every((u) => seasonAsked(u) === 2005), espn.asked.join('\n'));
+  assert.deepEqual([espn.asked.length, new Set(espn.asked).size], [5, 5]);
   assert.ok(built.lines.some((l) => l.startsWith('[kb] team strength paused until')));
   espn.fail.clear();
   espn.asked.length = 0;
@@ -617,16 +630,47 @@ await test("addresses that always fail can't pause the backfill for good, even s
   const clock = { t: noon('2005-12-15') };
   const built = timed(espn, memoryTeamStrengthStore(), clock, { cache: mapCache() });
   const ends: string[] = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 2; i++) {
     espn.asked.length = 0;
     const summary = await built.build();
     ends.push(summary.halt ?? summary.status);
     clock.t += PAUSE_MS;
   }
-  // Each pauses once; after that it gets one try and doesn't count towards another pause.
-  assert.deepEqual(ends, ['paused', 'paused', 'paused', 'aborted']);
+  // Together they pause once; after that each gets one try and doesn't count towards another pause.
+  assert.deepEqual(ends, ['paused', 'aborted']);
   for (const id of ['2', '3', '4']) assert.equal(espn.asked.filter((u) => u.includes(`teams/${id}/schedule?season=2004`)).length, 1);
   assert.ok(espn.asked.some((u) => u.includes('season=2005')), 'the build goes on past them to the next season');
+});
+
+// The live stall of 2026-11: ESPN answers a 500 for Chivas USA's schedule in every season, the three
+// tries of that one address paused all fetching for an hour, and the host replaced the server (its
+// memory and disk with it) before the pause ended, so every new server paused at the same address.
+await test("one address that always answers 500 doesn't pause the backfill, so a server that restarts before a pause ends still stores new seasons", async () => {
+  const store = memoryTeamStrengthStore();
+  await job(fakeEspn(2005, 150), store, '2005-12-15').build();
+  assert.equal((await store.checkpoint())!.date, '2005-06-30');
+  const ends: unknown[] = [];
+  let lines: string[] = [];
+  let asked: string[] = [];
+  for (let boot = 0; boot < 3 && (await store.latestDate()) !== '2008-12-15'; boot++) {
+    const espn = fakeEspn(2008, 150);
+    // Club 2's schedule fails for every season; its matches are all on club 1's.
+    espn.fail.add('teams/2/schedule?');
+    espn.settings.failure = answered(500);
+    // A new server: nothing in memory and nothing on disk.
+    const built = job(espn, store, '2008-12-15', { cache: mapCache() });
+    const summary = await built.build();
+    ends.push(summary.halt ?? summary.status);
+    lines = built.lines;
+    asked = espn.asked;
+  }
+  assert.deepEqual(ends, ['stored']);
+  assert.equal((await store.checkpoint())!.date, '2008-06-30');
+  assert.ok(!lines.some((l) => l.includes('paused')), lines.join('\n'));
+  assert.equal(asked.filter((u) => u.includes('teams/2/schedule?season=2007')).length, 3, 'it still gets its three tries');
+  const healthy = memoryTeamStrengthStore();
+  await job(fakeEspn(2008, 150), healthy, '2008-12-15').build();
+  for (const date of ['2006-06-30', '2007-06-30', '2008-06-30', '2008-12-15']) await sameRatings(store, healthy, date);
 });
 
 // --- The Supabase store -----------------------------------------------------------------------

@@ -1,4 +1,5 @@
 import type { Conversation, PlayerProfile } from '../types';
+import { markCardTrusted } from './cardTrust';
 import {
   cardEdition,
   dropSupersededPrimes,
@@ -94,6 +95,8 @@ interface PlayerProfileRow {
 }
 
 const rowTimeMs = (iso: string): number => new Date(iso).getTime();
+const trustOnServer = (card: PlayerProfile): PlayerProfile =>
+  typeof window === 'undefined' ? markCardTrusted(card) : card;
 
 export const getCachedDossier = async (
   slug: string,
@@ -111,10 +114,10 @@ export const getCachedDossier = async (
     const profile = data.player_data as PlayerProfile;
     const dated = ensureDossierDated(profile, updatedAtMs);
     // Direct share links show any card, including undated legacy ones.
-    if (!checkTTL) return dated ?? { ...profile, createdAt: profile.createdAt || updatedAtMs };
+    if (!checkTTL) return trustOnServer(dated ?? { ...profile, createdAt: profile.createdAt || updatedAtMs });
     // A cache hit must be dated, post-recalibration, and (for current form) this month's card.
     if (!dated || updatedAtMs < CALIBRATION_EPOCH_MS || !isCardInRefreshWindow(dated)) return null;
-    return dated;
+    return trustOnServer(dated);
   } catch {
     return null;
   }
@@ -135,7 +138,7 @@ export const readSharedCardRow = async (slug: string): Promise<PlayerProfile | n
   if (!data?.player_data) return null;
   const profile = data.player_data as PlayerProfile;
   const at = rowTimeMs(data.updated_at);
-  return ensureDossierDated(profile, at) ?? { ...profile, createdAt: profile.createdAt || at };
+  return trustOnServer(ensureDossierDated(profile, at) ?? { ...profile, createdAt: profile.createdAt || at });
 };
 
 /**
@@ -159,7 +162,7 @@ const fetchHistoricalCards = async (name: string): Promise<PlayerProfile[]> => {
     for (const row of data as PlayerProfileRow[]) {
       const at = rowTimeMs(row.updated_at);
       const card = ensureDossierDated(row.player_data, at);
-      if (card && isPrimeCard(card) && isRatedOnCurrentScale(card, at)) cards.push(card);
+      if (card && isPrimeCard(card) && isRatedOnCurrentScale(card, at)) cards.push(trustOnServer(card));
     }
     return dropSupersededPrimes(cards);
   } catch {
@@ -314,7 +317,8 @@ export const publishLatestUpdate = async (profile: PlayerProfile): Promise<void>
  * It never touches the "latest" pointer, so sharing an old card can't clobber a newer one.
  */
 export const shareDossierCard = async (profile: PlayerProfile): Promise<string> => {
-  if (!supabase) throw new Error('Database not available.');
+  const db = writeClient();
+  if (!db) throw new Error('Database not available.');
   if (!isRatedOnCurrentScale(profile)) {
     throw new Error(
       'This dossier was rated on Futbolpedia’s previous rating scale, so it can’t be shared. Re-rate the player to share a current card.',
@@ -332,7 +336,7 @@ export const shareDossierCard = async (profile: PlayerProfile): Promise<string> 
       'This dossier has no verified evaluation date, so it can’t be shared yet. Re-rate the player to generate a dated card.',
     );
   }
-  const { error } = await supabase
+  const { error } = await db
     .from('player_profiles')
     .upsert(
       { player_slug: slug, player_data: dated, updated_at: new Date().toISOString() },
@@ -372,7 +376,7 @@ export const fetchSupabaseCalibratedPool = async (): Promise<PlayerProfile[]> =>
           const p = row?.player_data;
           if (p && p.basicInfo?.name && p.ratings?.overall >= 60) {
             const dated = ensureDossierDated(p, rowTimeMs(row.updated_at));
-            if (dated && !dated.revision) loaded.push(dated);
+            if (dated && !dated.revision) loaded.push(trustOnServer(dated));
           }
         }
         supabaseCalibratedPool = loaded;
@@ -428,7 +432,7 @@ export async function fetchPriorDossiersForPlayer(
       if (Array.isArray(data)) {
         for (const row of data as PlayerProfileRow[]) {
           if (row?.player_data) {
-            checkAndAdd(row.player_data, rowTimeMs(row.updated_at));
+            checkAndAdd(trustOnServer(row.player_data), rowTimeMs(row.updated_at));
           }
         }
       }
@@ -491,7 +495,7 @@ export async function fetchGlobalHubDossiers(
             : row.created_at
               ? rowTimeMs(row.created_at)
               : undefined;
-          ingest(row.player_data, fallback);
+          ingest(trustOnServer(row.player_data), fallback);
         }
       }
     } catch (e) {
@@ -557,10 +561,11 @@ const generateShareCode = (): string =>
   ).join('');
 
 export const shareConversation = async (conv: Conversation): Promise<string> => {
-  if (!supabase) throw new Error('Database not available.');
+  const db = writeClient();
+  if (!db) throw new Error('Database not available.');
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = generateShareCode();
-    const { error } = await supabase
+    const { error } = await db
       .from('shared_conversations')
       .insert({ share_code: code, conversation_data: conv });
     if (!error) return code;

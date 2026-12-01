@@ -17,8 +17,8 @@ export const PROXY_METHODS: readonly string[] = ['generateContent', 'streamGener
 /** Requests one visitor may send in a minute, and in a day. A chat turn makes about fifteen. */
 export const PROXY_PER_MINUTE = 60;
 export const PROXY_PER_DAY = 600;
-/** Requests every visitor together may send in a day. Normal traffic is a few hundred. */
-export const PROXY_GLOBAL_PER_DAY = 8_000;
+/** Requests every visitor together may send in a day. Lowered during Phase 2 while new server routes also carry caps. */
+export const PROXY_GLOBAL_PER_DAY = 4_000;
 /** Largest request body forwarded, in bytes. */
 export const PROXY_MAX_BODY_BYTES = 2_000_000;
 

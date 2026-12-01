@@ -5,9 +5,12 @@
 import assert from 'node:assert/strict';
 import {
   canonicalCardPayload,
+  checkCardSigningSecretAtStartup,
   computeCardSignature,
   isTrustedCard,
+  MIN_CARD_SIGNING_SECRET_LENGTH,
   signCard,
+  validateCardSigningSecret,
   verifyCardSignature,
 } from '../services/cardSigning';
 import { sanitizeProfileData } from '../services/dossierSynthesizer';
@@ -85,6 +88,73 @@ await test('missing secret signs nothing and verifies nothing', () => {
   assert.equal(computeCardSignature(card, ''), null);
   assert.equal(signCard(card, '').signature, undefined);
   assert.equal(verifyCardSignature({ ...card, signature: 'anything' }, ''), false);
+});
+
+await test('startup secret check accepts 32+ chars, warns when missing, logs and disables signing on short secrets without throwing, and never logs secret values', () => {
+  assert.equal(MIN_CARD_SIGNING_SECRET_LENGTH, 32);
+
+  assert.deepEqual(validateCardSigningSecret(undefined), { status: 'missing' });
+  assert.deepEqual(validateCardSigningSecret('   '), { status: 'missing' });
+  assert.deepEqual(validateCardSigningSecret('x'.repeat(31)), { status: 'too_short', length: 31 });
+  assert.deepEqual(validateCardSigningSecret(`  ${'x'.repeat(31)}  `), { status: 'too_short', length: 31 });
+  assert.deepEqual(validateCardSigningSecret(`  ${'a'.repeat(32)}  `), { status: 'ok', secret: 'a'.repeat(32) });
+
+  // 32-char secret passes and logs length without exposing the secret.
+  const okLogs: string[] = [];
+  const validSecret = 'k'.repeat(32);
+  const resolved = checkCardSigningSecretAtStartup(` ${validSecret} `, {
+    log: (m) => okLogs.push(m),
+    warn: () => assert.fail('should not warn for valid secret'),
+    error: () => assert.fail('should not error for valid secret'),
+  });
+  assert.equal(resolved, validSecret);
+  assert.equal(okLogs.length, 1);
+  assert.match(okLogs[0], /length=32/);
+  assert.equal(okLogs[0].includes(validSecret), false);
+
+  // Missing secret warns loudly and returns undefined without crashing.
+  const missingWarnings: string[] = [];
+  const missing = checkCardSigningSecretAtStartup('', {
+    log: () => {},
+    warn: (m) => missingWarnings.push(m),
+    error: () => assert.fail('missing secret should warn, not error'),
+  });
+  assert.equal(missing, undefined);
+  assert.equal(missingWarnings.length, 1);
+  assert.match(missingWarnings[0], /CARD_SIGNING_SECRET/);
+
+  // Short secret (including in production) logs an error (never the value) and disables signing without throwing.
+  const prevNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    const shortSecret = 'too-short-12';
+    const prodErrors: string[] = [];
+    const prodResult = checkCardSigningSecretAtStartup(shortSecret, {
+      log: () => {},
+      warn: () => {},
+      error: (m) => prodErrors.push(m),
+    });
+    assert.equal(prodResult, undefined);
+    assert.equal(prodErrors.length, 1);
+    assert.match(prodErrors[0], /too short.*minimum is 32/i);
+    assert.equal(prodErrors[0].includes(shortSecret), false, 'error message must never leak the secret value');
+
+    // Effective signing secret ("") signs nothing and verifies nothing even if the short env var is set.
+    const prevSecret = process.env.CARD_SIGNING_SECRET;
+    process.env.CARD_SIGNING_SECRET = shortSecret;
+    try {
+      const effective = prodResult ?? '';
+      const card = sampleCard();
+      assert.equal(signCard(card, effective).signature, undefined);
+      assert.equal(verifyCardSignature({ ...card, signature: 'anything' }, effective), false);
+    } finally {
+      if (prevSecret === undefined) delete process.env.CARD_SIGNING_SECRET;
+      else process.env.CARD_SIGNING_SECRET = prevSecret;
+    }
+  } finally {
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+  }
 });
 
 console.log(`${passed} passed, ${failed} failed`);

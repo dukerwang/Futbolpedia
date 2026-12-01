@@ -462,6 +462,19 @@ try {
       /read-back failed/i,
     );
   });
+
+  await test('sanitizeRatingRequest normalizes NFC and maps curly apostrophes in names and eras', async () => {
+    const { sanitizeRatingRequest } = await import('../services/ratingCommand');
+    assert.equal(sanitizeRatingRequest({ name: 'N\u2019Golo Kante\u0301', edition: 'current' }).name, "N'Golo Kanté");
+    assert.equal(sanitizeRatingRequest({ name: 'Samuel Eto\u2019o', edition: 'prime' }).name, "Samuel Eto'o");
+    const eraReq = sanitizeRatingRequest({
+      name: 'Diego Godi\u0301n',
+      edition: 'era',
+      era: 'Atle\u0301tico\u2019s 2014 run',
+    });
+    assert.equal(eraReq.name, 'Diego Godín');
+    assert.equal(eraReq.era, "Atlético's 2014 run");
+  });
 } finally {
   globalThis.fetch = originalFetch;
 }

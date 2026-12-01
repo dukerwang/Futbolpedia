@@ -17,6 +17,7 @@ import {
 } from './aiClient';
 import { buildOngoingThreadBlock, CONTINUITY_REMINDER } from './chatContinuity';
 import { extractDeclarationTexts, registerLeakCorpusSources } from './promptLeakGate';
+import { getTurnContext, TurnAbortedError, TurnBudgetError } from './turnContext';
 import { formatVerifiedManagersBlock, getVerifiedClubManagers } from './clubManagers';
 import { liveClubSnapshots, type SnapshotSource } from './clubSnapshots';
 import {
@@ -230,20 +231,30 @@ export interface PathInfo {
   fallback?: FallbackReason;
 }
 
+/** Minimum time remaining before the turn deadline required to start the stage fallback. */
+export const STAGE_FALLBACK_MIN_REMAINING_MS = 150_000;
+
 /**
  * Runs a chat turn and, if the loop gives up, the stage pipeline once in its place. It falls back
  * only after the loop has thrown or ended with no answer, never on slowness, so a turn doesn't
- * pay twice for research that succeeded; the stage run starts after the loop has stopped.
+ * pay twice for research that succeeded; the stage run starts after the loop has stopped, and only
+ * when at least 150 seconds remain before the turn's deadline.
  */
 export async function runChatWithFallback(
   loop: () => Promise<string>,
   stage: () => Promise<string>,
-  hooks: { onStageChange?: (label: string) => void; onPath?: (info: PathInfo) => void } = {},
+  hooks: { onStageChange?: (label: string) => void; onPath?: (info: PathInfo) => void; now?: () => number } = {},
 ): Promise<string> {
   hooks.onPath?.({ path: 'chat' });
   try {
     return await loop();
   } catch (e: any) {
+    if (e instanceof TurnAbortedError || e instanceof TurnBudgetError) throw e;
+    const ctx = getTurnContext();
+    const now = hooks.now ?? Date.now;
+    if (ctx?.deadlineMs !== undefined && ctx.deadlineMs - now() < STAGE_FALLBACK_MIN_REMAINING_MS) {
+      throw new TurnAbortedError('This question took too long to finish. Please try again.');
+    }
     const reason: FallbackReason = e instanceof ChatTurnFailure ? e.reason : 'error';
     console.warn(`[chat] fallback (${reason}): ${String(e?.message ?? e).slice(0, 160)}`);
     hooks.onStageChange?.(FALLBACK_STAGE_LABEL);
