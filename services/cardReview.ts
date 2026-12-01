@@ -524,6 +524,106 @@ export interface ExpiredCard {
   queuedReason?: string;
 }
 
+/** A fill_facts call that answered: the gaps it was asked about, and the record it read. */
+export interface FillAttempt {
+  cardKey: string;
+  gaps: string[];
+  record: {
+    source: Coverage['source'];
+    subject: string;
+    period: string | null;
+    builtAt: string;
+    /** The record's text, hashed; null on attempts read back from journal rows that kept none. */
+    hash: string | null;
+  };
+  day: string;
+}
+
+/** A Latest Update written for a card inside its window while its situation had moved. */
+export interface LineRewrite {
+  player: string;
+  /** The card's evaluation date, so a re-rated card starts over. */
+  evaluated: string;
+  situation: string;
+  day: string;
+}
+
+/**
+ * A refused prime review that limits when the card is reviewed again: one that judged a draft, with
+ * what it was judged on, or one whose draft wasn't the card under review (`fault`).
+ */
+export interface Refusal {
+  card_key: string;
+  /** What a judged refusal rested on; null when nothing was judged. */
+  basis: string | null;
+  day: string;
+  /** The pipeline drafted another player or another version, so the card waits PIPELINE_FAULT_WAIT_DAYS. */
+  fault?: boolean;
+}
+
+/** How long a card waits for another review after the pipeline drafted the wrong card for it. */
+export const PIPELINE_FAULT_WAIT_DAYS = 7;
+
+/** What the journal keeps of a pass, as card review reads it back. */
+export interface PastPass {
+  day: string;
+  signals: { cardReview?: CardReviewSignals | null };
+  ran?: { action: { type: string; player?: string; cardKey?: string }; ok: boolean; calls: number; detail: string; tried?: FillAttempt }[];
+}
+
+/** The most carried-forward fill attempts the signals keep. */
+const FILLS_TRIED_CAP = 200;
+
+/** A short, stable fingerprint (FNV-1a), to tell whether a record or a review's facts changed. */
+export function fingerprint(value: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < value.length; i++) h = Math.imul(h ^ value.charCodeAt(i), 0x01000193) >>> 0;
+  return `${h.toString(16).padStart(8, '0')}-${value.length}`;
+}
+
+/** A moved card's situation without the snapshot's date, which changes with every rebuild. */
+export const situationOf = (reason: string): string => reason.replace(/\s*\(stored snapshot, [^)]*\)/, '').trim();
+
+const ANSWERED_NOTHING = 'the record settles none of the gaps';
+
+/**
+ * The fill attempts past passes made: each row's carried-forward list, then what it ran. A row
+ * written before attempts were recorded is read from its own signals: a fill that answered, with
+ * the gaps and record the signal offered.
+ */
+export function fillAttemptsFrom(rows: PastPass[]): FillAttempt[] {
+  const out = new Map<string, FillAttempt>();
+  const add = (a: FillAttempt) => out.set(JSON.stringify([a.cardKey, a.gaps, a.record.source, a.record.subject, a.record.period, a.record.builtAt]), a);
+  for (const row of rows) {
+    for (const a of row.signals?.cardReview?.fillsTried ?? []) add(a);
+    for (const e of row.ran ?? []) {
+      if (e.action.type !== 'fill_facts') continue;
+      if (e.tried) {
+        add(e.tried);
+        continue;
+      }
+      if (e.calls < 1 || !(e.ok || e.detail === ANSWERED_NOTHING)) continue;
+      const signal = row.signals?.cardReview?.historicalGaps.find((g) => g.cardKey === e.action.cardKey);
+      if (!signal) continue;
+      const { source, subject, period, builtAt } = signal.coveredBy;
+      add({ cardKey: signal.cardKey, gaps: signal.gaps, record: { source, subject, period, builtAt, hash: null }, day: row.day });
+    }
+  }
+  return [...out.values()].sort((a, b) => b.day.localeCompare(a.day));
+}
+
+/** The lines past passes rewrote for cards on the day's moved list. */
+export function lineRewritesFrom(rows: PastPass[]): LineRewrite[] {
+  return rows.flatMap((row) =>
+    (row.ran ?? []).flatMap((e) => {
+      if (e.action.type !== 'refresh_latest_update' || !e.ok || !e.action.player) return [];
+      const slug = toBasePlayerSlug(e.action.player);
+      const moved = row.signals?.cardReview?.situationMoved.find((m) => toBasePlayerSlug(m.player) === slug);
+      return moved ? [{ player: moved.player, evaluated: moved.evaluated, situation: situationOf(moved.reason), day: row.day }] : [];
+    }),
+  );
+}
+
 export interface MovedCard {
   player: string;
   club: string;
@@ -532,6 +632,11 @@ export interface MovedCard {
   /** The day its window ends and it can be re-rated. */
   windowEnds: string;
   asked: number;
+  /**
+   * The day a pass rewrote the Latest Update for this same situation on this card. Until the
+   * situation or the card changes, the line is rewritten only once it is old like any other.
+   */
+  lineRewritten?: string;
 }
 
 export interface GapCard {
@@ -575,6 +680,12 @@ export interface CardReviewSignals {
   calibrationGaps?: CalibrationGap[];
   /** Absent on journal rows written before broken comparisons were counted. */
   contradictedPeers?: ContradictedPeer[];
+  /** Primes whose every reason that holds today was already refused on the same facts. */
+  reviewsSettled?: { player: string; cardKey: string; refusedOn: string }[];
+  /** Primes waiting after the pipeline drafted the wrong card: no review before `until`. */
+  reviewsHeld?: { player: string; cardKey: string; refusedOn: string; until: string }[];
+  /** Fill attempts carried from earlier passes, for gaps the cards still list. */
+  fillsTried?: FillAttempt[];
 }
 
 export interface CardReviewSources {
@@ -590,6 +701,12 @@ export interface CardReviewSources {
   queued(): Promise<{ player: string; reason: string; day: string }[]>;
   /** The server's tally of card order disagreements; absent where nothing counts them. */
   disagreements?(): DisagreementHit[] | Promise<DisagreementHit[]>;
+  /** What recent passes already tried, from the journal. */
+  attempts?(): Promise<{ fills: FillAttempt[]; lines: LineRewrite[] }>;
+  /** A stored record's text, as the card actions read it. */
+  recordText?(c: Coverage): Promise<string | null>;
+  /** Refused prime reviews whose drafts were judged. */
+  refusals?(): Promise<Refusal[]>;
 }
 
 const SEASON_RE = /\b((?:19|20)\d{2})\s*[-/–]\s*((?:19|20)?\d{2})\b/g;
@@ -684,6 +801,22 @@ export async function gatherCardSignals(
   const current = currentPointers(rows);
   const flagged = await sources.queued().catch(() => [] as { player: string; reason: string; day: string }[]);
   const queued = new Map(flagged.map((q) => [toBasePlayerSlug(q.player), q] as const));
+  const tried = (await sources.attempts?.().catch(() => null)) ?? { fills: [], lines: [] };
+  const texts = new Map<Coverage, Promise<string | null>>();
+  const textOf = (c: Coverage): Promise<string | null> => {
+    if (!texts.has(c)) texts.set(c, sources.recordText ? sources.recordText(c).catch(() => null) : Promise.resolve(null));
+    return texts.get(c)!;
+  };
+  /** Whether a fill already read this record for this gap: the same build of it, or the same text. */
+  const alreadyRead = async (cardKey: string, gap: string, c: Coverage): Promise<boolean> => {
+    const mine = tried.fills.filter(
+      (a) => a.cardKey === cardKey && a.gaps.includes(gap) && a.record.source === c.source && a.record.subject === c.subject && a.record.period === c.period,
+    );
+    if (mine.length === 0) return false;
+    if (mine.some((a) => a.record.builtAt === c.builtAt)) return true;
+    const recordNow = await textOf(c);
+    return !!recordNow && mine.some((a) => a.record.hash === fingerprint(recordNow));
+  };
 
   const expiredCurrent: ExpiredCard[] = [];
   const inWindow: StoredCard[] = [];
@@ -729,24 +862,46 @@ export async function gatherCardSignals(
     }
   }
   situationMoved.sort((a, b) => b.asked - a.asked);
+  for (const m of situationMoved) {
+    const written = tried.lines
+      .filter((l) => toBasePlayerSlug(l.player) === toBasePlayerSlug(m.player) && l.evaluated === m.evaluated && l.situation === situationOf(m.reason))
+      .map((l) => l.day)
+      .sort()
+      .at(-1);
+    if (written) m.lineRewritten = written;
+  }
 
   const coverage = await sources.coverage().catch(() => [] as Coverage[]);
   const historicalGaps: GapCard[] = [];
+  const stillListed = new Map<string, Set<string>>();
   for (const r of servedHistorical(rows)) {
     const card = r.card;
     const gaps = card.confidence?.dataGaps ?? [];
     if (gaps.length === 0) continue;
     const ratedAt = Math.max(card.createdAt ?? 0, card.rerateAt ?? 0);
     const fresh = coverage.filter((c) => Date.parse(c.builtAt) > ratedAt);
-    const hits = gaps.map((g) => ({ g, c: coverageFor(card, g, fresh) })).filter((h) => h.c);
+    const key = getCardKey(card);
+    stillListed.set(key, new Set(gaps));
+    const hits: { g: string; c: Coverage }[] = [];
+    for (const g of gaps) {
+      // A record already read for this gap is passed over; another record may still cover it.
+      let left = fresh;
+      let c = coverageFor(card, g, left);
+      while (c && (await alreadyRead(key, g, c))) {
+        const read = c;
+        left = left.filter((x) => x !== read);
+        c = coverageFor(card, g, left);
+      }
+      if (c) hits.push({ g, c });
+    }
     if (hits.length === 0) continue;
     historicalGaps.push({
       player: card.basicInfo.name,
-      cardKey: getCardKey(card),
+      cardKey: key,
       edition: cardEdition(card),
       window: card.version?.seasonOrEra ?? null,
       gaps: hits.filter((h) => h.c === hits[0].c).map((h) => h.g),
-      coveredBy: hits[0].c!,
+      coveredBy: hits[0].c,
       asked: asked(card.basicInfo.name),
     });
   }
@@ -754,7 +909,14 @@ export async function gatherCardSignals(
 
   const pool = servedPool(rows, nowMs);
   const hits = sources.disagreements ? await Promise.resolve(sources.disagreements()).catch(() => [] as DisagreementHit[]) : [];
-  return {
+  // Carried from row to row, so a record read once stays read after its journal row ages out.
+  const fillsTried = tried.fills
+    .flatMap((a) => {
+      const still = a.gaps.filter((g) => stillListed.get(a.cardKey)?.has(g));
+      return still.length ? [{ ...a, gaps: still }] : [];
+    })
+    .slice(0, FILLS_TRIED_CAP);
+  const signals: CardReviewSignals = {
     expiredCurrent: expiredCurrent.slice(0, CARD_LIST_CAP),
     situationMoved: situationMoved.slice(0, CARD_LIST_CAP),
     historicalGaps: historicalGaps.slice(0, CARD_LIST_CAP),
@@ -763,7 +925,23 @@ export async function gatherCardSignals(
     disagreements: findDisagreements(hits, pool),
     calibrationGaps: findCalibrationGaps(pool, nowMs),
     contradictedPeers: findContradictedPeers(pool, asked),
+    ...(fillsTried.length ? { fillsTried } : {}),
   };
+  const refusals = (await sources.refusals?.().catch(() => [] as Refusal[])) ?? [];
+  const settled: NonNullable<CardReviewSignals['reviewsSettled']> = [];
+  const held: NonNullable<CardReviewSignals['reviewsHeld']> = [];
+  for (const slug of cardTargets(signals).review) {
+    const prime = pool.find((p) => cardEdition(p) === 'prime' && toBasePlayerSlug(p.basicInfo.name) === slug);
+    if (!prime || !refusals.some((r) => r.card_key === getCardKey(prime))) continue;
+    const hold = faultHold(prime, refusals, nowMs);
+    if (hold) {
+      held.push({ player: prime.basicInfo.name, cardKey: getCardKey(prime), ...hold });
+      continue;
+    }
+    const opened = await openedFor(prime.basicInfo.name, signals, { recordText: textOf, pool: async () => pool, refusedOn: refusedOnFor(prime, refusals) });
+    if (opened?.refusedOn) settled.push({ player: prime.basicInfo.name, cardKey: getCardKey(prime), refusedOn: opened.refusedOn });
+  }
+  return { ...signals, ...(settled.length ? { reviewsSettled: settled } : {}), ...(held.length ? { reviewsHeld: held } : {}) };
 }
 
 const refText = (r: CardRef) => `${r.player} (${r.edition}${r.window ? `, ${r.window}` : ''}; Overall ${r.overall})`;
@@ -772,12 +950,17 @@ const refText = (r: CardRef) => `${r.player} (${r.edition}${r.window ? `, ${r.wi
 export function formatCardSignals(s: CardReviewSignals): string {
   const list = (lines: string[]) => (lines.length ? lines.map((l) => `- ${l}`).join('\n') : 'none');
   const asked = (n: number) => (n > 0 ? `asked ${n} times` : 'not asked about');
+  const movedLine = (c: MovedCard) => `${c.player} (${c.club}): ${c.reason}; window ends ${c.windowEnds}; ${asked(c.asked)}`;
   return `Current cards whose ${CARD_REFRESH_DAYS}-day rating window has closed, so they can be re-rated (queued ones were flagged inside their window, for the reason given):
 ${list(s.expiredCurrent.map((c) => `${c.player} (${c.club}): rated ${c.evaluated}, ${c.days} days ago; ${asked(c.asked)}${c.queued ? `; queued: ${c.queuedReason}` : ''}`))}
 
 Current cards inside their window whose situation moved (only the Latest Update can change before the window ends; each is queued for re-rating that day):
-${list(s.situationMoved.map((c) => `${c.player} (${c.club}): ${c.reason}; window ends ${c.windowEnds}; ${asked(c.asked)}`))}
-
+${list(s.situationMoved.filter((c) => !c.lineRewritten).map(movedLine))}
+${
+  s.situationMoved.some((c) => c.lineRewritten)
+    ? `\nCurrent cards whose Latest Update was already rewritten for the situation they are still in (nothing new to write until it changes; each is queued for re-rating when its window ends):\n${list(s.situationMoved.filter((c) => c.lineRewritten).map((c) => `${movedLine(c)}; rewritten ${c.lineRewritten}`))}\n`
+    : ''
+}
 Historical cards with data gaps that a stored record built after the card now covers:
 ${list(s.historicalGaps.map((c) => `${c.player}, ${c.edition}${c.window ? ` ${c.window}` : ''} [card ${c.cardKey}]: gaps "${c.gaps.join('"; "')}" covered by the ${c.coveredBy.source === 'era_snapshot' ? 'era snapshot' : 'history record'} of ${c.coveredBy.subject}${c.coveredBy.period ? ` ${c.coveredBy.period}` : ''} (built ${c.coveredBy.builtAt.slice(0, 10)}); ${asked(c.asked)}`))}
 
@@ -799,7 +982,15 @@ ${list((s.disagreements ?? []).map((d) => `answers put ${refText(d.lower)} above
 Calibration gaps: positions with at least ${GAP_MIN_CURRENT_CARDS} current cards where the best of them sits below every other player's prime, era and season card there whose window ended in the last ${RECENT_HISTORICAL_YEARS} years (reported by code; it doesn't show which side is out of place and changes no rating; the current card can be re-rated only once its window ends, and is queued for that day):
 ${list((s.calibrationGaps ?? []).map((g) => `${g.position}: ${refText(g.current)} sits below all ${g.recent} recent historical cards there, nearest first: ${g.above.map(refText).join(', ')}; window ends ${g.windowEnds}`))}
 
-Each position's Overall distribution against the whole pool (a reported figure, not a reason to review a card):
+${
+  s.reviewsSettled?.length
+    ? `Primes whose reasons for review were all refused already, on the same facts (no review until a card, a record or the evidence changes):\n${list(s.reviewsSettled.map((c) => `${c.player} [card ${c.cardKey}]: refused ${c.refusedOn}`))}\n\n`
+    : ''
+}${
+  s.reviewsHeld?.length
+    ? `Primes whose last draft wasn't the card under review, another player or version, which judged nothing (no review before the day given):\n${list(s.reviewsHeld.map((c) => `${c.player} [card ${c.cardKey}]: drafted ${c.refusedOn}, waits until ${c.until}`))}\n\n`
+    : ''
+}Each position's Overall distribution against the whole pool (a reported figure, not a reason to review a card):
 ${list(s.coherence.positions.map((p) => `${p.position}: ${p.cards} cards, mean ${p.mean}, median ${p.median} (pool mean ${p.poolMean}, median ${p.poolMedian})`))}`;
 }
 
@@ -815,6 +1006,7 @@ const describeVia = (via: Partial<Record<DisagreementPath, number>>): string =>
 
 /** Players and cards each card action may name, from the signals. */
 export function cardTargets(s: CardReviewSignals | null | undefined) {
+  const closed = new Set([...(s?.reviewsSettled ?? []), ...(s?.reviewsHeld ?? [])].map((c) => toBasePlayerSlug(c.player)));
   const primeFrom = (refs: CardRef[]) => refs.filter((r) => r.edition === 'prime').map((r) => toBasePlayerSlug(r.player));
   return {
     rerate: new Set((s?.expiredCurrent ?? []).map((c) => toBasePlayerSlug(c.player))),
@@ -827,7 +1019,7 @@ export function cardTargets(s: CardReviewSignals | null | undefined) {
       ...primeFrom((s?.disagreements ?? []).flatMap((d) => [d.higher, d.lower])),
       ...primeFrom((s?.contradictedPeers ?? []).map((c) => c.peer)),
       ...(s?.supersededPlacements ?? []).filter((c) => c.edition === 'prime').map((c) => toBasePlayerSlug(c.player)),
-    ]),
+    ].filter((slug) => !closed.has(slug))),
   };
 }
 
@@ -840,76 +1032,107 @@ export interface Opened {
   summary: string;
   /** The record's text, or the contradiction as it stands today; null when it could no longer be read. */
   evidence: string | null;
+  /** The facts the review rests on, fingerprinted: the record read, or the cards that disagree. */
+  basis?: string;
+  /** Set when the only reasons that hold were each refused already: the day of the refusal. */
+  refusedOn?: string;
+  /** On a stored row: the draft wasn't the card under review, so nothing was judged. */
+  fault?: boolean;
 }
 
 interface OpenedReads {
   recordText(c: Coverage): Promise<string | null>;
   pool(): Promise<PlayerProfile[]>;
+  /** The day a review of this card on these facts was refused, or null. */
+  refusedOn?(basis: string): string | null;
 }
+
+/**
+ * The wait a published card is under after a draft that wasn't it: from the latest such draft, for
+ * PIPELINE_FAULT_WAIT_DAYS. It holds every reason to review the card, since the fault is in the
+ * pipeline: the next reason would be drafted the same way.
+ */
+export function faultHold(card: PlayerProfile, refusals: Refusal[], nowMs: number): { refusedOn: string; until: string } | null {
+  const key = getCardKey(card);
+  const last = refusals.filter((r) => r.fault && r.card_key === key).map((r) => r.day).sort().at(-1);
+  if (!last) return null;
+  const until = dayOf(Date.parse(`${last}T00:00:00Z`) + PIPELINE_FAULT_WAIT_DAYS * DAY_MS);
+  return dayOf(nowMs) < until ? { refusedOn: last, until } : null;
+}
+
+/** The refusals of one published card, as `openedFor` asks about them. */
+export const refusedOnFor =
+  (card: PlayerProfile, refusals: Refusal[]) =>
+  (basis: string): string | null =>
+    refusals.find((r) => r.card_key === getCardKey(card) && r.basis === basis)?.day ?? null;
+
+const basisOf = (kind: Opened['kind'], facts: string[]): string => `${kind}:${fingerprint(JSON.stringify(facts))}`;
+const standing = (r: CardRef) => `${r.cardKey}@${r.overall}`;
 
 /**
  * The reason to review a player's prime, from today's signals: a stored record that covers his
  * card's gaps, else a placement contradiction his prime is part of, else newer cards' broken
  * comparisons with it, else a disagreement pair, else superseded cards its placement names, each
  * re-checked against the pool as it stands now. The draft reads its reason, so all but the record
- * and superseded cards are re-checked without quarantined cards; one that no longer holds gives
- * way to the next, a contradiction that no longer holds to broken comparisons or superseded
- * cards. Null when the signals give none, so a rating is never reviewed without one.
+ * and superseded cards are re-checked without quarantined cards. A reason that no longer holds,
+ * or whose review was already refused on the same facts, gives way to the next. When every reason
+ * that holds was refused, the first comes back with `refusedOn`. Null when the signals give none,
+ * so a rating is never reviewed without one.
  */
 export async function openedFor(player: string, signals: CardReviewSignals | null | undefined, read: OpenedReads): Promise<Opened | null> {
-  const first = await openedByRecordOrOrder(player, signals, read);
-  if (first?.evidence || first?.kind === 'new_record') return first;
-  const base = toBasePlayerSlug(player);
-  const listed = signals?.supersededPlacements?.find((c) => c.edition === 'prime' && toBasePlayerSlug(c.player) === base);
-  return listed ? openedForSuperseded(listed, await read.pool()) : first;
+  let refused: Opened | null = null;
+  let gone: Opened | null = null;
+  for await (const opened of openingsFor(player, signals, read)) {
+    if (!opened.evidence && opened.kind !== 'new_record') {
+      gone ??= opened;
+      continue;
+    }
+    const day = opened.basis ? read.refusedOn?.(opened.basis) : null;
+    if (!day) return opened;
+    refused ??= { ...opened, refusedOn: day };
+  }
+  return refused ?? gone;
 }
 
-async function openedByRecordOrOrder(player: string, signals: CardReviewSignals | null | undefined, read: OpenedReads): Promise<Opened | null> {
+/** Every reason the signals give to review a player's prime, in the order they are tried. */
+async function* openingsFor(player: string, signals: CardReviewSignals | null | undefined, read: OpenedReads): AsyncGenerator<Opened> {
   const base = toBasePlayerSlug(player);
   const gap = signals?.historicalGaps.find((g) => g.edition === 'prime' && toBasePlayerSlug(g.player) === base);
   if (gap) {
     const record = await read.recordText(gap.coveredBy).catch(() => null);
-    return {
+    yield {
       kind: 'new_record',
       summary: `His prime card lists gaps ("${gap.gaps.join('"; "')}") that the ${gap.coveredBy.source === 'era_snapshot' ? 'era snapshot' : 'history record'} of ${gap.coveredBy.subject}${gap.coveredBy.period ? ` ${gap.coveredBy.period}` : ''}, built after the card, now covers.`,
       evidence: record,
+      basis: basisOf('new_record', [record ? fingerprint(record) : `${gap.coveredBy.ref}@${gap.coveredBy.builtAt}`, ...[...gap.gaps].sort()]),
     };
   }
   const mine = (r: CardRef) => r.edition === 'prime' && toBasePlayerSlug(r.player) === base;
   const flagged = signals?.coherence.pairs.some((p) => mine(p.a) || mine(p.b)) || signals?.coherence.cycles.some((c) => c.cards.some(mine));
   const peers = async () => (await read.pool()).filter((p) => !isQuarantinedCurrentCard(p));
-  const byComparisons = async (): Promise<Opened | null> => {
-    let first: Opened | null = null;
-    for (const listed of (signals?.contradictedPeers ?? []).filter((c) => mine(c.peer))) {
-      const opened = openedForComparisons(listed, await peers());
-      if (opened.evidence) return opened;
-      first ??= opened;
-    }
-    return first;
-  };
-  if (!flagged) {
-    const compared = await byComparisons();
-    if (compared?.evidence) return compared;
-    const d = (signals?.disagreements ?? []).find((x) => mine(x.higher) || mine(x.lower));
-    const disagreed = d ? openedForDisagreement(d, mine(d.higher) ? d.lower : d.higher, await peers()) : null;
-    return disagreed?.evidence ? disagreed : compared ?? disagreed;
+  if (flagged) {
+    const now = findCoherence(await peers(), Number.MAX_SAFE_INTEGER);
+    const pairs = now.pairs.filter((p) => mine(p.a) || mine(p.b));
+    const cycles = now.cycles.filter((c) => c.cards.some(mine));
+    const [pair, cycle] = [pairs[0], cycles[0]];
+    yield {
+      kind: 'contradiction',
+      summary: pair ? 'His prime card and another card each place themselves above the other.' : 'His prime card is part of three placements that go round in a circle.',
+      evidence: pair
+        ? `${refText(pair.a)} and ${refText(pair.b)} each place themselves above the other: ${pair.statements.join('; ')}.`
+        : cycle
+          ? `Three cards' placements go round in a circle: ${cycle.cards.map(refText).join(' above ')}, and the last above the first (${cycle.statements.join('; ')}).`
+          : null,
+      // Every contradiction he is in, so a new one is a new fact.
+      basis: basisOf('contradiction', [...pairs.map((p) => [p.a, p.b]), ...cycles.map((c) => c.cards)].map((cards) => cards.map(standing).sort().join('&')).sort()),
+    };
   }
-  const now = findCoherence(await peers(), Number.MAX_SAFE_INTEGER);
-  const pair = now.pairs.find((p) => mine(p.a) || mine(p.b));
-  const cycle = now.cycles.find((c) => c.cards.some(mine));
-  const evidence = pair
-    ? `${refText(pair.a)} and ${refText(pair.b)} each place themselves above the other: ${pair.statements.join('; ')}.`
-    : cycle
-      ? `Three cards' placements go round in a circle: ${cycle.cards.map(refText).join(' above ')}, and the last above the first (${cycle.statements.join('; ')}).`
-      : null;
-  const contradiction: Opened = {
-    kind: 'contradiction',
-    summary: pair ? 'His prime card and another card each place themselves above the other.' : 'His prime card is part of three placements that go round in a circle.',
-    evidence,
-  };
-  if (evidence) return contradiction;
-  const compared = await byComparisons();
-  return compared?.evidence ? compared : contradiction;
+  for (const listed of (signals?.contradictedPeers ?? []).filter((c) => mine(c.peer))) yield openedForComparisons(listed, await peers());
+  for (const d of (signals?.disagreements ?? []).filter((x) => mine(x.higher) || mine(x.lower))) {
+    yield openedForDisagreement(d, mine(d.higher) ? d.lower : d.higher, await peers());
+  }
+  const listed = signals?.supersededPlacements?.find((c) => c.edition === 'prime' && toBasePlayerSlug(c.player) === base);
+  if (listed) yield openedForSuperseded(listed, await read.pool());
 }
 
 /**
@@ -925,6 +1148,7 @@ export function openedForComparisons(listed: ContradictedPeer, pool: PlayerProfi
   const names = (now?.by ?? []).map((r) => `${r.player} (${r.edition}${r.window ? `, ${r.window}` : ''})`).join(', ');
   return {
     kind: 'comparisons',
+    ...(now ? { basis: basisOf('comparisons', [now.direction, standing(now.peer), ...now.by.map(standing).sort()]) } : {}),
     summary: `Newer cards' head-to-head comparisons with this version don't fit his prime card's Overall.`,
     evidence: now
       ? `${now.by.length} newer cards compared themselves with this version head to head, before any rating was in view: ${names}. Each judged him ${DIRECTION_WORDS[now.direction]}, and ended at an Overall that couldn't honour that judgment.${
@@ -944,6 +1168,8 @@ export function openedForDisagreement(d: DisagreementPair, other: CardRef, pool:
   const [higher, lower] = holds ? [refOf(holds.higher), refOf(holds.lower)] : [d.higher, d.lower];
   return {
     kind: 'disagreement',
+    // The two cards as they stand: more reports of the same disagreement are no new fact.
+    basis: basisOf('disagreement', [standing(higher), standing(lower)]),
     summary: `Answers about how good the players were ordered his prime card and ${other.player}'s ${other.edition} card the other way from the cards, and code turned the order round to follow the cards.`,
     evidence: holds
       ? `Answers placed ${refText(lower)} above ${refText(higher)} ${d.reports} times on ${d.days} days (${d.firstDay} to ${d.lastDay}; ${describeVia(d.via)}) before code put them in card order. Today the cards still rank ${refText(higher)} above ${refText(lower)}. Only the count was kept, not the answers' reasons, so it settles nothing about either player's football on its own: either card may be the one out of place, and the rating moves only as far as the evidence the draft gathers shows.`
@@ -967,6 +1193,7 @@ export function openedForSuperseded(listed: SupersededPlacement, pool: PlayerPro
   const count = countCards(names.length || listed.names.length);
   return {
     kind: 'superseded',
+    basis: basisOf('superseded', names.map(toBasePlayerSlug).sort()),
     summary: `His prime card's placement names ${count}: current cards rated before the current form rules changed.`,
     evidence: names.length
       ? `The published placement was made against ${count}, the current cards of ${names.join(', ')}. They were rated before the current form rules changed on ${CURRENT_FORM_RULES_DAY}, so no rating reads them as peers any more, and the draft's peer ledger holds prime, era and season cards only. This shows that the published card's placement partly rests on cards that no longer count. It settles nothing about his football: place him from the evidence against the cards in the ledger, and move the rating only as far as that shows.`
@@ -1008,6 +1235,16 @@ const windowSeasons = (p: PlayerProfile): number | null => {
 };
 
 /**
+ * Why a draft isn't the card under review at all, another version or another player, or null. Such
+ * a draft shows the pipeline produced the wrong thing and judges nothing about the review's facts.
+ */
+export function wrongDraft(old: PlayerProfile, draft: PlayerProfile): string | null {
+  if (cardEdition(draft) !== 'prime') return `the draft is a ${cardEdition(draft)} card, not a prime`;
+  if (toBasePlayerSlug(draft.basicInfo.name) !== toBasePlayerSlug(old.basicInfo.name)) return `the draft rates ${draft.basicInfo.name}, not ${old.basicInfo.name}`;
+  return null;
+}
+
+/**
  * Code's checks on a prime draft before the reviewer sees it. Returns why the draft is refused, or
  * null. A review opened on a new record may cross more than one tier band only when the record is
  * in its evidence; any other opening comes from cards disagreeing, and moves the Overall at most
@@ -1015,8 +1252,8 @@ const windowSeasons = (p: PlayerProfile): number | null => {
  * today's pool.
  */
 export function guardDraft(old: PlayerProfile, draft: PlayerProfile, opened: Opened, pool: PlayerProfile[]): string | null {
-  if (cardEdition(draft) !== 'prime') return `the draft is a ${cardEdition(draft)} card, not a prime`;
-  if (toBasePlayerSlug(draft.basicInfo.name) !== toBasePlayerSlug(old.basicInfo.name)) return `the draft rates ${draft.basicInfo.name}, not ${old.basicInfo.name}`;
+  const wrong = wrongDraft(old, draft);
+  if (wrong) return wrong;
   const seasons = windowSeasons(draft);
   if (seasons !== null && seasons > MAX_WINDOW_SEASONS) return `the draft's window covers ${seasons} seasons, more than ${MAX_WINDOW_SEASONS}`;
   if (seasons !== null && seasons < MIN_WINDOW_SEASONS) return `the draft's window covers one season; a prime spans at least ${MIN_WINDOW_SEASONS}`;
@@ -1219,11 +1456,24 @@ export interface CardReviewRow {
 
 export interface CardReviewStore {
   put(row: CardReviewRow): Promise<void>;
+  /** Refused prime reviews that judged a draft or drafted the wrong card, newest first. */
+  refusals(): Promise<Refusal[]>;
 }
 
 export const memoryCardReviewStore = (): CardReviewStore & { rows: CardReviewRow[] } => {
   const rows: CardReviewRow[] = [];
-  return { rows, put: async (row) => void rows.push(row) };
+  return {
+    rows,
+    put: async (row) => void rows.push(row),
+    refusals: async () =>
+      rows
+        .flatMap((r) => {
+          if (r.action !== 'review_prime' || r.verdict !== 'refuse') return [];
+          const { basis, fault } = r.opened as Partial<Opened>;
+          return basis || fault ? [{ card_key: r.card_key, basis: basis ?? null, day: r.day, ...(fault ? { fault } : {}) }] : [];
+        })
+        .reverse(),
+  };
 };
 
 export function supabaseCardReviewStore(writer: any | null): CardReviewStore {
@@ -1232,6 +1482,21 @@ export function supabaseCardReviewStore(writer: any | null): CardReviewStore {
       if (!writer) throw new Error('no secret key to write card reviews with');
       const { error } = await writer.from('card_reviews').insert(row);
       if (error) throw new Error(`card_reviews write failed: ${error.message ?? error}`);
+    },
+    async refusals() {
+      if (!writer) return [];
+      const { data, error } = await writer
+        .from('card_reviews')
+        .select('card_key, day, basis:opened->>basis, fault:opened->>fault')
+        .eq('action', 'review_prime')
+        .eq('verdict', 'refuse')
+        .order('created_at', { ascending: false })
+        .limit(500);
+      if (error) throw new Error(`card_reviews read failed: ${error.message ?? error}`);
+      // `->>` reads the stored flag back as text.
+      return (data ?? [])
+        .filter((r: { card_key?: string; basis?: string | null; fault?: string | null }) => r.card_key && (r.basis || r.fault === 'true'))
+        .map((r: { card_key: string; day: string; basis: string | null; fault: string | null }) => ({ card_key: r.card_key, day: r.day, basis: r.basis ?? null, ...(r.fault === 'true' ? { fault: true } : {}) }));
     },
   };
 }
@@ -1264,6 +1529,8 @@ export interface CardActionResult {
   detail: string;
   before?: CardMoment;
   after?: CardMoment;
+  /** A fill that answered: what it was asked and left unsettled, so it isn't asked again. */
+  tried?: FillAttempt;
 }
 
 /** Reads and writes full cards. Live: the server's secret-key client and `upsertCachedDossier`. */
@@ -1421,7 +1688,11 @@ export function createCardActors(deps: CardActorDeps): CardActors {
       const filled = (Array.isArray(raw?.filled) ? raw.filled : [])
         .map((f: any) => ({ gap: text(f?.gap, 300), fact: text(f?.fact, 400) }))
         .filter((f: { gap: string; fact: string }) => asked.has(f.gap) && f.fact);
-      if (filled.length === 0) return { ok: false, calls: 1, detail: 'the record settles none of the gaps', before: momentOf(card) };
+      const attempt = (gaps: string[]): FillAttempt => {
+        const { source, subject, period, builtAt } = signal.coveredBy;
+        return { cardKey, gaps, record: { source, subject, period, builtAt, hash: fingerprint(recordText) }, day: day() };
+      };
+      if (filled.length === 0) return { ok: false, calls: 1, detail: ANSWERED_NOTHING, before: momentOf(card), tried: attempt(signal.gaps) };
       const source = `${signal.coveredBy.source === 'era_snapshot' ? 'era snapshot' : 'history record'}: ${signal.coveredBy.subject}${signal.coveredBy.period ? ` ${signal.coveredBy.period}` : ''}`;
       const done = new Set(filled.map((f: { gap: string }) => f.gap));
       let landed = 0;
@@ -1433,17 +1704,26 @@ export function createCardActors(deps: CardActorDeps): CardActors {
         };
         if (await deps.store.writeInPlace(row.slug, next).catch(() => false)) landed++;
       }
+      const unsettled = signal.gaps.filter((g) => !done.has(g));
       const after = { ...card, confidence: card.confidence ? { ...card.confidence, dataGaps: card.confidence.dataGaps.filter((g) => !done.has(g)) } : card.confidence };
+      // A fill whose write was skipped is left to run again: the facts it found never landed.
       return landed > 0
-        ? { ok: true, calls: 1, detail: `${filled.length} of ${signal.gaps.length} gaps filled from the ${source}, on ${landed} of ${rows.length} rows`, before: momentOf(card), after: momentOf(after) }
+        ? { ok: true, calls: 1, detail: `${filled.length} of ${signal.gaps.length} gaps filled from the ${source}, on ${landed} of ${rows.length} rows`, before: momentOf(card), after: momentOf(after), ...(unsettled.length ? { tried: attempt(unsettled) } : {}) }
         : { ok: false, calls: 1, detail: 'the refresh-window trigger skipped the write (its fact-fill migration is not applied)', before: momentOf(card) };
     },
 
     async reviewPrime(player, ctx) {
       const old = await deps.store.pointer(player, true);
       if (!old || cardEdition(old) !== 'prime' || old.revision) return { ok: false, calls: 0, detail: 'no shared prime card' };
-      const opened = await openedFor(player, ctx.signals, { recordText: deps.recordText, pool: deps.pool });
+      const refusals = await deps.reviews.refusals().catch((e) => {
+        console.warn('[card-review] past refusals not read:', (e as Error)?.message ?? e);
+        return [] as Refusal[];
+      });
+      const hold = faultHold(old, refusals, now());
+      if (hold) return { ok: false, calls: 0, detail: `held until ${hold.until}: the draft of ${hold.refusedOn} wasn't this card`, before: momentOf(old) };
+      const opened = await openedFor(player, ctx.signals, { recordText: deps.recordText, pool: deps.pool, refusedOn: refusedOnFor(old, refusals) });
       if (!opened) return { ok: false, calls: 0, detail: 'the signals give no reason to review this card', before: momentOf(old) };
+      if (opened.refusedOn) return { ok: false, calls: 0, detail: `already refused on ${opened.refusedOn}, and nothing it rested on has changed`, before: momentOf(old) };
       if (!opened.evidence && opened.kind !== 'new_record') {
         const what = opened.kind === 'superseded' ? 'superseded placement' : opened.kind === 'comparisons' ? 'contradiction by newer comparisons' : opened.kind;
         return { ok: false, calls: 0, detail: `the ${what} no longer holds in today's pool`, before: momentOf(old) };
@@ -1471,8 +1751,14 @@ export async function reviewPrimeCard(
   let draft: PlayerProfile | null = null;
   let final: Verdict = 'refuse';
   let reasons: string[] = [];
+  // Whether the refusal judged a draft: only then do the same facts stay refused. A missing
+  // card, a failed call or an empty budget says nothing about them. A draft that wasn't this card
+  // judges nothing either, but makes the card wait (`faultHold`).
+  let judged = false;
+  let fault = false;
 
   for (const round of [1, 2] as const) {
+    judged = false;
     if (calls + REVIEW_ROUND_CALLS > ctx.remaining) {
       reasons = [`No budget for draft ${round}: it would cost about ${REVIEW_ROUND_CALLS} calls with ${ctx.remaining - calls} left.`];
       rounds.push({ round, by: 'code', verdict: 'refuse', reasons, draftOverall: null });
@@ -1488,6 +1774,8 @@ export async function reviewPrimeCard(
     draft = result.rerateAt ? result : { ...result, rerateAt: util.now() };
     const guard = guardDraft(old, draft, opened, pool);
     if (guard) {
+      fault = wrongDraft(old, draft) !== null;
+      judged = !fault;
       reasons = [`Refused by code: ${guard}.`];
       rounds.push({ round, by: 'code', verdict: 'refuse', reasons, draftOverall: draft.ratings.overall });
       break;
@@ -1495,6 +1783,7 @@ export async function reviewPrimeCard(
     let answer: ReviewAnswer;
     try {
       answer = sanitizeReview(await deps.reviewer.review({ round, old, draft, opened, neighbours: neighboursOf(old, draft, pool) }), round);
+      judged = answer.verdict === 'refuse';
     } catch (e) {
       answer = { verdict: 'refuse', reasons: [`The review call failed: ${String((e as Error)?.message ?? e).slice(0, 160)}`], notes: '', checks: { evidenceDriven: false, rulesHold: false, figuresSupported: false, proportionate: false } };
     }
@@ -1528,7 +1817,8 @@ export async function reviewPrimeCard(
     player_slug: toBasePlayerSlug(old.basicInfo.name),
     edition: 'prime',
     reason: text(`${opened.summary}${ctx.reason ? ` Planner: ${ctx.reason}` : ''}`, 600),
-    opened,
+    // The stored column is capped, and a long record must not cost the row its place.
+    opened: { ...opened, evidence: opened.evidence?.slice(0, 8000) ?? null, basis: final === 'refuse' && judged ? opened.basis : undefined, ...(fault ? { fault } : {}) },
     old_card: old,
     draft,
     verdict: final,
@@ -1660,8 +1950,8 @@ export interface LiveCardReviewDeps {
   get: <T>(url: string) => Promise<{ data: T } | { error: string }>;
   /** Stored club snapshots built recently. */
   storedSnapshots(): Promise<{ club: string; builtAt: string; core: { xi: { name: string | null; rotation?: string }[] } }[]>;
-  /** The scout's journal rows of the last month, for cards flagged as moved. */
-  recentJournal(days: number): Promise<{ day: string; signals: { cardReview?: CardReviewSignals | null } }[]>;
+  /** The scout's journal rows of the last month, for cards flagged as moved and what was already tried. */
+  recentJournal(days: number): Promise<PastPass[]>;
   /** The history cache's entries and their text. */
   history: { entries(): Promise<{ key: string; title: string; builtAt: string }[]>; text(key: string): Promise<string | null> };
   reviews: CardReviewStore;
@@ -1713,6 +2003,12 @@ export function liveCardReview(deps: LiveCardReviewDeps): { sources: CardReviewS
     async queued() {
       return queuedFromJournal(await deps.recentJournal(CARD_REFRESH_DAYS + 1));
     },
+    async attempts() {
+      const rows = await deps.recentJournal(CARD_REFRESH_DAYS + 1);
+      return { fills: fillAttemptsFrom(rows), lines: lineRewritesFrom(rows) };
+    },
+    recordText,
+    refusals: () => deps.reviews.refusals(),
     ...(deps.disagreements ? { disagreements: deps.disagreements } : {}),
   };
   // The same write a visitor's rating makes: pointer and archive rows, through the server's secret-key writer.

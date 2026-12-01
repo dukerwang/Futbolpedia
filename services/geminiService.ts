@@ -76,6 +76,7 @@ import { RaterFailure, RaterRetired, runAgenticRater, type RaterDeps } from './a
 import { getClubManager, isSameClub } from './clubManagers';
 import { attachVerifiedManager } from './profileManagerGrounding';
 import { reviseCardTraits } from './cardTraits';
+import { namesCardPlayer } from './kb/cardIdentity';
 import {
   type CareerStatus,
   deterministicBioBlock,
@@ -364,6 +365,8 @@ const rateDossier = async (params: {
    * rated: a review's reason and evidence reach synthesis, never the comparison.
    */
   comparisonTask?: string;
+  /** Card review's draft: the name on the published card under review. Set with `hold`. */
+  reviewedName?: string;
   /** Tests swap in the rater's model and tools. */
   raterDeps?: RaterDeps;
 }): Promise<string | PlayerProfile> => {
@@ -656,7 +659,13 @@ const rateDossier = async (params: {
     const who = identity.knownAs || primaryPlayer;
     return `${who} never played professionally, so there's no footballer to rate. Futbolpedia rates players' footballing ability, not coaching.`;
   }
-  const subjectName = identity.knownAs || primaryPlayer;
+  // A review draft rates the player on a published card, so it keeps that card's name when the
+  // identity is his. Otherwise the identity's name stands, and card review refuses the draft.
+  const reviewed =
+    params.reviewedName && namesCardPlayer(params.reviewedName, [identity.knownAs, identity.fullName, ...(identity.aliases ?? [])])
+      ? params.reviewedName
+      : null;
+  const subjectName = reviewed || identity.knownAs || primaryPlayer;
 
   options?.onStageChange?.(
     season
@@ -673,9 +682,11 @@ const rateDossier = async (params: {
   // as it always was.
   const fromWikidata = identity.source === 'wikidata' || identity.source === 'wikidata+search';
   const priorDossiersPromise = loadAllPriorDossiers();
-  const cardNamePromise = fromWikidata
-    ? priorDossiersPromise.then((prior) => prior.at(-1)?.basicInfo.name || identity.knownAs)
-    : Promise.resolve(identity.knownAs);
+  const cardNamePromise = reviewed
+    ? Promise.resolve(reviewed)
+    : fromWikidata
+      ? priorDossiersPromise.then((prior) => prior.at(-1)?.basicInfo.name || identity.knownAs)
+      : Promise.resolve(identity.knownAs);
 
   // The API-Football bio record (no model call) runs beside prior cards and the career status
   // check: it names a current player's registered club, position and age for the card, its peers
@@ -1274,7 +1285,7 @@ export const draftPrimeRerate = async (name: string, reviewNote: string): Promis
   const route: TurnRoute = { ...routeForRating(request), rerate: true };
   await fetchSupabaseCalibratedPool();
   const context = buildTurnContext(message, route, [], []);
-  return rateDossier({ message, route, context, savedDossiers: [], perf: createPerfLogger(), hold: true, comparisonTask: ratingTask(request) });
+  return rateDossier({ message, route, context, savedDossiers: [], perf: createPerfLogger(), hold: true, comparisonTask: ratingTask(request), reviewedName: name });
 };
 
 /**
