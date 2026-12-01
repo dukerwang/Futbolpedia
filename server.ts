@@ -126,8 +126,8 @@ async function startServer() {
     if (secretClient) useServerSupabaseWriter(secretClient);
     console.log(`[startup] server supabase: ${secretClient ? "secret key" : "publishable key (no SUPABASE_SECRET_KEY)"}`);
   }
-  // Validate CARD_SIGNING_SECRET at startup: refuses startup in production if shorter than 32 chars,
-  // and loudly warns + disables signing in non-production so a weak secret is never used.
+  // Validate CARD_SIGNING_SECRET at startup: logs a loud error and disables signing if shorter
+  // than 32 chars, without crashing the server so chat stays up until the secret is rotated.
   const cardSigningSecret = checkCardSigningSecretAtStartup(process.env.CARD_SIGNING_SECRET);
 
   // Per-process instance ID for Phase 0 Cloud Run measurements (services/platformProbes.ts).

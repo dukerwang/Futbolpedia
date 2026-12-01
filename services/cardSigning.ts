@@ -33,19 +33,18 @@ export function validateCardSigningSecret(
  * Startup check for `CARD_SIGNING_SECRET`:
  * - 32+ chars: returns the trimmed secret.
  * - Missing: logs a loud warning and returns `undefined` (signing disabled).
- * - Shorter than 32 chars: refuses startup (throws) in production, or logs a loud error and
- *   disables signing (returns `undefined`) in non-production. Never logs the secret value itself.
+ * - Shorter than 32 chars: logs a loud error and disables signing (returns `undefined`) without
+ *   crashing startup, so chat keeps running while signed-card routes refuse requests until the
+ *   secret is rotated. Never logs the secret value itself.
  */
 export function checkCardSigningSecretAtStartup(
   raw = process.env.CARD_SIGNING_SECRET,
   options: {
-    production?: boolean;
     log?: (msg: string) => void;
     warn?: (msg: string) => void;
     error?: (msg: string) => void;
   } = {},
 ): string | undefined {
-  const production = options.production ?? process.env.NODE_ENV === 'production';
   const log = options.log ?? console.log;
   const warn = options.warn ?? console.warn;
   const error = options.error ?? console.error;
@@ -63,11 +62,8 @@ export function checkCardSigningSecretAtStartup(
     return undefined;
   }
 
-  const msg = `[startup] CARD_SIGNING_SECRET is too short (${result.length} chars; minimum is ${MIN_CARD_SIGNING_SECRET_LENGTH}). Set a random ${MIN_CARD_SIGNING_SECRET_LENGTH}+ character secret (e.g. openssl rand -hex 32).`;
+  const msg = `[startup] ERROR: CARD_SIGNING_SECRET is too short (${result.length} chars; minimum is ${MIN_CARD_SIGNING_SECRET_LENGTH}). Signing is disabled until a random ${MIN_CARD_SIGNING_SECRET_LENGTH}+ character secret is set (e.g. openssl rand -hex 32).`;
   error(msg);
-  if (production) {
-    throw new Error(msg);
-  }
   return undefined;
 }
 
