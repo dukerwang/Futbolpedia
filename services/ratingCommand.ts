@@ -116,8 +116,11 @@ export const requestForCard = (card: PlayerProfile): RatingRequest => {
   }
 };
 
-/** A shared-index outline carries only what a suggestion shows; the full card has attributes. */
-export const isFullCard = (card: PlayerProfile): boolean => Boolean(card.attributes && card.shortBio);
+const OUTLINE_CARD_MARK = Symbol.for('futbolpedia.cardOutline');
+
+/** A shared-index outline carries only what a suggestion or hub tile shows; the full card has attributes. */
+export const isFullCard = (card: PlayerProfile): boolean =>
+  Boolean(card.attributes && card.shortBio && !(card as unknown as Record<symbol, unknown>)[OUTLINE_CARD_MARK]);
 
 const MAX_PLAYER_NAME_CHARS = 60;
 const MAX_ERA_CHARS = 50;

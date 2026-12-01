@@ -28,9 +28,12 @@ import type {
 } from './types';
 import { toChatDossierRef } from './components/DossierChatCard';
 import { ensureDossierDated, getCardKey, renameDossierCard, stampDossier } from './services/dossierCards';
-import { fetchSharedEditions, getCachedDossier, getSharedConversation } from './services/dossierCache';
-// The AI pipeline loads on first use (and at idle), never with the first paint.
-import { loadPipeline } from './services/pipelineLoader';
+import {
+  fetchSharedChatViaApi,
+  fetchSharedEditionsFromApi,
+  fetchSingleCardFromApi,
+} from './services/cardClient';
+import { generateChatTitle, ratePlayer, sendMessageToAI } from './services/turnClient';
 import { withDossierBlock } from './services/replyBlocks/blocksOf';
 import { isFullCard, ratingTask, requestForCard, scoutOfferRequest } from './services/ratingCommand';
 import { autoTitle, hasAutoTitle, titleBrief } from './services/chatTitleText';
@@ -106,8 +109,13 @@ const addMissingCards = (list: PlayerProfile[], cards: PlayerProfile[]): PlayerP
 const datedOrSelf = (p: PlayerProfile, fallbackMs: number): PlayerProfile =>
   ensureDossierDated(p, fallbackMs) ?? p;
 
-/** Older builds stored the last club used and put it on every new conversation. It's cleared once on load. */
+/** Preserves server-signed cards byte-for-byte so client timestamping never breaks an HMAC signature. */
+const preserveOrStamp = (p: PlayerProfile, fallbackMs: number): PlayerProfile =>
+  p.signature ? p : stampDossier(p, fallbackMs);
+
+/** Older builds stored the last club used and a browser client ID. Both are cleared once on load. */
 const LEGACY_LAST_GAFFA_CLUB_KEY = 'futbolpedia-gaffa-last-club';
+const LEGACY_CLIENT_ID_KEY = 'futbolpedia-client-id';
 
 const App: React.FC = () => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -138,8 +146,6 @@ const App: React.FC = () => {
     const warm = () => {
       import('./components/DossierHub');
       import('./components/ScoutDesk');
-      // Fetched now so the first message doesn't wait on the download; a failure retries on use.
-      loadPipeline().catch(() => {});
     };
     const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
     const id = ric ? ric(warm, { timeout: 4000 }) : window.setTimeout(warm, 2500);
@@ -296,7 +302,7 @@ const App: React.FC = () => {
   const saveAndSetActiveProfile = useCallback((profile: PlayerProfile | null) => {
     setActiveProfile(profile);
     if (profile) {
-      const datedProfile = stampDossier(profile, Date.now());
+      const datedProfile = preserveOrStamp(profile, Date.now());
       localStorage.setItem(ACTIVE_PROFILE_KEY, JSON.stringify(datedProfile));
 
       setGlobalDossiers(prev => {
@@ -444,12 +450,18 @@ const App: React.FC = () => {
     // Mark as initialized so synchronization effect can run safely
     isInitializedRef.current = true;
 
+    try {
+      localStorage.removeItem(LEGACY_CLIENT_ID_KEY);
+    } catch {
+      /* storage blocked */
+    }
+
     // Then the cards the shared store has never held for that player and edition. Only cards loaded
     // now are judged, so a card Scout files in the meantime is never caught by a stale read.
     if (purgeLegacy) {
       const loadedAt = Date.now();
       const loadedCards = [...savedGlobalDossiers, ...savedConvs.flatMap(c => c.allProfiles ?? [])];
-      void fetchSharedEditions().then(shared => {
+      void fetchSharedEditionsFromApi().then(shared => {
         if (!shared) return; // Try again next visit rather than judge against an unreadable store.
         const orphans = orphanKeys(loadedCards, shared);
         const drop = (p: PlayerProfile) => orphans.has(getCardKey(p)) && (p.createdAt ?? 0) <= loadedAt;
@@ -475,7 +487,7 @@ const App: React.FC = () => {
     // A shared conversation (`/c/<code>`) becomes a new conversation of your own. The address
     // stays until you send a message in it (handleSendMessage).
     const importSharedConversation = async (code: string) => {
-      const sharedConv = await getSharedConversation(code);
+      const sharedConv = await fetchSharedChatViaApi(code);
       if (sharedConv) {
         // Fork into a new local conversation
         const importedId = generateId();
@@ -537,9 +549,9 @@ const App: React.FC = () => {
         // A shared personal revision (no address of its own) opens in the side panel.
         const slug = decodeURIComponent(hash.slice(4));
         window.history.replaceState({}, '', window.location.pathname);
-        const profile = slug ? await getCachedDossier(slug, false).catch(() => null) : null;
+        const profile = slug ? await fetchSingleCardFromApi(slug).catch(() => null) : null;
         if (profile) {
-          const dated = { ...profile, createdAt: profile.createdAt || Date.now() };
+          const dated = preserveOrStamp(profile, Date.now());
           setActiveProfile(dated);
           setGlobalDossiers(prev => {
             const updated = addMissingCards(prev, [dated]);
@@ -629,7 +641,7 @@ const App: React.FC = () => {
     if (!brief) return;
     const id = activeConversationId;
     titleRequestsRef.current.add(id);
-    void loadPipeline().then(({ generateChatTitle }) => generateChatTitle(brief)).catch(() => null).then(title => {
+    void generateChatTitle(brief).catch(() => null).then(title => {
       if (!title) return;
       setConversations(prev => {
         // A rename while the title was being written wins.
@@ -700,17 +712,19 @@ const App: React.FC = () => {
     if (parsePath(window.location.pathname)?.kind === 'chat') window.history.replaceState({}, '', '/');
 
     // Mentioned cards join the conversation, so the model reads them in full. A shared card picked
-    // from the suggestions is only an outline until the pipeline serves it (a cache hit).
+    // from the suggestions is only an outline until fetched from `/api/cards/card` (no model call).
     let mentionedCards: PlayerProfile[];
     try {
       mentionedCards = await Promise.all(mentions.map(async (m) => {
-        if (isFullCard(m.card)) return stampDossier(m.card, Date.now());
-        const local = globalDossiers.find(d => getCardKey(d) === getCardKey(m.card));
+        if (isFullCard(m.card)) return preserveOrStamp(m.card, Date.now());
+        const key = getCardKey(m.card);
+        const local = globalDossiers.find(d => getCardKey(d) === key && isFullCard(d));
         if (local) return local;
-        const { ratePlayer } = await loadPipeline();
+        const single = await fetchSingleCardFromApi(key).catch(() => null);
+        if (single) return preserveOrStamp(single, Date.now());
         const served = await ratePlayer(requestForCard(m.card), [], [], globalDossiers);
         if (typeof served === 'string') throw new Error(served);
-        return stampDossier(served, Date.now());
+        return preserveOrStamp(served, Date.now());
       }));
     } catch {
       mentionedCards = mentions.map(m => m.card).filter(isFullCard);
@@ -785,10 +799,6 @@ const App: React.FC = () => {
       let lastStreamFlushAt = 0;
       let revisedProfile: PlayerProfile | null = null;
 
-      // The conversation's Gaffa club, read again if it's over ten minutes old.
-      const clubBag = gaffaClub && gaffaGrant ? await loadClubBag(gaffaClub) : null;
-      if (clubBag?.connected) setGaffaBag(clubBag);
-
       // The reply's blocks as the composer last announced them, and the cards behind its card blocks.
       let replyBlocks: ReplyBlock[] | null = null;
       let shownCards: PlayerProfile[] = [];
@@ -803,7 +813,6 @@ const App: React.FC = () => {
             : [...prev, { id: streamingMessageId, sender: 'ai', content: '', timestamp: Date.now(), ...patch }],
         );
       };
-      const { sendMessageToAI } = await loadPipeline();
       const aiResponse = await sendMessageToAI(
         modelText,
         messages,
@@ -824,7 +833,8 @@ const App: React.FC = () => {
             revisedProfile = updatedProfile;
           },
           onStageChange: (label) => setLoadingMessage(label),
-          gaffaBag: clubBag?.connected ? clubBag : undefined,
+          gaffaClub: gaffaClub ?? undefined,
+          gaffaGrant: gaffaGrant ?? undefined,
           conversationId: activeConversationId ?? undefined,
           challengeCardKey: challengeCard ? getCardKey(challengeCard) : undefined,
           onStreamChunk: (accumulatedText) => {
@@ -843,7 +853,7 @@ const App: React.FC = () => {
       } else {
         // Cards chat showed join the conversation and your dossiers, as mentioned ones do.
         if (shownCards.length > 0) {
-          const stamped = shownCards.map(card => stampDossier(card, Date.now()));
+          const stamped = shownCards.map(card => preserveOrStamp(card, Date.now()));
           setGlobalDossiers(prev => {
             const updated = stamped.reduce(fileCard, prev);
             saveGlobalDossiers(updated);
@@ -890,7 +900,6 @@ const App: React.FC = () => {
       rating: request,
     }]);
     try {
-      const { ratePlayer } = await loadPipeline();
       const reply = await ratePlayer(request, messages, allProfiles, globalDossiers, {
         onStageChange: (label) => setLoadingMessage(label),
       });
@@ -934,7 +943,6 @@ const App: React.FC = () => {
 
   const runScoutJob = useCallback(async (job: ScoutJob) => {
     try {
-      const { ratePlayer } = await loadPipeline();
       const reply = await ratePlayer(job.request, [], [], globalDossiersRef.current, {
         onStageChange: (stage) => updateJob(job.id, { stage }),
       });
@@ -942,7 +950,7 @@ const App: React.FC = () => {
         updateJob(job.id, { status: 'error', error: reply });
         return;
       }
-      const card = stampDossier(reply, Date.now());
+      const card = preserveOrStamp(reply, Date.now());
       setGlobalDossiers(prev => {
         const updated = fileCard(prev, card);
         saveGlobalDossiers(updated);
@@ -1250,11 +1258,28 @@ const App: React.FC = () => {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
+  /** Resolves an outline card from the Global Hub to its full card via `/api/cards/card`. */
+  const resolveFullCard = useCallback(async (profile: PlayerProfile): Promise<PlayerProfile | null> => {
+    if (isFullCard(profile)) return profile;
+    const key = getCardKey(profile);
+    const local = globalDossiersRef.current.find(d => getCardKey(d) === key && isFullCard(d));
+    if (local) return local;
+    try {
+      return await fetchSingleCardFromApi(key);
+    } catch (err) {
+      if (err instanceof Error) window.alert(err.message);
+      return null;
+    }
+  }, []);
+
   const openInSidePanel = useCallback((profile: PlayerProfile) => {
-    handleSelectProfile(profile);
-    setPanelMode('dossier');
-    setIsPanelOpen(true);
-  }, [handleSelectProfile]);
+    void resolveFullCard(profile).then((full) => {
+      if (!full) return;
+      handleSelectProfile(full);
+      setPanelMode('dossier');
+      setIsPanelOpen(true);
+    });
+  }, [handleSelectProfile, resolveFullCard]);
 
   const handleSelectHubDossier = useCallback((profile: PlayerProfile, from: HubTab) => {
     // A shared card opens its own page (its menu can open it in the side panel instead). Your own
@@ -1268,7 +1293,7 @@ const App: React.FC = () => {
   }, [openInSidePanel, openCardPage]);
 
   const handleCardPageSave = useCallback((profile: PlayerProfile) => {
-    const dated = stampDossier(profile, Date.now());
+    const dated = preserveOrStamp(profile, Date.now());
     setGlobalDossiers(prev => {
       const updated = fileCard(prev, dated);
       saveGlobalDossiers(updated);
@@ -1285,9 +1310,11 @@ const App: React.FC = () => {
   // card, as with a generated dossier) and the chat box starts with a reference to that exact
   // version, which keeps the reply on it rather than another edition of the player.
   const handleAskAboutDossier = useCallback((profile: PlayerProfile) => {
-    saveAndSetActiveProfile(profile);
     const reference = cardReference(profile);
     const key = getCardKey(profile);
+    void resolveFullCard(profile).then((full) => {
+      if (full) saveAndSetActiveProfile(full);
+    });
     setMessages(prev =>
       prev.at(-1)?.dossierKey === key
         ? prev
@@ -1301,7 +1328,7 @@ const App: React.FC = () => {
     );
     setChatDraft({ id: Date.now(), text: `${reference}: ` });
     setView('chat');
-  }, [saveAndSetActiveProfile]);
+  }, [saveAndSetActiveProfile, resolveFullCard]);
 
   // "Challenge" on a card: the user chose to argue its rating. The card joins the conversation and
   // the next messages may revise it, until the challenge ends.

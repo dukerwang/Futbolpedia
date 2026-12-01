@@ -8,7 +8,7 @@ import {
   toBasePlayerSlug,
   toPlayerSlug,
 } from './dossierCards';
-import { isRatedOnCurrentScale } from './dossierCache';
+import { isRatedOnCurrentScale } from './dossierCards';
 
 /** A player the Rate command suggests, with the cards a request would be served today. */
 export interface PlayerMatch {

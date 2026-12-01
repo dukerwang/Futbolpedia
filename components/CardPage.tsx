@@ -5,7 +5,7 @@ import { latestUpdateLabel } from './pills';
 import { AttributeLine, CardSectionTitle, renderCardMarkdown } from './cardParts';
 import { parsePath } from '../services/cardPaths';
 import { cardEdition, getDossierEvaluationDate } from '../services/dossierCards';
-import { resolveCardPage, storeReads, type CardPage as ResolvedCardPage, type ShareReads } from '../services/sharePages';
+import { fetchCardPageFromApi, type CardPage as ResolvedCardPage } from '../services/cardClient';
 import { cardTitle } from '../services/shareMeta';
 import { starterQuestions } from '../services/starterQuestions';
 import { EditionLabel, InkLabel } from './EditionLabel';
@@ -29,7 +29,6 @@ interface CardPageProps {
   /** Opens Scout, with a player's name when the page has one. */
   onScout: (name?: string) => void;
   onOpenLibrary: () => void;
-  reads?: ShareReads;
 }
 
 /** Playfair's default figures are old-style (a 9 drops below the line); ratings use lining figures. */
@@ -465,7 +464,7 @@ const NotFound: React.FC<{ player: string; onScout: CardPageProps['onScout']; on
   );
 };
 
-export const CardPage: React.FC<CardPageProps> = ({ path, onNavigate, onAsk, onSave, isSaved, onScout, onOpenLibrary, reads }) => {
+export const CardPage: React.FC<CardPageProps> = ({ path, onNavigate, onAsk, onSave, isSaved, onScout, onOpenLibrary }) => {
   const [page, setPage] = useState<ResolvedCardPage | null>(null);
   const [loadedPath, setLoadedPath] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -478,7 +477,7 @@ export const CardPage: React.FC<CardPageProps> = ({ path, onNavigate, onAsk, onS
       setLoadedPath(path);
       return;
     }
-    resolveCardPage(parsed.address, reads ?? storeReads()).then((result) => {
+    fetchCardPageFromApi(path).then((result) => {
       if (cancelled) return;
       if (result.kind === 'redirect') {
         onNavigate(result.to, { replace: true });
@@ -492,7 +491,7 @@ export const CardPage: React.FC<CardPageProps> = ({ path, onNavigate, onAsk, onS
     };
     // onNavigate is stable enough; the page reloads when the address changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, reads, attempt]);
+  }, [path, attempt]);
 
   // The tab's title follows the card, as the server's tags do for a fresh load.
   useEffect(() => {
@@ -526,8 +525,12 @@ export const CardPage: React.FC<CardPageProps> = ({ path, onNavigate, onAsk, onS
         <NotFound player={page.player} onScout={onScout} onOpenLibrary={onOpenLibrary} />
       ) : page.kind === 'unavailable' ? (
         <div className="max-w-xl mx-auto px-5 py-24 text-center">
-          <h1 className="font-serif font-bold text-[28px] text-charcoal dark:text-white">The Library Can't Be Reached</h1>
-          <p className="mt-3 text-[15px] text-charcoal/70 dark:text-cream-300">This card couldn't be loaded just now. Try again in a moment.</p>
+          <h1 className="font-serif font-bold text-[28px] text-charcoal dark:text-white">
+            {page.message ? "Card Unavailable" : "The Library Can't Be Reached"}
+          </h1>
+          <p className="mt-3 text-[15px] text-charcoal/70 dark:text-cream-300">
+            {page.message ?? "This card couldn't be loaded just now. Try again in a moment."}
+          </p>
           <button type="button" onClick={() => {
               setLoadedPath(null);
               setAttempt((n) => n + 1);

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import type { PlayerProfile } from '../types';
-import { fetchGlobalHubDossiers, type GlobalHubDossierItem } from '../services/dossierCache';
+import { fetchGlobalHubOutlines, type GlobalHubDossierItem } from '../services/cardClient';
 import { cardEdition, compareVersions, formatEraQualifier, getCardKey, isPrimeCard } from '../services/dossierCards';
 import { getTierDefinition, positionCodes, RATING_TIERS } from '../constants/ratingTiers';
 import { SelectMenu } from './hub/Menu';
@@ -253,8 +253,8 @@ export const DossierHub: React.FC<DossierHubProps> = ({
     if (showSkeleton) setGlobalStatus('loading');
     setIsRefreshing(true);
     try {
-      // Local cards only stand in when the shared database is unreachable.
-      setGlobalItems(await fetchGlobalHubDossiers(savedProfilesRef.current));
+      // Local cards only stand in when the server cannot be reached.
+      setGlobalItems(await fetchGlobalHubOutlines(savedProfilesRef.current, { force: !showSkeleton }));
       lastGlobalFetchRef.current = Date.now();
     } catch (err) {
       console.error('Failed to load the global hub:', err);

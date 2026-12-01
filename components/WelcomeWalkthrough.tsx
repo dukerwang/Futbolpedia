@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PlayerProfile } from '../types';
-import { fetchCardIndex } from '../services/dossierCache';
+import { fetchCardIndexFromApi } from '../services/cardClient';
 import { cardEdition, toBasePlayerSlug } from '../services/dossierCards';
 import { getShortTierLabel } from '../constants/ratingTiers';
 import { describeCardEdition } from './pills';
@@ -57,7 +57,7 @@ function useShowcase(open: boolean): { cards: Showcase[]; debate: typeof DEBATE 
   useEffect(() => {
     if (!open) return;
     let live = true;
-    fetchCardIndex()
+    fetchCardIndexFromApi()
       .then((cards) => live && setIndex(cards))
       .catch(() => undefined);
     return () => {

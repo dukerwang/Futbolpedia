@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import type { PlayerProfile } from '../../types';
-import { cardPath } from '../../services/cardPaths';
 import { getCardKey, isPrimeCard } from '../../services/dossierCards';
-import { shareDossierCard, type GlobalHubDossierItem } from '../../services/dossierCache';
+import {
+  isUnshareableRevision,
+  shareCardViaApi,
+  type GlobalHubDossierItem,
+} from '../../services/cardClient';
 import { getAttributeLabel, getShortTierLabel, positionCodes } from '../../constants/ratingTiers';
 import { ActionMenu } from './Menu';
 import { attributeBarFill, editionInkOf, INK_TEXT, overallText, shortEditionLabel } from './editionInk';
@@ -78,9 +81,8 @@ const useEntryActions = (profile: PlayerProfile, onRename?: (name: string) => vo
     if (shareState === 'saving') return;
     setShareState('saving');
     try {
-      const slug = await shareDossierCard(profile);
-      const path = profile.revision ? null : cardPath(profile);
-      await navigator.clipboard.writeText(`${window.location.origin}${path ?? `/#/p/${slug}`}`);
+      const { path } = await shareCardViaApi(profile);
+      await navigator.clipboard.writeText(`${window.location.origin}${path}`);
       setShareState('copied');
     } catch (err) {
       console.error('Share failed:', err);
@@ -102,9 +104,11 @@ const useEntryActions = (profile: PlayerProfile, onRename?: (name: string) => vo
   return { shareState, share, isEditing, setIsEditing, nameDraft, setNameDraft, startRename, saveRename };
 };
 
-const menuItems = (shareState: string, canEdit: boolean, canOpenInPanel: boolean) => [
+const menuItems = (shareState: string, canEdit: boolean, canOpenInPanel: boolean, canShare: boolean) => [
   ...(canOpenInPanel ? [{ id: 'panel', label: 'Open in Side Panel', icon: 'left_panel_open' }] : []),
-  { id: 'share', label: shareState === 'copied' ? 'Link Copied' : 'Copy Link', icon: shareState === 'copied' ? 'check' : 'link' },
+  ...(canShare
+    ? [{ id: 'share', label: shareState === 'copied' ? 'Link Copied' : 'Copy Link', icon: shareState === 'copied' ? 'check' : 'link' }]
+    : []),
   ...(canEdit
     ? [
         { id: 'rename', label: 'Rename', icon: 'edit' },
@@ -357,7 +361,7 @@ export const HubCard: React.FC<HubEntryProps> = (props) => {
             <span aria-hidden="true" className="material-symbols-outlined text-[17px]">chat_bubble</span>
             Ask
           </button>
-          <ActionMenu label={`More for ${profile.basicInfo.name}`} items={menuItems(actions.shareState, !!onRename, false)} onAction={onMenu} />
+          <ActionMenu label={`More for ${profile.basicInfo.name}`} items={menuItems(actions.shareState, !!onRename, false, !isUnshareableRevision(profile))} onAction={onMenu} />
         </div>
       </div>
     </article>
@@ -471,7 +475,7 @@ export const HubRow: React.FC<HubEntryProps> = (props) => {
         </button>
         <ActionMenu
           label={`More for ${profile.basicInfo.name}`}
-          items={[{ id: 'ask', label: 'Ask in Chat', icon: 'chat_bubble' }, ...menuItems(actions.shareState, !!onRename, !!onOpenInPanel)]}
+          items={[{ id: 'ask', label: 'Ask in Chat', icon: 'chat_bubble' }, ...menuItems(actions.shareState, !!onRename, !!onOpenInPanel, !isUnshareableRevision(profile))]}
           onAction={onMenu}
         />
       </div>

@@ -65,6 +65,7 @@ import { extractClientIp } from "./services/visitorIdentity";
 import { CHAT_IMAGE_BODY_LIMIT, createTurnHandlers, RATING_BODY_LIMIT, TITLE_BODY_LIMIT } from "./services/turnApi";
 import { CARD_SHARE_BODY_LIMIT, CHAT_SHARE_BODY_LIMIT, createCardHandlers } from "./services/cardApi";
 import { checkCardSigningSecretAtStartup } from "./services/cardSigning";
+import { BUILD_ID_HEADER, isBuildCompatible, STALE_BUILD_MESSAGE } from "./services/buildId";
 
 /** The site's own hosts, allowed as `Origin` on the Gemini proxy beside the request's own host. */
 const PROXY_SITE_ORIGINS = SITE_ORIGIN_HOSTS;
@@ -200,6 +201,18 @@ async function startServer() {
     const source = getTurnContext()?.disagreementSource ?? "server";
     pairs.forEach((p) => scoutTally.cardDisagreement(p, source));
   });
+
+  // Enforce minimum browser build ID when `MIN_BUILD_ID` is configured for an incompatible release.
+  // Skip `/api/cards/lookup`, which Gaffa's browser calls directly without a Futbolpedia build header.
+  const checkClientBuild: express.RequestHandler = (req, res, next) => {
+    if (req.baseUrl === "/api/cards" && req.path === "/lookup") return next();
+    const incoming = req.header(BUILD_ID_HEADER);
+    if (!isBuildCompatible(incoming, process.env.MIN_BUILD_ID)) {
+      return res.status(409).json({ code: "STALE_BUILD", message: STALE_BUILD_MESSAGE });
+    }
+    return next();
+  };
+  app.use(["/api/chat", "/api/ratings", "/api/cards", "/api/chats"], checkClientBuild);
 
   // Phase 2 server-side pipeline and card/chat endpoints (dark-launched before Phase 3 cutover).
   // Pass "" (not undefined) when disabled so `signCard` never falls back to a rejected short env var.
