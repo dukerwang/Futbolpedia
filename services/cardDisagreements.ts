@@ -27,7 +27,6 @@ export interface CardDisagreement {
   via: DisagreementPath;
 }
 
-export const DISAGREEMENT_ROUTE = '/api/cards/disagreements';
 /** Most pairs one report carries; the rest are dropped. */
 export const MAX_PAIRS_PER_REPORT = 8;
 /** Most pairs a source has counted in a day. */
@@ -59,46 +58,19 @@ export function disagreementsFromSwaps(swaps: readonly CardSwap[], via: Disagree
 
 export type DisagreementSink = (pairs: CardDisagreement[]) => void;
 
-/**
- * The browser's sink: posts each pair once per page load, fire-and-forget. `fetchImpl` is for
- * tests; the default reads the global fetch when called.
- */
-export function createBrowserSink(fetchImpl?: typeof fetch): DisagreementSink {
-  const posted = new Set<string>();
-  return (pairs) => {
-    const fresh = pairs.filter((p) => !posted.has(pairKey(p))).slice(0, MAX_PAIRS_PER_REPORT);
-    if (!fresh.length) return;
-    fresh.forEach((p) => posted.add(pairKey(p)));
-    const send = fetchImpl ?? globalThis.fetch;
-    void Promise.resolve()
-      .then(() =>
-        send(DISAGREEMENT_ROUTE, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pairs: fresh }),
-          keepalive: true,
-        }),
-      )
-      .catch(() => {});
-  };
-}
-
-let sink: DisagreementSink | null | undefined;
-const defaultSink = (): DisagreementSink | null =>
-  typeof window !== 'undefined' && typeof globalThis.fetch === 'function' ? createBrowserSink() : null;
+let sink: DisagreementSink | null = null;
 
 /**
- * Sets where pairs go: the server records into its tally, tests collect. `null` drops them;
- * `undefined` restores the default (the browser posts; anywhere else drops).
+ * Sets where pairs go: the server records into its tally, tests collect. `null` or `undefined`
+ * drops them.
  */
 export function setDisagreementSink(next: DisagreementSink | null | undefined): void {
-  sink = next;
+  sink = next ?? null;
 }
 
 /** Hands a turn's pairs to the sink. Never throws: a report must never cost an answer. */
 export function reportCardDisagreements(pairs: CardDisagreement[]): void {
   if (!pairs.length) return;
-  if (sink === undefined) sink = defaultSink();
   try {
     sink?.(pairs);
   } catch {

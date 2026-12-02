@@ -45,7 +45,7 @@ import { createObservationsJob } from '../services/kb/observationsJob';
 import { FEED_INTERVAL_MS, OBSERVATION_FEEDS, canonicalLink, feedFor, feedOrder, itemPlayers, parseFeed } from '../services/kb/observationFeeds';
 import { observationsHandler } from '../services/kb/observationsRoute';
 import { MAX_OBSERVATION_READS, OBSERVATIONS_DECLARATION, formatObservations, runObservations } from '../services/kb/observationsTool';
-import { createProxyLimiter } from '../services/geminiProxy';
+import { createProxyLimiter } from '../services/rateLimiter';
 process.env.API_KEY = 'offline-test-key';
 
 let passes = 0;

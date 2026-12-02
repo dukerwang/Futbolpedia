@@ -4,7 +4,7 @@ import type { ChatMessage, GaffaContextBag, PlayerProfile, RatingRequest, ReplyB
 import { verifyCardSignature } from './cardSigning';
 import { isCardTrusted, markCardTrusted } from './cardTrust';
 import { effectiveRequestHost, SITE_ORIGIN_HOSTS } from './corsPolicy';
-import { originAllowed } from './geminiProxy';
+import { originAllowed } from './corsPolicy';
 import { grantAuthorization, readGaffaClubContext } from './gaffaGrantProxy';
 import { isUuid, mapResponseToBag } from './gaffaContext';
 import { getCardKey, isPrimeCard, toDossierCardSlug } from './dossierCards';

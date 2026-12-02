@@ -37,7 +37,7 @@ import {
   type WhoIsLookup,
 } from '../services/kb/cardIdentity';
 import { whoIsHandler } from '../services/kb/route';
-import { createProxyLimiter } from '../services/geminiProxy';
+import { createProxyLimiter } from '../services/rateLimiter';
 import { liveToolset, type LiveGet, type ResearchToolset } from '../services/researchTools';
 process.env.API_KEY = 'offline-test-key';
 

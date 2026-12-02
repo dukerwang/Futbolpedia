@@ -43,7 +43,7 @@ import { createKbRecords, parseMetrics, readPercentileWindow } from '../services
 import { recordsHandlers } from '../services/kb/recordsRoute';
 import { POSITION_PERCENTILES_DECLARATION, PLAYER_RECORD_DECLARATION, lookUpRecord, runRecordTool } from '../services/kb/recordsTool';
 import { careerStatsGrids, createHistoryFootball, type PermanentStore } from '../services/historyFootball';
-import { createProxyLimiter } from '../services/geminiProxy';
+import { createProxyLimiter } from '../services/rateLimiter';
 import type { EspnTeam } from '../services/liveFootball';
 import type { KbEntity } from '../services/kb/identity';
 import type { LiveGet, ResearchToolset } from '../services/researchTools';

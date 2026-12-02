@@ -746,7 +746,7 @@ await test('research files the notes of the clubs and players a turn opened besi
 
 // --- The journal route ------------------------------------------------------------------------
 
-await test('the journal route returns the last days, newest first, public and read-only', async () => {
+await test('the journal route returns the last days, newest first, private and read-only', async () => {
   const stores = memoryScoutStores();
   for (let i = 0; i < 10; i++) {
     const h = harness({ stores, now: () => T0 + i * DAY, planRaw: { summary: `Day ${i}`, actions: [] } });
@@ -760,7 +760,8 @@ await test('the journal route returns the last days, newest first, public and re
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const res = await fetch(`${base}/api/scout/journal?days=3`);
     assert.equal(res.status, 200);
-    assert.match(res.headers.get('cache-control') ?? '', /public/);
+    assert.match(res.headers.get('cache-control') ?? '', /private/);
+    assert.match(res.headers.get('cache-control') ?? '', /no-store/);
     const body = (await res.json()) as { days: { day: string; plan: { summary: string }; status: string }[] };
     assert.deepEqual(body.days.map((d) => d.day), ['2026-12-04', '2026-12-03', '2026-12-02']);
     assert.equal(body.days[0].plan.summary, 'Day 9');

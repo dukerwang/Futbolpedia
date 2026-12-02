@@ -3,7 +3,7 @@
  * Offline checks for when cards settle an order and where a model's disagreement goes, with the
  * sink, the card lookup, the stores and the clock faked: the one rule (`cardsSettle`) for every
  * criterion in both spellings, the debate check and `show_ranking` agreeing on every criterion, the
- * pairs each check reports, the browser sink and the route's reader, the server's tally (one count
+ * pairs each check reports, the sink error isolation, the server's tally (one count
  * per source a day, its caps and its window), and card review reading the pairs: resolved against
  * the served pool, the threshold, the summary, the planner's targets, a review opened on a
  * disagreement and skipped when it no longer holds, and a current card queued.
@@ -26,9 +26,7 @@ import { checkBriefAgainstCards, readDebateBrief } from '../services/debateBrief
 import { REPLY_BLOCKS } from '../services/replyBlocks/registry';
 import type { BuildContext } from '../services/replyBlocks/entry';
 import {
-  createBrowserSink,
   createDisagreementTally,
-  DISAGREEMENT_ROUTE,
   DISAGREEMENT_TALLY_CAP,
   disagreementsFromSwaps,
   MAX_PAIRS_PER_REPORT,
@@ -256,31 +254,14 @@ await test('capture: show_ranking reports the pairs the cards turned round, unde
   assert.deepEqual(await collecting(() => rankingOrder('influence', ['Cato Lind', 'Alba Reyes'])), []);
 });
 
-await test('capture: the browser sink posts each pair once, card keys and path only, and a failure costs nothing', async () => {
-  const sent: { url: string; body: any; keepalive?: boolean }[] = [];
-  const sink = createBrowserSink((async (url: string, init: any) => {
-    sent.push({ url, body: JSON.parse(init.body), keepalive: init.keepalive });
-    return new Response(null, { status: 204 });
-  }) as unknown as typeof fetch);
+await test('capture: a failing sink never throws, and with no sink installed pairs are dropped silently', () => {
   const pair: CardDisagreement = { higher: key(ALBA), lower: key(BRAM), via: 'ranking' };
-  sink([pair]);
-  sink([pair, { higher: key(ALBA), lower: key(CATO), via: 'debate' }]);
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(sent.length, 2);
-  assert.equal(sent[0].url, DISAGREEMENT_ROUTE);
-  assert.equal(sent[0].keepalive, true);
-  assert.deepEqual(sent[0].body, { pairs: [pair] });
-  assert.deepEqual(sent[1].body.pairs.map((p: CardDisagreement) => p.lower), [key(CATO)], 'the repeated pair is not posted again');
-  const failing = createBrowserSink((async () => {
-    throw new Error('offline');
-  }) as unknown as typeof fetch);
-  failing([pair]);
-  await new Promise((r) => setTimeout(r, 0));
   setDisagreementSink(() => {
     throw new Error('sink broke');
   });
   assert.doesNotThrow(() => reportCardDisagreements([pair]));
   setDisagreementSink(null);
+  assert.doesNotThrow(() => reportCardDisagreements([pair]));
 });
 
 // --- The route's reader --------------------------------------------------------------------------

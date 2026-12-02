@@ -2,7 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { DEFAULT_GAFFA_BASE_URL, gaffaBaseUrl } from './gaffaGrantProxy';
 
 /**
- * The site's own hosts, allowed for CORS and the Gemini proxy alongside the request's own host.
+ * The site's own hosts, allowed for CORS and same-site origin checks alongside the request's own host.
  * Requests from any other web page do not receive `Access-Control-Allow-Origin`.
  */
 export const SITE_ORIGIN_HOSTS: readonly string[] = [
@@ -12,6 +12,23 @@ export const SITE_ORIGIN_HOSTS: readonly string[] = [
   'localhost:3000',
   '127.0.0.1:3000',
 ];
+
+/**
+ * Whether a request's `Origin` belongs to this site (matches the request's own host or one of
+ * `extra`). Browsers send `Origin` on POST requests, so a request without one or from another site
+ * is refused.
+ */
+export function originAllowed(origin: string | undefined, host: string | undefined, extra: readonly string[] = []): boolean {
+  if (!origin) return false;
+  let originHost: string;
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    return false;
+  }
+  if (host && originHost === host) return true;
+  return extra.includes(originHost);
+}
 
 /** The one public route Gaffa's browser may call cross-origin (read-only card link lookup). */
 export const GAFFA_CORS_PATHS: readonly string[] = ['/api/cards/lookup'];

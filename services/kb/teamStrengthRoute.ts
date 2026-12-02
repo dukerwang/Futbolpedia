@@ -1,6 +1,6 @@
 import { parseSeason } from '../historyFootball';
 import type { EspnTeam } from '../liveFootball';
-import type { ProxyLimiter } from '../geminiProxy';
+import type { ProxyLimiter } from '../rateLimiter';
 import { daysBetween, readSnapshot, wantedDate, type StrengthRow, type TeamStrengthResult } from './teamStrength';
 import type { SnapshotRef, TeamStrengthStore } from './teamStrengthStore';
 

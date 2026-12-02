@@ -39,7 +39,7 @@ import {
 } from '../services/kb/timelineStore';
 import { timelineHandler } from '../services/kb/timelineRoute';
 import { PLAYER_TIMELINE_DECLARATION, runPlayerTimeline } from '../services/kb/timelineTool';
-import { createProxyLimiter } from '../services/geminiProxy';
+import { createProxyLimiter } from '../services/rateLimiter';
 import { createClubManagerServer } from '../services/clubManagerServer';
 import type { ClubManagerRecord, ClubManagerRow } from '../services/clubManagers';
 import { liveToolset, type LiveGet } from '../services/researchTools';
