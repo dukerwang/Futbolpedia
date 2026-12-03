@@ -165,6 +165,22 @@ test('webFreshnessWarning flags prior-season digests, mixed-age team news before
     null,
   );
 
+  // Month-precision tags: [December 2026] with last match 2026-12-02 is NOT listed; [November 2026] IS listed.
+  const monthDigest = '- [November 2026] Winger suffered hamstring strain.\n- [December 2026] Defender returned to full training.';
+  const monthWarn = webFreshnessWarning(
+    { kind: 'web', content: monthDigest },
+    { today: '2026-12-03', seasonStart, isNewsQuery: true, lastClubMatch: { club: 'Southside', date: '2026-12-02' } },
+  );
+  assert.match(monthWarn ?? '', /^Points dated before Southside's last match \(2026-12-02\):.*\[November 2026\] Winger/);
+  assert.doesNotMatch(monthWarn ?? '', /\[December 2026\]/);
+  assert.equal(
+    webFreshnessWarning(
+      { kind: 'web', content: '[December 2026] Defender returned to full training.' },
+      { today: '2026-12-03', seasonStart, isNewsQuery: true, lastClubMatch: { club: 'Southside', date: '2026-12-02' } },
+    ),
+    null,
+  );
+
   // Undated digest flags nothing.
   assert.equal(
     webFreshnessWarning(
