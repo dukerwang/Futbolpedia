@@ -201,6 +201,7 @@ await test('a question about the present researches facts, then analysis, and th
   let attached: import('../types').ReplyBlock[] | null = null;
   const reply = await quietly(() =>
     sendMessageToAI("Break down Southside's build-up shape this season", [], undefined, [], [], {
+      stage: true,
       onStageChange: (s) => stages.push(s),
       onBlocks: (blocks) => (attached = blocks),
     }),

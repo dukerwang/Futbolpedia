@@ -171,11 +171,13 @@ await test('follow-up state is per conversation, and goes after an hour idle', (
 let searches = 0;
 const writerPrompts: string[] = [];
 const realFetch = globalThis.fetch;
-const respond = (text: string) =>
-  new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }], usageMetadata: {} }), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
+const respondParts = (parts: unknown[], streaming = false) => {
+  const payload = JSON.stringify({ candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }], usageMetadata: {} });
+  return streaming
+    ? new Response(`data: ${payload}\n\n`, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+    : new Response(payload, { status: 200, headers: { 'Content-Type': 'application/json' } });
+};
+const respond = (text: string, streaming = false) => respondParts([{ text }], streaming);
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = typeof input === 'string' ? input : input?.url ?? String(input);
   if (url.startsWith('/api/')) return new Response('{}', { status: 404 });
@@ -184,20 +186,22 @@ globalThis.fetch = (async (input: any, init?: any) => {
   const raw = JSON.stringify(body);
   const prompt = JSON.stringify([body.contents ?? '', body.systemInstruction ?? '']);
   const structured = raw.includes('responseSchema') || raw.includes('responseJsonSchema');
-  if (prompt.includes('first-team head coach')) return respond('COACH: UNKNOWN | SINCE: UNKNOWN | PREVIOUS: UNKNOWN | SOURCE_DATE: UNKNOWN');
+  const streaming = url.includes('streamGenerateContent');
+  if (prompt.includes('first-team head coach')) return respond('COACH: UNKNOWN | SINCE: UNKNOWN | PREVIOUS: UNKNOWN | SOURCE_DATE: UNKNOWN', streaming);
   if (structured && prompt.includes('Classify')) {
-    return respond(JSON.stringify({ intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['Southside'], searchQueries: [], reasoningComplexity: 'low', isHistorical: false, wantsRegeneration: false, needsSearch: true }));
+    return respond(JSON.stringify({ intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['Southside'], searchQueries: [], reasoningComplexity: 'low', isHistorical: false, wantsRegeneration: false, needsSearch: true }), streaming);
   }
-  if (structured && prompt.includes('You are planning the research')) {
-    return respond(JSON.stringify({ understanding: 'u', focus: 'f', timeframe: 'live', outline: ['o'], calls: [{ tool: 'web_search', subject: 'Southside news', purpose: 'news', stage: 'facts' }] }));
-  }
-  if (structured) return respond('{}');
+  if (structured) return respond('{}', streaming);
   if (raw.includes('googleSearch') && !raw.includes('functionDeclarations')) {
     searches++;
-    return respond(searches === 1 ? '[2026-11-10] ALPHA FACT: Southside changed shape.' : '[2026-11-11] Southside won again.');
+    return respond(searches === 1 ? '[2026-11-10] ALPHA FACT: Southside changed shape.' : '[2026-11-11] Southside won again.', streaming);
   }
   writerPrompts.push(prompt);
-  return respond('Southside are in form.');
+  // First round of the opening question in the chat loop searches Southside news.
+  if (streaming && prompt.includes('How are Southside playing this season?') && !raw.includes('functionResponse')) {
+    return respondParts([{ functionCall: { name: 'web_search', args: { query: 'Southside news' } } }], true);
+  }
+  return respond('Southside are in form.', streaming);
 }) as typeof fetch;
 
 const { sendMessageToAI } = await import('../services/geminiService');

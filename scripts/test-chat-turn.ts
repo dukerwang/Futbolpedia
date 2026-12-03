@@ -595,8 +595,8 @@ await test('every chat turn takes the chat loop, and the stage flag sends it to 
 });
 
 const { sendMessageToAI } = await import('../services/geminiService');
-const { PAST_RESEARCH_NOTE } = await import('../services/pastTurn');
-const { GAFFA_PANEL_BUDGET } = await import('../services/chatTurn');
+const { PAST_RESEARCH_NOTE, PAST_LOOP_FACT_RULES } = await import('../services/pastTurn');
+const { GAFFA_PANEL_BUDGET, PLAIN_FALLBACK_NOTE } = await import('../services/chatTurn');
 const sendLoop = async (message: string, imageData?: string, history: any[] = [], opts: Record<string, unknown> = {}) => {
   const fake = fakeModel([answer('An answer about the turn.')]);
   const reply = await quietly(() =>
@@ -829,6 +829,145 @@ await test('a loop that is slow but answers never falls back', async () => {
   assert.deepEqual(turn.paths, [{ path: 'chat' }]);
   assert.deepEqual(turn.warnings.filter((w) => w.includes('[chat] fallback')), []);
   assert.ok(!turn.stages.includes(FALLBACK_STAGE_LABEL));
+});
+
+await test('present plain-answer fallback reuses gathered evidence in one tool-less call and runs figure gate, manager scrub, and gate feedback', async () => {
+  const clock = { t: 0 };
+  const { tools, events } = fakeTools(clock);
+  const fallback = fakeModel([
+    answer('Under Coach Verified, Main Nine has scored 9 league goals for Southside. He also hit 44 shots on target. Rival FC is coached by Unverified Boss.'),
+  ]);
+  let feedbackCalled = 0;
+  const loop = fakeModel([
+    callsReply(call('get_club_recent_team', { team: 'Southside' }), call('web_search', { query: 'Main Nine goals 2026-27' })),
+    () => {
+      throw new Error('stream dropped');
+    },
+  ]);
+  const paths: PathInfo[] = [];
+  const { value: reply } = await warned(() =>
+    sendMessageToAI(PRESENT, [], undefined, [], [], {
+      onPath: (p) => paths.push(p),
+      chatDeps: {
+        model: loop.model,
+        fallbackModel: fallback.model,
+        tools,
+        snapshots: null,
+        managers: async () => [{ club: 'Southside', coach: 'Coach Verified' }],
+        gateFeedback: async () => {
+          feedbackCalled++;
+          return { replacements: [] };
+        },
+      },
+    }),
+  );
+  assert.deepEqual(paths, [{ path: 'chat' }, { path: 'stage', fallback: 'error' }]);
+  assert.equal(fallback.sent.length, 1, 'single tool-less fallback call');
+  assert.equal(fallback.sent[0].tools, false);
+  assert.deepEqual(fallback.opened()!.declarations, []);
+  const prompt = String(fallback.sent[0].message);
+  assert.ok(prompt.includes('Main Nine has scored 9 league goals for Southside'), 'reused ledger entry from before failure');
+  assert.ok(prompt.includes(PLAIN_FALLBACK_NOTE.trim()));
+  assert.equal(events.filter((e) => e.startsWith('start search')).length, 1, 'no duplicate lookup on fallback');
+  assert.equal(feedbackCalled, 1, 'gate feedback ran on fallback reply');
+  assert.ok(String(reply).includes('9 league goals'), 'supported figure kept');
+  assert.ok(!String(reply).includes('44 shots on target'), 'unsupported figure removed by figure gate');
+  assert.ok(String(reply).includes('Coach Verified'), 'verified coach kept');
+  assert.ok(!String(reply).includes('Unverified Boss'), 'unverified manager scrubbed');
+});
+
+await test('historical plain-answer fallback uses past fact rules, runs scoped figure gate with budget, and keeps past coaches', async () => {
+  const { CALIBRATION_EPOCH_MS } = await import('../services/dossierCache');
+  const primeCard = (name: string, overall: number, season: string) =>
+    ({
+      basicInfo: { name, age: 28, nationality: 'N/A', club: 'Milan', position: 'Attacking Midfielder' },
+      ratings: { overall, potential: overall },
+      attributes: {},
+      strengths: [],
+      weaknesses: [],
+      playstyleAndRole: { playstyle: { archetype: 'Archetype', description: 'Prose.' }, bestRoles: [] },
+      shortBio: 'Bio.',
+      latestUpdate: 'Update.',
+      evaluationDate: '2026-10-25',
+      createdAt: CALIBRATION_EPOCH_MS + 1000,
+      version: { id: `${name}-prime`, type: 'prime', label: `Prime (${season})`, evaluationDate: '2026-10-25', seasonOrEra: season },
+    }) as unknown as import('../types').PlayerProfile;
+  const zidane = primeCard('Zinedine Zidane', 96, '1999-02');
+  const kaka = primeCard('Kaká', 95, '2005-07');
+  const careerTable = [
+    'Wikipedia, "Kaká".',
+    'Club appearances and goals by season (Wikipedia career statistics):',
+    'Club | Season | League Apps | League Goals | Total Apps | Total Goals',
+    'Milan | 2006–07 | 31 | 8 | 50 | 18',
+  ].join('\n');
+  const historyTools: ResearchToolset = {
+    ...fakeTools({ t: 0 }).tools,
+    playerCareer: async (name) =>
+      name.toLowerCase().includes('kak')
+        ? { status: 'found', result: { kind: 'career_record', label: 'Career record (Wikipedia) — Kaká', content: careerTable, sources: ['https://en.wikipedia.org/wiki/Kaka'] }, missing: [] }
+        : { status: 'empty', result: null, missing: [] },
+  };
+  const fallback = fakeModel([
+    answer(
+      [
+        'Under Carlo Ancelotti, Kaká scored 8 league goals in 2006-07.',
+        'He made 31 league appearances in 2006-07.',
+        'He scored 18 goals in all competitions in 2006-07.',
+        'He made 50 appearances in all competitions in 2006-07.',
+        'He scored 18 league goals in 2006-07.',
+        'He won 5 titles that season.',
+        'Zidane still controlled the biggest nights better.',
+      ].join(' '),
+    ),
+  ]);
+  const loop = fakeModel([
+    callsReply(
+      call('commit_verdict', {
+        kind: 'head_to_head',
+        criterion: 'peak_level',
+        sides: ['Zinedine Zidane (1999-02)', 'Kaká (2005-07)'],
+        verdict: 'Zinedine Zidane (1999-02)',
+        figures: ["Kaká's league goals in 2006-07"],
+      }),
+    ),
+    () => {
+      throw new Error('upstream reset');
+    },
+  ]);
+  const paths: PathInfo[] = [];
+  const { value: reply } = await warned(() =>
+    sendMessageToAI('Prime Zidane or prime Kaká?', [], undefined, [], [zidane, kaka], {
+      onPath: (p) => paths.push(p),
+      chatDeps: {
+        model: loop.model,
+        fallbackModel: fallback.model,
+        tools: historyTools,
+        snapshots: null,
+        eras: null,
+        verdicts: null,
+        managers: async () => [],
+        pastNetwork: { settle: () => {}, depart: () => {} },
+        gateFeedback: async () => ({ replacements: [] }),
+      },
+    }),
+  );
+  assert.deepEqual(paths, [{ path: 'chat' }, { path: 'stage', fallback: 'error' }]);
+  assert.equal(fallback.sent.length, 1);
+  assert.equal(fallback.sent[0].tools, false);
+  assert.deepEqual(fallback.opened()!.declarations, []);
+  const prompt = String(fallback.sent[0].message);
+  assert.ok(prompt.includes(PAST_LOOP_FACT_RULES), 'historical fallback uses past fact rules');
+  assert.ok(!prompt.includes('CRITICAL MANAGER FIDELITY'), 'historical fallback does not use present manager fidelity rule');
+  assert.ok(prompt.includes('<cards_in_play>'), 'historical fallback includes cards in play');
+  assert.ok(prompt.includes('Career record (Wikipedia) — Kaká'), 'historical fallback reuses pre-loaded career record');
+  assert.ok(fallback.opened()!.systemInstruction.includes(PAST_RESEARCH_NOTE));
+  const text = String(reply);
+  assert.ok(text.includes('Carlo Ancelotti'), 'past coach preserved (not scrubbed as unverified current coach)');
+  assert.ok(text.includes('8 league goals in 2006-07'), 'sourced committed figure kept');
+  assert.ok(!text.includes('18 league goals'), 'mislabelled competition total cut by scoped figure gate');
+  assert.ok(!text.includes('5 titles'), 'invented figure cut by figure gate');
+  assert.ok(!text.includes('50 appearances in all competitions'), 'excess decorative figure trimmed by past figure budget');
+  assert.ok(text.includes('Zidane still controlled the biggest nights better.'), 'prose verdict kept');
 });
 
 console.log(`${passes} passed, ${failures} failed`);
