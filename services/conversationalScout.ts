@@ -557,15 +557,20 @@ const challengeContext = (message: string, card: PlayerProfile): string =>
     .filter(Boolean)
     .join('\n');
 
+export type ChallengeTurnResult =
+  | { status: 'answered'; reply: string }
+  | { status: 'skipped' }
+  | { status: 'failed' };
+
 /**
  * Live Dossier Challenge / Revision Path. Evaluates a button-initiated challenge against the card,
- * peer ledger, and head-to-head comparisons. Returns `null` if an image is attached, no card can be
- * resolved, or the structured call fails, so the caller can fall back cleanly to the plain-answer
- * fallback.
+ * peer ledger, and head-to-head comparisons. Returns `skipped` before any model call when an image
+ * is attached or no card is present (so the caller can run the chat loop instead), and `failed`
+ * when the structured challenge call itself throws (so the caller can run `runPlainAnswerFallback`).
  */
 export async function runChallengeTurn(
   params: ChallengeTurnParams,
-): Promise<string | null> {
+): Promise<ChallengeTurnResult> {
   const {
     message,
     route,
@@ -580,7 +585,7 @@ export async function runChallengeTurn(
   } = params;
 
   if (route.intent !== 'challenge_or_revise' || conversationDossiers.length === 0 || imageData) {
-    return null;
+    return { status: 'skipped' };
   }
 
   const { year, month, currentSeason } = getCurrentSeasonInfo();
@@ -739,9 +744,9 @@ ${challengeInstructions()}
       [revisedTarget, ...otherCards],
     );
     onStreamChunk?.(cleanedReply);
-    return cleanedReply;
+    return { status: 'answered', reply: cleanedReply };
   } catch (e) {
     console.warn('[ConversationalScout] Structured challenge path failed, falling back to plain answer:', e);
-    return null;
+    return { status: 'failed' };
   }
 }

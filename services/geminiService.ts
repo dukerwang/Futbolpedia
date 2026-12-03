@@ -1194,8 +1194,9 @@ export const sendMessageToAI = async (
   const { lockedDossiersBlock, savedDossiersBlock, peerLedgerBlock } = context;
 
   // 5. The chat loop handles every chat turn (present, past, archive, images, Gaffa trades, and
-  // Gaffa's panel); button-initiated challenges run their own structured handler and fall back to
-  // the plain-answer fallback if an image is attached or the structured call fails.
+  // Gaffa's panel); button-initiated challenges run their own structured handler when a card is
+  // present and no image is attached, hand off to the chat loop before any model call otherwise,
+  // and fall back to the plain-answer fallback only if the structured call itself fails.
   const historicalThread = threadIsHistorical(route, history, message, gaffaThread);
   const loop = takesChatLoop({ route, historical: historicalThread });
   const chatTurnParams: ChatTurnParams = {
@@ -1221,9 +1222,10 @@ export const sendMessageToAI = async (
     perf,
     historical: historicalThread,
   };
+  let ranLoop = false;
   let fellBack = false;
-  let reply: string;
-  if (loop) {
+  const runLoop = async () => {
+    ranLoop = true;
     // What the loop attached before it gave up goes with it; the plain-answer fallback reuses the
     // gathered evidence, cards, snapshots, and Gaffa block in one tool-less call.
     const before = composer.snapshot();
@@ -1235,7 +1237,7 @@ export const sendMessageToAI = async (
         options?.chatDeps?.onFallbackState?.(state);
       },
     };
-    reply = await runChatWithFallback(
+    return runChatWithFallback(
       () => runChatTurn(chatTurnParams, chatDeps),
       () => {
         fellBack = true;
@@ -1244,9 +1246,14 @@ export const sendMessageToAI = async (
       },
       { onStageChange: options?.onStageChange, onPath: options?.onPath },
     );
+  };
+  let reply: string;
+  const canRunChallenge = !loop && conversationDossiers.length > 0 && !imageData;
+  if (!canRunChallenge) {
+    reply = await runLoop();
   } else {
     options?.onPath?.({ path: 'challenge' });
-    const challengeReply = await runChallengeTurn({
+    const challenge = await runChallengeTurn({
       message,
       route,
       history,
@@ -1259,15 +1266,17 @@ export const sendMessageToAI = async (
       onStreamChunk,
       onStageChange: options?.onStageChange,
     });
-    if (challengeReply !== null) {
-      reply = challengeReply;
+    if (challenge.status === 'answered') {
+      reply = challenge.reply;
+    } else if (challenge.status === 'skipped') {
+      reply = await runLoop();
     } else {
       fellBack = true;
       options?.onPath?.({ path: 'fallback', fallback: 'error' });
       reply = await runPlainAnswerFallback(chatTurnParams, null, options?.chatDeps);
     }
   }
-  perf(loop ? (fellBack ? 'chat fallback' : 'chat turn') : fellBack ? 'challenge fallback' : 'challenge turn');
+  perf(ranLoop ? (fellBack ? 'chat fallback' : 'chat turn') : fellBack ? 'challenge fallback' : 'challenge turn');
   // The reply's blocks, with its final text: what the app stores.
   composer.finish(reply);
   return reply;

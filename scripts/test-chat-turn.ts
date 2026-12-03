@@ -1192,5 +1192,75 @@ await test('past turns file card reviews without reading scout notes, and down t
   assert.ok(!String(downModel.sent[0].message).includes('</factual_foundation>'), 'down tables leave ledger empty');
 });
 
+await test('a challenge with an attached image runs through the chat loop, while a failed structured challenge uses plain-answer fallback', async () => {
+  const { CALIBRATION_EPOCH_MS } = await import('../services/dossierCache');
+  const { getCardKey } = await import('../services/dossierStore');
+  const card = {
+    basicInfo: { name: 'Main Nine', age: 25, nationality: 'Spain', club: 'Southside', position: 'Striker' },
+    ratings: { overall: 85, potential: 87 },
+    attributes: {},
+    strengths: [],
+    weaknesses: [],
+    playstyleAndRole: { playstyle: { archetype: 'Poacher', description: 'Prose.' }, bestRoles: [] },
+    shortBio: 'Bio.',
+    latestUpdate: 'Update.',
+    evaluationDate: '2026-11-20',
+    createdAt: CALIBRATION_EPOCH_MS + 1000,
+  } as unknown as import('../types').PlayerProfile;
+
+  // Challenge with an image: bypasses structured challenge before any model call and runs the loop with tools + image.
+  const img = 'data:image/png;base64,iVBORw0KGgo=';
+  const loopModel = fakeModel([
+    callsReply(call('web_search', { query: 'Main Nine Southside 2026-27 goals' })),
+    answer('From the clip and the 9 league goals he has for Southside, his 85 Overall stands.'),
+  ]);
+  const fallbackUnused = fakeModel([answer('SHOULD NOT RUN')]);
+  const imgPaths: PathInfo[] = [];
+  const imgReply = await quietly(() =>
+    sendMessageToAI('His finishing should be higher — look at this shot map.', [], img, [card], [], {
+      challengeCardKey: getCardKey(card),
+      onPath: (p) => imgPaths.push(p),
+      chatDeps: {
+        model: loopModel.model,
+        fallbackModel: fallbackUnused.model,
+        tools: fakeTools({ t: 0 }).tools,
+        snapshots: null,
+        managers: async () => [],
+      },
+    }),
+  );
+  assert.deepEqual(imgPaths, [{ path: 'chat' }]);
+  assert.ok(loopModel.opened(), 'image challenge opened the chat loop');
+  assert.ok(loopModel.opened()!.declarations.includes('web_search'), 'chat loop offered research tools');
+  assert.equal(loopModel.sent[0].imageData, img, 'image forwarded on round 1');
+  assert.equal(loopModel.sent[0].tools, true);
+  assert.equal(fallbackUnused.sent.length, 0);
+  assert.ok(String(imgReply).includes('9 league goals'));
+
+  // Challenge without an image whose structured model call fails: falls back to runPlainAnswerFallback (not the loop).
+  const loopUnused = fakeModel([answer('SHOULD NOT RUN')]);
+  const plainFallback = fakeModel([answer('Main Nine stays at 85 Overall based on the stored dossier.')]);
+  const failPaths: PathInfo[] = [];
+  const { value: failReply } = await warned(() =>
+    sendMessageToAI('85 overall is too low for Main Nine.', [], undefined, [card], [], {
+      challengeCardKey: getCardKey(card),
+      onPath: (p) => failPaths.push(p),
+      chatDeps: {
+        model: loopUnused.model,
+        fallbackModel: plainFallback.model,
+        tools: fakeTools({ t: 0 }).tools,
+        snapshots: null,
+        managers: async () => [],
+      },
+    }),
+  );
+  assert.deepEqual(failPaths, [{ path: 'challenge' }, { path: 'fallback', fallback: 'error' }]);
+  assert.equal(loopUnused.opened(), null, 'failed structured challenge does not re-enter the loop');
+  assert.equal(plainFallback.sent.length, 1);
+  assert.equal(plainFallback.sent[0].tools, false);
+  assert.deepEqual(plainFallback.opened()!.declarations, []);
+  assert.equal(failReply, 'Main Nine stays at 85 Overall based on the stored dossier.');
+});
+
 console.log(`${passes} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);
