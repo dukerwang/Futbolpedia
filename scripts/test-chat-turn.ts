@@ -1494,5 +1494,188 @@ await test('pre-match stored snapshot refreshes its core live before round 1, dr
   assert.match(slowPrompt, /\(built 2026-11-01 09:00; a match was scheduled since then and live refresh did not finish/, 'slow live read adds build-time pre-match tag');
 });
 
+await test('S3-2 freshness rules: webFreshnessWarning on parallel news + club lookups, PL injury uncheckedFor once per club, and card age metadata', async () => {
+  const plReport: LiveClubReport = {
+    team: 'Northside',
+    league: 'Premier League',
+    lineups: [
+      {
+        match: { ...match('m10', '2026-12-01'), competition: 'Premier League', leagueSlug: 'eng.1' },
+        formation: '4-3-3',
+        starters: roles.map((role, i) => ({ name: names[i], role })),
+        subsUsed: [],
+        bench: ['Returning Fullback'],
+      },
+    ],
+    results: [{ ...match('m10', '2026-12-01'), competition: 'Premier League', leagueSlug: 'eng.1' }],
+    fixtures: [],
+    fplPlayers: [
+      {
+        id: 1,
+        fullName: 'Main Nine',
+        webName: 'Nine',
+        teamId: 1,
+        team: 'Northside',
+        position: 'Forward',
+        status: 'i',
+        news: 'Hamstring',
+        newsAdded: '2026-11-29',
+        chance: 0,
+        chanceThisRound: 0,
+        minutes: 800,
+        starts: 9,
+        goals: 7,
+        assists: 1,
+        cleanSheets: 0,
+        xg: 6.2,
+        xa: 1.1,
+      },
+    ],
+    asOf: '2026-12-03',
+  };
+
+  // 1) Parallel get_club_recent_team + news web_search in round 1: web_search gets freshnessWarning for the pre-match point only.
+  const toolsParallel: ResearchToolset = {
+    ...fakeTools({ t: 0 }).tools,
+    clubRecentTeam: async () => ({
+      status: 'found',
+      result: { kind: 'club_context', label: 'Northside: recent matches', content: formatClubReport(plReport), stage: 'facts', club: plReport },
+      missing: [],
+    }),
+    webSearch: async (q) => ({
+      status: 'found',
+      result: {
+        kind: 'web',
+        label: q,
+        content: '- [2026-11-10] Returning Fullback ruled out with hip issue.\n- [2026-12-02] Main Nine still out with hamstring.',
+        sources: ['News (https://example.com)'],
+      },
+      missing: [],
+    }),
+  };
+  const fakeParallel = fakeModel([
+    {
+      text: '',
+      calls: [
+        { name: 'get_club_recent_team', args: { team: 'Northside' } },
+        { name: 'web_search', args: { query: 'Northside injury list team news December 2026' } },
+      ],
+    },
+    answer('Main Nine is out with a hamstring injury; Returning Fullback was on the bench on 2026-12-01.'),
+  ]);
+  await quietly(() =>
+    runChatTurn(
+      { ...baseParams("Who's injured at Northside right now?"), route: { ...baseParams("Who's injured at Northside right now?").route, targetClubs: ['Northside'] } },
+      { model: fakeParallel.model, tools: toolsParallel, snapshots: null, managers: async () => [], scoutNotes: null, cardReviews: null, now: () => Date.parse('2026-12-03T12:00:00Z') },
+    ),
+  );
+  const parallelResponses = fakeParallel.sent[1].message as ChatToolResponse[];
+  const searchResp = parallelResponses.find((r) => r.name === 'web_search')!.response;
+  assert.match(String(searchResp.freshnessWarning ?? ''), /^Points dated before Northside's last match \(2026-12-01\):.*Returning Fullback/);
+  assert.doesNotMatch(String(searchResp.freshnessWarning ?? ''), /Main Nine still out/);
+  // Because a news search already ran in round 1, unchecked does NOT ask for PL team news.
+  assert.doesNotMatch(String(searchResp.unchecked ?? ''), /latest team news on Northside/i);
+
+  // 2) Past turn gets NO freshnessWarning on web_search.
+  const fakePast = fakeModel([
+    { text: '', calls: [{ name: 'web_search', args: { query: 'Northside 2005-06 injury news' } }] },
+    answer('In 2005-06, Northside managed several injuries.'),
+  ]);
+  await quietly(() =>
+    runChatTurn(
+      { ...baseParams('Who was injured for Northside in 2005-06?'), historical: true, route: { ...baseParams('Who was injured for Northside in 2005-06?').route, isHistorical: true, targetClubs: ['Northside'] } },
+      { model: fakePast.model, tools: toolsParallel, snapshots: null, managers: async () => [], scoutNotes: null, cardReviews: null, eras: null, verdicts: null, now: () => Date.parse('2026-12-03T12:00:00Z') },
+    ),
+  );
+  const pastSearchResp = (fakePast.sent[1].message as ChatToolResponse[])[0].response;
+  assert.equal(pastSearchResp.freshnessWarning, undefined, 'past turns never emit present-season freshnessWarning');
+
+  // 3) PL injury question: uncheckedFor emits PL team news ONCE per club per turn, never on a second non-news round,
+  //    and never on a non-injury question.
+  const fakePlNews = fakeModel([
+    { text: '', calls: [{ name: 'get_club_recent_team', args: { team: 'Northside' } }] },
+    { text: '', calls: [{ name: 'get_league_table', args: { league: 'Premier League' } }] },
+    answer('Main Nine is out with a hamstring injury.'),
+  ]);
+  await quietly(() =>
+    runChatTurn(
+      { ...baseParams("Who's injured at Northside right now?"), route: { ...baseParams("Who's injured at Northside right now?").route, targetClubs: ['Northside'] } },
+      { model: fakePlNews.model, tools: toolsParallel, snapshots: null, managers: async () => [], scoutNotes: null, cardReviews: null, now: () => Date.parse('2026-12-03T12:00:00Z') },
+    ),
+  );
+  const r1Unchecked = String((fakePlNews.sent[1].message as ChatToolResponse[])[0].response.unchecked ?? '');
+  const r2Unchecked = String((fakePlNews.sent[2].message as ChatToolResponse[])[0].response.unchecked ?? '');
+  assert.match(r1Unchecked, /latest team news on Northside's absences \(injury lists lag recent knocks\)/);
+  assert.doesNotMatch(r2Unchecked, /latest team news on Northside's absences/, 'emitted at most once per club per turn');
+
+  const fakeNonInjury = fakeModel([
+    { text: '', calls: [{ name: 'get_club_recent_team', args: { team: 'Northside' } }] },
+    answer('Northside build in a 4-3-3.'),
+  ]);
+  await quietly(() =>
+    runChatTurn(
+      { ...baseParams("Break down Northside's build-up shape this season"), route: { ...baseParams("Break down Northside's build-up shape this season").route, targetClubs: ['Northside'] } },
+      { model: fakeNonInjury.model, tools: toolsParallel, snapshots: null, managers: async () => [], scoutNotes: null, cardReviews: null, now: () => Date.parse('2026-12-03T12:00:00Z') },
+    ),
+  );
+  assert.doesNotMatch(String((fakeNonInjury.sent[1].message as ChatToolResponse[])[0].response.unchecked ?? ''), /latest team news on Northside's absences/);
+
+  // 4) look_up_dossier includes evaluatedOn / latestUpdateAsOf and sets staleForLiveFacts only on aged current cards (never prime).
+  const { CALIBRATION_EPOCH_MS } = await import('../services/dossierCache');
+  const agedCurrent = {
+    basicInfo: { name: 'Aged Current', age: 25, nationality: 'England', club: 'Northside', position: 'Central Midfielder' },
+    ratings: { overall: 86, potential: 88 },
+    attributes: { finishing: 75, passing: 86 } as any,
+    strengths: ['Passing.'],
+    weaknesses: ['Pace.'],
+    playstyleAndRole: { playstyle: { archetype: 'Controller', description: 'Controls tempo.' }, bestRoles: ['CM'] },
+    shortBio: 'Midfielder.',
+    latestUpdate: 'Started regularly.',
+    evaluationDate: '2026-11-10',
+    createdAt: CALIBRATION_EPOCH_MS + 1000,
+    version: { id: 'aged-current-current-2026-11-10', type: 'current' as const, label: 'Current Form (Nov 2026)', evaluationDate: '2026-11-10', seasonOrEra: '2026-27' },
+  } as any;
+  const freshUpdated = {
+    ...agedCurrent,
+    basicInfo: { ...agedCurrent.basicInfo, name: 'Fresh Updated' },
+    latestUpdateAsOf: '2026-12-01',
+    version: { ...agedCurrent.version, id: 'fresh-updated-current-2026-11-10' },
+  } as any;
+  const primeCard = {
+    ...agedCurrent,
+    basicInfo: { ...agedCurrent.basicInfo, name: 'Classic Legend' },
+    evaluationDate: '2005-05-25',
+    version: { id: 'classic-legend-prime-2005-05-25', type: 'prime' as const, label: 'Prime Zenith (2004-05)', evaluationDate: '2005-05-25', seasonOrEra: '2004-05' },
+  } as any;
+  const fakeCards = fakeModel([
+    {
+      text: '',
+      calls: [
+        { name: 'look_up_dossier', args: { name: 'Aged Current' } },
+        { name: 'look_up_dossier', args: { name: 'Fresh Updated' } },
+        { name: 'look_up_dossier', args: { name: 'Classic Legend', edition: 'prime' } },
+      ],
+    },
+    answer('Checked all three cards.'),
+  ]);
+  await quietly(() =>
+    runChatTurn(
+      { ...baseParams('Check those cards'), savedDossiers: [agedCurrent, freshUpdated, primeCard] },
+      { model: fakeCards.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, managers: async () => [], scoutNotes: null, cardReviews: null, now: () => Date.parse('2026-12-03T12:00:00Z') },
+    ),
+  );
+  const [agedResp, freshResp, primeResp] = (fakeCards.sent[1].message as ChatToolResponse[]).map((r) => r.response);
+  assert.equal(agedResp.found, true);
+  assert.equal(agedResp.evaluatedOn, '2026-11-10');
+  assert.equal(agedResp.staleForLiveFacts, true);
+  assert.equal(freshResp.found, true);
+  assert.equal(freshResp.evaluatedOn, '2026-11-10');
+  assert.equal(freshResp.latestUpdateAsOf, '2026-12-01');
+  assert.equal(freshResp.staleForLiveFacts, undefined, 'recently refreshed latestUpdateAsOf is not stale');
+  assert.equal(primeResp.found, true);
+  assert.equal(primeResp.evaluatedOn, '2005-05-25');
+  assert.equal(primeResp.staleForLiveFacts, undefined, 'prime cards are never marked staleForLiveFacts');
+});
+
 console.log(`${passes} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

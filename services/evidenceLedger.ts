@@ -140,6 +140,94 @@ export function sourceDates(text: string): string[] {
 /** The day a season's football starts, for judging which sources predate it: 1 July of its first year. */
 export const seasonStartDate = (seasonStartYear: number): string => `${seasonStartYear}-07-01`;
 
+/** News/injury digests older than this many days are flagged when no club match date applies. */
+export const NEWS_FRESHNESS_DAYS = 14;
+
+const POINT_TAG_RE = /\[(\d{4}-\d{2}-\d{2}|[A-Za-z]+\s+\d{4}|undated)\]/gi;
+
+const parsePointTagDate = (tag: string): string | null => {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(tag)) return tag;
+  const m = tag.match(/^([A-Za-z]+)\s+(\d{4})$/);
+  if (!m) return null;
+  const month = MONTHS.indexOf(m[1].toLowerCase());
+  return month >= 0 ? `${m[2]}-${String(month + 1).padStart(2, '0')}-01` : null;
+};
+
+/**
+ * Splits a digest into dated points (`[YYYY-MM-DD] ...` or `[Month YYYY] ...`). Points marked
+ * `[undated]` or text with no date tags return nothing.
+ */
+export function datedDigestPoints(text: string): { date: string; text: string }[] {
+  const matches = [...text.matchAll(POINT_TAG_RE)];
+  if (matches.length === 0) return [];
+  const points: { date: string; text: string }[] = [];
+  for (let i = 0; i < matches.length; i++) {
+    const m = matches[i];
+    const date = parsePointTagDate(m[1]);
+    if (!date) continue;
+    const start = m.index ?? 0;
+    const end = i + 1 < matches.length ? (matches[i + 1].index ?? text.length) : text.length;
+    const body = text
+      .slice(start, end)
+      .replace(/[\r\n]+\s*[-*•]?\s*$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (body) points.push({ date, text: body });
+  }
+  return points;
+}
+
+export interface WebFreshnessOptions {
+  today: string;
+  seasonStart: string;
+  /** True when the search asks for team news, injuries, absences or fitness. */
+  isNewsQuery?: boolean;
+  /** The matching club's latest completed match already known in the turn, when available. */
+  lastClubMatch?: { club: string; date: string } | null;
+}
+
+/**
+ * Code-level freshness note for a present-turn `web_search` digest, or null when nothing needs
+ * flagging. Returns at most one note:
+ * 1. Every dated source predates `seasonStart`.
+ * 2. For news/injury queries when the club's last completed match date is known, lists only the
+ *    digest points dated before that match (factual, not calling them wrong) and skips the 14-day
+ *    fallback so one digest never gets two warnings.
+ * 3. Otherwise, for news/injury queries where the newest dated source is older than 14 days,
+ *    notes its date and age.
+ */
+export function webFreshnessWarning(
+  entry: Pick<EvidenceEntry, 'kind' | 'content'>,
+  opts: WebFreshnessOptions,
+): string | null {
+  if (entry.kind !== 'web') return null;
+  const dates = sourceDates(entry.content);
+  if (dates.length === 0) return null;
+  if (dates.every((d) => d < opts.seasonStart)) {
+    return `All dated sources here predate this season (${opts.seasonStart}); treat as prior-season context, not current state.`;
+  }
+  if (opts.isNewsQuery && opts.lastClubMatch?.date) {
+    const older = datedDigestPoints(entry.content).filter((p) => p.date < opts.lastClubMatch!.date);
+    if (older.length === 0) return null;
+    const summary = older
+      .map((p) => (p.text.length > 140 ? `${p.text.slice(0, 139)}…` : p.text))
+      .join('; ');
+    return `Points dated before ${opts.lastClubMatch.club}'s last match (${opts.lastClubMatch.date}): ${summary}`;
+  }
+  if (opts.isNewsQuery) {
+    const newest = [...dates].sort().at(-1)!;
+    const todayMs = Date.parse(`${opts.today}T00:00:00Z`);
+    const newestMs = Date.parse(`${newest}T00:00:00Z`);
+    if (Number.isFinite(todayMs) && Number.isFinite(newestMs)) {
+      const ageDays = Math.floor((todayMs - newestMs) / 86_400_000);
+      if (ageDays > NEWS_FRESHNESS_DAYS) {
+        return `Newest dated source is from ${newest} (${ageDays} days old); it may miss more recent team news or knocks.`;
+      }
+    }
+  }
+  return null;
+}
+
 /** Whether a web entry's sources all predate a day (a season's or a window's start): it dates its points, and every date is earlier. */
 export function isFromEarlierSeason(entry: Pick<EvidenceEntry, 'kind' | 'content'>, seasonStart: string): boolean {
   if (entry.kind !== 'web') return false;

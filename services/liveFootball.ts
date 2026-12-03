@@ -252,6 +252,8 @@ export interface LiveLineup {
   formation: string | null;
   starters: LiveStarter[];
   subsUsed: string[];
+  /** Players named on the matchday bench who did not come on (omitted when ESPN provides none). */
+  bench?: string[];
 }
 
 /** The club's XI from `/all/summary?event={id}`; null when ESPN has no lineup for it. */
@@ -264,11 +266,15 @@ export function parseMatchLineup(json: any, teamId: string, match: ClubMatch): L
     .filter((p: any) => p?.starter && named(p))
     .map((p: any) => ({ name: named(p) as string, role: String(p?.position?.abbreviation ?? '?') }));
   if (starters.length < 11) return null;
+  const bench = players
+    .filter((p: any) => !p?.starter && !p?.subbedIn && named(p))
+    .map((p: any) => named(p) as string);
   return {
     match,
     formation: typeof ours.formation === 'string' ? ours.formation : null,
     starters,
     subsUsed: players.filter((p: any) => p?.subbedIn && named(p)).map((p: any) => named(p) as string),
+    ...(bench.length ? { bench } : {}),
   };
 }
 
@@ -592,7 +598,7 @@ export const commonName = (p: FplPlayer, espnNames: string[]): string => {
 
 /** The text research and the writer read for a club. */
 export function formatClubReport(r: LiveClubReport): string {
-  const espnNames = [...new Set(r.lineups.flatMap((l) => [...l.starters.map((s) => s.name), ...l.subsUsed]))];
+  const espnNames = [...new Set(r.lineups.flatMap((l) => [...l.starters.map((s) => s.name), ...l.subsUsed, ...(l.bench ?? [])]))];
   const named = (p: FplPlayer) => commonName(p, espnNames);
   const lines: string[] = [
     `${r.team} (${r.league}), live data as of ${r.asOf} from ESPN match data${r.fplPlayers ? ' and the Fantasy Premier League feed' : ''}.`,
@@ -606,7 +612,9 @@ export function formatClubReport(r: LiveClubReport): string {
     lines.push('Starting XIs, most recent first (ESPN labels each starter by formation slot, listed back to front and left to right):');
     for (const l of r.lineups) {
       const meta = [l.match.date, l.match.competition, describeMatch(l.match), l.formation].filter(Boolean).join(', ');
-      lines.push(`  - ${meta}: ${formatLiveXI(l.starters)}${l.subsUsed.length ? `. Subs used: ${l.subsUsed.join(', ')}` : ''}`);
+      const subs = l.subsUsed.length ? `. Subs used: ${l.subsUsed.join(', ')}` : '';
+      const unused = l.bench?.length ? `${subs ? '; ' : '. '}on the bench, unused: ${l.bench.join(', ')}` : '';
+      lines.push(`  - ${meta}: ${formatLiveXI(l.starters)}${subs}${unused}`);
     }
     if (r.lineups.length > 1) {
       const starts = new Map<string, number>();

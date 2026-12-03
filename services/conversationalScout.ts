@@ -38,7 +38,13 @@ import {
 } from '../packages/engine/src/gates/managerMentions.ts';
 import { formatVerifiedManagersBlock, getVerifiedClubManagers } from './clubManagers';
 import { reconcileDossierNumbers } from './dossierNumberGate';
-import { cardEdition, toBasePlayerSlug } from './dossierCards';
+import {
+  cardEdition,
+  getDossierEvaluationDate,
+  getLatestUpdateDate,
+  LATEST_UPDATE_REFRESH_DAYS,
+  toBasePlayerSlug,
+} from './dossierCards';
 import { lookUpDossier } from './dossierLookup';
 import type { ReplyComposer } from './replyBlocks';
 import type { Sanitized } from './gateFeedback';
@@ -435,8 +441,11 @@ export function createDossierTools(args: {
   inline?: boolean;
   /** Called with each card the model reads. */
   onRead?: (card: PlayerProfile) => void;
+  /** Clock for card-freshness metadata on `look_up_dossier` responses. */
+  now?: () => number;
 }): DossierToolHandlers {
   const { cardsInPlay, localCards, historical: isHistoricalThread, composer } = args;
+  const now = args.now ?? Date.now;
   const readCards = new Map<string, PlayerProfile>();
   return {
     lookUp: async ({ name, edition }) => {
@@ -454,7 +463,21 @@ export function createDossierTools(args: {
         cardsInPlay.push(result.card);
       }
       args.onRead?.(result.card);
-      return { found: true, card: serializeProfileForHistory(result.card) };
+      const evaluatedOn = getDossierEvaluationDate(result.card);
+      const latestUpdateAsOf = getLatestUpdateDate(result.card);
+      const staleStamp = latestUpdateAsOf ?? evaluatedOn;
+      const staleMs = staleStamp ? Date.parse(`${staleStamp}T00:00:00Z`) : NaN;
+      const staleForLiveFacts =
+        !isPrimeCard(result.card) &&
+        Number.isFinite(staleMs) &&
+        now() - staleMs > LATEST_UPDATE_REFRESH_DAYS * 86_400_000;
+      return {
+        found: true,
+        card: serializeProfileForHistory(result.card),
+        ...(evaluatedOn ? { evaluatedOn } : {}),
+        ...(latestUpdateAsOf ? { latestUpdateAsOf } : {}),
+        ...(staleForLiveFacts ? { staleForLiveFacts: true } : {}),
+      };
     },
     show: async ({ name }) => {
       if (!name) return { error: 'Missing name' };

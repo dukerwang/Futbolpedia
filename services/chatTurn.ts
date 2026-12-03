@@ -48,6 +48,7 @@ import {
   hasEvidence,
   logLookup,
   seasonStartDate,
+  webFreshnessWarning,
   type EvidenceEntry,
   type EvidenceLedger,
 } from './evidenceLedger';
@@ -660,9 +661,11 @@ export function uncheckedFor(
   subjects: { clubs: string[]; players: string[] },
   ledger: EvidenceLedger,
   stored: ClubSnapshot[] = [],
+  options: { message?: string; plNewsNoted?: Set<string> } = {},
 ): string[] {
   const looked = (tool: string, name: string) => ledger.lookups.some((l) => l.tool === tool && (sameClubName(l.subject, name) || queryNames(l.subject, name)));
   const searched = (name: string, cues: RegExp) => ledger.lookups.some((l) => l.tool === 'web_search' && queryNames(l.subject, name) && cues.test(l.subject));
+  const asksNews = Boolean(options.message && NEWS_CUES.test(options.message));
   const items: string[] = [];
   for (const club of subjects.clubs) {
     const entry = ledger.entries.find((e) => e.club && sameClubName(e.club.team, club));
@@ -670,6 +673,14 @@ export function uncheckedFor(
     if (!read) items.push(`${club}'s recent lineups and injury list (get_club_recent_team)`);
     // Only Premier League clubs have an injury list; elsewhere, news is the only source.
     else if (entry?.club && entry.club.fplPlayers === null && !searched(club, NEWS_CUES)) items.push(`team news on ${club}'s absences (no injury list covers it)`);
+    // For Premier League clubs, injury lists lag recent knocks when the question asks about absences.
+    else if (entry?.club && entry.club.fplPlayers !== null && asksNews && !searched(club, NEWS_CUES)) {
+      const key = entry.club.team.toLowerCase();
+      if (!options.plNewsNoted?.has(key)) {
+        options.plNewsNoted?.add(key);
+        items.push(`latest team news on ${club}'s absences (injury lists lag recent knocks)`);
+      }
+    }
     const snapshot = stored.some((s) => sameClubName(s.club, club) && s.story.changes.length > 0);
     if (!snapshot && !searched(club, CHANGE_CUES)) items.push(`a dated search on what changed at ${club} this season`);
   }
@@ -1012,7 +1023,9 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   for (const { id: _id, ...entry } of scoutNotesLedger.entries) ledger = addEvidence(ledger, entry);
   for (const { id: _id, ...entry } of cardReviewsLedger.entries) ledger = addEvidence(ledger, entry);
   if (pastContext) perf?.(`past context (${past ? pastContext.records.length : 0} records, ${pastContext.snapshots.length} era snapshots, ${pastContext.settled.length} settled verdicts)`);
-  const priorFoundation = hasEvidence(ledger) ? `<factual_foundation>\n${formatLedger(ledger)}\n</factual_foundation>` : '';
+  const priorFoundation = hasEvidence(ledger)
+    ? `<factual_foundation>\n${formatLedger(ledger, past ? {} : { seasonStart: seasonStartDate(seasonStartYear) })}\n</factual_foundation>`
+    : '';
 
   const analyticalMode =
     route.analyticalMode ??
@@ -1151,7 +1164,7 @@ ${
   composer.setGate((segments) => gateSegments(segments, clean).map((t) => finishGaffa(unquoted(t))));
 
   // The loop's text always streams from the model, so views and cards sit inside the reply.
-  const dossierTools = createDossierTools({ cardsInPlay, localCards: allCalibrated, historical: past, composer, inline: true });
+  const dossierTools = createDossierTools({ cardsInPlay, localCards: allCalibrated, historical: past, composer, inline: true, now });
   const dossiersPool = [...params.savedDossiers, ...params.conversationDossiers];
   // The turn's card lookup: your dossiers, then the shared cards. A card it finds joins the cards in play.
   const cardLookup = makeCardLookup({
@@ -1303,6 +1316,31 @@ ${
     const filed = done.flatMap((d) => (d.filed ? [d.filed] : []));
     ledger = fileOutcomes(ledger, filed.map((f) => f.call), filed.map((f) => f.outcome));
     if (past) startEraBuild(filed);
+    // Attach code-level freshness notes to present-turn web_search results after the round's live
+    // club reports are filed, so a parallel get_club_recent_team + web_search sees the latest match.
+    if (!past) {
+      const today = new Date(now()).toISOString().slice(0, 10);
+      const seasonStart = seasonStartDate(seasonStartYear);
+      const lastMatchFor = (query: string): { club: string; date: string } | null => {
+        const fromLedger = ledger.entries.find((e) => e.club && queryNames(query, e.club.team) && e.club.results[0]?.date);
+        if (fromLedger?.club?.results[0]?.date) return { club: fromLedger.club.team, date: fromLedger.club.results[0].date };
+        const fromStored = stored.find((s) => queryNames(query, s.club));
+        const matchDate = fromStored?.core?.form?.[0]?.match(/^(\d{4}-\d{2}-\d{2})\b/)?.[1];
+        return fromStored && matchDate ? { club: fromStored.club, date: matchDate } : null;
+      };
+      round.forEach((call, i) => {
+        const result = done[i].filed?.outcome.result;
+        if (call.name !== 'web_search' || !result) return;
+        const query = str(call.args?.query);
+        const warning = webFreshnessWarning(result, {
+          today,
+          seasonStart,
+          isNewsQuery: NEWS_CUES.test(query),
+          lastClubMatch: lastMatchFor(query),
+        });
+        if (warning) done[i].response.freshnessWarning = warning;
+      });
+    }
     // A name's identity is evidence, so the figures gate counts its dates and years.
     round.forEach((call, i) => {
       const identity = done[i].identity;
@@ -1371,6 +1409,7 @@ ${
   let stop: TurnStats['stop'] = 'answered';
   let viewRounds = 0;
   let commitRounds = 0;
+  const plNewsNoted = new Set<string>();
   const isPresentation = (name: string) => name === 'show_dossier' || (viewsEnabled && VIEW_TOOL_NAMES.has(name));
   // Share live accessors for everything gathered so far (and during any rounds before a failure)
   // so `runPlainAnswerFallback` reuses it without repeating lookups or losing cards/commitments.
@@ -1422,7 +1461,7 @@ ${
     const uncheckedLine = formatUnchecked(
       past
         ? pastUncheckedFor({ cards: lockedCards, clubs: routeClubs, season: route.requestedSeason ?? null }, ledger)
-        : uncheckedFor({ clubs: spottedClubs, players: route.targetPlayers }, ledger, stored),
+        : uncheckedFor({ clubs: spottedClubs, players: route.targetPlayers }, ledger, stored, { message, plNewsNoted }),
     );
     // A past turn whose budget ran out before it committed may still commit: that round allows
     // `commit_verdict` and nothing else, and the model may write instead.
