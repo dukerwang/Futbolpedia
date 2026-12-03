@@ -1,12 +1,11 @@
 #!/usr/bin/env npx tsx
 /**
- * Offline checks for past mode in the chat loop (`services/pastTurn.ts`, `services/chatTurn.ts`,
- * behind `PAST_MODE`): which turns take the loop with the switch on and off, the first message's
- * cards, era snapshots and settled verdicts, the past budget and instructions, `commit_verdict` against the cards and a settled verdict, card pairs reported
- * with path `commit`, proposals and departures sent to the settled-verdict store, the figure budget
- * from a commitment, a present turn comparing carded versions, and that with the switch off every
- * path builds exactly what it built before. The model, tools, stores and network are faked; Gemini
- * is refused at fetch.
+ * Offline checks for past mode in the chat loop (`services/pastTurn.ts`, `services/chatTurn.ts`):
+ * which turns take the loop, the first message's cards, era snapshots and settled verdicts, the
+ * past budget and instructions, `commit_verdict` against the cards and a settled verdict, card
+ * pairs reported with path `commit`, proposals and departures sent to the settled-verdict store,
+ * the figure budget from a commitment, and a present turn comparing carded versions. The model,
+ * tools, stores and network are faked; Gemini is refused at fetch.
  *
  * Usage:
  *   npx tsx scripts/test-past-mode.ts
@@ -40,7 +39,7 @@ globalThis.fetch = (async (input: any, init?: any) => {
 const { CALIBRATION_EPOCH_MS } = await import('../services/dossierCache');
 const { getCardKey } = await import('../services/dossierCards');
 const { ReplyComposer } = await import('../services/replyBlocks');
-const { PAST_MODE, runChatTurn, takesChatLoop, DEFAULT_RESEARCH_BUDGET, MAX_CARD_READS } = await import('../services/chatTurn');
+const { runChatTurn, takesChatLoop, DEFAULT_RESEARCH_BUDGET, MAX_CARD_READS } = await import('../services/chatTurn');
 const {
   CARD_ANCHOR_NOTE,
   COMMIT_VERDICT_DECLARATION,
@@ -217,51 +216,37 @@ function pastDeps(over: Record<string, unknown> = {}) {
   return { deps, net, pairs, managersAsked, stats: () => stats! };
 }
 
-// --- The switch and the entry -----------------------------------------------------------------
+// --- The entry rule ---------------------------------------------------------------------------
 
-await test('PAST_MODE is on: a question about the past takes the loop, and with it off it never does', () => {
-  assert.equal(PAST_MODE, true);
+await test('questions about the past take the chat loop, while other exclusions still hold', () => {
   const r = (intent: string) => ({ intent }) as any;
   assert.equal(takesChatLoop({ route: r('compare'), historical: true }), true);
-  assert.equal(takesChatLoop({ route: r('compare'), historical: true, pastMode: false }), false);
-  assert.equal(takesChatLoop({ route: r('compare'), historical: true, pastMode: true }), true);
-  assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: true, pastMode: true }), true);
-  // Every other exclusion holds with past mode on.
+  assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: true }), true);
+  // Every other exclusion holds on past turns.
   for (const extra of [{ stage: true }, { noRating: true }, { gaffaTrade: true }, { image: true }]) {
-    assert.equal(takesChatLoop({ route: r('compare'), historical: true, pastMode: true, ...extra }), false, JSON.stringify(extra));
+    assert.equal(takesChatLoop({ route: r('compare'), historical: true, ...extra }), false, JSON.stringify(extra));
   }
   for (const intent of ['single_dossier', 'challenge_or_revise', 'archive_inventory']) {
-    assert.equal(takesChatLoop({ route: r(intent), historical: true, pastMode: true }), false, intent);
+    assert.equal(takesChatLoop({ route: r(intent), historical: true }), false, intent);
   }
 });
 
 const BRIEF_PROMPT = "planning a football analyst's answer to a question about the past";
 
-await test('through sendMessageToAI: off, a past question takes the debate path; on, the loop, with no early debate brief', async () => {
+await test('through sendMessageToAI: a past question takes the loop with no debate brief', async () => {
   const { sendMessageToAI } = await import('../services/geminiService');
-  const run = async (pastMode?: boolean) => {
-    fetched.length = 0;
-    const fake = fakeModel([answer('A loop answer about the past.')]);
-    let opened = false;
-    const wrapped: ChatModel = { open: (a) => ((opened = true), fake.model.open(a)) };
-    await quietly(() =>
-      sendMessageToAI('Prime Zidane or prime Kaká?', [], undefined, [], [], {
-        ...(pastMode === undefined ? {} : { pastMode }),
-        chatDeps: { model: wrapped, tools: fakeTools(), snapshots: null, managers: async () => [], eras: null, verdicts: memoryVerdictDb(false), pastNetwork: { settle: () => {}, depart: () => {} } },
-      }).catch(() => ''),
-    );
-    return { opened, briefAsked: fetched.some((f) => f.body.includes(BRIEF_PROMPT)), system: opened ? fake.opened().systemInstruction : '' };
-  };
-  const byDefault = await run();
-  assert.equal(byDefault.opened, true, 'by default (PAST_MODE on): the loop answers');
-  assert.equal(byDefault.briefAsked, false, 'by default: no debate brief is written');
-  const off = await run(false);
-  assert.equal(off.opened, false, 'off: the debate pipeline answers');
-  assert.equal(off.briefAsked, true, 'off: the early debate brief starts as before');
-  const on = await run(true);
-  assert.equal(on.opened, true, 'on: the loop answers');
-  assert.equal(on.briefAsked, false, 'on: no debate brief is written');
-  assert.ok(on.system.includes(PAST_RESEARCH_NOTE));
+  fetched.length = 0;
+  const fake = fakeModel([answer('A loop answer about the past.')]);
+  let opened = false;
+  const wrapped: ChatModel = { open: (a) => ((opened = true), fake.model.open(a)) };
+  await quietly(() =>
+    sendMessageToAI('Prime Zidane or prime Kaká?', [], undefined, [], [], {
+      chatDeps: { model: wrapped, tools: fakeTools(), snapshots: null, managers: async () => [], eras: null, verdicts: memoryVerdictDb(false), pastNetwork: { settle: () => {}, depart: () => {} } },
+    }).catch(() => ''),
+  );
+  assert.equal(opened, true, 'the loop answers');
+  assert.equal(fetched.some((f) => f.body.includes(BRIEF_PROMPT)), false, 'no debate brief is written');
+  assert.ok(fake.opened().systemInstruction.includes(PAST_RESEARCH_NOTE));
 });
 
 await test('a Gaffa-club conversation whose user names the past runs the loop without the club', async () => {
@@ -270,7 +255,6 @@ await test('a Gaffa-club conversation whose user names the past runs the loop wi
   const fake = fakeModel([answer('An answer about two primes.')]);
   await quietly(() =>
     sendMessageToAI('Prime Zidane or prime Kaká?', [], undefined, [], [], {
-      pastMode: true,
       gaffaBag: { connected: true, club_id: 'c1', league_id: 'l1', club_name: 'Club' } as any,
       chatDeps: { model: fake.model, tools: fakeTools(), snapshots: null, managers: async () => [], eras: null, verdicts: memoryVerdictDb(false), pastNetwork: { settle: () => {}, depart: () => {} }, onGaffaTurn: () => (gaffaBuilt = true) },
     }).catch(() => ''),
@@ -307,7 +291,7 @@ await test('a past turn reads the cards in order, their era snapshots and the se
   const eras = eraStore('2026-11-01T00:00:00Z');
   const h = pastDeps({ verdicts: db, eras: eras.source });
   const fake = fakeModel([answer('An answer about two primes.')]);
-  await quietly(() => runChatTurn(params('Prime Stopper or prime Marker?', [LOW, HIGH], { historical: true, pastMode: true }), { ...h.deps, model: fake.model }));
+  await quietly(() => runChatTurn(params('Prime Stopper or prime Marker?', [LOW, HIGH], { historical: true }), { ...h.deps, model: fake.model }));
   const prompt = String(fake.sent[0].message);
   assert.match(prompt, /<cards_in_play>[\s\S]*1\. Aldo Stopper's prime \(2003-06\) card, 93[\s\S]*2\. Bruno Marker's prime \(2004-07\) card, 90[\s\S]*judged better than Carlo Sweeper[\s\S]*<\/cards_in_play>/);
   assert.match(prompt, /<settled_verdicts>\n- output: Bruno Marker \(prime, 2004-07\) over Aldo Stopper \(prime, 2003-06\) \(settled 2026-11-15, current\)\. Argued on: Goals from set pieces\. Against it: The other won more\.\n<\/settled_verdicts>/);
@@ -334,7 +318,7 @@ await test('a commitment against the cards: told so, asked for a reason, the pai
     callsReply(commit('His record in those seasons was stronger.')),
     answer('Marker, though the cards rate Stopper higher: his record in those seasons was stronger.'),
   ]);
-  await quietly(() => runChatTurn(params('Prime Stopper or prime Marker?', [HIGH, LOW], { historical: true, pastMode: true }), { ...h.deps, model: fake.model }));
+  await quietly(() => runChatTurn(params('Prime Stopper or prime Marker?', [HIGH, LOW], { historical: true }), { ...h.deps, model: fake.model }));
   const first = responsesOf(fake.sent[1]).find((r) => r.name === 'commit_verdict')!.response;
   assert.equal(first.cards, 'against');
   assert.match(String(first.cardsSay), /Aldo Stopper's prime \(2003-06\) card, 93 is rated above Bruno Marker's prime \(2004-07\) card, 90/);
@@ -358,7 +342,7 @@ await test('a second commitment against the cards with no reason is recorded as 
   const h = pastDeps();
   const commit = call('commit_verdict', { kind: 'head_to_head', criterion: 'mixed', sides: ['Aldo Stopper', 'Bruno Marker'], verdict: 'Bruno Marker' });
   const fake = fakeModel([callsReply(commit), callsReply(commit), answer('Marker.')]);
-  await quietly(() => runChatTurn(params('Stopper or Marker at their best?', [HIGH, LOW], { historical: true, pastMode: true }), { ...h.deps, model: fake.model }));
+  await quietly(() => runChatTurn(params('Stopper or Marker at their best?', [HIGH, LOW], { historical: true }), { ...h.deps, model: fake.model }));
   assert.equal(h.stats().past?.departedSilently, true);
   assert.equal(h.pairs.length, 1, 'the pair is reported once a turn');
 });
@@ -371,7 +355,7 @@ await test('a commitment on a measure the cards do not settle is not held to the
   ] as const) {
     const h = pastDeps();
     const fake = fakeModel([callsReply(call('commit_verdict', { kind: 'head_to_head', criterion, sides: ['Aldo Stopper', 'Bruno Marker'], verdict })), answer('An answer.')]);
-    await quietly(() => runChatTurn(params('Stopper or Marker?', [HIGH, LOW], { historical: true, pastMode: true }), { ...h.deps, model: fake.model }));
+    await quietly(() => runChatTurn(params('Stopper or Marker?', [HIGH, LOW], { historical: true }), { ...h.deps, model: fake.model }));
     const r = responsesOf(fake.sent[1])[0].response;
     assert.equal(r.cards, cards, criterion);
     assert.equal(r.next, 'Write the answer.');
@@ -405,7 +389,7 @@ await test('departing from a current settled verdict is recorded against its key
     callsReply(call('commit_verdict', { kind: 'head_to_head', criterion: 'influence', sides: ['Aldo Stopper', 'Bruno Marker'], verdict: 'Aldo Stopper', departs: 'His side lost far less often with him.' })),
     answer('Stopper.'),
   ]);
-  await quietly(() => runChatTurn(params('Who mattered more to his side?', [HIGH, LOW], { historical: true, pastMode: true }), { ...h.deps, model: fake.model }));
+  await quietly(() => runChatTurn(params('Who mattered more to his side?', [HIGH, LOW], { historical: true }), { ...h.deps, model: fake.model }));
   const r = responsesOf(fake.sent[1])[0].response;
   assert.equal(r.settledVerdict, 'differs');
   assert.deepEqual(h.net.departed, [key]);
@@ -470,7 +454,7 @@ await test('a past answer to a question asking for numbers keeps every figure it
   const reply = 'Aldo Stopper scored 30 league goals in 2004-05. He added 5 Champions League goals and 3 FA Cup goals. He scored 1 Community Shield goal. He scored 18 goals with his right foot and 9 goals with his left foot. He scored 3 headed goals. He scored 11 goals from outside the box. He made 9 league assists.';
   const fake = fakeModel([answer(reply)]);
   const out = await quietly(() =>
-    runChatTurn(params('How many goals did Aldo Stopper score in 2004-05?', [HIGH], { route: route({ intent: 'tactical_chat', analyticalMode: 'player_qa', targetPlayers: ['Aldo Stopper'], requestedSeason: '2004-05' }), historical: true, pastMode: true }), {
+    runChatTurn(params('How many goals did Aldo Stopper score in 2004-05?', [HIGH], { route: route({ intent: 'tactical_chat', analyticalMode: 'player_qa', targetPlayers: ['Aldo Stopper'], requestedSeason: '2004-05' }), historical: true }), {
       ...h.deps,
       model: fake.model,
     }),
@@ -487,7 +471,7 @@ await test('a past reply is held to its committed figures, by the scoped gate', 
     callsReply(call('player_career', { name: 'Aldo Stopper' }), call('commit_verdict', { kind: 'head_to_head', criterion: 'output', sides: ['Aldo Stopper', 'Bruno Marker'], verdict: 'Aldo Stopper', figures })),
     answer('Stopper played 120 league matches from 2003 to 2006. He also won 7 trophies in one night. He scored 45 league goals in 2004-05.'),
   ]);
-  const reply = await quietly(() => runChatTurn(params('Stopper or Marker?', [HIGH, LOW], { historical: true, pastMode: true }), { ...h.deps, model: fake.model, gateFeedback: async () => ({ replacements: [] }) }));
+  const reply = await quietly(() => runChatTurn(params('Stopper or Marker?', [HIGH, LOW], { historical: true }), { ...h.deps, model: fake.model, gateFeedback: async () => ({ replacements: [] }) }));
   assert.match(reply, /120 league matches/, 'a figure the record gives stays');
   assert.doesNotMatch(reply, /45 league goals|7 trophies/, 'figures no source gives go');
 });
@@ -508,7 +492,7 @@ await test('a record read on a past turn whose era snapshot is missing starts on
   const eras = eraStore();
   const h = pastDeps({ eras: eras.source });
   const fake = fakeModel([callsReply(call('player_career', { name: 'Bruno Marker' }), call('club_season', { club: 'Northside', season: '2004-05' })), answer('An answer.')]);
-  await quietly(() => runChatTurn(params('Stopper or Marker?', [HIGH, LOW], { historical: true, pastMode: true }), { ...h.deps, model: fake.model }));
+  await quietly(() => runChatTurn(params('Stopper or Marker?', [HIGH, LOW], { historical: true }), { ...h.deps, model: fake.model }));
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(eras.builds, ['player_window:Bruno Marker:2004-07']);
 });
@@ -519,7 +503,7 @@ await test('a present turn comparing two carded versions gets the card order and
   const h = pastDeps({ eras: null });
   const fake = fakeModel([answer('An answer.')]);
   await quietly(() =>
-    runChatTurn(params('Is Dario Current already better than prime Aldo Stopper?', [HIGH, NOW], { route: route({ isHistorical: false, targetPlayers: ['Dario Current', 'Aldo Stopper'] }), historical: false, pastMode: true }), {
+    runChatTurn(params('Is Dario Current already better than prime Aldo Stopper?', [HIGH, NOW], { route: route({ isHistorical: false, targetPlayers: ['Dario Current', 'Aldo Stopper'] }), historical: false }), {
       ...h.deps,
       model: fake.model,
     }),
@@ -532,31 +516,6 @@ await test('a present turn comparing two carded versions gets the card order and
   assert.match(fake.opened().systemInstruction, new RegExp(`Budget for this turn: ${DEFAULT_RESEARCH_BUDGET.ms / 1000} seconds`), 'the present budget');
   assert.ok(!prompt.includes(PAST_LOOP_RULES));
   assert.equal(h.stats().past?.historical, false);
-});
-
-// --- Off is as before ---------------------------------------------------------------------------
-
-await test('with past mode off, the loop builds exactly what it built before, past flags or not', async () => {
-  const runOnce = async (extra: Record<string, unknown>) => {
-    const h = pastDeps({ eras: null });
-    const fake = fakeModel([answer('An answer.')]);
-    let stats: TurnStats | null = null;
-    const p = params('Is Dario Current already better than prime Aldo Stopper?', [HIGH, NOW], { route: route({ isHistorical: false, targetPlayers: ['Dario Current', 'Aldo Stopper'] }), conversationId: 'same', ...extra });
-    await quietly(() => runChatTurn(p, { ...h.deps, model: fake.model, onStats: (s) => (stats = s) }));
-    return { prompt: String(fake.sent[0].message), system: fake.opened().systemInstruction, declarations: fake.opened().declarations, stats: stats!, settled: h.net.settled, pairs: h.pairs };
-  };
-  const before = await runOnce({ pastMode: false });
-  for (const extra of [{ pastMode: false, historical: true }]) {
-    const after = await runOnce(extra);
-    assert.equal(after.prompt, before.prompt, JSON.stringify(extra));
-    assert.equal(after.system, before.system);
-    assert.deepEqual(after.declarations, before.declarations);
-    assert.equal(after.stats.past, undefined);
-    assert.deepEqual(after.settled, []);
-  }
-  assert.ok(!before.declarations.includes('commit_verdict'));
-  assert.doesNotMatch(before.prompt, /<cards_in_play>|<settled_verdicts>/);
-  assert.ok(!before.system.includes(CARD_ANCHOR_NOTE));
 });
 
 // --- Prompts ------------------------------------------------------------------------------------
@@ -618,7 +577,7 @@ await test('a past head-to-head has its cards in play, and a commitment naming t
     callsReply(call('commit_verdict', { kind: 'head_to_head', criterion: 'peak_level', sides: ['Aldo Stopper (prime, 2003-06)', 'Bruno Marker (prime, 2004-07)'], verdict: 'Aldo Stopper (prime, 2003-06)' })),
     answer('Stopper, at his best.'),
   ]);
-  await quietly(() => runChatTurn(params('Who was better at his best, Stopper or Marker?', [HIGH, LOW], { historical: true, pastMode: true }), { ...h.deps, model: fake.model }));
+  await quietly(() => runChatTurn(params('Who was better at his best, Stopper or Marker?', [HIGH, LOW], { historical: true }), { ...h.deps, model: fake.model }));
   assert.match(String(fake.sent[0].message), /<cards_in_play>[\s\S]*1\. Aldo Stopper's prime \(2003-06\) card, 93[\s\S]*2\. Bruno Marker's prime \(2004-07\) card, 90/);
   const r = responsesOf(fake.sent[1])[0].response;
   assert.equal(r.cards, 'agree');
@@ -632,7 +591,7 @@ await test('a ranking committed without looking anyone up is still held to the c
   const fake = fakeModel([callsReply(commit(['Bruno Marker (2000–2007)', 'Aldo Stopper (2001–2008)'])), answer('An order.')]);
   // No player is named in the question and none was looked up: the cards are only in your dossiers.
   await quietly(() =>
-    runChatTurn(params('Who were the best centre-backs of the 2000s, in order?', [], { route: route({ intent: 'tactical_chat', analyticalMode: 'ranking_or_tierlist', targetPlayers: [] }), savedDossiers: [HIGH, LOW], historical: true, pastMode: true }), {
+    runChatTurn(params('Who were the best centre-backs of the 2000s, in order?', [], { route: route({ intent: 'tactical_chat', analyticalMode: 'ranking_or_tierlist', targetPlayers: [] }), savedDossiers: [HIGH, LOW], historical: true }), {
       ...h.deps,
       model: fake.model,
     }),
@@ -677,7 +636,6 @@ const rankingParams = (cards: PlayerProfile[], over: Record<string, unknown> = {
     route: route({ intent: 'tactical_chat', analyticalMode: 'ranking_or_tierlist', targetPlayers: [] }),
     savedDossiers: cards,
     historical: true,
-    pastMode: true,
     ...over,
   });
 
@@ -718,7 +676,7 @@ await test('a past turn at its budget may still call commit_verdict, and only it
     callsReply(call('commit_verdict', { kind: 'head_to_head', criterion: 'peak_level', sides: ['Aldo Stopper', 'Bruno Marker'], verdict: 'Aldo Stopper' })),
     answer('Stopper.'),
   ]);
-  const reply = await quietly(() => runChatTurn(params('Stopper or Marker at their best?', [HIGH, LOW], { historical: true, pastMode: true }), { ...h.deps, model: fake.model }));
+  const reply = await quietly(() => runChatTurn(params('Stopper or Marker at their best?', [HIGH, LOW], { historical: true }), { ...h.deps, model: fake.model }));
   assert.equal(reply, 'Stopper.');
   assert.equal(fake.sent[1].tools, true);
   assert.deepEqual(fake.sent[1].only, ['commit_verdict'], 'the round after the budget allows only commit_verdict');
@@ -735,20 +693,20 @@ await test('at the budget, a past turn that already committed, or writes instead
   const done = pastDeps({ eras: null, budget: { calls: 1 } });
   const commit = call('commit_verdict', { kind: 'head_to_head', criterion: 'peak_level', sides: ['Aldo Stopper', 'Bruno Marker'], verdict: 'Aldo Stopper' });
   const fake = fakeModel([callsReply(commit, call('player_career', { name: 'Aldo Stopper' })), answer('Stopper.')]);
-  await quietly(() => runChatTurn(params('Stopper or Marker at their best?', [HIGH, LOW], { historical: true, pastMode: true }), { ...done.deps, model: fake.model }));
+  await quietly(() => runChatTurn(params('Stopper or Marker at their best?', [HIGH, LOW], { historical: true }), { ...done.deps, model: fake.model }));
   assert.equal(fake.sent[1].tools, false);
   assert.equal(fake.sent[1].only, undefined);
   // Offered the commit and wrote instead: the text is the answer.
   const wrote = pastDeps({ eras: null, budget: { calls: 1 } });
   const fake2 = fakeModel([callsReply(call('player_career', { name: 'Aldo Stopper' })), answer('Stopper, on the record.')]);
-  const reply = await quietly(() => runChatTurn(params('Stopper or Marker at their best?', [HIGH, LOW], { historical: true, pastMode: true }), { ...wrote.deps, model: fake2.model }));
+  const reply = await quietly(() => runChatTurn(params('Stopper or Marker at their best?', [HIGH, LOW], { historical: true }), { ...wrote.deps, model: fake2.model }));
   assert.equal(reply, 'Stopper, on the record.');
   assert.equal(fake2.sent.length, 2);
   // A present turn comparing carded versions keeps calling off at its budget.
   const present = pastDeps({ eras: null, budget: { calls: 1 } });
   const fake3 = fakeModel([callsReply(call('get_player_season', { name: 'Dario Current' })), answer('An answer.')]);
   await quietly(() =>
-    runChatTurn(params('Is Dario Current already better than prime Aldo Stopper?', [HIGH, NOW], { route: route({ isHistorical: false, targetPlayers: ['Dario Current', 'Aldo Stopper'] }), historical: false, pastMode: true }), {
+    runChatTurn(params('Is Dario Current already better than prime Aldo Stopper?', [HIGH, NOW], { route: route({ isHistorical: false, targetPlayers: ['Dario Current', 'Aldo Stopper'] }), historical: false }), {
       ...present.deps,
       model: fake3.model,
     }),
@@ -772,7 +730,7 @@ await test('a model that refuses the commit-only round gets it again with callin
   };
   const perfLines: string[] = [];
   const reply = await quietly(() =>
-    runChatTurn({ ...params('Stopper or Marker at their best?', [HIGH, LOW], { historical: true, pastMode: true }), perf: (l: string) => perfLines.push(l) }, { ...h.deps, model: model as any }),
+    runChatTurn({ ...params('Stopper or Marker at their best?', [HIGH, LOW], { historical: true }), perf: (l: string) => perfLines.push(l) }, { ...h.deps, model: model as any }),
   );
   assert.equal(reply, 'Stopper.');
   assert.deepEqual(sent.slice(1), [{ tools: true, only: ['commit_verdict'] }, { tools: false }]);

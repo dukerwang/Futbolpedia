@@ -144,7 +144,7 @@ export interface VisitorIdentity {
   ipSubject: string;
   /** Keyed hash of normalized client IP, safe to store in `dossier_revisions.client_id`. */
   revisionClientId: string;
-  /** Primary namespace for per-visitor server memory (`threadStates`, `liveDebateRecords`). */
+  /** Primary namespace for per-visitor server memory (`threadStates`). */
   visitorId: string;
   /** Disagreement tally source (IP-based so clearing cookies doesn't double-count). */
   disagreementSource: string;

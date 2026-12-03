@@ -4,7 +4,7 @@ import { supabase } from './dossierCache';
 import { seasonSpan, toPlayerSlug } from './dossierCards';
 import { compactLedger, emptyLedger, type EvidenceEntry } from './evidenceLedger';
 import { executeCall, fileOutcomes, getLive, type ResearchCall, type ResearchToolset, type ToolOutcome } from './researchTools';
-import { exitTurnContext, getTurnContext } from './turnContext';
+import { exitTurnContext } from './turnContext';
 
 /**
  * Permanent era snapshots, shared by every user like the daily club snapshots but kept for good,
@@ -23,6 +23,8 @@ import { exitTurnContext, getTurnContext } from './turnContext';
 
 /** Bump when a snapshot's shape or how it's built changes, so older rows are rebuilt. */
 export const ERA_SNAPSHOT_VERSION = 1;
+/** Era snapshots one turn may start building in the background. */
+export const MAX_ERA_BUILDS = 1;
 
 export type EraKind = 'club_season' | 'player_window';
 
@@ -343,113 +345,7 @@ export function eraEntry(s: EraSnapshot): Omit<EvidenceEntry, 'id'> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Settled debates
-
-/**
- * A debate's settled brief, so the same question gets the same verdict. Keyed by the question's
- * words (order and case don't matter) and the cards in play, so a re-rated card reopens it.
- */
-export interface DebateRecord {
-  signature: string;
-  cards: string;
-  brief: Record<string, unknown>;
-  settledAt: string;
-  version: number;
-}
-
-const SIGNATURE_FILLER = new Set(
-  'a an and are as at be best better by did do does for from good great greatest has have he his how i in is it me of on or rank ranking the their them they this to top was were what which who whom whose why with would you your'.split(' '),
-);
-
-/**
- * A question's words without filler, accents or order, so "Prime Zidane or prime Kaká?" and
- * "prime kaka or prime zidane" settle the same debate. Numbers stay, so "top five" and "top ten"
- * don't.
- */
-export function debateSignature(message: string): string {
-  const words = message
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/['’]s\b/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .split(' ')
-    .filter((w) => w && !SIGNATURE_FILLER.has(w));
-  return [...new Set(words)].sort().join(' ');
-}
-
-/** The cards in play as a short fingerprint: each card's player, edition and Overall. */
-export const cardFingerprint = (cards: { slug: string; edition: string; overall: number }[]): string =>
-  cards
-    .map((c) => `${c.slug}:${c.edition}:${c.overall}`)
-    .sort()
-    .join(',') || 'none';
-
-export const debateKey = (signature: string, cards: string): string => {
-  // A short stable hash keeps the key under the column's length limit.
-  let h = 2166136261;
-  for (const ch of `${signature}|${cards}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
-  return `debate:${h.toString(36)}:${signature.slice(0, 120)}`;
-};
-
-export interface DebateStore {
-  read(signature: string, cards: string): Promise<DebateRecord | null>;
-  /** Whether the question has been settled under any cards, so an early brief can be skipped. */
-  settledAny(signature: string): Promise<boolean>;
-  write(record: DebateRecord): Promise<void>;
-}
-
-const DEBATE_MEMORY_LIMIT = 500;
-
-export function createDebateStore(deps: {
-  read(key: string): Promise<EraRow | null>;
-  write(row: EraRow): Promise<void>;
-  /** Whether any debate row has this signature. */
-  anyWithSubject?(subject: string): Promise<boolean>;
-}): DebateStore {
-  const memory = new Map<string, { visitorId: string | null; record: DebateRecord }>();
-  const scopeKey = (key: string, visitorId: string | null) => (visitorId ? `${visitorId}|${key}` : key);
-  const putMemory = (key: string, visitorId: string | null, record: DebateRecord) => {
-    const mk = scopeKey(key, visitorId);
-    memory.delete(mk);
-    memory.set(mk, { visitorId, record });
-    while (memory.size > DEBATE_MEMORY_LIMIT) {
-      const oldest = memory.keys().next().value;
-      if (oldest === undefined) break;
-      memory.delete(oldest);
-    }
-  };
-  return {
-    async settledAny(signature) {
-      const visitorId = getTurnContext()?.visitorId ?? null;
-      if ([...memory.values()].some((e) => e.visitorId === visitorId && e.record.signature === signature)) return true;
-      return deps.anyWithSubject ? deps.anyWithSubject(signature.slice(0, 200)).catch(() => false) : false;
-    },
-    async read(signature, cards) {
-      const key = debateKey(signature, cards);
-      const visitorId = getTurnContext()?.visitorId ?? null;
-      const hit = memory.get(scopeKey(key, visitorId));
-      if (hit) return hit.record;
-      const row = await deps.read(key).catch(() => null);
-      const brief = row?.snapshot?.brief;
-      if (!row || row.version !== ERA_SNAPSHOT_VERSION || !brief || typeof brief !== 'object') return null;
-      const record: DebateRecord = { signature, cards, brief: brief as Record<string, unknown>, settledAt: row.built_at, version: row.version };
-      putMemory(key, visitorId, record);
-      return record;
-    },
-    async write(record) {
-      const key = debateKey(record.signature, record.cards);
-      const visitorId = getTurnContext()?.visitorId ?? null;
-      putMemory(key, visitorId, record);
-      await deps
-        .write({ snapshot_key: key, kind: 'debate', subject: record.signature.slice(0, 200), period: record.cards.slice(0, 40), snapshot: { brief: record.brief }, version: record.version, built_at: record.settledAt })
-        .catch((e) => console.warn('[EraSnapshots] Debate write failed:', e));
-    },
-  };
-}
-
-// ---------------------------------------------------------------------------------------------
-// The live stores
+// The live store
 
 /** Whether a Supabase error says the table doesn't exist (the migration hasn't been applied). */
 export const isMissingTable = (error: { code?: string; message?: string } | null | undefined): boolean =>
@@ -480,10 +376,3 @@ export const liveEraSnapshots: EraSnapshotSource = createEraSnapshotStore({
     return 'data' in res ? res.data.snapshot : null;
   },
 });
-
-/**
- * Settled debates, kept for the browser session. A debate's brief is written in the browser from
- * the cards and the question, so the server can't vouch for it, and a stored one would let anyone
- * write the verdict every user gets. Across sessions, consistency comes from the card ratings.
- */
-export const liveDebateRecords: DebateStore = createDebateStore({ read: async () => null, write: async () => {} });

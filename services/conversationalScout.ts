@@ -36,7 +36,6 @@ import {
 } from './dossierStore';
 import { gatherSearchFoundation } from './groundingService';
 import { formatBriefForWriter, formatBriefNeedForWriter, runResearch, type ResearchBrief } from './researchAgent';
-import { formatNeedForWriter } from './userNeed';
 import { liveToolset, type ToolOutcome } from './researchTools';
 import { liveClubSnapshots } from './clubSnapshots';
 import { formatSituation, type Situation } from './situationSnapshot';
@@ -64,9 +63,6 @@ import { createViewTools, gateSegments, joinSegments, makeCardLookup, ReplyCompo
 import { buildGaffaTurn, finishGaffaReply, leagueFocusOf, starterClubs, type GaffaTurn } from './gaffaTurn';
 import { correctReply, formatGateFeedback, GATE_FEEDBACK_STAGE_LABEL, stageFeedbackAllowed, type CorrectionModel, type Sanitized } from './gateFeedback';
 import { expandTables, gateFigureFindings, gateUnsupportedFigures, type FigureClaim, type FigureGateOptions } from './figureGate';
-import { figureBudget, formatDebateBriefForWriter, runDebateResearch, type DebateBrief } from './debateBrief';
-import { standingsFor, type CardStanding } from './debateConsistency';
-import { liveDebateRecords, liveEraSnapshots } from './eraSnapshots';
 import { placeRevisedOverall } from './ratingPlacement';
 import {
   comparePeers,
@@ -352,8 +348,6 @@ export interface ConversationalScoutParams {
   perf?: (label: string) => void;
   /** The question's web search, when it started during routing. */
   questionSearch?: Promise<ToolOutcome> | null;
-  /** A debate brief started before routing (`startDebateBrief`), for a question about the past. */
-  debateBrief?: Promise<DebateBrief | null> | null;
   /** The Gaffa club attached to the conversation (`gaffaTurn.ts`). Ignored on a thread about the past. */
   gaffaBag?: GaffaContextBag;
   /** Called with a Gaffa trade scorecard before the reply streams. */
@@ -386,13 +380,6 @@ export function proseToolMode(turn: { researched: boolean; isArchive: boolean; c
 }
 
 /**
- * Whether a turn answered from records (the debate path) gives its writer the network tools: when a
- * lookup failed, or came back too late, the writer checks it itself rather than calling it unknowable.
- */
-export const writerNeedsNetwork = (ledger: EvidenceLedger | null | undefined): boolean =>
-  Boolean(ledger?.gaps.some((g) => g.status === 'failed' || g.status === 'slow'));
-
-/**
  * How tactical and squad answers use the club's recent team. The squad list says who is registered;
  * only recent lineups and the injury list say who plays, so the answer starts there.
  */
@@ -407,12 +394,9 @@ export function proseModeGuidance(
   route: TurnRoute,
   analyticalMode: string,
   currentSeason: string,
-  debate: DebateBrief | null = null,
   teamRules: string = RECENT_TEAM_RULES,
 ): string {
-  if (debate && analyticalMode !== 'archive' && route.intent !== 'archive_inventory') {
-    return debate.kind === 'other' ? PAST_CONVERSATION_RULES : PAST_DEBATE_RULES;
-  } else if (route.intent === 'compare' || analyticalMode === 'head_to_head') {
+  if (route.intent === 'compare' || analyticalMode === 'head_to_head') {
     return `Write a detailed, scout-grade head-to-head comparison covering every player named (${route.targetPlayers.join(', ') || 'all named players'}). Contrast their footballing identity/mould directly across concrete phases of play (build-up/progression, final-third creation or box threat, out-of-possession/rest-defense, and transition) rather than writing two isolated bios. Highlight the key separators across the 25-attribute framework and genuine limitations, worked out from the cards in <locked_dossiers> and put in football terms (what each does better and where it shows). Keep it consistent with those cards. Conclude with a definitive verdict on who holds the higher current standing, who has the higher ceiling, and which tactical setup favors each player. Never output a JSON dossier object.`;
   } else if (route.intent === 'archive_inventory' || analyticalMode === 'archive') {
     return `Summarize or query the user's saved dossier archive clearly using <saved_dossier_archive> or the \`grep_saved_dossiers\` tool.`;
@@ -430,19 +414,6 @@ export function proseModeGuidance(
     return `Respond conversationally in Markdown prose as the Chief Scout and Senior Tactical Columnist. Match the depth and structure of your answer to the user's question, and tie every tactical claim to specific named players and their actual traits rather than generic tactical buzzwords. Use \`grep_saved_dossiers\` to search/filter the user's scouted player library, \`get_club_recent_team\` for a club's live results, starting XIs and availability, \`get_player_season\` for a Premier League player's season, or Google Search when you need live ${currentSeason} verification. Stay consistent with any dossier numbers in <locked_dossiers> and <calibrated_peer_ledger> unless you explicitly state you are revising a figure, quoting a rating only where it helps the reader. Never output a JSON dossier object.`;
   }
 }
-
-/**
- * How the writer answers a question about the past from the debate brief. The brief is its
- * reasoning (what the question turns on, the evidence, a judgment held to the cards), not a layout:
- * the reply reads as a knowledgeable person answering, never as a formal debate. Descriptive, like
- * every prompt here: no players, ratings or sample phrases.
- */
-const PAST_DEBATE_RULES =
-  "First decide what the user's latest message actually asks, in the light of the conversation, and answer that. Write the way a knowledgeable person talks football with a friend: plain, warm, direct prose, never a formal debate. Use <debate_brief> as your reasoning, not as a layout. Where the user asked who was better, for an order, or how good a season or player was, give your answer early and plainly, the one the brief settled (for a ranking, its order), and explain it through the things that decide it, using the evidence from <factual_foundation> and what the stored cards say about each player, put in football terms rather than as ratings. Give the other side its due in a sentence or two where it matters, as part of the explanation. Don't write labelled sections for criteria, a counter-case or a verdict, and don't frame the answer as an argument to win; use headings only for a long answer that covers several players or seasons. Quote a stored card's rating only where it helps the reader, for the version being judged, and never reflexively; a question about particular matches, competitions or stretches of a career is answered from what happened. Where the brief says the answer was held to the stored cards, that only means your verdict already agrees with them: say so only if it helps. Judge from evidence, never from reputation alone. Where the message questions your last answer, the cards or versions it used, or a fact, or asks something narrower, answer that point directly: check a disputed fact against <factual_foundation> or with a tool before conceding or holding firm, admit a mistake in a sentence where you made one, and stop when it's answered. Stay consistent with the ratings in <locked_dossiers> and <calibrated_peer_ledger>. Never output a JSON dossier object.";
-
-/** A message in a thread about the past that asks for no judgment (the brief's kind is `other`). */
-const PAST_CONVERSATION_RULES =
-  "The user's latest message isn't asking for a new judgment: it questions the last answer, the cards or versions it used, or a fact, or asks something narrower. Reply the way a knowledgeable person would in conversation: answer exactly what was asked, directly and at the length it needs, in plain prose. Check a disputed fact against <factual_foundation> or with a tool before conceding or holding firm, never on the user's word alone; where your last answer got something wrong, say so in a sentence and correct it. No section headings, criterion sections, counter-case or verdict. Use <debate_brief> and the evidence only as background. Stay consistent with the ratings in <locked_dossiers> and <calibrated_peer_ledger>. Never output a JSON dossier object.";
 
 const CURRENT_CUE = "(?:current|currently|now|today(?:'s)?|this season(?:'s)?|present[- ]day)";
 const PRIME_CUE = '(?:prime|peak|at (?:his|their) best)';
@@ -487,10 +458,6 @@ export const editionGaps = (
 /** The writer's note for a player whose prime has no card. */
 export const editionGapNote = (gap: { name: string; label: string }): string =>
   `No prime card exists for ${gap.name}. His only card, in <locked_dossiers>, rates a different version: ${gap.label}. Don't present its Overall or attributes as his prime's, and don't claim it reflects his prime. Say plainly that his prime hasn't been rated and can be scouted, and judge his prime in words from the evidence.`;
-
-/** What a question about the past may state as fact. */
-const PAST_FACT_RULES =
-  "Quote a precise figure (goals, appearances, points, trophies, records, dates, fees) only where it decides a criterion, as <debate_brief> lists it, and only as <factual_foundation> or a stored card gives it; make every other point in words. A quoted figure keeps the competition and span its source gives: a league figure stays a league figure, a total across all competitions stays a total, and a count for named seasons is never a career total. Keep every fact to the season or spell it belongs to: never move a player, a coach, a trophy or a number into a season or side it wasn't part of, and name the season when a fact from outside the compared window matters. Don't repeat a claim that an era snapshot lists as often misstated, or an anecdote no source here supports. Name a past season's coach only as <factual_foundation> gives him; otherwise describe the side's setup without naming its coach.";
 
 /**
  * The cards a turn is about: each target player's cards and those the message names, then one per
@@ -655,9 +622,6 @@ registerLeakCorpusSources([
   presentFactRules('2026-27'),
   MANAGER_FIDELITY_RULE,
   CONTINUITY_REMINDER,
-  PAST_DEBATE_RULES,
-  PAST_CONVERSATION_RULES,
-  PAST_FACT_RULES,
 ]);
 
 /**
@@ -669,16 +633,15 @@ export function stageInstructions(args: {
   route: TurnRoute;
   analyticalMode: string;
   currentSeason: string;
-  debate: DebateBrief | null;
   notes: string;
   extraRules: string[];
 }): string {
-  const { route, analyticalMode, currentSeason, debate, notes, extraRules } = args;
-  const modeGuidance = proseModeGuidance(route, analyticalMode, currentSeason, debate);
+  const { route, analyticalMode, currentSeason, notes, extraRules } = args;
+  const modeGuidance = proseModeGuidance(route, analyticalMode, currentSeason);
   return `<instructions>
 1. ${modeGuidance}${notes}
-${debate ? `2. ${PAST_FACT_RULES}` : `2. ${presentFactRules(currentSeason)}
-3. ${MANAGER_FIDELITY_RULE}`}
+2. ${presentFactRules(currentSeason)}
+3. ${MANAGER_FIDELITY_RULE}
 4. ${CONTINUITY_REMINDER}${extraRules.map((rule, i) => `\n${5 + i}. ${rule}`).join('')}
 </instructions>`;
 }
@@ -940,8 +903,6 @@ ${challengeInstructions()}
   // 2. Universal Calibrated Ledger Matching & Pre-Grounding across Comparisons, Debates, Rankings & Tactical Chat
   let ledger: EvidenceLedger | null = null;
   let brief: ResearchBrief | null = null;
-  let debate: DebateBrief | null = null;
-  let debateCards: CardStanding[] = [];
   let situation: Situation | null = null;
   // The clubs the router spotted (or the thread carries), not those the Gaffa club adds.
   let targetClubsInPlay: string[] = [];
@@ -1023,30 +984,6 @@ ${challengeInstructions()}
         asksLiveSeasonUpdate ||
         (route.needsSearch && Boolean(route.searchQueries?.length)));
 
-    // A question about the past gets a debate brief: the criteria that settle it, the versions
-    // compared, a verdict held to the cards, and the records the verdict depends on.
-    if (isHistoricalThread) {
-      debateCards = standingsFor(lockedCards, true);
-      try {
-        const research = await runDebateResearch(
-          {
-            message,
-            thread: history.length ? ongoingThread.slice(-3000) : '',
-            cards: debateCards,
-            editionGaps: gaps.map((g) => `${g.name}: only his ${g.label} card exists; his prime has never been rated`),
-            hints: { clubs: targetClubs, players: [...new Set([...route.targetPlayers, ...playerNamesForGrounding])] },
-            season: route.requestedSeason ?? null,
-          },
-          liveToolset([...lockedCards, ...allCalibrated]),
-          { onStage: onStageChange, perf, eras: liveEraSnapshots, debates: liveDebateRecords, early: params.debateBrief },
-        );
-        debate = research.brief;
-        if (research.ledger.entries.length || research.ledger.gaps.length) ledger = research.ledger;
-      } catch (e) {
-        console.warn('[ConversationalScout] Debate research failed:', e);
-      }
-    }
-
     if (shouldPreGround) {
       try {
         const research = await runResearch(
@@ -1091,7 +1028,7 @@ ${challengeInstructions()}
   const { seasonStartYear } = getCurrentSeasonInfo();
   const factualFoundation =
     ledger && (ledger.entries.length > 0 || ledger.gaps.length > 0)
-      ? formatLedger(ledger, debate ? {} : { seasonStart: seasonStartDate(seasonStartYear) })
+      ? formatLedger(ledger, isHistoricalThread ? {} : { seasonStart: seasonStartDate(seasonStartYear) })
       : '';
   let situationBlock = formatSituation(situation);
   let situationData = situation;
@@ -1152,8 +1089,8 @@ ${challengeInstructions()}
   const offersViews = Boolean(params.views && composer && route.intent !== 'challenge_or_revise' && !gaffaTurn?.scorecard);
   const viewNote = offersViews ? viewRules() : '';
   const extraRules = [initiativeNote, viewNote].filter(Boolean);
-  // What the user is trying to do, from whichever brief the turn wrote, read before everything else.
-  const needBlock = debate ? formatNeedForWriter(debate.need) : formatBriefNeedForWriter(brief);
+  // What the user is trying to do, from the research brief, read before everything else.
+  const needBlock = formatBriefNeedForWriter(brief);
   const fullPrompt = `<context>System Date: ${month} ${year}. Season: ${currentSeason}</context>
 ${needBlock}
 ${gaffaBlock}
@@ -1161,12 +1098,11 @@ ${ongoingThread}
 ${situationBlock}
 ${factualFoundation ? `<factual_foundation>\n${factualFoundation}\n</factual_foundation>` : ''}
 ${brief && researched ? formatBriefForWriter(brief) : ''}
-${debate ? formatDebateBriefForWriter(debate, debateCards) : ''}
 ${formatVerifiedManagersBlock(verifiedManagers)}
 ${peerLedgerBlock ?? ''}
 ${effectiveLockedBlock}
 ${savedDossiersBlock}
-${stageInstructions({ route, analyticalMode, currentSeason, debate, notes: `${shownNote}${missingNote}${gapNote}`, extraRules })}
+${stageInstructions({ route, analyticalMode, currentSeason, notes: `${shownNote}${missingNote}${gapNote}`, extraRules })}
 <task>${message}</task>`;
 
   const historyContents = buildHistoryContents(history, conversationDossiers);
@@ -1176,29 +1112,23 @@ ${stageInstructions({ route, analyticalMode, currentSeason, debate, notes: `${sh
   // debate from stored cards medium thinking held the first token back by 15 s or more in the evals.
   const thinkingLevelOverride: ThinkingTier = 'low';
 
-  // A debate turn already has its records; the writer reads cards locally and only searches when a
-  // lookup failed.
-  const toolMode: ProseToolMode = debate
-    ? writerNeedsNetwork(ledger)
-      ? 'full'
-      : 'local_only'
-    : proseToolMode({
-        researched,
-        isArchive: route.intent === 'archive_inventory',
-        cardsLocked: route.targetPlayers.length > 0 && Boolean(effectiveLockedBlock),
-      });
+  const toolMode: ProseToolMode = proseToolMode({
+    researched,
+    isArchive: route.intent === 'archive_inventory',
+    cardsLocked: route.targetPlayers.length > 0 && Boolean(effectiveLockedBlock),
+  });
 
   onStageChange?.('Writing scouting analysis...');
 
   const scoutManagerContext = {
     verifiedFacts: factualFoundation ? [factualFoundation] : [],
     clubManagers: verifiedManagers,
-    past: Boolean(debate),
+    past: isHistoricalThread,
   };
-  // On a turn about the present, and on one about the past, precise figures must come from what
-  // the turn found: its research, the cards, and what the writer's own tools returned.
+  // On a researched turn, precise figures must come from what the turn found: its research, the
+  // cards, and what the writer's own tools returned.
   const toolResults: string[] = [];
-  const figureCheck: FigureCheck | undefined = researched || debate
+  const figureCheck: FigureCheck | undefined = researched
     ? {
         evidence: () =>
           [
@@ -1215,7 +1145,6 @@ ${stageInstructions({ route, analyticalMode, currentSeason, debate, notes: `${sh
             ...toolResults,
           ].join('\n'),
         grounded: [],
-        ...(debate ? { options: { scoped: true, budget: figureBudget(debate) } } : {}),
       }
     : undefined;
   if (cardsInPlay.length === 0) {
@@ -1329,7 +1258,7 @@ ${stageInstructions({ route, analyticalMode, currentSeason, debate, notes: `${sh
   // flag before they cut it. It reads the segments as one reply, marks between them, so one call fixes
   // the whole reply and a figure budget spans it; the stream above showed the gated text.
   let finalJoined: string;
-  if (stageFeedbackAllowed({ researched: researched || Boolean(debate), figureCheck: Boolean(figureCheck), writerMs })) {
+  if (stageFeedbackAllowed({ researched, figureCheck: Boolean(figureCheck), writerMs })) {
     const corrected = await correctReply({
       raw: joinSegments(segments),
       sanitize: (text) => sanitizeScoutProseDetailed(text, scoutManagerContext, cardsInPlay, finalFigures),

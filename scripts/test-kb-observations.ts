@@ -959,7 +959,7 @@ await test('a question about the past has observations too', async () => {
   const store = await seededStore();
   const fake = fakeModel([calls({ name: 'observations', args: { player: 'Haverkamp', topic: 'aerial play' } }), reply('The ratings noted a late header.')]);
   await quietly(() =>
-    runChatTurn(params('obs-past', { historical: true, pastMode: true }), {
+    runChatTurn(params('obs-past', { historical: true }), {
       model: fake.model,
       tools: liveToolset([], (async () => ({ error: 'HTTP 404' })) as any),
       snapshots: null,

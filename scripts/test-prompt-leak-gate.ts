@@ -154,18 +154,6 @@ await test('tool declarations, viewRules, and GAFFA_MANAGER_REASONING are covere
   }
 });
 
-await test('PAST_DEBATE_RULES, PAST_CONVERSATION_RULES, and PAST_FACT_RULES are covered by default corpus', () => {
-  const samples = [
-    'Use <debate_brief> as your reasoning, not as a layout. Give the other side its due in a sentence or two where it matters, as part of the explanation.',
-    'Check a disputed fact against <factual_foundation> or with a tool before conceding or holding firm, never on the user\'s word alone; where your last answer got something wrong, say so in a sentence and correct it.',
-    'A quoted figure keeps the competition and span its source gives: a league figure stays a league figure, a total across all competitions stays a total, and a count for named seasons is never a career total.',
-  ];
-  for (const s of samples) {
-    const out = gatePromptLeaks(s, { log: false });
-    assert.ok(out.removed.length > 0, `Past rule escaped leak gate: ${s}`);
-  }
-});
-
 await test('saved eval reports have zero false positives under the default leak corpus', () => {
   const reportsDir = path.join(process.cwd(), 'docs', 'superpowers', 'evals', 'reports');
   const files = readdirSync(reportsDir).filter((f) => f.endsWith('.md'));

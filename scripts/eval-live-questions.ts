@@ -30,7 +30,7 @@
  *   npm run eval:live -- --warm                # answer each question once first, so the run reuses today's club snapshots
  *   npm run eval:live -- --set historical --only 2,3   # the historical set, each question once
  *   npm run eval:live -- --set historical --only 2,3 --repeat 2 --grade --figure-check   # twice, graded, figures checked
- *   npm run eval:live -- --set historical --past-mode --only 2,3   # questions about the past through the chat loop (PAST_MODE)
+ *   npm run eval:live -- --set historical --only 2,3   # questions about the past through the chat loop
  *   npm run eval:live -- --stage --label stage   # the live set through the stage pipeline instead of the chat loop
  *   npm run eval:live -- --conversations --only C1,C2   # the multi-turn cases (--grade to score their conduct)
  *   npm run eval:live -- --repeat 2 --only 4,11,1 --grade --shared-cards --label drift   # how far the chat loop's answers vary between runs
@@ -52,8 +52,7 @@
  *
  * Without flags, a turn goes where the app would send it: a question about the present to the chat
  * loop (services/chatTurn.ts). `--stage` sends every question the loop would take to the stage
- * pipeline instead, and `--set historical --past-mode` sends questions about the past to the loop
- * (`PAST_MODE`, overridden per turn). Each report row names the path the answer took, and a chat
+ * pipeline instead. Each report row names the path the answer took, and a chat
  * turn that gave up and ran the stage pipeline shows its fallback reason.
  *
  * The live routes run in-process, so no server is needed. Supabase isn't loaded outside the
@@ -84,22 +83,21 @@ const warm = args.includes('--warm');
 /** `--stage`: send every question with `stage: true`, so it takes the stage pipeline even where the chat loop would take it. */
 const stage = args.includes('--stage');
 if (args.includes('--deep')) {
-  console.error('--deep is gone: the chat loop is the default path. On the historical set, --past-mode sends questions about the past through it.');
+  console.error('--deep is gone: the chat loop is the default path.');
+  process.exit(1);
+}
+if (args.includes('--past-mode')) {
+  console.error('--past-mode is gone: questions about the past always take the chat loop.');
   process.exit(1);
 }
 /**
- * `--no-prior`: on `--set historical --past-mode`, every question starts with an empty settled-verdict
+ * `--no-prior`: on `--set historical`, every question starts with an empty settled-verdict
  * store, to measure the loop's own consistency. Without it, run 2 and each paraphrase read what an
  * earlier answer settled, as a later user would.
  */
 const noPrior = args.includes('--no-prior');
-/** `--set historical --past-mode` sends questions about the past through the chat loop (`PAST_MODE`, overridden per turn). */
-const pastMode = args.includes('--past-mode') && argValue('--set') === 'historical';
-if (pastMode && stage) {
-  console.error('Pass --past-mode or --stage, not both.');
-  process.exit(1);
-}
 const set = argValue('--set') === 'historical' ? 'historical' : 'live';
+const historicalLoop = set === 'historical' && !stage;
 const flags = parseEvalFlags(args);
 /** Runs of each question: one unless `--repeat N` says otherwise, on the historical set too. */
 const repeat = repeatFor(args);
@@ -108,7 +106,7 @@ const repeatFlow = set === 'live' && !args.includes('--conversations') && (repea
 const maxQuestions = Number(argValue('--max-questions')) || undefined;
 /** `--shared-cards`: read the shared cards (and stored club snapshots) from Supabase through a read-only client. */
 const sharedCards = args.includes('--shared-cards');
-const label = (argValue('--label') ?? (pastMode ? 'past-mode' : stage ? 'stage' : warm ? 'warm' : 'run')).replace(/[^a-z0-9-]+/gi, '-');
+const label = (argValue('--label') ?? (stage ? 'stage' : warm ? 'warm' : 'run')).replace(/[^a-z0-9-]+/gi, '-');
 const reportsDir = join(root, 'docs/superpowers/evals/reports');
 
 if (flags.dryRun) {
@@ -126,12 +124,11 @@ if (flags.dryRun) {
     figureCheck: flags.figureCheck,
     builds: flags.builds,
     stage,
-    pastMode,
     prices,
     sizes: { chatFixedTokens: Math.round(chars / 4) },
     baseline: readReportBaseline(reportsDir),
   };
-  const flagsLine = `Flags reflected: ${[flags.grade ? '--grade' : 'no --grade', flags.figureCheck ? '--figure-check' : '', `--repeat ${repeat}`, flags.builds ? '--builds' : '', stage ? '--stage' : '', pastMode ? '--past-mode' : ''].filter(Boolean).join(', ')}.`;
+  const flagsLine = `Flags reflected: ${[flags.grade ? '--grade' : 'no --grade', flags.figureCheck ? '--figure-check' : '', `--repeat ${repeat}`, flags.builds ? '--builds' : '', stage ? '--stage' : ''].filter(Boolean).join(', ')}.`;
   const liveFile = join(root, 'docs/superpowers/evals/live-questions.md');
   if (args.includes('--conversations')) {
     const conv = await import('./eval-conversations');
@@ -146,7 +143,7 @@ if (flags.dryRun) {
     const picked = all.filter((q) => !only || only.includes(q.n));
     const pairs = hist.paraphrasePairs(all).filter(([a, b]) => picked.some((q) => q.n === a) && picked.some((q) => q.n === b)).length;
     const e = estimateSet({ ...common, set: 'historical', questions: picked.map((q) => q.n), pairs, cardMentions: false });
-    console.log(formatEstimate(e, { questions: picked.map((q) => q.n), repeat, path: pastMode ? 'the chat loop in past mode' : 'the stage pipeline', header: `Dry run, historical set: ${picked.length} question${picked.length === 1 ? '' : 's'} (${picked.map((q) => q.n).join(', ')}) × ${repeat} run${repeat === 1 ? '' : 's'} = ${e.turns} turns through ${pastMode ? 'the chat loop in past mode' : 'the stage pipeline'}. No call is made.\n${flagsLine}`, notes: e.notes }));
+    console.log(formatEstimate(e, { questions: picked.map((q) => q.n), repeat, path: stage ? 'the stage pipeline' : 'the chat loop in past mode', header: `Dry run, historical set: ${picked.length} question${picked.length === 1 ? '' : 's'} (${picked.map((q) => q.n).join(', ')}) × ${repeat} run${repeat === 1 ? '' : 's'} = ${e.turns} turns through ${stage ? 'the stage pipeline' : 'the chat loop in past mode'}. No call is made.\n${flagsLine}`, notes: e.notes }));
   } else {
     const picked = selectQuestions(readLiveQuestionsFile(liveFile), { only, max: maxQuestions });
     const e = estimateSet({ ...common, set: 'live', questions: picked.map((q) => q.n), pairs: 0, cardMentions: repeatFlow && !args.includes('--no-card-mentions') });
@@ -218,7 +215,7 @@ const pastSeasons = createHistoryFootball({
 const { createSnapshotServer, inProcessGet } = await import('../services/snapshotServer');
 const snapshots = createSnapshotServer({ get: inProcessGet({ live, history: pastSeasons }), db: null });
 // The run's settled verdicts: an in-memory store with the server's settler in front of it, so a
-// `--set historical --past-mode` run proposes and reads verdicts as the app will, and writes nothing shared.
+// `--set historical` run proposes and reads verdicts as the app will, and writes nothing shared.
 // The settle call is a real model call (about one for each new question a run settles).
 const { createVerdictSettler, memoryVerdictDb, nameFromSubject } = await import('../services/debateVerdicts');
 const evalVerdicts = memoryVerdictDb();
@@ -496,15 +493,14 @@ async function askInner(question: string, context: AskContext = {}): Promise<Run
         path = p;
       },
       ...(stage ? { stage: true } : {}),
-      ...(pastMode ? { pastMode: true } : {}),
-      chatDeps: { onStats: (s) => (stats = s), ...(pastMode ? { verdicts: noPrior ? memoryVerdictDb() : evalVerdicts } : {}) },
+      chatDeps: { onStats: (s) => (stats = s), ...(historicalLoop ? { verdicts: noPrior ? memoryVerdictDb() : evalVerdicts } : {}) },
     });
     const answer = typeof reply === 'string' ? reply : `[Rated a card instead of answering: ${reply.basicInfo.name}]`;
     const totalMs = Date.now() - start;
     const research = researchOf(perf, stats, attached, path);
     // A proposal is sent after the answer; wait for the store's answer (outside the timing) so the
     // next question reads what this one settled, and the report says what happened to it.
-    if (pastMode) {
+    if (historicalLoop) {
       const from = settleLog.length;
       await Promise.race([Promise.all(pendingSettles.splice(0)), new Promise((r) => setTimeout(r, SETTLE_WAIT_MS))]);
       research.settles = settleLog.slice(from);

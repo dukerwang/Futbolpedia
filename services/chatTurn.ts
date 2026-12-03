@@ -53,11 +53,10 @@ import type { AvailabilityFetcher } from './gaffaAvailability';
 import { buildGaffaTurn, finishGaffaReply, type GaffaTurn } from './gaffaTurn';
 import { correctReply, formatGateFeedback, gateFeedbackEnabled, GATE_FEEDBACK_STAGE_LABEL, type CorrectionModel, type GateFeedbackStats } from './gateFeedback';
 import { createViewTools, gateSegments, joinSegments, makeCardLookup, MAX_REPLY_VIEWS, ReplyComposer, splitSegments, viewToolDeclarations } from './replyBlocks';
-import { PAST_MODE, type VerdictDb } from './debateVerdicts';
+import type { VerdictDb } from './debateVerdicts';
 import type { CardDisagreement } from './cardDisagreements';
-import { liveEraSnapshots, normalizePeriod, type EraSnapshotSource } from './eraSnapshots';
+import { liveEraSnapshots, MAX_ERA_BUILDS, normalizePeriod, type EraSnapshotSource } from './eraSnapshots';
 import { matchStanding } from './debateConsistency';
-import { MAX_ERA_BUILDS } from './debateBrief';
 import {
   CARD_ANCHOR_NOTE,
   MAX_COMMITS,
@@ -181,12 +180,12 @@ export const DEFAULT_RESEARCH_BUDGET: ResearchBudget = {
 // Entry
 
 /**
- * Whether a turn takes the chat loop. Questions about the past keep the debate brief (until
- * `PAST_MODE`), ratings and challenges keep their pipelines, and Gaffa's own panel (`noRating`, on a
- * daily turn budget) and a Gaffa trade (whose scorecard is shown above a capped reply) keep the stage
- * pipeline. Images and archive questions stay on the stage pipeline too. Every other turn takes the
- * loop, a club attached in the app included. `stage` sends a turn the loop would take to the stage
- * pipeline instead: only the eval's `--stage` and the tests send it.
+ * Whether a turn takes the chat loop. Present and past questions take the loop; ratings and
+ * challenges keep their pipelines, and Gaffa's own panel (`noRating`, on a daily turn budget) and
+ * a Gaffa trade (whose scorecard is shown above a capped reply) keep the stage pipeline. Images
+ * and archive questions stay on the stage pipeline too. Every other turn takes the loop, a club
+ * attached in the app included. `stage` sends a turn the loop would take to the stage pipeline
+ * instead: only the eval's `--stage` and the tests send it.
  */
 export function takesChatLoop(turn: {
   /** Forces the stage pipeline, for the eval's `--stage` and the tests. */
@@ -197,11 +196,8 @@ export function takesChatLoop(turn: {
   /** A Gaffa club is attached and the turn is a trade (`isGaffaTrade`). */
   gaffaTrade?: boolean;
   image?: boolean;
-  /** Overrides `PAST_MODE`: whether a question about the past takes the loop. */
-  pastMode?: boolean;
 }): boolean {
-  const pastOff = turn.historical && !(turn.pastMode ?? PAST_MODE);
-  if (turn.stage || pastOff || turn.noRating || turn.gaffaTrade || turn.image) return false;
+  if (turn.stage || turn.noRating || turn.gaffaTrade || turn.image) return false;
   return !['single_dossier', 'challenge_or_revise', 'archive_inventory'].includes(turn.route.intent);
 }
 
@@ -455,14 +451,6 @@ export const chatDeclarations = (gaffa: boolean, commit = false): FunctionDeclar
   return commit ? [...base, COMMIT_VERDICT_DECLARATION] : base;
 };
 
-/**
- * Whether questions about the past take the loop. Off, every path behaves as it did before past
- * mode existed: past turns take the debate pipeline, and no present turn gets the card order or
- * `commit_verdict`. Defined beside the settled-verdict store (`debateVerdicts.ts`), whose public
- * route it also gates.
- */
-export { PAST_MODE };
-
 /** Tools that draw something in the reply. They are free, and a round that only calls them keeps its text. */
 const PRESENTATION = new Set(['show_pitch', 'show_table', 'show_comparison', 'show_ranking', 'show_dossier']);
 
@@ -583,7 +571,7 @@ export function chatInstructions(args: {
 }): string {
   const { route, analyticalMode, currentSeason, notes, gaffa } = args;
   return `<instructions>
-1. ${proseModeGuidance(route, analyticalMode, currentSeason, null, CHAT_TEAM_RULES)}${notes}
+1. ${proseModeGuidance(route, analyticalMode, currentSeason, CHAT_TEAM_RULES)}${notes}
 2. ${presentFactRules(currentSeason, CHAT_FACT_SOURCES)}
 3. ${MANAGER_FIDELITY_RULE} A <verified_managers> block in a tool result counts too.
 4. ${CONTINUITY_REMINDER}${gaffa ? `\n5. ${CHAT_GAFFA_RULE}` : ''}
@@ -682,10 +670,8 @@ export interface ChatTurnParams {
   onStageChange?: (stageLabel: string) => void;
   perf?: (label: string) => void;
   conversationId?: string;
-  /** The thread is about the past (`threadIsHistorical`). Read only when past mode is on. */
+  /** The thread is about the past (`threadIsHistorical`). */
   historical?: boolean;
-  /** Overrides `PAST_MODE` for this turn, for tests and the eval. */
-  pastMode?: boolean;
 }
 
 export interface ChatTurnDeps {
@@ -774,9 +760,8 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   const composer = params.composer ?? new ReplyComposer();
   const model = deps.model ?? liveChatModel;
   const now = deps.now ?? Date.now;
-  // Past mode (`PAST_MODE`): a question about the past, read with its cards, era snapshots and settled verdicts.
-  const pastMode = params.pastMode ?? PAST_MODE;
-  const past = pastMode && Boolean(params.historical);
+  // A question about the past is read with its cards, era snapshots and settled verdicts.
+  const past = Boolean(params.historical);
   const budget: ResearchBudget = { ...DEFAULT_RESEARCH_BUDGET, ...(past ? PAST_BUDGET : {}), ...deps.budget };
   const snapshots = deps.snapshots === undefined ? liveClubSnapshots : deps.snapshots;
   const lookUpManagers = deps.managers ?? getVerifiedClubManagers;
@@ -790,7 +775,7 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   const tools = deps.tools ?? liveToolset([...lockedCards, ...allCalibrated]);
   const gaps = editionGaps(lockedCards, past, message, matchedCards);
   // The cards anchor a judgment on a past turn, and on a present one comparing two or more carded versions.
-  const anchored = pastMode && (past || comparesVersions(lockedCards));
+  const anchored = past || comparesVersions(lockedCards);
 
   // A Gaffa club attached in the app: its blocks, as the focus decides, before the first round. A
   // trade never reaches the loop, and no scorecard call is made here whatever the focus says.

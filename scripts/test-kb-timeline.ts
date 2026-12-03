@@ -680,7 +680,7 @@ await test('a turn may read only so many timelines, and a past turn has the tool
   assert.equal(asked, MAX_TIMELINE_READS);
   const past = fakeModel([calls({ name: 'player_timeline', args: { player: 'Lionel Messi', from: '2009', to: '2009' } }), reply('He won the Ballon d’Or in 2009.')]);
   await quietly(() =>
-    runChatTurn(params('tl-past', { historical: true, pastMode: true, message: 'What did Messi win in 2009?' }), { ...loopDeps(past.model, store), pastNetwork: { settle: async () => {}, depart: async () => {} } as any }),
+    runChatTurn(params('tl-past', { historical: true, message: 'What did Messi win in 2009?' }), { ...loopDeps(past.model, store), pastNetwork: { settle: async () => {}, depart: async () => {} } as any }),
   );
   assert.ok(past.opened().declarations.includes('player_timeline'));
   assert.match(String((past.sent[1] as ChatToolResponse[])[0].response.data), /2009: received Ballon d'Or \[Wikidata, year only\]/);

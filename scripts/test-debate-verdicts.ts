@@ -16,7 +16,6 @@ import { getCardKey } from '../services/dossierCards';
 import {
   DEBATE_SETTLE_DEFAULT_CALLS,
   DEBATE_VERDICT_VERSION,
-  PAST_MODE,
   REFUSED_COOLDOWN_MS,
   SETTLES_PER_SOURCE_HOUR,
   VERDICT_REOPEN_DEPARTURES,
@@ -362,10 +361,9 @@ await test('off, or with no table, nothing is called or stored', async () => {
   assert.deepEqual(await readSettledVerdicts({ cards: [high, low] }, { db: noTable.db }), []);
 });
 
-await test('with past mode off, the public settle route makes no model call', async () => {
-  assert.equal(PAST_MODE, true, 'past mode is on in the app; this checks the off switch still spends nothing');
-  assert.equal(settleEnabled({ pastMode: PAST_MODE, setting: undefined, calls: DEBATE_SETTLE_DEFAULT_CALLS }), true);
-  const enabled = settleEnabled({ pastMode: false, setting: undefined, calls: DEBATE_SETTLE_DEFAULT_CALLS });
+await test('with DEBATE_SETTLE=off, the public settle route makes no model call', async () => {
+  assert.equal(settleEnabled({ setting: undefined, calls: DEBATE_SETTLE_DEFAULT_CALLS }), true);
+  const enabled = settleEnabled({ setting: 'off', calls: DEBATE_SETTLE_DEFAULT_CALLS });
   assert.equal(enabled, false);
   const h = harness({ enabled });
   for (const body of [h2h('output', [HIGH, LOW], LOW), h2h('peak_level', [HIGH, LOW], HIGH), h2h('mixed', [LEVEL_A, LEVEL_B], LEVEL_A)]) {
@@ -379,12 +377,12 @@ await test('with past mode off, the public settle route makes no model call', as
   assert.equal(h.db.rows.get('head_to_head:output:x')!.departures, 0);
 });
 
-await test('the switch: past questions or DEBATE_SETTLE=on turn it on; off, or no budget, always wins', () => {
-  assert.equal(settleEnabled({ pastMode: true, calls: 20 }), true);
-  assert.equal(settleEnabled({ pastMode: false, setting: 'on', calls: 20 }), true);
-  assert.equal(settleEnabled({ pastMode: true, setting: 'OFF', calls: 20 }), false);
-  assert.equal(settleEnabled({ pastMode: true, setting: 'on', calls: 0 }), false);
-  assert.equal(settleEnabled({ pastMode: false, setting: '', calls: 20 }), false);
+await test('the switch: settle is on by default unless DEBATE_SETTLE=off or the budget is zero', () => {
+  assert.equal(settleEnabled({ calls: 20 }), true);
+  assert.equal(settleEnabled({ setting: 'on', calls: 20 }), true);
+  assert.equal(settleEnabled({ setting: '', calls: 20 }), true);
+  assert.equal(settleEnabled({ setting: 'OFF', calls: 20 }), false);
+  assert.equal(settleEnabled({ setting: 'on', calls: 0 }), false);
 });
 
 await test('the in-memory store asks whether the real table exists before any call', async () => {

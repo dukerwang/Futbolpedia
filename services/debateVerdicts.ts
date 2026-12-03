@@ -29,27 +29,16 @@ import { eraKey, isMissingTable, normalizePeriod } from './eraSnapshots';
  * have departed from it (`POST /api/debates/departure`). Either way the next accepted proposal
  * replaces it. Without the table, nothing is read or stored and no call is made; without the
  * secret key the server keeps verdicts in memory.
- *
- * Nothing calls this yet: the chat loop reads and proposes verdicts once `PAST_MODE` is on. Until
- * then the settle route spends nothing (`settleEnabled`), since it is public.
  */
 
 /**
- * Whether questions about the past take the chat loop. While it is off nothing in the app proposes
- * a verdict, so the public settle route makes no call and stores nothing. Migration step 3 moves
- * this switch to `services/chatTurn.ts` with the loop it turns on, and this module reads it there.
+ * Whether the settle route may spend calls: on by default, unless `DEBATE_SETTLE=off` or the daily
+ * budget is zero.
  */
-export const PAST_MODE = true;
-
-/**
- * Whether the settle route may spend calls: only while past questions are on (`pastMode`), or when
- * `DEBATE_SETTLE=on` forces it for a local run, never when `DEBATE_SETTLE=off`, and never with a
- * budget of zero.
- */
-export function settleEnabled(opts: { pastMode: boolean; setting?: string | null; calls: number }): boolean {
+export function settleEnabled(opts: { setting?: string | null; calls: number }): boolean {
   const setting = (opts.setting ?? '').trim().toLowerCase();
   if (setting === 'off' || opts.calls <= 0) return false;
-  return setting === 'on' || opts.pastMode;
+  return true;
 }
 
 /** Bump when the key, the check or the stored shape changes, so every row is settled again. */

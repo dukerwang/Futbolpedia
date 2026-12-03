@@ -17,7 +17,7 @@ import {
 } from './conversationalScout';
 import { lookUpDossier, replaceSupersededPrimes } from './dossierLookup';
 import { ReplyComposer, type ComposerExtras } from './replyBlocks';
-import { PAST_MODE, runChatTurn, runChatWithFallback, takesChatLoop, type ChatTurnDeps, type PathInfo } from './chatTurn';
+import { runChatTurn, runChatWithFallback, takesChatLoop, type ChatTurnDeps, type PathInfo } from './chatTurn';
 import {
   CALIBRATION_EPOCH_MS,
   buildHistoryContents,
@@ -92,9 +92,7 @@ import { withFreshLatestUpdate } from './latestUpdateRefresh';
 import { ratingTask, requestFromRoute, routeForRating } from './ratingCommand';
 import { classifyTurn, extractCandidateSlug, type TurnRoute } from './turnRouter';
 import { startQuestionSearch } from './researchAgent';
-import { startDebateBrief } from './debateBrief';
 import { isGaffaTrade } from './gaffaTurn';
-import { liveDebateRecords } from './eraSnapshots';
 import { liveToolset } from './researchTools';
 import { gateCardPromptLeaks } from './promptLeakGate';
 import { markCardTrusted } from './cardTrust';
@@ -229,12 +227,6 @@ export interface SendMessageOptions {
    * `--stage` and the tests send it. The app never does.
    */
   stage?: boolean;
-  /**
-   * Overrides `PAST_MODE` (`chatTurn.ts`) for one turn: true sends a question about the past to the
-   * chat loop, and lets a present turn comparing carded versions commit its verdict. The eval's
-   * `--set historical --past-mode` and the tests set it.
-   */
-  pastMode?: boolean;
   /** Called as each path starts: once for the path chosen, and again on the stage run that follows a chat turn's failure. */
   onPath?: (info: PathInfo) => void;
   /** Fakes and overrides for the chat loop's model, tools and budget, for tests and the eval. */
@@ -1145,10 +1137,6 @@ export const sendMessageToAI = async (
   const gaffaThread = { userOnly: Boolean(options?.gaffaBag?.connected) };
   const loopFirst = !options?.stage && !options?.noRating && !gaffaTrade;
   const questionSearch = imageData || loopFirst ? null : startQuestionSearch(message, liveToolset([]));
-  // One that looks like it's about the past, in a new chat, starts its debate brief, unless past
-  // questions take the loop (`PAST_MODE`), which writes no brief.
-  const pastMode = options?.pastMode ?? PAST_MODE;
-  const debateBrief = imageData || history.length || (pastMode && loopFirst) ? null : startDebateBrief(message, { debates: liveDebateRecords });
   let route = await classifyTurn({
     message,
     history,
@@ -1263,7 +1251,6 @@ export const sendMessageToAI = async (
     noRating: options?.noRating,
     gaffaTrade,
     image: Boolean(imageData),
-    pastMode,
   });
   // The writer's initiative (ask, prepare, offer) belongs to the app's own chat: Gaffa's panel
   // (`noRating`) can't draw chips or offers.
@@ -1275,7 +1262,6 @@ export const sendMessageToAI = async (
       route,
       history,
       questionSearch,
-      debateBrief,
       imageData,
       isEAFCRequest,
       conversationDossiers,
@@ -1315,14 +1301,13 @@ export const sendMessageToAI = async (
             savedDossiersBlock,
             peerLedgerBlock,
             // A thread about the past runs without the club, as the stage pipeline does.
-            gaffaBag: pastMode && historicalThread ? undefined : options?.gaffaBag,
+            gaffaBag: historicalThread ? undefined : options?.gaffaBag,
             composer,
             onStreamChunk,
             onStageChange: options?.onStageChange,
             conversationId: options?.conversationId,
             perf,
-            // Past mode reads these only while it is on; off, they change nothing.
-            ...(pastMode ? { pastMode, historical: historicalThread } : {}),
+            historical: historicalThread,
           },
           options?.chatDeps,
         ),

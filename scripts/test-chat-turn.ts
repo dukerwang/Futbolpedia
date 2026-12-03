@@ -586,10 +586,8 @@ await test('every question about the present takes the chat loop, and the stage 
   assert.equal(takesChatLoop({ route: r('compare'), historical: false }), true);
   assert.equal(takesChatLoop({ stage: true, route: r('tactical_chat'), historical: false }), false);
   assert.equal(takesChatLoop({ stage: false, route: r('tactical_chat'), historical: false }), true);
-  // The turns the rule rejects.
-  // A question about the past takes the loop while past mode is on (`PAST_MODE`), and never with it off.
+  // Questions about the past take the chat loop too.
   assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: true }), true);
-  assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: true, pastMode: false }), false);
   assert.equal(takesChatLoop({ route: r('single_dossier'), historical: false }), false);
   assert.equal(takesChatLoop({ route: r('challenge_or_revise'), historical: false }), false);
   assert.equal(takesChatLoop({ route: r('archive_inventory'), historical: false }), false);
@@ -728,14 +726,14 @@ async function sendTurn(message: string, options: Record<string, unknown>, scrip
 const PRESENT = "Break down Southside's build-up shape this season";
 const LOOP_ANSWER = [answer('An answer about the present.')];
 
-await test('a present-day message runs the loop, and with past mode off a past thread takes the stage pipeline', async () => {
+await test('a present-day or past message runs the loop, and a rating takes the rating pipeline', async () => {
   const present = await sendTurn(PRESENT, {}, LOOP_ANSWER);
   assert.ok(present.opened);
   assert.equal(present.reply, 'An answer about the present.');
   assert.deepEqual(present.paths, [{ path: 'chat' }]);
-  const past = await sendTurn('Prime Zidane or prime Kaká?', { pastMode: false }, LOOP_ANSWER);
-  assert.equal(past.opened, false);
-  assert.deepEqual(past.paths, [{ path: 'stage' }]);
+  const past = await sendTurn('Prime Zidane or prime Kaká?', {}, LOOP_ANSWER);
+  assert.equal(past.opened, true);
+  assert.deepEqual(past.paths, [{ path: 'chat' }]);
   // A rating takes the rating pipeline, which has no chat path to report.
   const rating = await sendTurn('rate Main Nine', {}, LOOP_ANSWER);
   assert.equal(rating.opened, false);

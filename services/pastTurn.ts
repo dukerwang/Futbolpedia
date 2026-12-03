@@ -33,16 +33,13 @@ import { executeCall, type ResearchCall, type ResearchToolset, type ToolOutcome 
 import { CONTINUITY_REMINDER } from './chatContinuity';
 
 /**
- * Questions about the past in the chat loop (`chatTurn.ts`), behind `PAST_MODE`. The loop reads
- * what the debate brief used to settle in advance: the cards in play in their order, the stored
- * era snapshots of the versions compared, and the scout's settled verdicts on them. It decides its
- * own records, criteria, figures and verdict, and commits to the verdict with `commit_verdict`
- * before it writes, which tells it what the cards and the settled verdict say. Code changes
- * nothing it wrote: a pair it put against the cards goes to card review, and its commitment is
- * proposed to the server's settled-verdict store. Design:
+ * Questions about the past in the chat loop (`chatTurn.ts`). The loop reads the cards in play in
+ * their order, the stored era snapshots of the versions compared, and the scout's settled verdicts
+ * on them. It decides its own records, criteria, figures and verdict, and commits to the verdict
+ * with `commit_verdict` before it writes, which tells it what the cards and the settled verdict
+ * say. Code changes nothing it wrote: a pair it put against the cards goes to card review, and its
+ * commitment is proposed to the server's settled-verdict store. Design:
  * docs/superpowers/specs/2026-11-18-past-questions-deep-design.md.
- *
- * Nothing here runs while `PAST_MODE` is off.
  */
 
 /** A past turn's budget: records return in about a second, and a search costs about ten. */

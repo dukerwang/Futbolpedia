@@ -22,7 +22,6 @@ import {
   DEBATE_CRITERIA,
   toStanding,
 } from '../services/debateConsistency';
-import { checkBriefAgainstCards, readDebateBrief } from '../services/debateBrief';
 import { REPLY_BLOCKS } from '../services/replyBlocks/registry';
 import type { BuildContext } from '../services/replyBlocks/entry';
 import {
@@ -157,9 +156,6 @@ const rankingOrder = async (criterion: string, names: string[]) => {
   return 'block' in out ? out.block.data.entries.map((e) => e.name) : [];
 };
 
-const brief = (criterion: string, kind: 'ranking' | 'head_to_head', extra: Record<string, unknown> = {}) =>
-  readDebateBrief({ understanding: 'u', kind, criterion, criteria: [], versions: [], verdict: '', ranking: [], calls: [], ...extra }, { message: 'q' });
-
 const STANDINGS = [ALBA, BRAM, CATO].map(toStanding);
 
 // --- The one rule --------------------------------------------------------------------------------
@@ -173,16 +169,14 @@ await test('rule: cards settle peak level and mixed in either spelling, and noth
   assert.equal(cardsSettle('vibes'), false);
 });
 
-await test('rule: the debate check and show_ranking agree on every criterion for the same cards', async () => {
+await test('rule: cardsSettle, show_ranking, and head-to-head verdict checks agree on every criterion for the same cards', async () => {
   const proposed = ['Bram Oduya', 'Alba Reyes'];
   for (let i = 0; i < DEBATE_CRITERIA.length; i++) {
     const debate = DEBATE_CRITERIA[i];
     const ranking = RANKING_CRITERIA[i];
     assert.equal(debate.replace('_', ' '), ranking, 'the two lists name the same criteria in the same order');
-    const checked = checkBriefAgainstCards(brief(debate, 'ranking', { ranking: proposed }), STANDINGS);
     const drawn = await rankingOrder(ranking, proposed);
     const expected = cardsSettle(debate) ? ['Alba Reyes', 'Bram Oduya'] : proposed;
-    assert.deepEqual(checked.ranking, expected, `debate check, ${debate}`);
     assert.deepEqual(drawn, expected, `show_ranking, ${ranking}`);
     // The head-to-head verdict follows the same rule.
     const verdict = checkVerdictAgainstCards('Bram Oduya', proposed, STANDINGS, debate);
@@ -230,21 +224,6 @@ await test('capture: swaps without a card key, or of one card, are left out', ()
   assert.deepEqual(disagreementsFromSwaps([{ higher: { ...a, cardKey: undefined }, lower: b }], 'debate'), []);
   assert.deepEqual(disagreementsFromSwaps([{ higher: a, lower: a }], 'debate'), []);
   assert.equal(disagreementsFromSwaps([{ higher: a, lower: b }, { higher: a, lower: b }], 'ranking').length, 1, 'one pair once');
-});
-
-await test('capture: the debate check reports what it turned round, and only on a settled criterion', async () => {
-  const ranked = await collecting(() => checkBriefAgainstCards(brief('peak_level', 'ranking', { ranking: ['Bram Oduya', 'Alba Reyes'] }), STANDINGS));
-  assert.deepEqual(ranked, [{ higher: key(ALBA), lower: key(BRAM), via: 'debate' }]);
-  const h2h = await collecting(() =>
-    checkBriefAgainstCards(
-      brief('mixed', 'head_to_head', { verdict: 'Bram Oduya, narrowly', versions: [{ subject: 'Alba Reyes', period: '2004-07' }, { subject: 'Bram Oduya', period: '2008-11' }] }),
-      STANDINGS,
-    ),
-  );
-  assert.deepEqual(h2h, [{ higher: key(ALBA), lower: key(BRAM), via: 'debate' }]);
-  assert.deepEqual(await collecting(() => checkBriefAgainstCards(brief('output', 'ranking', { ranking: ['Bram Oduya', 'Alba Reyes'] }), STANDINGS)), []);
-  assert.deepEqual(await collecting(() => checkBriefAgainstCards(brief('sustained_level', 'ranking', { ranking: ['Bram Oduya', 'Alba Reyes'] }), STANDINGS)), []);
-  assert.deepEqual(await collecting(() => checkBriefAgainstCards(brief('peak_level', 'ranking', { ranking: ['Alba Reyes', 'Bram Oduya'] }), STANDINGS)), [], 'nothing moved');
 });
 
 await test('capture: show_ranking reports the pairs the cards turned round, under a settled criterion only', async () => {

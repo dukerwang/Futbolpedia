@@ -601,12 +601,11 @@ await test('a present-day turn runs the loop and never reaches the writer', asyn
   assert.equal(attachedIn(t.attached).goDeeper, undefined);
 });
 
-await test('with past mode off, a past thread takes the stage pipeline, with the three initiative tools', async () => {
+await test('a past thread runs the loop and never reaches the stage writer', async () => {
   const loop = fakeLoop([says('The loop answer.')]);
-  const t = await loopTurn(loop, { stage: false, pastMode: false }, { message: 'How good was prime Florian Wirtz?', route: pastRoute });
-  assert.equal(loop.opened.length, 0);
-  assert.equal(t.writer.length > 0, true);
-  assert.ok(OTHER_THREE.every((n) => t.writer[0].tools.includes(n)));
+  const t = await loopTurn(loop, { stage: false }, { message: 'How good was prime Florian Wirtz?', route: pastRoute });
+  assert.equal(loop.opened.length, 1);
+  assert.equal(t.writer.length, 0);
 });
 
 await test('the stage flag sends a present-day turn to the writer, and without it the loop answers', async () => {

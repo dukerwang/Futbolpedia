@@ -19,7 +19,6 @@ import {
 import { generateProseTurn, wrapMeteredAi } from '../services/aiClient';
 import { threadStateFor } from '../services/conversationalScout';
 import { createPreparer, resetPrepared } from '../services/initiative';
-import { createDebateStore } from '../services/eraSnapshots';
 import { createClubSnapshotStore } from '../services/clubSnapshots';
 import { createClubManagerServer } from '../services/clubManagerServer';
 import { getClientId } from '../services/dossierRevisions';
@@ -99,29 +98,6 @@ await test('a server turn with no conversationId (or "local") stores no thread s
     first.grounding = 'secret turn';
     const second = threadStateFor('local');
     assert.equal(second.grounding, '');
-  });
-});
-
-await test('interleaved visitors share no in-memory settled debate brief', async () => {
-  const store = createDebateStore({ read: async () => null, write: async () => {} });
-  const ctxA = createTurnContext({ visitorId: 'visitor-a' });
-  const ctxB = createTurnContext({ visitorId: 'visitor-b' });
-
-  await runWithTurnContext(ctxA, async () => {
-    await store.write({
-      signature: 'zidane kaka',
-      cards: 'none',
-      brief: { verdict: 'Zidane (A)' },
-      settledAt: '2026-11-30T00:00:00Z',
-      version: 1,
-    });
-    assert.equal(await store.settledAny('zidane kaka'), true);
-    assert.deepEqual((await store.read('zidane kaka', 'none'))?.brief, { verdict: 'Zidane (A)' });
-  });
-
-  await runWithTurnContext(ctxB, async () => {
-    assert.equal(await store.settledAny('zidane kaka'), false);
-    assert.equal(await store.read('zidane kaka', 'none'), null);
   });
 });
 

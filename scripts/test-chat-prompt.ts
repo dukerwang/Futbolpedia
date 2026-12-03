@@ -29,7 +29,6 @@ import { challengeInstructions, initiativeRules, stageInstructions } from '../se
 import { CHAT_DECLARATIONS, DEFAULT_RESEARCH_BUDGET, chatInstructions, researchRules } from '../services/chatTurn';
 import { RATER_BUDGET, RATER_DECLARATIONS } from '../services/agenticRater';
 import { raterRules } from '../prompts/raterPrompt';
-import { readDebateBrief } from '../services/debateBrief';
 import { formatSituation } from '../services/situationSnapshot';
 import { formatBriefForWriter, type ResearchBrief } from '../services/researchAgent';
 import { formatNeedForWriter } from '../services/userNeed';
@@ -153,21 +152,11 @@ const extraRules = [initiativeRules(), viewRules()];
 const pathOutputs = (): Record<string, string> => {
   const out: Record<string, string> = {};
   for (const mode of MODES) {
-    out[`stage ${mode}`] = stageInstructions({ route: route(mode), analyticalMode: mode, currentSeason: SEASON, debate: null, notes: NOTES, extraRules });
+    out[`stage ${mode}`] = stageInstructions({ route: route(mode), analyticalMode: mode, currentSeason: SEASON, notes: NOTES, extraRules });
     out[`chat ${mode}`] = chatInstructions({ route: route(mode), analyticalMode: mode, currentSeason: SEASON, notes: NOTES, gaffa: false });
   }
-  out['stage compare'] = stageInstructions({ route: route('debate_or_verdict', 'compare'), analyticalMode: 'debate_or_verdict', currentSeason: SEASON, debate: null, notes: '', extraRules: [] });
+  out['stage compare'] = stageInstructions({ route: route('debate_or_verdict', 'compare'), analyticalMode: 'debate_or_verdict', currentSeason: SEASON, notes: '', extraRules: [] });
   out['chat gaffa'] = chatInstructions({ route: route('squad_or_recruitment'), analyticalMode: 'squad_or_recruitment', currentSeason: SEASON, notes: '', gaffa: true });
-  for (const kind of ['head_to_head', 'ranking', 'single', 'other'] as const) {
-    out[`stage past ${kind}`] = stageInstructions({
-      route: route('debate_or_verdict'),
-      analyticalMode: 'debate_or_verdict',
-      currentSeason: SEASON,
-      debate: readDebateBrief({ kind }, { message: 'm' }),
-      notes: NOTES,
-      extraRules,
-    });
-  }
   out.challenge = challengeInstructions();
   out.researchRules = researchRules(DEFAULT_RESEARCH_BUDGET);
   out.lockedDossiers = buildLockedDossiersBlock([card('Player One')]);
@@ -208,10 +197,6 @@ const PINS: Record<string, string> = {
   "chat dossier": 'b793cf5f4dd78ce357ee255f680832bb6c9ee53935d09ab1b5dd0e9fc0448ff0',
   "stage compare": '4486d9877f68466da3a8a4fc6111f290458804ebe03f1addea9f67d5f2da24b9',
   "chat gaffa": '02e3cbb3b085a37c522b1128596582d03e6843fe0864121fc726b69ebb47daac',
-  "stage past head_to_head": '182c57b6a6ad2717e8fb662d09f21ec2a9e30f8126f2e8a9abdc84602833a197',
-  "stage past ranking": '182c57b6a6ad2717e8fb662d09f21ec2a9e30f8126f2e8a9abdc84602833a197',
-  "stage past single": '182c57b6a6ad2717e8fb662d09f21ec2a9e30f8126f2e8a9abdc84602833a197',
-  "stage past other": 'b0214f55b970a4259189697185ea0c4bf01fd88f248cfe25eb1e6b929a61d9f8',
   // 2026-11-28: the placement is always filled, and a moved Overall is checked head to head.
   "challenge": '1377d084a4818c3887835a8b1e06314eec96823220824f0caba264b7ec5604e6',
   "researchRules": '3a51b3274adab09eff4f17655786e371920c8028883ad375595fbdc0a53b6e3d', // 2026-11-30: views are drawn before the text that refers to them
