@@ -1,6 +1,7 @@
 import { Type } from '@google/genai';
 import type { ReadyBlock } from '../../types';
 import { executeCall, fileOutcomes, type ResearchCall } from '../researchTools';
+import { storyForReport } from '../clubSnapshots';
 import { lineupViewOf, type LineupView } from '../lineupView';
 import { applyStory, deriveClubCore, sameClubName } from '../situationSnapshot';
 import { BLOCK_TEXT } from './blockText';
@@ -39,7 +40,8 @@ export const pitchEntry: BlockEntry<'pitch'> = {
       entry = find();
     }
     if (!entry?.club) return { error: 'No live data for that club, so no XI to draw.' };
-    const story = ctx.stored.find((s) => sameClubName(s.club, entry!.club!.team))?.story;
+    const stored = ctx.stored.find((s) => sameClubName(s.club, entry!.club!.team));
+    const story = stored ? storyForReport(stored, entry.club) : undefined;
     const view = lineupViewOf(applyStory(deriveClubCore(entry.club), story));
     if (!view) return { error: 'No recent lineups or season starts to work an XI out from.' };
     return { block: pitchBlock(ctx.newId(), view) };

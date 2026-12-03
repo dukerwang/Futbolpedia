@@ -52,6 +52,11 @@ type PathInfo = import('../services/chatTurn').PathInfo;
 type ChatModel = import('../services/chatTurn').ChatModel;
 type ChatRoundReply = import('../services/chatTurn').ChatRoundReply;
 type ChatToolResponse = import('../services/chatTurn').ChatToolResponse;
+type TurnStats = import('../services/chatTurn').TurnStats;
+const { SNAPSHOT_VERSION } = await import('../services/clubSnapshots');
+type SnapshotSource = import('../services/clubSnapshots').SnapshotSource;
+const { deriveClubCore } = await import('../services/situationSnapshot');
+type ClubSnapshot = import('../services/situationSnapshot').ClubSnapshot;
 const { threadStateFor } = await import('../services/conversationalScout');
 
 // --- Fakes ------------------------------------------------------------------------------------
@@ -1260,6 +1265,233 @@ await test('a challenge with an attached image runs through the chat loop, while
   assert.equal(plainFallback.sent[0].tools, false);
   assert.deepEqual(plainFallback.opened()!.declarations, []);
   assert.equal(failReply, 'Main Nine stays at 85 Overall based on the stored dossier.');
+});
+
+await test('pre-match stored snapshot refreshes its core live before round 1, drops stale non-PL newsAbsences, and shares one core with show_pitch', async () => {
+  const preReport = {
+    team: 'Southside',
+    league: 'LaLiga',
+    lineups: [
+      {
+        match: { id: 'm1', date: '2026-10-25', competition: 'LaLiga', leagueSlug: 'esp.1', home: true, opponent: 'Rivals', completed: true, goalsFor: 1, goalsAgainst: 0, penaltiesFor: null, penaltiesAgainst: null },
+        formation: '4-3-3',
+        starters: [
+          { name: 'Keeper', role: 'G' },
+          { name: 'Old Fullback', role: 'LB' },
+          { name: 'Centre Left', role: 'CD-L' },
+          { name: 'Centre Right', role: 'CD-R' },
+          { name: 'Right Back', role: 'RB' },
+          { name: 'Anchor', role: 'DM' },
+          { name: 'Eight One', role: 'CM-L' },
+          { name: 'Eight Two', role: 'CM-R' },
+          { name: 'Left Wing', role: 'LF' },
+          { name: 'Old Nine', role: 'F' },
+          { name: 'Right Wing', role: 'RF' },
+        ],
+        subsUsed: [],
+      },
+    ],
+    results: [
+      { id: 'm1', date: '2026-10-25', competition: 'LaLiga', leagueSlug: 'esp.1', home: true, opponent: 'Rivals', completed: true, goalsFor: 1, goalsAgainst: 0, penaltiesFor: null, penaltiesAgainst: null },
+    ],
+    fixtures: [
+      { id: 'm2', date: '2026-11-01', kickoff: '2026-11-01T14:00:00Z', competition: 'LaLiga', leagueSlug: 'esp.1', home: false, opponent: 'Harbor FC', completed: false, goalsFor: null, goalsAgainst: null, penaltiesFor: null, penaltiesAgainst: null },
+    ],
+    fplPlayers: null,
+    asOf: '2026-11-01',
+  };
+  const postMatch = { id: 'm2', date: '2026-11-01', kickoff: '2026-11-01T14:00:00Z', competition: 'LaLiga', leagueSlug: 'esp.1', home: false, opponent: 'Harbor FC', completed: true, goalsFor: 3, goalsAgainst: 1, penaltiesFor: null, penaltiesAgainst: null };
+  const postReport = {
+    ...preReport,
+    lineups: [
+      {
+        match: postMatch,
+        formation: '3-4-2-1',
+        starters: [
+          { name: 'Keeper', role: 'G' },
+          { name: 'New Fullback', role: 'LB' },
+          { name: 'Centre Left', role: 'CD-L' },
+          { name: 'Centre Right', role: 'CD-R' },
+          { name: 'Right Back', role: 'RB' },
+          { name: 'Anchor', role: 'DM' },
+          { name: 'Eight One', role: 'CM-L' },
+          { name: 'Eight Two', role: 'CM-R' },
+          { name: 'Left Wing', role: 'LF' },
+          { name: 'Fresh Nine', role: 'F' },
+          { name: 'Right Wing', role: 'RF' },
+        ],
+        subsUsed: [],
+      },
+    ],
+    results: [postMatch, ...preReport.results],
+    fixtures: [
+      { id: 'm3', date: '2026-11-08', kickoff: '2026-11-08T16:30:00Z', competition: 'LaLiga', leagueSlug: 'esp.1', home: true, opponent: 'Midtown', completed: false, goalsFor: null, goalsAgainst: null, penaltiesFor: null, penaltiesAgainst: null },
+    ],
+    asOf: '2026-11-01',
+  };
+  const storedRow: ClubSnapshot = {
+    club: 'Southside',
+    league: 'LaLiga',
+    core: deriveClubCore(preReport),
+    story: {
+      changes: ['New coach in June'],
+      distinctive: 'Builds with a high line.',
+      newsAbsences: [{ name: 'Eight Two', note: 'pre-match hamstring doubt' }],
+      unknowns: [],
+    },
+    sources: [],
+    builtAt: '2026-11-01T09:00:00Z',
+    version: SNAPSHOT_VERSION,
+  };
+  const snapSource = (row: ClubSnapshot): SnapshotSource => ({
+    stored: async () => row,
+    research: async () => null,
+    get: async () => row,
+  });
+
+  // 1) After the match finished (17:00Z > 14:00Z + 2h): refreshes live before round 1, drops pre-match newsAbsences,
+  //    shares one core with show_pitch (0 second live fetches), and costs 0 lookups.
+  let clubReads = 0;
+  const toolsAfter: ResearchToolset = {
+    ...fakeTools({ t: 0 }).tools,
+    clubRecentTeam: async () => {
+      clubReads++;
+      return {
+        status: 'found',
+        result: { kind: 'club_context', label: 'Southside: recent matches', content: '2026-11-01 LaLiga: away at Harbor FC, W 3-1. Fresh Nine started at F.', stage: 'facts', club: postReport },
+        missing: [],
+      };
+    },
+  };
+  const composer = new ReplyComposer();
+  let stats: TurnStats | null = null;
+  const fake1 = fakeModel([
+    { text: '', calls: [{ name: 'show_pitch', args: { club: 'Southside' } }] },
+    answer('Southside beat Harbor FC 3-1 with Fresh Nine up front.'),
+  ]);
+  const params = {
+    ...baseParams('How do Southside line up?', composer),
+    route: { ...baseParams('How do Southside line up?').route, targetClubs: ['Southside'] },
+  };
+  await quietly(() =>
+    runChatTurn(params, {
+      model: fake1.model,
+      tools: toolsAfter,
+      snapshots: snapSource(storedRow),
+      managers: async () => [],
+      scoutNotes: null,
+      cardReviews: null,
+      now: () => Date.parse('2026-11-01T17:00:00Z'),
+      onStats: (s) => (stats = s),
+    }),
+  );
+  const firstPrompt = String(fake1.sent[0].message);
+  assert.equal(clubReads, 1, 'exactly one live club read shared between first message and show_pitch');
+  assert.equal(stats!.calls, 0, 'read-time refresh does not spend turn lookup budget');
+  assert.match(firstPrompt, /Fresh Nine/, 'first message carries the post-match XI');
+  assert.match(firstPrompt, /Harbor FC, W 3-1/, 'first message carries the post-match result');
+  assert.match(firstPrompt, /live core as of 2026-11-01; story built 2026-11-01 09:00/);
+  assert.doesNotMatch(firstPrompt, /pre-match hamstring doubt/, 'stale non-PL newsAbsences dropped after completed match');
+  assert.doesNotMatch(firstPrompt, /live refresh did not finish/, 'no fallback warning tag when live refresh succeeded');
+  const pitch = composer.viewsOf('pitch')[0];
+  assert.ok(pitch, 'show_pitch rendered from the shared live core');
+  assert.ok(pitch.data.xi.some((s) => s.name === 'Fresh Nine'), 'show_pitch uses the post-match XI');
+  assert.equal(pitch.data.out.length, 0, 'show_pitch drops pre-match non-PL newsAbsences');
+
+  // 2) Match later today (13:00Z < 14:00Z + 2h): NOT treated as finished; makes 0 live reads.
+  clubReads = 0;
+  const fakeLaterToday = fakeModel([answer('Southside play Harbor FC later today.')]);
+  await quietly(() =>
+    runChatTurn(
+      { ...baseParams('How do Southside line up?'), route: { ...baseParams('How do Southside line up?').route, targetClubs: ['Southside'] } },
+      {
+        model: fakeLaterToday.model,
+        tools: toolsAfter,
+        snapshots: snapSource(storedRow),
+        managers: async () => [],
+        scoutNotes: null,
+        cardReviews: null,
+        now: () => Date.parse('2026-11-01T13:00:00Z'),
+      },
+    ),
+  );
+  assert.equal(clubReads, 0, 'match later today makes no extra live read');
+  assert.match(String(fakeLaterToday.sent[0].message), /Old Nine/);
+  assert.doesNotMatch(String(fakeLaterToday.sent[0].message), /live refresh did not finish/);
+
+  // 3) Snapshot built after the last match (next fixture in future): makes 0 live reads.
+  const postStoredRow: ClubSnapshot = {
+    ...storedRow,
+    core: deriveClubCore(postReport),
+    builtAt: '2026-11-01T17:30:00Z',
+  };
+  clubReads = 0;
+  const fakeFresh = fakeModel([answer('Southside look strong.')]);
+  await quietly(() =>
+    runChatTurn(
+      { ...baseParams('How do Southside line up?'), route: { ...baseParams('How do Southside line up?').route, targetClubs: ['Southside'] } },
+      {
+        model: fakeFresh.model,
+        tools: toolsAfter,
+        snapshots: snapSource(postStoredRow),
+        managers: async () => [],
+        scoutNotes: null,
+        cardReviews: null,
+        now: () => Date.parse('2026-11-02T10:00:00Z'),
+      },
+    ),
+  );
+  assert.equal(clubReads, 0, 'post-match stored row makes no extra live read');
+  assert.match(String(fakeFresh.sent[0].message), /\(built 2026-11-01 17:30\)/);
+
+  // 4) Failed live read: keeps the stored core and adds the one-line pre-match code tag with build time.
+  const toolsFail: ResearchToolset = {
+    ...fakeTools({ t: 0 }).tools,
+    clubRecentTeam: async () => ({ status: 'failed', result: null, missing: [], note: 'ESPN down' }),
+  };
+  const fakeFail = fakeModel([answer('Stored core fallback.')]);
+  await quietly(() =>
+    runChatTurn(
+      { ...baseParams('How do Southside line up?'), route: { ...baseParams('How do Southside line up?').route, targetClubs: ['Southside'] } },
+      {
+        model: fakeFail.model,
+        tools: toolsFail,
+        snapshots: snapSource(storedRow),
+        managers: async () => [],
+        scoutNotes: null,
+        cardReviews: null,
+        now: () => Date.parse('2026-11-01T17:00:00Z'),
+      },
+    ),
+  );
+  const failPrompt = String(fakeFail.sent[0].message);
+  assert.match(failPrompt, /Old Nine/, 'failed live read preserves stored core');
+  assert.match(failPrompt, /\(built 2026-11-01 09:00; a match was scheduled since then and live refresh did not finish/, 'failed live read adds build-time pre-match tag');
+
+  // 5) Slow live read exceeding contextWaitMs: keeps the stored core and adds the pre-match tag without waiting forever.
+  const toolsSlow: ResearchToolset = {
+    ...fakeTools({ t: 0 }).tools,
+    clubRecentTeam: () => new Promise((resolve) => setTimeout(() => resolve({ status: 'found', result: { kind: 'club_context', label: 'late', content: 'late', stage: 'facts', club: postReport }, missing: [] }), 250)),
+  };
+  const fakeSlow = fakeModel([answer('Stored core slow fallback.')]);
+  await quietly(() =>
+    runChatTurn(
+      { ...baseParams('How do Southside line up?'), route: { ...baseParams('How do Southside line up?').route, targetClubs: ['Southside'] } },
+      {
+        model: fakeSlow.model,
+        tools: toolsSlow,
+        snapshots: snapSource(storedRow),
+        managers: async () => [],
+        scoutNotes: null,
+        cardReviews: null,
+        contextWaitMs: 25,
+        now: () => Date.parse('2026-11-01T17:00:00Z'),
+      },
+    ),
+  );
+  const slowPrompt = String(fakeSlow.sent[0].message);
+  assert.match(slowPrompt, /Old Nine/, 'slow live read preserves stored core');
+  assert.match(slowPrompt, /\(built 2026-11-01 09:00; a match was scheduled since then and live refresh did not finish/, 'slow live read adds build-time pre-match tag');
 });
 
 console.log(`${passes} passed, ${failures} failed`);

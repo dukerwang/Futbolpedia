@@ -20,7 +20,7 @@ import { buildOngoingThreadBlock, CONTINUITY_REMINDER } from './chatContinuity';
 import { extractDeclarationTexts, registerLeakCorpusSources } from './promptLeakGate';
 import { getTurnContext, TurnAbortedError, TurnBudgetError } from './turnContext';
 import { formatVerifiedManagersBlock, getVerifiedClubManagers } from './clubManagers';
-import { liveClubSnapshots, type SnapshotSource } from './clubSnapshots';
+import { isSnapshotPreMatch, liveClubSnapshots, storyForReport, type SnapshotSource } from './clubSnapshots';
 import { fileCardReviews, liveCardReviews, type CardReviewSource } from './cardReviewNotes';
 import { fileScoutNotes, liveScoutNotes, type ScoutNoteSource } from './scoutNotes';
 import {
@@ -602,14 +602,34 @@ const COMMIT_STILL_OPEN = 'If the answer is a judgment you have not yet recorded
 const formatBudget = (left: ResearchBudget): string =>
   `Budget left: ${Math.max(0, Math.round(left.ms / 1000))} s, ${Math.max(0, left.calls)} lookups, ${Math.max(0, left.searches)} web searches, ${Math.max(0, left.rounds)} rounds.`;
 
+interface LoadedSnapshot {
+  snapshot: ClubSnapshot;
+  /** True when `isSnapshotPreMatch` fired and the core was refreshed live before round 1. */
+  refreshedLive?: { club: string; outcome: ToolOutcome };
+  /** True when `isSnapshotPreMatch` fired and the live refresh failed or timed out. */
+  preMatchFallback?: boolean;
+}
+
 /** A stored club snapshot as the loop's first round reads it. */
-const formatStoredSnapshots = (snapshots: ClubSnapshot[]): string =>
-  snapshots.length
-    ? `<stored_snapshots>
-Each club's stored snapshot, built at the time shown from its live data and a research pass. Its first-choice XI and absences are as of then; call get_club_recent_team for today's.
-${snapshots.map((s) => `${formatClubSituation(applyStory(s.core, s.story))}\n(built ${s.builtAt.slice(0, 16).replace('T', ' ')})`).join('\n\n')}
-</stored_snapshots>`
-    : '';
+const formatStoredSnapshots = (items: LoadedSnapshot[]): string => {
+  if (!items.length) return '';
+  const anyRefreshed = items.some((s) => Boolean(s.refreshedLive));
+  const header = anyRefreshed
+    ? "Each club's stored snapshot, built at the time shown from its live data and a research pass. Where marked live, its first-choice XI, form, record and absences are already refreshed from today's live feed; otherwise they are as of the build time."
+    : "Each club's stored snapshot, built at the time shown from its live data and a research pass. Its first-choice XI and absences are as of then; call get_club_recent_team for today's.";
+  const body = items
+    .map(({ snapshot: s, refreshedLive, preMatchFallback }) => {
+      const built = s.builtAt.slice(0, 16).replace('T', ' ');
+      const tag = refreshedLive
+        ? `(live core as of ${s.core.asOf}; story built ${built})`
+        : preMatchFallback
+          ? `(built ${built}; a match was scheduled since then and live refresh did not finish, so XI, form and absences here may predate it)`
+          : `(built ${built})`;
+      return `${formatClubSituation(applyStory(s.core, s.story))}\n${tag}`;
+    })
+    .join('\n\n');
+  return `<stored_snapshots>\n${header}\n${body}\n</stored_snapshots>`;
+};
 
 // ---------------------------------------------------------------------------------------------
 // Coverage
@@ -757,6 +777,8 @@ export interface ChatTurnDeps {
   scoutNotes?: ScoutNoteSource | null;
   /** Published card reviews for cards in play and named players, for tests. */
   cardReviews?: CardReviewSource | null;
+  /** Overrides `CHAT_CONTEXT_WAIT_MS` for pre-round context reads, for tests. */
+  contextWaitMs?: number;
 }
 
 export interface TurnStats {
@@ -903,8 +925,25 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
     return job;
   };
   // A past or archive turn needs no current coach lookups or daily club snapshots.
+  const contextWaitMs = deps.contextWaitMs ?? CHAT_CONTEXT_WAIT_MS;
+  const contextWallStart = Date.now();
+  const remainingContextMs = () => Math.max(0, contextWaitMs - (Date.now() - contextWallStart));
   const firstManagers = startManagers(past || isArchive ? [] : [...spottedClubs, ...lockedCards.map((c) => c.basicInfo.club)]);
-  const storedJobs = snapshots && !past && !isArchive ? spottedClubs.map((c) => snapshots.stored(c, noLive).catch(() => null)) : [];
+  const loadStoredSnapshot = async (club: string): Promise<LoadedSnapshot | null> => {
+    if (!snapshots) return null;
+    const row = await within(snapshots.stored(club, noLive).catch(() => null), remainingContextMs());
+    if (!row) return null;
+    if (!isSnapshotPreMatch(row, now())) return { snapshot: row };
+    const waitMs = remainingContextMs();
+    const outcome = waitMs > 0 ? await within(tools.clubRecentTeam(row.club).catch(() => null), waitMs) : null;
+    const report = outcome?.result?.club;
+    if (!outcome || !report) return { snapshot: row, preMatchFallback: true };
+    return {
+      snapshot: { ...row, core: deriveClubCore(report), story: storyForReport(row, report) },
+      refreshedLive: { club: row.club, outcome },
+    };
+  };
+  const storedJobs = snapshots && !past && !isArchive ? spottedClubs.map(loadStoredSnapshot) : [];
   const analyticalModeEarly = route.analyticalMode ?? '';
   const eras = deps.eras === undefined ? liveEraSnapshots : deps.eras;
   const pastJob: Promise<PastContext | null> = anchored
@@ -918,7 +957,7 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
         tools,
         eras,
         verdicts: deps.verdicts,
-        waitMs: CHAT_CONTEXT_WAIT_MS,
+        waitMs: contextWaitMs,
       }).catch(() => null)
     : Promise.resolve(null);
   const scoutNotesSource = deps.scoutNotes === undefined ? (deps.now ? liveScoutNotes(now) : defaultScoutNotes) : deps.scoutNotes;
@@ -934,16 +973,18 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
       ? fileCardReviews(emptyLedger(), { cardKeys: lockedCards.map(getCardKey), players: turnPlayers }, cardReviewsSource, now()).catch(() => emptyLedger())
       : Promise.resolve(emptyLedger());
   const [storedRaw, managersAtStart, pastContext, scoutNotesLedger, cardReviewsLedger] = await Promise.all([
-    Promise.all(storedJobs.map((j) => within(j, CHAT_CONTEXT_WAIT_MS))),
-    within(firstManagers, CHAT_CONTEXT_WAIT_MS),
+    Promise.all(storedJobs),
+    within(firstManagers, contextWaitMs),
     pastJob,
     scoutNotesJob,
     cardReviewsJob,
   ]);
-  const stored = storedRaw.filter((s): s is ClubSnapshot => Boolean(s));
-  const storedBlock = formatStoredSnapshots(stored);
+  const loadedSnapshots = storedRaw.filter((s): s is LoadedSnapshot => Boolean(s));
+  const stored = loadedSnapshots.map((s) => s.snapshot);
+  const refreshedClubs = loadedSnapshots.flatMap((s) => (s.refreshedLive ? [s.refreshedLive] : []));
+  const storedBlock = formatStoredSnapshots(loadedSnapshots);
   perf?.(
-    `chat context (${stored.length} stored snapshots, ${managersAtStart?.length ?? 0} coaches${
+    `chat context (${stored.length} stored snapshots${refreshedClubs.length ? ` (${refreshedClubs.length} refreshed live)` : ''}, ${managersAtStart?.length ?? 0} coaches${
       scoutNotesLedger.entries.length ? `, ${scoutNotesLedger.entries.length} scout notes` : ''
     }${cardReviewsLedger.entries.length ? `, ${cardReviewsLedger.entries.length} card reviews` : ''})`,
   );
@@ -954,6 +995,15 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   }
   // The trade scorecard's season records: the loop reads them rather than asking again.
   if (tradeCalls.length) ledger = fileOutcomes(ledger, tradeCalls, tradeOutcomes);
+  // Pre-match stored snapshots refreshed live: file their live club report so pitch views,
+  // unchecked items and the figure gate all share one post-match core.
+  if (refreshedClubs.length) {
+    ledger = fileOutcomes(
+      ledger,
+      refreshedClubs.map((r) => ({ tool: 'club_recent_team' as const, subject: r.club, stage: 'facts' as const })),
+      refreshedClubs.map((r) => r.outcome),
+    );
+  }
   // The records fetched before the first round, and the stored era snapshots, are evidence like any
   // lookup: the model reads them and the figure gate counts them. A past turn's records only: on a
   // present turn comparing versions the model reads what it needs.
