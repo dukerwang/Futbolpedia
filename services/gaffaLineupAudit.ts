@@ -456,6 +456,26 @@ ${benchLines.join('\n') || '  (empty)'}
 }
 
 /**
+ * The players a trade or player question names, by full name or a surname of four letters or
+ * more (accents ignored), from the squad, the listings, the
+ * auctions and the free agents, in that order. Other managers' squads aren't in the bag, so a
+ * player only they hold isn't found here.
+ */
+export function inferInvolvedGaffaPlayers(message: string, bag: GaffaContextBag): string[] {
+  const folded = foldPlayerName(message);
+  const names: string[] = [];
+  const add = (name: string | undefined, alias?: string) => {
+    if (!name || names.includes(name)) return;
+    if (matchPlayerName(name, folded) || (alias && matchPlayerName(alias, folded))) names.push(name);
+  };
+  for (const p of bag.roster ?? []) add(p.name, p.display_name);
+  for (const l of bag.open_listings ?? []) add(l.name);
+  for (const a of bag.open_auctions ?? []) add(a.name);
+  for (const fa of bag.free_agents ?? []) add(fa.name, fa.display_name);
+  return names;
+}
+
+/**
  * Dynamically infer all Gaffa positional slots involved in a trade or player question
  * by checking named players in the bag and explicit positional mentions.
  */

@@ -52,6 +52,7 @@ import {
 import { expandTables, type FigureClaim } from './figureGate';
 import type { AvailabilityFetcher } from './gaffaAvailability';
 import { buildGaffaTurn, finishGaffaReply, formatGaffaClubBlock, leagueFocusOf, type GaffaTurn } from './gaffaTurn';
+import { inferInvolvedGaffaPlayers } from './gaffaLineupAudit';
 import { correctReply, formatGateFeedback, gateFeedbackEnabled, GATE_FEEDBACK_STAGE_LABEL, type CorrectionModel, type GateFeedbackStats } from './gateFeedback';
 import { createViewTools, gateSegments, joinSegments, makeCardLookup, MAX_REPLY_VIEWS, ReplyComposer, splitSegments, viewToolDeclarations } from './replyBlocks';
 import type { VerdictDb } from './debateVerdicts';
@@ -136,6 +137,10 @@ export const CHAT_MAX_SEARCHES = 4;
 export const CHAT_MAX_ROUNDS = 10;
 /** How long the turn waits for stored snapshots and today's coaches before the first round. */
 export const CHAT_CONTEXT_WAIT_MS = 1_500;
+/** A trade turn reads at most this many players' season records before scoring the trade. */
+export const TRADE_RECORD_PLAYERS = 4;
+/** How long the trade scorecard waits for those records; one still running is filed as slow. */
+export const TRADE_RECORD_WAIT_MS = 6_000;
 /** A round's text this long, with no tool call yet, starts streaming as the answer. */
 const STREAM_HOLD_CHARS = 200;
 /**
@@ -838,16 +843,41 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   // A Gaffa club attached in the app or panel: its blocks, as the focus decides, before round 1.
   // On a trade turn, build the trade scorecard before round 1 and emit it above the capped reply.
   let gaffaTurn: GaffaTurn | null = null;
+  // A trade's scorecard is scored before round 1, so it first reads the traded players' live season
+  // records (their club, form and availability now), as research gave it on the stage pipeline.
+  // Feed lookups, no model call; they count against the budget and go in the ledger below.
+  let tradeCalls: ResearchCall[] = [];
+  let tradeOutcomes: ToolOutcome[] = [];
   if (gaffaBag) {
     const focusHint = leagueFocusOf(message, history, gaffaBag);
     params.onStageChange?.(focusHint === 'trade' ? 'Scoring the trade...' : 'Reading your Gaffa club...');
+    let scorecardFoundation = priorGrounding;
+    if (focusHint === 'trade') {
+      const named = [...inferInvolvedGaffaPlayers(message, gaffaBag), ...inferInvolvedGaffaPlayers(ongoingThread, gaffaBag), ...route.targetPlayers];
+      const seen = new Set<string>();
+      const players = named.filter((n) => {
+        const key = n.trim().toLowerCase();
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }).slice(0, TRADE_RECORD_PLAYERS);
+      tradeCalls = players.map((subject) => ({ tool: 'player_season' as const, subject, purpose: 'the trade scorecard' }));
+      tradeOutcomes = await Promise.all(
+        tradeCalls.map(async (call): Promise<ToolOutcome> =>
+          (await within(executeCall(call, tools), TRADE_RECORD_WAIT_MS)) ?? { status: 'failed', result: null, missing: [], slow: true },
+        ),
+      );
+      const tradeEvidence = fileOutcomes(emptyLedger(), tradeCalls, tradeOutcomes);
+      if (hasEvidence(tradeEvidence)) scorecardFoundation = [priorGrounding, formatLedger(tradeEvidence)].filter(Boolean).join('\n\n');
+      perf?.(`trade records (${tradeOutcomes.filter((o) => o.result).length} of ${tradeCalls.length})`);
+    }
     gaffaTurn = await buildGaffaTurn({
       message,
       history,
       bag: gaffaBag,
       cards: allCalibrated,
       ongoingThread,
-      factualFoundation: priorGrounding,
+      factualFoundation: scorecardFoundation,
       fetchAvailability: deps.gaffaAvailability,
       buildScorecard: deps.gaffaScorecard,
       scorecard: true,
@@ -901,6 +931,8 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   if (priorGrounding) {
     ledger = addEvidence(ledger, { kind: 'prior_turn', label: 'Research from the previous turn', content: priorGrounding.slice(0, 1400) });
   }
+  // The trade scorecard's season records: the loop reads them rather than asking again.
+  if (tradeCalls.length) ledger = fileOutcomes(ledger, tradeCalls, tradeOutcomes);
   // The records fetched before the first round, and the stored era snapshots, are evidence like any
   // lookup: the model reads them and the figure gate counts them. A past turn's records only: on a
   // present turn comparing versions the model reads what it needs.
@@ -952,8 +984,8 @@ ${
     thinkingLevel: deps.thinkingLevel,
   });
 
-  // Budget.
-  let calls = 0;
+  // Budget. The trade scorecard's season records were lookups too.
+  let calls = tradeCalls.length;
   let searches = 0;
   let rounds = 0;
   const left = (): ResearchBudget => ({
