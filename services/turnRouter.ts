@@ -196,7 +196,9 @@ const hasChallengeOrQuestionCue = (msg: string): boolean =>
   /\byour (?:rating|ranking|score|take|analysis)\b/i.test(msg);
 
 const hasCompareCue = (msg: string): boolean =>
-  /\b(compare|versus|vs\.?|who(?:'s| is) better|between .+ and)\b/i.test(msg);
+  /\b(compare|versus|vs\.?|who(?:'s| is) better|between .+ and)\b/i.test(msg) ||
+  /^(?:prime|peak)\s+.+\s+or\s+(?:prime|peak)\s+/i.test(msg.trim()) ||
+  /\bwho\s+was\s+better\s+at\s+(?:his|their)\s+(?:peak|prime|best)\b/i.test(msg);
 
 const hasRegenCue = (msg: string): boolean =>
   /\b(update|refresh|latest|redo|re-?rate|re-?evaluate|recheck|instead|current form|as a|at (?:st|cf|rw|lw|cam|cm|cdm|lb|rb|cb|gk|striker|winger|midfielder|fullback))\b/i.test(
@@ -206,7 +208,8 @@ const hasRegenCue = (msg: string): boolean =>
 const RERATE_RE = /\bre-?rate\b/i;
 
 const hasHistoricalWordCue = (msg: string): boolean =>
-  /\b(prime|peak|all[- ]time|historical)\b/i.test(msg);
+  /\b(prime|peak|all[- ]time|historical|(?:19|20)\d0s)\b/i.test(msg) ||
+  /\bwho\s+was\s+better\s+at\s+(?:his|their)\s+best\b/i.test(msg);
 
 const hasHistoricalCue = (msg: string): boolean =>
   hasHistoricalWordCue(msg) || pastSeasonIn(msg) !== null;
@@ -251,9 +254,45 @@ const challengeNeedsWebSearch = (msg: string): boolean =>
     msg,
   );
 
+/** Known competitions, acronyms and non-player capitalized tokens allowed in club/market fast paths. */
+const KNOWN_NON_PLAYER_PROPER =
+  /\b(?:English\s+Premier\s+League|Premier\s+League|La\s*Liga|Serie\s+A|Bundesliga|Ligue\s+1|UEFA\s+Champions\s+League|Champions\s+League|UEFA\s+Europa\s+League|Europa\s+League|Conference\s+League|World\s+Cup|Euros|FA\s+Cup|Carabao\s+Cup|Copa\s+del\s+Rey|Coppa\s+Italia|DFB[- ]Pokal|EPL|UCL|UEL|XI|FC|CF|AFC|SC|GK|CB|LB|RB|LWB|RWB|CDM|DM|CM|CAM|AM|LW|RW|ST|IR|FA|Gaffa|Club\s+Balance|January|February|March|April|May|June|July|August|September|October|November|December|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/g;
+
+/**
+ * True when `message` carries a capitalized word after the opening word that isn't a known club,
+ * competition, acronym, or pronoun "I". Used to stop club and free-agent fast paths from swallowing
+ * messages that name a specific player (e.g. "Is Bukayo Saka injured at Arsenal?").
+ */
+const hasExtraProperNoun = (message: string): boolean => {
+  const scrubbed = message
+    .replace(KNOWN_CLUB_REGEX, ' ')
+    .replace(KNOWN_NON_PLAYER_PROPER, ' ')
+    .replace(/['\u2019]s\b/gi, '');
+  const words = scrubbed
+    .replace(/[^A-Za-zÀ-ÖØ-öø-ÿ0-9'’\s-]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  // Skip the first word only if the original message started with it (sentence capitalization).
+  const firstOriginal = message
+    .trim()
+    .replace(/^[^A-Za-zÀ-ÖØ-öø-ÿ]+/, '')
+    .split(/\s+/)[0]
+    ?.replace(/['\u2019]s\b/gi, '')
+    .replace(/[^A-Za-zÀ-ÖØ-öø-ÿ0-9'’-]/g, '') ?? '';
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (i === 0 && firstOriginal && w === firstOriginal) continue;
+    if (/^I(?:['\u2019](?:m|d|ve|ll))?$/.test(w)) continue;
+    if (/^\p{Lu}/u.test(w)) return true;
+  }
+  return false;
+};
+
 /**
  * Extracts 2-4 player names from unambiguous head-to-head comparison prompts
- * ("Compare Saka and Salah", "Wharton vs Baleba", "Who is better between Caicedo and Rice?", "Compare him to Salah").
+ * ("Compare Saka and Salah", "Wharton vs Baleba", "Who is better between Caicedo and Rice?",
+ * "Prime Zidane or prime Kaká?", "Who was better at his peak, Ronaldinho or Kaká?").
  */
 const extractComparedPlayersFast = (
   message: string,
@@ -261,7 +300,7 @@ const extractComparedPlayersFast = (
 ): string[] | null => {
   const cleaned = message
     .replace(
-      /^(?:can you\s+|please\s+|could you\s+)?(?:compare|give me a comparison (?:of|between)|who(?:'s| is) better(?:\s+between)?|between)\s+/i,
+      /^(?:can you\s+|please\s+|could you\s+)?(?:compare|give me a comparison (?:of|between)|who(?:'s| is) better(?:\s+between)?|who\s+was\s+better(?:\s+at\s+(?:his|their)\s+(?:peak|prime|best))?(?:\s+between)?|between)[\s,]+/i,
       '',
     )
     .replace(
@@ -308,16 +347,16 @@ const extractComparedPlayersFast = (
   return resolved.length >= 2 ? [...new Set(resolved)] : null;
 };
 
-export async function classifyTurn(params: {
+export interface ClassifyTurnParams {
   message: string;
   history: ChatMessage[];
   conversationDossiers: PlayerProfile[];
   hasImage: boolean;
-}): Promise<TurnRoute> {
-  const route = await classifyTurnBase(params);
-  // Timeframes are read deterministically, whichever path classified the turn: a named past
-  // season is a historical version of the player; a current-season year alone is not.
-  const message = params.message.trim();
+}
+
+/** Applies deterministic timeframe cues (`requestedSeason`, `requestedEra`, `wantsCurrentForm`, `isHistorical`). */
+const applyTimeframe = (route: TurnRoute, rawMessage: string): TurnRoute => {
+  const message = rawMessage.trim();
   const requestedSeason = pastSeasonIn(message);
   const wantsCurrentForm = hasCurrentFormCue(message);
   // A named version of the player ("PSG Neymar") is an era card; a season or "current" says more.
@@ -335,15 +374,25 @@ export async function classifyTurn(params: {
       requestedEra !== null ||
       (route.isHistorical && (hasHistoricalWordCue(message) || !parseRequestedSeason(message))),
   };
+};
+
+export async function classifyTurn(params: ClassifyTurnParams): Promise<TurnRoute> {
+  const fast = classifyTurnFast(params);
+  if (fast) return fast;
+  return classifyTurnWithModel(params);
 }
 
-async function classifyTurnBase(params: {
-  message: string;
-  history: ChatMessage[];
-  conversationDossiers: PlayerProfile[];
-  hasImage: boolean;
-}): Promise<TurnRoute> {
-  const { message, history, conversationDossiers, hasImage } = params;
+/**
+ * 0ms deterministic fast paths for unambiguous prompts. Returns null for anything nuanced,
+ * ambiguous, or potentially naming an unrecognized player, so it falls through to the LLM classifier.
+ */
+export function classifyTurnFast(params: ClassifyTurnParams): TurnRoute | null {
+  const base = classifyTurnFastBase(params);
+  return base ? applyTimeframe(base, params.message) : null;
+}
+
+function classifyTurnFastBase(params: ClassifyTurnParams): TurnRoute | null {
+  const { message, conversationDossiers, hasImage } = params;
   const trimmed = message.trim();
 
   // 1. 0ms local fast-path for archive inventory queries
@@ -478,20 +527,27 @@ async function classifyTurnBase(params: {
     });
   }
 
-  // 7. 0ms local fast-path for explicit club tactical / squad breakdowns ("Analyze Arsenal's midfield", "Break down Barcelona's high line")
+  // 7. 0ms local fast-path for unambiguous club tactical / squad / injury / table / past-season breakdowns
+  // ("Analyze Arsenal's midfield", "What's Real Madrid's best XI right now?", "Who's injured at Manchester City?",
+  //  "Where are Tottenham in the league and how's their form?", "How did Barcelona play in 2008-09?")
+  const CLUB_SQUAD_CUE =
+    /\b(squad|lineup|starting\s+xi|best\s+xi|strongest\s+xi|usual\s+xi|first[- ]?choice\s+xi|signings|targets|transfer|recruitment|who(?:'s| is| are)\s+(?:currently\s+)?(?:injured|out|missing)|injury\s+list|injuries|absences|team\s+news)\b/i;
+  const CLUB_TACTICAL_CUE =
+    /\b(tactics|tactical|system|formation|high\s+line|low\s+block|build[- ]?up|pressing|rest[- ]?defen[cs]e|midfield|attack|defen[cs]e|back\s+(?:three|four|five)|in\s+the\s+league|league\s+table|standings|how(?:'s| is)\s+(?:their|the)\s+form)\b/i;
+  const CLUB_PAST_PLAY_CUE =
+    pastSeasonIn(trimmed) !== null &&
+    /\b(?:how\s+did\b.+\bplay|how\s+good\s+was\b.+\b(?:side|team|squad))\b/i.test(trimmed);
+  const hasPronounToDossier = conversationDossiers.length > 0 && /\b(?:he|him|his)\b/i.test(trimmed);
   if (
     !hasImage &&
     !hasChallenge &&
     !hasCompare &&
+    !hasPronounToDossier &&
     referencedClubs.length > 0 &&
-    isNonPlayerSubject &&
-    /\b(tactics|tactical|system|formation|high\s+line|low\s+block|build[- ]?up|pressing|rest[- ]?defen[cs]e|midfield|attack|defen[cs]e|squad|lineup|starting\s+xi|signings|targets|transfer|recruitment)\b/i.test(
-      trimmed,
-    )
+    !hasExtraProperNoun(trimmed) &&
+    (CLUB_SQUAD_CUE.test(trimmed) || CLUB_TACTICAL_CUE.test(trimmed) || CLUB_PAST_PLAY_CUE)
   ) {
-    const isSquadMode = /\b(squad|lineup|starting\s+xi|signings|targets|transfer|recruitment)\b/i.test(
-      trimmed,
-    );
+    const isSquadMode = CLUB_SQUAD_CUE.test(trimmed);
     return buildRoute({
       intent: 'tactical_chat',
       analyticalMode: isSquadMode ? 'squad_or_recruitment' : 'tactical_or_system',
@@ -501,7 +557,47 @@ async function classifyTurnBase(params: {
     });
   }
 
-  // 8. Schema-enforced LLM turn classifier for nuanced/conversational/pronoun-bearing messages
+  // 8. 0ms local fast-path for open-ended Gaffa / fantasy free-agent market questions that name no player or club
+  // ("Which free agent would most improve my weakest starting slot?", "Who's the best free agent I could nominate...?")
+  if (
+    !hasImage &&
+    !hasChallenge &&
+    !hasCompare &&
+    !isHistorical &&
+    referencedClubs.length === 0 &&
+    !hasExtraProperNoun(trimmed) &&
+    /^(?:which|who(?:'s| is)|what)\b.*\bfree\s+agent\b/i.test(trimmed) &&
+    /\b(?:nominate|starting\s+slot|roster|auction|club\s+balance|my\s+(?:weakest|squad|lineup|attack|midfield|defen[cs]e|team))\b/i.test(
+      trimmed,
+    )
+  ) {
+    return buildRoute({
+      intent: 'tactical_chat',
+      analyticalMode: 'squad_or_recruitment',
+      reasoningComplexity: 'medium',
+      isHistorical: false,
+    });
+  }
+
+  return null;
+}
+
+/**
+ * Schema-enforced LLM turn classifier for nuanced, conversational, or pronoun-bearing messages.
+ * Also exported for `scripts/record-router-fixtures.ts` to record ground-truth classifier routes.
+ */
+export async function classifyTurnWithModel(params: ClassifyTurnParams): Promise<TurnRoute> {
+  const { message, history, conversationDossiers, hasImage } = params;
+  const trimmed = message.trim();
+  const isHistorical = hasHistoricalCue(trimmed);
+  const wantsRegeneration = hasRegenCue(trimmed);
+  const hasChallenge = hasChallengeOrQuestionCue(trimmed);
+  const hasCompare = hasCompareCue(trimmed);
+  const hasDossierTrigger = hasDossierTriggerCue(trimmed);
+  const isBarePlayerName = isBarePlayerQuery(trimmed);
+  const isNonPlayerSubject = isNonSinglePlayerSubject(trimmed);
+
+  // Schema-enforced LLM turn classifier for nuanced/conversational/pronoun-bearing messages
   const activeDossierNames = conversationDossiers.map(
     (d) => `${d.basicInfo.name} (${d.ratings.overall} OVR, ${d.basicInfo.position}, ${d.basicInfo.club})`,
   );
@@ -604,7 +700,7 @@ User message: "${trimmed}"`;
       route.analyticalMode = 'debate_or_verdict';
     }
 
-    return route;
+    return applyTimeframe(route, trimmed);
   } catch (e) {
     console.warn('[TurnRouter] Structured classifier fallback:', e);
     const candidateName = extractCandidatePlayerName(trimmed);
@@ -614,22 +710,25 @@ User message: "${trimmed}"`;
       !hasChallenge &&
       !hasCompare &&
       (Boolean(candidateName) || hasImage);
-    return buildRoute({
-      intent: isFormalFallback
-        ? 'single_dossier'
-        : hasCompare
-          ? 'compare'
-          : hasChallenge && conversationDossiers.length > 0
-            ? 'challenge_or_revise'
-            : 'tactical_chat',
-      analyticalMode: isFormalFallback
-        ? 'dossier'
-        : hasCompare
-          ? 'head_to_head'
-          : 'debate_or_verdict',
-      targetPlayers: candidateName ? [candidateName] : [],
-      isHistorical,
-      wantsRegeneration,
-    });
+    return applyTimeframe(
+      buildRoute({
+        intent: isFormalFallback
+          ? 'single_dossier'
+          : hasCompare
+            ? 'compare'
+            : hasChallenge && conversationDossiers.length > 0
+              ? 'challenge_or_revise'
+              : 'tactical_chat',
+        analyticalMode: isFormalFallback
+          ? 'dossier'
+          : hasCompare
+            ? 'head_to_head'
+            : 'debate_or_verdict',
+        targetPlayers: candidateName ? [candidateName] : [],
+        isHistorical,
+        wantsRegeneration,
+      }),
+      trimmed,
+    );
   }
 }
