@@ -45,7 +45,8 @@ globalThis.fetch = (async (input: any, init?: RequestInit) => {
 }) as typeof fetch;
 
 const { sendMessageToAI } = await import('../services/geminiService');
-const { takesChatLoop, CHAT_GAFFA_RULE, FALLBACK_STAGE_LABEL } = await import('../services/chatTurn');
+const { takesChatLoop, CHAT_GAFFA_RULE, FALLBACK_STAGE_LABEL, GAFFA_PANEL_BUDGET } = await import('../services/chatTurn');
+const { PAST_RESEARCH_NOTE } = await import('../services/pastTurn');
 const { gateGaffaMarket, finishGaffaReply, isGaffaTrade } = await import('../services/gaffaTurn');
 const { readConversations, historyFor } = await import('./eval-conversations');
 type ChatModel = import('../services/chatTurn').ChatModel;
@@ -165,13 +166,21 @@ async function quietly<T>(fn: () => Promise<T>): Promise<{ value: T; logs: strin
 async function sendGaffa(
   message: string,
   script: Parameters<typeof fakeModel>[0],
-  opts: { history?: ChatMessage[]; options?: Record<string, unknown>; conversationId?: string; bag?: GaffaContextBag } = {},
+  opts: {
+    history?: ChatMessage[];
+    options?: Record<string, unknown>;
+    conversationId?: string;
+    bag?: GaffaContextBag;
+    gaffaScorecard?: import('../services/chatTurn').ChatTurnDeps['gaffaScorecard'];
+    fallbackModel?: ChatModel;
+  } = {},
 ) {
   const fake = fakeModel(script);
   const { tools, asked } = fakeTools();
   const paths: PathInfo[] = [];
   const stages: string[] = [];
   const chunks: string[] = [];
+  const scorecards: import('../types').GaffaTradeScorecard[] = [];
   let gaffaTurn: GaffaTurn | null = null;
   let stats: TurnStats | null = null;
   const geminiBefore = geminiBodies.length;
@@ -182,13 +191,19 @@ async function sendGaffa(
       onPath: (p) => paths.push(p),
       onStageChange: (l) => stages.push(l),
       onStreamChunk: (t) => chunks.push(t),
+      onGaffaScorecard: (s) => scorecards.push(s),
       ...opts.options,
       chatDeps: {
         model: fake.model,
+        ...(opts.fallbackModel ? { fallbackModel: opts.fallbackModel } : {}),
         tools,
         snapshots: null,
         managers: async () => [],
+        eras: null,
+        verdicts: null,
+        pastNetwork: { settle: () => {}, depart: () => {} },
         gaffaAvailability: fakeAvailability,
+        ...(opts.gaffaScorecard ? { gaffaScorecard: opts.gaffaScorecard } : {}),
         onGaffaTurn: (t) => (gaffaTurn = t),
         onStats: (s) => (stats = s),
       },
@@ -203,6 +218,7 @@ async function sendGaffa(
     paths,
     stages,
     chunks,
+    scorecards,
     asked,
     logs,
     gaffaTurn: gaffaTurn as GaffaTurn | null,
@@ -216,13 +232,11 @@ const ai = (content: string): ChatMessage => ({ id: `a-${content.length}`, sende
 
 // --- The entry rule ----------------------------------------------------------------------------
 
-await test('a club attached in the app no longer keeps a turn off the loop; a trade and the panel still do', () => {
+await test('Gaffa club turns, trades, and panel turns all take the chat loop', () => {
   const r = { intent: 'tactical_chat' } as any;
   assert.equal(takesChatLoop({ route: r, historical: false }), true);
-  assert.equal(takesChatLoop({ route: r, historical: false, gaffaTrade: true }), false);
-  assert.equal(takesChatLoop({ route: r, historical: false, noRating: true }), false);
-  // A thread about the past takes the loop (without the club).
   assert.equal(takesChatLoop({ route: r, historical: true }), true);
+  assert.equal(takesChatLoop({ route: r, historical: false, stage: true }), false);
 });
 
 await test('a trade is read from the message, or from a trade thread a short follow-up continues', () => {
@@ -382,24 +396,104 @@ await test('finishGaffaReply copies squad names exactly and leaves a turn about 
   assert.equal(finishGaffaReply('Sign Alisson Becker now.', undefined, turn), 'Sign Alisson Becker now.');
 });
 
-// --- What stays on the stage pipeline -----------------------------------------------------------
+// --- Trades and Gaffa's panel in the loop -------------------------------------------------------
 
-await test('a trade question stays on the stage pipeline, and the loop is never opened', async () => {
-  const t = await sendGaffa('Would you trade Saka and €10m for Morgan Rogers?', [answer('SHOULD NOT RUN')]);
-  assert.equal(t.opened, null);
-  assert.deepEqual(t.paths, [{ path: 'stage' }]);
-  assert.ok(t.stages.includes('Scoring the trade...'));
-  const followUp = await sendGaffa('and if I add Rice?', [answer('SHOULD NOT RUN')], {
-    history: [user('Would you trade Saka and €10m for Morgan Rogers?'), ai('Not at that price.')],
+const fakeScorecard: import('../types').GaffaTradeScorecard = {
+  outgoing: 'Bukayo Saka',
+  incoming: 'Morgan Rogers',
+  incoming_cash_eur_m: 10,
+  outgoing_cash_eur_m: 0,
+  outgoing_club: 'Harbour Athletic',
+  incoming_club: 'Rival FC',
+  replacement: 3,
+  coverage: 2,
+  cash_deployable: 2,
+  starter_leverage: 5,
+  replacement_note: 'Drop in RW quality.',
+  coverage_note: 'No natural RW cover.',
+  cash_note: 'Surplus cash already high.',
+  leverage_note: 'Saka is your best starter.',
+  what_would_flip: 'A proven RW starter coming back.',
+  verdict: 'hold',
+  confidence: 'medium',
+  net: 2,
+};
+
+await test('a Gaffa trade (and follow-up) takes the loop, builds the scorecard before round 1, disables view tools, and caps prose', async () => {
+  const longProse = [
+    'Hold Saka here because he is your premier starter at right wing and the drop to Rogers is meaningful across a full season.',
+    'You already sit on a massive Club Balance so ten million in cash does nothing for your XI today and leaves a clear hole on the right flank.',
+    'A third paragraph that the trade prose cap must strip completely so the reply stays concise under the scorecard.',
+  ].join('\n\n');
+  const t = await sendGaffa('Would you trade Saka and €10m for Morgan Rogers?', [answer(longProse)], {
+    gaffaScorecard: async () => fakeScorecard,
   });
-  assert.equal(followUp.opened, null, 'a follow-up in a trade thread stays too');
-  assert.deepEqual(followUp.paths, [{ path: 'stage' }]);
+  assert.ok(t.opened, 'the loop opened for a trade');
+  assert.deepEqual(t.paths, [{ path: 'chat' }]);
+  assert.ok(t.stages.includes('Scoring the trade...'));
+  assert.equal(t.scorecards.length, 1);
+  assert.equal(t.scorecards[0].verdict, 'hold');
+  assert.match(t.first, /<locked_scorecard>/);
+  assert.ok(!t.opened!.declarations.includes('show_pitch'), 'view tools off when scorecard is shown');
+  assert.ok(!t.opened!.declarations.includes('show_table'));
+  assert.ok(!t.reply.includes('third paragraph'), 'finishGaffaReply trade cap trimmed past 2 paragraphs');
+
+  const followUp = await sendGaffa('and if I add Rice?', [answer('Still a hold.')], {
+    history: [user('Would you trade Saka and €10m for Morgan Rogers?'), ai('Not at that price.')],
+    gaffaScorecard: async () => fakeScorecard,
+  });
+  assert.ok(followUp.opened, 'a follow-up in a trade thread takes the loop too');
+  assert.deepEqual(followUp.paths, [{ path: 'chat' }]);
+  assert.equal(followUp.scorecards.length, 1);
 });
 
-await test("Gaffa's panel stays on the stage pipeline", async () => {
-  const t = await sendGaffa('Who is the weakest starter in my squad right now?', [answer('SHOULD NOT RUN')], { options: { noRating: true } });
-  assert.equal(t.opened, null);
-  assert.deepEqual(t.paths, [{ path: 'stage' }]);
+await test("a trade's scorecard reads the traded players' season records first, and the loop reads them as evidence", async () => {
+  const foundations: string[] = [];
+  const t = await sendGaffa('Would you trade Saka and €10m for Morgan Rogers?', [answer('Hold.')], {
+    gaffaScorecard: async (args) => (foundations.push(args.factualFoundation), fakeScorecard),
+  });
+  assert.ok(t.asked.includes('player Bukayo Saka'), `Saka's record read: ${t.asked.join(', ')}`);
+  assert.ok(t.asked.includes('player Morgan Rogers'), `Rogers's record read: ${t.asked.join(', ')}`);
+  assert.equal(foundations.length, 1);
+  assert.match(foundations[0], /Bukayo Saka: season/, 'the scorecard sees the outgoing player now');
+  assert.match(foundations[0], /Morgan Rogers: season/, 'and the incoming one');
+  assert.match(t.first, /<factual_foundation>[\s\S]*Morgan Rogers: season/, 'the loop reads the same records');
+  assert.ok((t.stats?.calls ?? 0) >= 2, 'the records count against the lookups');
+
+  const squad = await sendGaffa('Who is my weakest starter?', [answer('Kinský.')], {
+    gaffaScorecard: async (args) => (foundations.push(args.factualFoundation), fakeScorecard),
+  });
+  assert.ok(!squad.asked.some((a) => a.startsWith('player ')), 'no records read up front on a turn that is not a trade');
+  assert.equal(foundations.length, 1, 'and no scorecard');
+});
+
+await test("Gaffa's panel (noRating) takes the loop with view tools off, tighter budget, and past mode on historical threads", async () => {
+  const t = await sendGaffa(
+    'Who is the weakest starter in my squad right now?',
+    [calls({ name: 'show_table', args: { league: 'Premier League' } }), answer('Kinský is the weakest starter.')],
+    { options: { noRating: true } },
+  );
+  assert.ok(t.opened, 'panel turn takes the loop');
+  assert.deepEqual(t.paths, [{ path: 'chat' }]);
+  assert.match(t.opened!.systemInstruction, new RegExp(`Budget for this turn: ${GAFFA_PANEL_BUDGET.ms / 1000} seconds of research, ${GAFFA_PANEL_BUDGET.calls} lookups`));
+  assert.ok(!t.opened!.declarations.includes('show_pitch'), 'view tools omitted on panel');
+  assert.ok(!t.opened!.declarations.includes('show_table'));
+  assert.ok(t.opened!.declarations.includes('show_dossier'), 'show_dossier kept for panel card links');
+  assert.ok(t.opened!.declarations.includes('grep_gaffa_market'));
+  const toolRes = (t.sent[1] as ChatToolResponse[])[0];
+  assert.match(String(toolRes.response.error ?? ''), /Unknown tool/, 'calling a disabled view tool is rejected');
+
+  // Historical question inside Gaffa's panel runs in past mode without the club.
+  const pastPanel = await sendGaffa('Prime Zidane or prime Kaká?', [answer('Prime Zidane edges it.')], {
+    options: { noRating: true },
+  });
+  assert.ok(pastPanel.opened, 'historical panel turn takes the loop');
+  assert.deepEqual(pastPanel.paths, [{ path: 'chat' }]);
+  assert.ok(pastPanel.opened!.systemInstruction.includes(PAST_RESEARCH_NOTE), 'takes past mode');
+  assert.match(pastPanel.opened!.systemInstruction, new RegExp(`Budget for this turn: ${GAFFA_PANEL_BUDGET.ms / 1000} seconds`));
+  assert.ok(pastPanel.opened!.declarations.includes('commit_verdict'));
+  assert.ok(!pastPanel.opened!.declarations.includes('grep_gaffa_market'), 'club dropped on historical thread');
+  assert.ok(!pastPanel.opened!.declarations.includes('show_table'), 'view tools still off');
 });
 
 await test('the stage flag still sends a club turn to the stage pipeline', async () => {
@@ -409,16 +503,31 @@ await test('the stage flag still sends a club turn to the stage pipeline', async
 
 // --- Fallback ------------------------------------------------------------------------------------
 
-await test('a Gaffa turn whose loop gives up falls back to the stage pipeline with the club', async () => {
-  const t = await sendGaffa('Who is the weakest starter in my squad right now?', [
-    () => {
-      throw new Error('model unavailable');
-    },
+await test('a Gaffa turn whose loop gives up falls back to a plain answer reusing the club block without re-reading Gaffa', async () => {
+  const readsBefore = availabilityReads.length;
+  const fallback = fakeModel([
+    answer('Kinský is your weakest starter in goal. Sign Alisson Becker as a free agent right away. Caoimhín Kelleher is a real free-agent upgrade.'),
   ]);
+  const t = await sendGaffa(
+    'Who is the weakest starter in my squad right now?',
+    [
+      () => {
+        throw new Error('model unavailable');
+      },
+    ],
+    { fallbackModel: fallback.model },
+  );
   assert.deepEqual(t.paths, [{ path: 'chat' }, { path: 'stage', fallback: 'error' }]);
   assert.ok(t.stages.includes(FALLBACK_STAGE_LABEL));
-  assert.equal(t.stages.filter((l) => l === 'Reading your Gaffa club...').length, 2, 'both runs read the club');
-  assert.ok(t.stageGemini.some((body) => body.includes('<gaffa_club>') && body.includes('Harbour Athletic')), 'the stage writer got the club block');
+  assert.equal(t.stages.filter((l) => l === 'Reading your Gaffa club...').length, 1, 'reuses club block without reading Gaffa twice');
+  assert.equal(availabilityReads.length - readsBefore, 1, 'squad availability read once');
+  assert.equal(fallback.sent.length, 1);
+  assert.deepEqual(fallback.opened()!.declarations, []);
+  const fallbackPrompt = String(fallback.sent[0]);
+  assert.ok(fallbackPrompt.includes('<gaffa_club>') && fallbackPrompt.includes('Harbour Athletic'), 'plain-answer fallback got the club block');
+  assert.ok(!t.reply.includes('Alisson Becker'), 'market rule still gates the fallback reply');
+  assert.ok(t.reply.includes('Caoimhín Kelleher'), 'listed free agent kept');
+  assert.ok(t.stageGemini.every((body) => !body.includes('<gaffa_club>')), 'stage writer never ran');
 });
 
 // --- The shared conversation /c/W8BVT5 ------------------------------------------------------------

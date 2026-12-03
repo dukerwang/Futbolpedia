@@ -202,13 +202,13 @@ globalThis.fetch = (async (input: any, init?: any) => {
   } else {
     text = proseReply;
   }
-  return new Response(
-    JSON.stringify({
-      candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }],
-      usageMetadata: {},
-    }),
-    { status: 200, headers: { 'Content-Type': 'application/json' } },
-  );
+  const payload = JSON.stringify({
+    candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }],
+    usageMetadata: {},
+  });
+  return url.includes('streamGenerateContent')
+    ? new Response(`data: ${payload}\n\n`, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+    : new Response(payload, { status: 200, headers: { 'Content-Type': 'application/json' } });
 }) as typeof fetch;
 
 const { sendMessageToAI } = await import('../services/geminiService');

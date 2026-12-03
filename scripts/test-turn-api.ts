@@ -529,7 +529,7 @@ await test('stored cards stay free on /api/ratings even after hitting the daily 
   });
 });
 
-await test('runChatWithFallback refuses to start stage fallback when fewer than 150 seconds remain', async () => {
+await test('runChatWithFallback refuses to start fallback when fewer than STAGE_FALLBACK_MIN_REMAINING_MS remain', async () => {
   let stageCalled = false;
   const now = () => 1_000_000;
   const ctxShort = createTurnContext({
