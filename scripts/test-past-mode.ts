@@ -218,15 +218,13 @@ function pastDeps(over: Record<string, unknown> = {}) {
 
 // --- The entry rule ---------------------------------------------------------------------------
 
-await test('questions about the past take the chat loop, while other exclusions still hold', () => {
+await test('questions about the past take the chat loop, while rating, challenge, and stage exclusions still hold', () => {
   const r = (intent: string) => ({ intent }) as any;
   assert.equal(takesChatLoop({ route: r('compare'), historical: true }), true);
   assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: true }), true);
-  // Every other exclusion holds on past turns.
-  for (const extra of [{ stage: true }, { noRating: true }, { gaffaTrade: true }, { image: true }]) {
-    assert.equal(takesChatLoop({ route: r('compare'), historical: true, ...extra }), false, JSON.stringify(extra));
-  }
-  for (const intent of ['single_dossier', 'challenge_or_revise', 'archive_inventory']) {
+  assert.equal(takesChatLoop({ route: r('archive_inventory'), historical: true }), true);
+  assert.equal(takesChatLoop({ route: r('compare'), historical: true, stage: true }), false);
+  for (const intent of ['single_dossier', 'challenge_or_revise']) {
     assert.equal(takesChatLoop({ route: r(intent), historical: true }), false, intent);
   }
 });

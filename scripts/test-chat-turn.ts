@@ -120,6 +120,7 @@ function fakeTools(clock: { t: number }, delayMs = 0) {
 interface Sent {
   message: string | ChatToolResponse[];
   tools: boolean;
+  imageData?: string;
 }
 
 /** A model that plays back `script`: each entry is the reply to the next send, or a function of what was sent. */
@@ -130,8 +131,8 @@ function fakeModel(script: (ChatRoundReply | ((sent: Sent[]) => ChatRoundReply))
     open(args) {
       opened = { systemInstruction: args.systemInstruction, declarations: args.declarations.map((d) => String(d.name)) };
       return {
-        async send(message, { tools, onText }) {
-          sent.push({ message, tools });
+        async send(message, { tools, imageData, onText }) {
+          sent.push({ message, tools, ...(imageData ? { imageData } : {}) });
           const next = script[Math.min(sent.length - 1, script.length - 1)];
           const reply = typeof next === 'function' ? next(sent) : next;
           if (reply.text) onText?.(reply.text);
@@ -580,42 +581,81 @@ await test('the budget rules ask for what changed and for team news on absences'
 
 // --- The entry rule ---------------------------------------------------------------------------
 
-await test('every question about the present takes the chat loop, and the stage flag sends it to the stage pipeline', () => {
+await test('every chat turn takes the chat loop, and the stage flag sends it to the stage pipeline', () => {
   const r = (intent: string) => ({ intent }) as any;
   assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: false }), true);
   assert.equal(takesChatLoop({ route: r('compare'), historical: false }), true);
+  assert.equal(takesChatLoop({ route: r('archive_inventory'), historical: false }), true);
   assert.equal(takesChatLoop({ stage: true, route: r('tactical_chat'), historical: false }), false);
   assert.equal(takesChatLoop({ stage: false, route: r('tactical_chat'), historical: false }), true);
   // Questions about the past take the chat loop too.
   assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: true }), true);
   assert.equal(takesChatLoop({ route: r('single_dossier'), historical: false }), false);
   assert.equal(takesChatLoop({ route: r('challenge_or_revise'), historical: false }), false);
-  assert.equal(takesChatLoop({ route: r('archive_inventory'), historical: false }), false);
-  assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: false, noRating: true }), false);
-  assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: false, gaffaTrade: true }), false);
-  assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: false, image: true }), false);
 });
 
 const { sendMessageToAI } = await import('../services/geminiService');
-const sendLoop = async (message: string) => {
-  const fake = fakeModel([answer('An answer about the present.')]);
+const { PAST_RESEARCH_NOTE } = await import('../services/pastTurn');
+const { GAFFA_PANEL_BUDGET } = await import('../services/chatTurn');
+const sendLoop = async (message: string, imageData?: string, history: any[] = [], opts: Record<string, unknown> = {}) => {
+  const fake = fakeModel([answer('An answer about the turn.')]);
   const reply = await quietly(() =>
-    sendMessageToAI(message, [], undefined, [], [], {
-      chatDeps: { model: fake.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, managers: async () => [] },
+    sendMessageToAI(message, history, imageData, [], [], {
+      ...opts,
+      chatDeps: {
+        model: fake.model,
+        tools: fakeTools({ t: 0 }).tools,
+        snapshots: null,
+        managers: async () => [],
+        eras: null,
+        verdicts: null,
+        pastNetwork: { settle: () => {}, depart: () => {} },
+      },
     }).catch((e) => `failed: ${e?.message ?? e}`),
   );
-  return { opened: fake.opened() !== null, reply };
+  return { opened: fake.opened(), sent: fake.sent, reply };
 };
 
 await test('a question about the present goes through the chat loop', async () => {
   const { opened, reply } = await sendLoop("Break down Southside's build-up shape this season");
   assert.ok(opened, 'the loop model was opened');
-  assert.equal(reply, 'An answer about the present.');
+  assert.equal(reply, 'An answer about the turn.');
 });
 
-await test('a rating takes its own path, and a historical question takes the loop in past mode', async () => {
-  assert.equal((await sendLoop('rate Main Nine')).opened, false);
-  assert.equal((await sendLoop('Prime Zidane or prime Kaká?')).opened, true);
+await test('a rating takes its own path, and archive, image and historical questions take the loop', async () => {
+  assert.equal((await sendLoop('rate Main Nine')).opened, null);
+  assert.ok((await sendLoop('Prime Zidane or prime Kaká?')).opened);
+
+  // Archive inventory takes the loop even inside a historical thread, staying in archive mode.
+  const archive = await sendLoop('What saved dossiers do I have?', undefined, [
+    { id: 'u1', sender: 'user', content: 'Prime Zidane or prime Kaká?', timestamp: 1 },
+    { id: 'a1', sender: 'ai', content: 'Zidane edges it.', timestamp: 2 },
+  ]);
+  assert.ok(archive.opened, 'archive_inventory takes the loop');
+  assert.ok(archive.opened!.declarations.includes('grep_saved_dossiers'));
+  assert.ok(!archive.opened!.systemInstruction.includes(PAST_RESEARCH_NOTE), 'archive stays out of past mode');
+  assert.match(String(archive.sent[0].message), /saved dossier archive/i);
+
+  // Image turn takes the loop and forwards imageData on round 1 (present and historical).
+  const img = 'data:image/png;base64,iVBORw0KGgo=';
+  const presentImg = await sendLoop('How are they pressing in this clip?', img);
+  assert.ok(presentImg.opened, 'present image turn takes the loop');
+  assert.equal(presentImg.sent[0].imageData, img);
+  assert.ok(!presentImg.opened!.systemInstruction.includes(PAST_RESEARCH_NOTE));
+
+  const pastImg = await sendLoop('How did prime Zidane open up space in this clip?', img);
+  assert.ok(pastImg.opened, 'historical image turn takes the loop');
+  assert.equal(pastImg.sent[0].imageData, img);
+  assert.ok(pastImg.opened!.systemInstruction.includes(PAST_RESEARCH_NOTE), 'historical image turn takes past mode');
+  assert.ok(pastImg.opened!.declarations.includes('commit_verdict'), 'historical image turn anchors with commit_verdict');
+
+  // Panel (noRating) on a historical thread takes past mode with views off and tighter budget.
+  const pastPanel = await sendLoop('Prime Zidane or prime Kaká?', undefined, [], { noRating: true });
+  assert.ok(pastPanel.opened, 'historical noRating turn takes the loop');
+  assert.ok(pastPanel.opened!.systemInstruction.includes(PAST_RESEARCH_NOTE), 'historical panel turn takes past mode');
+  assert.match(pastPanel.opened!.systemInstruction, new RegExp(`Budget for this turn: ${GAFFA_PANEL_BUDGET.ms / 1000} seconds`));
+  assert.ok(!pastPanel.opened!.declarations.includes('show_table'), 'panel has view tools off');
+  assert.ok(pastPanel.opened!.declarations.includes('show_dossier'), 'panel keeps show_dossier for card links');
 });
 
 await test('the composer has no speed toggle: the chat loop is the one path', async () => {

@@ -1,10 +1,11 @@
 import { FunctionCallingConfigMode, Type, type Content, type FunctionDeclaration } from '@google/genai';
-import type { ChatMessage, GaffaContextBag, PlayerProfile } from '../types';
+import type { ChatMessage, GaffaContextBag, GaffaTradeScorecard, PlayerProfile } from '../types';
 import { grepGaffaBag, type GaffaMarketGrepParams } from '../constants/gaffaRules';
 import { resolveTaskModelConfig, samplingFor, type ThinkingTier } from '../constants/modelProfiles';
 import { buildConversationalScoutInstruction, viewRules } from '../prompts/chatPrompt';
 import {
   blockedOrEmptyResponseError,
+  dataUrlToInlinePart,
   getAi,
   getCurrentSeasonInfo,
   GREP_GAFFA_MARKET_DECLARATION,
@@ -50,7 +51,7 @@ import {
 } from './evidenceLedger';
 import { expandTables, type FigureClaim } from './figureGate';
 import type { AvailabilityFetcher } from './gaffaAvailability';
-import { buildGaffaTurn, finishGaffaReply, type GaffaTurn } from './gaffaTurn';
+import { buildGaffaTurn, finishGaffaReply, leagueFocusOf, type GaffaTurn } from './gaffaTurn';
 import { correctReply, formatGateFeedback, gateFeedbackEnabled, GATE_FEEDBACK_STAGE_LABEL, type CorrectionModel, type GateFeedbackStats } from './gateFeedback';
 import { createViewTools, gateSegments, joinSegments, makeCardLookup, MAX_REPLY_VIEWS, ReplyComposer, splitSegments, viewToolDeclarations } from './replyBlocks';
 import type { VerdictDb } from './debateVerdicts';
@@ -176,29 +177,31 @@ export const DEFAULT_RESEARCH_BUDGET: ResearchBudget = {
   rounds: CHAT_MAX_ROUNDS,
 };
 
+/** Tighter research budget for Gaffa's narrow in-app panel (`noRating`). */
+export const GAFFA_PANEL_BUDGET: ResearchBudget = {
+  ms: 45_000,
+  calls: 6,
+  searches: 2,
+  rounds: 4,
+};
+
 // ---------------------------------------------------------------------------------------------
 // Entry
 
 /**
- * Whether a turn takes the chat loop. Present and past questions take the loop; ratings and
- * challenges keep their pipelines, and Gaffa's own panel (`noRating`, on a daily turn budget) and
- * a Gaffa trade (whose scorecard is shown above a capped reply) keep the stage pipeline. Images
- * and archive questions stay on the stage pipeline too. Every other turn takes the loop, a club
- * attached in the app included. `stage` sends a turn the loop would take to the stage pipeline
- * instead: only the eval's `--stage` and the tests send it.
+ * Whether a turn takes the chat loop. Every chat turn takes the loop — present, past, archive,
+ * images, Gaffa trades, and Gaffa's panel (`noRating`); ratings and challenges keep their own
+ * pipelines. `stage` sends a turn the loop would take to the stage pipeline instead: only the
+ * eval's `--stage` and the tests send it.
  */
 export function takesChatLoop(turn: {
   /** Forces the stage pipeline, for the eval's `--stage` and the tests. */
   stage?: boolean;
   route: Pick<TurnRoute, 'intent'>;
-  historical: boolean;
-  noRating?: boolean;
-  /** A Gaffa club is attached and the turn is a trade (`isGaffaTrade`). */
-  gaffaTrade?: boolean;
-  image?: boolean;
+  historical?: boolean;
 }): boolean {
-  if (turn.stage || turn.noRating || turn.gaffaTrade || turn.image) return false;
-  return !['single_dossier', 'challenge_or_revise', 'archive_inventory'].includes(turn.route.intent);
+  if (turn.stage) return false;
+  return !['single_dossier', 'challenge_or_revise'].includes(turn.route.intent);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -293,6 +296,8 @@ export interface ChatConversation {
        * Off, any declared function.
        */
       only?: string[];
+      /** Base64 data URL image attached to the first user message. */
+      imageData?: string;
       onText?: (roundText: string) => void;
     },
   ): Promise<ChatRoundReply>;
@@ -314,10 +319,10 @@ export const liveChatModel: ChatModel = {
     };
     const chat = getAi().chats.create({ model: resolved.model, config, history });
     return {
-      async send(message, { tools, only, onText }) {
+      async send(message, { tools, only, imageData, onText }) {
         const parts =
           typeof message === 'string'
-            ? [{ text: message }]
+            ? [{ text: message }, ...(imageData ? [dataUrlToInlinePart(imageData)] : [])]
             : message.map((r) => ({ functionResponse: { name: r.name, response: r.response } }));
         // Declarations stay so the history's calls still read; function calling is what turns off.
         const stream = await chat.sendMessageStream({
@@ -445,14 +450,15 @@ const RESEARCH_FUNCTIONS: Record<string, (args: Record<string, unknown>) => Rese
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
-/** The tools a turn offers: a club attached adds the market filter, and a turn the cards anchor adds `commit_verdict`. */
-export const chatDeclarations = (gaffa: boolean, commit = false): FunctionDeclaration[] => {
-  const base = gaffa ? [...CHAT_DECLARATIONS, GREP_GAFFA_MARKET_DECLARATION as FunctionDeclaration] : CHAT_DECLARATIONS;
+/** View tools offered when views are enabled (Gaffa's panel and trade scorecards turn them off). */
+const VIEW_TOOL_NAMES = new Set(viewToolDeclarations().map((d) => String(d.name)));
+
+/** The tools a turn offers: a club attached adds the market filter, a turn the cards anchor adds `commit_verdict`, and `views: false` drops the view tools while keeping `show_dossier`. */
+export const chatDeclarations = (gaffa: boolean, commit = false, views = true): FunctionDeclaration[] => {
+  const core = views ? CHAT_DECLARATIONS : CHAT_DECLARATIONS.filter((d) => !VIEW_TOOL_NAMES.has(String(d.name)));
+  const base = gaffa ? [...core, GREP_GAFFA_MARKET_DECLARATION as FunctionDeclaration] : core;
   return commit ? [...base, COMMIT_VERDICT_DECLARATION] : base;
 };
-
-/** Tools that draw something in the reply. They are free, and a round that only calls them keeps its text. */
-const PRESENTATION = new Set(['show_pitch', 'show_table', 'show_comparison', 'show_ranking', 'show_dossier']);
 
 /**
  * Tools that cost a lookup: the ones that fetch a feed, a record or a search. The local greps
@@ -521,11 +527,11 @@ export function stageLabel(call: ChatFunctionCall): string {
 // Prompts
 
 /** The loop's part of the system instruction: the budget and how to spend it. Descriptive only. */
-export const researchRules = (budget: ResearchBudget): string => `## Research
+export const researchRules = (budget: ResearchBudget, views = true): string => `## Research
 
-In this conversation you decide your own research. Your tools read live club data, Premier League player seasons, league tables, past club seasons, player careers, the web, the stored dossier cards and the user's saved dossiers; the show tools draw views in your reply.
+In this conversation you decide your own research. Your tools read live club data, Premier League player seasons, league tables, past club seasons, player careers, the web, the stored dossier cards and the user's saved dossiers${views ? '; the show tools draw views in your reply' : ''}.
 
-Budget for this turn: ${Math.round(budget.ms / 1000)} seconds of research, ${budget.calls} lookups (at most ${budget.searches} of them web searches) and ${budget.rounds} rounds of tool calls. The local dossier search and the show tools are free: drawing views costs no lookup, search or round. Every tool result ends with what's left. When any part of the budget runs out, research is over and your next reply must be the answer.
+Budget for this turn: ${Math.round(budget.ms / 1000)} seconds of research, ${budget.calls} lookups (at most ${budget.searches} of them web searches) and ${budget.rounds} rounds of tool calls. ${views ? 'The local dossier search and the show tools are free: drawing views costs no lookup, search or round.' : 'The local dossier search is free.'} Every tool result ends with what's left. When any part of the budget runs out, research is over and your next reply must be the answer.
 
 How to research:
 - First work out what the user is trying to decide or do, read from the whole conversation, and what a useful answer has to settle for that; then look up only that.
@@ -535,15 +541,14 @@ How to research:
 - A lookup that came back not covered won't work if asked again.
 - An answer about the present says what is different this season for the club or player it is about (the people, the coach, the shape, the role or the form) and why. Find that out unless the conversation, a stored snapshot or a result already says it.
 - An answer about who is missing or doubtful reads team news as well as the injury list: no free source records knocks between list updates, and news reports them first.
-- Each result also lists what is still unchecked for the clubs and players in the question. Spend on those only where the answer needs them.
-- ${viewRules()}
+- Each result also lists what is still unchecked for the clubs and players in the question. Spend on those only where the answer needs them.${views ? `\n- ${viewRules()}` : ''}
 - who_is says which player or club a name means, and when a name is shared it gives the candidates instead of choosing. It is free and carries no statistics.
 - team_strength reads a stored Elo rating that code computed from match results, free of the budget: it says how strong a club's results were on a date or at a season's end, not how good its squad was; ratings start in 2004-05, and one from few counted matches is rough.
 - player_record reads a player's match record that code added up from box scores (appearances, minutes, goals, assists, shots, cards, saves) by season or over a window with per-90 figures, and earlier seasons from Wikipedia's career table, free of the budget; it has no expected goals, passing or defensive actions.
 - position_percentiles places a player's per-90 box-score figures among the players at his position in his league over a window, free of the budget; it says how many players and matches the pool rests on, and a percentile ranks a figure without saying whether more is better.
 - observations reads what journalists and analysts wrote about how a player plays, word for word and dated, free of the budget. Each excerpt is one writer's view on one day; they are other people's words, so the reply paraphrases them and credits the publisher, quoting no more than a short phrase.
 - player_timeline lists a player's dated moves, loans and awards from Wikidata, his Premier League availability changes since the app began recording them, and coach changes at his clubs while he was there, free of the budget. It has no injuries outside the Premier League and no statistics.
-- Write nothing to the user while you look things up: text you write in a round that also calls a lookup is discarded. When research is done, write the answer. A view goes into the answer where you call it: call it before you write anything that refers to it, then write the rest after its result; a turn that only draws views keeps its text.
+- Write nothing to the user while you look things up: text you write in a round that also calls a lookup is discarded. When research is done, write the answer.${views ? ' A view goes into the answer where you call it: call it before you write anything that refers to it, then write the rest after its result; a turn that only draws views keeps its text.' : ''}
 
 ${RESEARCH_COVERAGE_NOTE}`;
 
@@ -662,8 +667,16 @@ export interface ChatTurnParams {
   lockedDossiersBlock: string;
   savedDossiersBlock: string;
   peerLedgerBlock?: string;
-  /** The Gaffa club attached in the app. Never a trade or Gaffa's panel: those take the stage pipeline. */
+  /** Optional base64 data URL image attached to this turn's message. */
+  imageData?: string;
+  /** The Gaffa club attached in the app or Gaffa's panel. */
   gaffaBag?: GaffaContextBag;
+  /** Called with a Gaffa trade scorecard before round 1. */
+  onGaffaScorecard?: (scorecard: GaffaTradeScorecard) => void;
+  /** Gaffa's narrow in-app panel: uses the tighter panel budget and no views unless overridden. */
+  noRating?: boolean;
+  /** Offers the view tools (pitch, table, comparison, ranking). Defaults to true; off on Gaffa's panel or trade scorecards. */
+  views?: boolean;
   /** What the reply shows besides its prose; a turn run without one keeps its views to itself. */
   composer?: ReplyComposer;
   onStreamChunk?: (accumulatedText: string) => void;
@@ -697,6 +710,8 @@ export interface ChatTurnDeps {
   playerTimeline?: (args: { player: string; hint?: string; from?: string; to?: string }) => Promise<TimelineResult>;
   /** Reads a Gaffa squad's FPL availability, for tests. */
   gaffaAvailability?: AvailabilityFetcher;
+  /** Builds a Gaffa trade scorecard, for tests. */
+  gaffaScorecard?: (args: { message: string; factualFoundation: string; bag: GaffaContextBag; ongoingThread: string }) => Promise<GaffaTradeScorecard>;
   /** Called with the Gaffa turn the loop built, for tests. */
   onGaffaTurn?: (turn: GaffaTurn) => void;
   /** Past mode: stored era snapshots, the settled-verdict table, and where proposals, departures and card pairs go. */
@@ -760,9 +775,12 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   const composer = params.composer ?? new ReplyComposer();
   const model = deps.model ?? liveChatModel;
   const now = deps.now ?? Date.now;
+  // Archive inventory questions stay on the archive path even inside a historical thread.
+  const isArchive = route.intent === 'archive_inventory';
   // A question about the past is read with its cards, era snapshots and settled verdicts.
-  const past = Boolean(params.historical);
-  const budget: ResearchBudget = { ...DEFAULT_RESEARCH_BUDGET, ...(past ? PAST_BUDGET : {}), ...deps.budget };
+  const past = !isArchive && Boolean(params.historical);
+  const baseBudget = params.noRating ? GAFFA_PANEL_BUDGET : past ? PAST_BUDGET : DEFAULT_RESEARCH_BUDGET;
+  const budget: ResearchBudget = { ...baseBudget, ...deps.budget };
   const snapshots = deps.snapshots === undefined ? liveClubSnapshots : deps.snapshots;
   const lookUpManagers = deps.managers ?? getVerifiedClubManagers;
   const start = now();
@@ -775,24 +793,43 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   const tools = deps.tools ?? liveToolset([...lockedCards, ...allCalibrated]);
   const gaps = editionGaps(lockedCards, past, message, matchedCards);
   // The cards anchor a judgment on a past turn, and on a present one comparing two or more carded versions.
-  const anchored = past || comparesVersions(lockedCards);
+  const anchored = !isArchive && (past || comparesVersions(lockedCards));
 
-  // A Gaffa club attached in the app: its blocks, as the focus decides, before the first round. A
-  // trade never reaches the loop, and no scorecard call is made here whatever the focus says.
+  // A follow-up in the same thread starts from what the last turn found.
   const ongoingThread = buildOngoingThreadBlock(history);
-  const gaffaBag = params.gaffaBag?.connected ? params.gaffaBag : undefined;
+  const gaffaBag = !isArchive && params.gaffaBag?.connected ? params.gaffaBag : undefined;
+  const thread = threadStateFor(params.conversationId ?? 'local');
+  // Switching clubs mid-conversation starts the follow-up state afresh, as on the stage pipeline.
+  const signature = getThreadSignature(history, message) + (gaffaBag ? `|${gaffaBag.club_id}` : '');
+  const priorGrounding = signature === thread.signature && thread.grounding ? thread.grounding : '';
+
+  // A Gaffa club attached in the app or panel: its blocks, as the focus decides, before round 1.
+  // On a trade turn, build the trade scorecard before round 1 and emit it above the capped reply.
   let gaffaTurn: GaffaTurn | null = null;
   if (gaffaBag) {
-    params.onStageChange?.('Reading your Gaffa club...');
-    gaffaTurn = await buildGaffaTurn({ message, history, bag: gaffaBag, cards: allCalibrated, ongoingThread, fetchAvailability: deps.gaffaAvailability, scorecard: false });
+    const focusHint = leagueFocusOf(message, history, gaffaBag);
+    params.onStageChange?.(focusHint === 'trade' ? 'Scoring the trade...' : 'Reading your Gaffa club...');
+    gaffaTurn = await buildGaffaTurn({
+      message,
+      history,
+      bag: gaffaBag,
+      cards: allCalibrated,
+      ongoingThread,
+      factualFoundation: priorGrounding,
+      fetchAvailability: deps.gaffaAvailability,
+      buildScorecard: deps.gaffaScorecard,
+      scorecard: true,
+    });
+    if (gaffaTurn.scorecard) params.onGaffaScorecard?.(gaffaTurn.scorecard);
     deps.onGaffaTurn?.(gaffaTurn);
     perf?.(`gaffa club (${gaffaTurn.focus})`);
   }
   const gaffaBlock = gaffaTurn?.block ?? '';
+  const viewsEnabled = params.views !== false && !params.noRating && !gaffaTurn?.scorecard;
 
   // Free context: each spotted club's stored snapshot and today's coaches, waited for briefly. A
   // question about the Gaffa squad adds the Premier League clubs most of its starters play for.
-  const routeClubs = route.targetClubs?.length ? route.targetClubs : extractThreadClubs(message, history);
+  const routeClubs = isArchive ? [] : route.targetClubs?.length ? route.targetClubs : extractThreadClubs(message, history);
   const spottedClubs = [...new Set([...routeClubs, ...(gaffaTurn?.squadClubs ?? [])])].slice(0, MAX_CONTEXT_CLUBS);
   const managerJobs: Promise<VerifiedClubManager[]>[] = [];
   const startManagers = (clubs: string[]): Promise<VerifiedClubManager[]> => {
@@ -800,9 +837,9 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
     managerJobs.push(job);
     return job;
   };
-  // A past turn names past coaches only from its evidence, and today's club snapshots don't bear on it.
-  const firstManagers = startManagers(past ? [] : [...spottedClubs, ...lockedCards.map((c) => c.basicInfo.club)]);
-  const storedJobs = snapshots && !past ? spottedClubs.map((c) => snapshots.stored(c, noLive).catch(() => null)) : [];
+  // A past or archive turn needs no current coach lookups or daily club snapshots.
+  const firstManagers = startManagers(past || isArchive ? [] : [...spottedClubs, ...lockedCards.map((c) => c.basicInfo.club)]);
+  const storedJobs = snapshots && !past && !isArchive ? spottedClubs.map((c) => snapshots.stored(c, noLive).catch(() => null)) : [];
   const analyticalModeEarly = route.analyticalMode ?? '';
   const eras = deps.eras === undefined ? liveEraSnapshots : deps.eras;
   const pastJob: Promise<PastContext | null> = anchored
@@ -828,13 +865,9 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   const storedBlock = formatStoredSnapshots(stored);
   perf?.(`chat context (${stored.length} stored snapshots, ${managersAtStart?.length ?? 0} coaches)`);
 
-  // A follow-up in the same thread starts from what the last turn found.
-  const thread = threadStateFor(params.conversationId ?? 'local');
-  // Switching clubs mid-conversation starts the follow-up state afresh, as on the stage pipeline.
-  const signature = getThreadSignature(history, message) + (gaffaBag ? `|${gaffaBag.club_id}` : '');
   let ledger: EvidenceLedger = emptyLedger();
-  if (signature === thread.signature && thread.grounding) {
-    ledger = addEvidence(ledger, { kind: 'prior_turn', label: 'Research from the previous turn', content: thread.grounding.slice(0, 1400) });
+  if (priorGrounding) {
+    ledger = addEvidence(ledger, { kind: 'prior_turn', label: 'Research from the previous turn', content: priorGrounding.slice(0, 1400) });
   }
   // The records fetched before the first round, and the stored era snapshots, are evidence like any
   // lookup: the model reads them and the figure gate counts them. A past turn's records only: on a
@@ -844,7 +877,15 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   if (pastContext) perf?.(`past context (${past ? pastContext.records.length : 0} records, ${pastContext.snapshots.length} era snapshots, ${pastContext.settled.length} settled verdicts)`);
   const priorFoundation = hasEvidence(ledger) ? `<factual_foundation>\n${formatLedger(ledger)}\n</factual_foundation>` : '';
 
-  const analyticalMode = route.analyticalMode ?? (route.intent === 'compare' ? 'head_to_head' : route.targetPlayers.length === 1 ? 'player_qa' : 'debate_or_verdict');
+  const analyticalMode =
+    route.analyticalMode ??
+    (route.intent === 'compare'
+      ? 'head_to_head'
+      : isArchive
+        ? 'archive'
+        : route.targetPlayers.length === 1
+          ? 'player_qa'
+          : 'debate_or_verdict');
   const shownNames = composer.cards.map((c) => c.basicInfo.name);
   const shownNote = shownNames.length
     ? ` The user sees the dossier card of ${shownNames.join(' and ')} under your reply, so answer from it without reciting its attributes.`
@@ -873,9 +914,9 @@ ${
 
   const pastNotes = `${past ? `\n\n${PAST_RESEARCH_NOTE}` : ''}${anchored ? `\n\n${CARD_ANCHOR_NOTE}` : ''}`;
   const conversation = model.open({
-    systemInstruction: `${buildConversationalScoutInstruction(params.isEAFCRequest)}\n\n${researchRules(budget)}${pastNotes}`,
+    systemInstruction: `${buildConversationalScoutInstruction(params.isEAFCRequest)}\n\n${researchRules(budget, viewsEnabled)}${pastNotes}`,
     history: buildHistoryContents(history, params.conversationDossiers),
-    declarations: chatDeclarations(Boolean(gaffaBag), anchored),
+    declarations: chatDeclarations(Boolean(gaffaBag), anchored, viewsEnabled),
     thinkingLevel: deps.thinkingLevel,
   });
 
@@ -1065,7 +1106,10 @@ ${
           }
           return { response, filed: { call: researchCall, outcome } };
         }
-        if (viewTools.handles(call.name)) return { response: await viewTools.run(call.name, args) };
+        if (viewTools.handles(call.name)) {
+          if (!viewsEnabled) return { response: { error: `Unknown tool: ${call.name}` } };
+          return { response: await viewTools.run(call.name, args) };
+        }
         switch (call.name) {
           case 'look_up_dossier': {
             const result = (await dossierTools.lookUp(args as { name?: string; edition?: string })) as Record<string, unknown>;
@@ -1190,14 +1234,19 @@ ${
   let stop: TurnStats['stop'] = 'answered';
   let viewRounds = 0;
   let commitRounds = 0;
+  const isPresentation = (name: string) => name === 'show_dossier' || (viewsEnabled && VIEW_TOOL_NAMES.has(name));
   params.onStageChange?.('Thinking it through...');
-  let reply = await conversation.send(prompt, { tools: true, onText: (t) => onText(t, false) });
+  let reply = await conversation.send(prompt, {
+    tools: true,
+    ...(params.imageData ? { imageData: params.imageData } : {}),
+    onText: (t) => onText(t, false),
+  });
   while (reply.calls.length > 0) {
     // Drawing is free: a round that only draws costs no round, and keeps its text as part of the answer.
-    const drawsOnly = reply.calls.every((c) => PRESENTATION.has(c.name));
+    const drawsOnly = reply.calls.every((c) => isPresentation(c.name));
     // A model that only draws, forever, runs into the views ceiling and then the round budget.
     // Committing is free too, but its round's text is a preamble like any other.
-    const commitsOnly = Boolean(commitTool) && reply.calls.every((c) => c.name === 'commit_verdict' || PRESENTATION.has(c.name)) && !drawsOnly;
+    const commitsOnly = Boolean(commitTool) && reply.calls.every((c) => c.name === 'commit_verdict' || isPresentation(c.name)) && !drawsOnly;
     if (drawsOnly && ++viewRounds <= MAX_REPLY_VIEWS) {
       if (reply.text.trim()) kept = answerSoFar(reply.text);
     } else if (!(commitsOnly && ++commitRounds <= MAX_COMMITS)) rounds++;
@@ -1341,6 +1390,7 @@ registerLeakCorpusSources([
   ...extractDeclarationTexts(CHAT_DECLARATIONS),
   researchRules(DEFAULT_RESEARCH_BUDGET),
   researchRules(PAST_BUDGET),
+  researchRules(GAFFA_PANEL_BUDGET, false),
   CHAT_GAFFA_RULE,
   chatInstructions({
     route: {

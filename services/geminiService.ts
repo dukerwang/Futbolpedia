@@ -92,7 +92,6 @@ import { withFreshLatestUpdate } from './latestUpdateRefresh';
 import { ratingTask, requestFromRoute, routeForRating } from './ratingCommand';
 import { classifyTurn, extractCandidateSlug, type TurnRoute } from './turnRouter';
 import { startQuestionSearch } from './researchAgent';
-import { isGaffaTrade } from './gaffaTurn';
 import { liveToolset } from './researchTools';
 import { gateCardPromptLeaks } from './promptLeakGate';
 import { markCardTrusted } from './cardTrust';
@@ -1130,13 +1129,10 @@ export const sendMessageToAI = async (
   // 1. Classify turn via Structured Turn Router (warm Supabase pool in background without blocking routing).
   // A question that looks like it's about the present starts its web search now, while routing runs.
   void fetchSupabaseCalibratedPool();
-  // A chat loop turn decides its own searches, so nothing is started for it. Gaffa's panel and a
-  // Gaffa trade take the stage pipeline, so they keep their search: the stage pipeline reads it.
-  const gaffaTrade = isGaffaTrade(message, history, options?.gaffaBag);
   // A conversation with a club attached is about the present unless the user's own words say otherwise.
   const gaffaThread = { userOnly: Boolean(options?.gaffaBag?.connected) };
-  const loopFirst = !options?.stage && !options?.noRating && !gaffaTrade;
-  const questionSearch = imageData || loopFirst ? null : startQuestionSearch(message, liveToolset([]));
+  // A chat loop turn decides its own searches; only an explicit stage override starts an early search.
+  const questionSearch = imageData || !options?.stage ? null : startQuestionSearch(message, liveToolset([]));
   let route = await classifyTurn({
     message,
     history,
@@ -1248,9 +1244,6 @@ export const sendMessageToAI = async (
     stage: options?.stage,
     route,
     historical: historicalThread,
-    noRating: options?.noRating,
-    gaffaTrade,
-    image: Boolean(imageData),
   });
   // The writer's initiative (ask, prepare, offer) belongs to the app's own chat: Gaffa's panel
   // (`noRating`) can't draw chips or offers.
@@ -1300,8 +1293,12 @@ export const sendMessageToAI = async (
             lockedDossiersBlock,
             savedDossiersBlock,
             peerLedgerBlock,
+            imageData,
             // A thread about the past runs without the club, as the stage pipeline does.
             gaffaBag: historicalThread ? undefined : options?.gaffaBag,
+            onGaffaScorecard,
+            noRating: options?.noRating,
+            views: !options?.noRating,
             composer,
             onStreamChunk,
             onStageChange: options?.onStageChange,
