@@ -51,7 +51,8 @@ import {
 } from './evidenceLedger';
 import { expandTables, type FigureClaim } from './figureGate';
 import type { AvailabilityFetcher } from './gaffaAvailability';
-import { buildGaffaTurn, finishGaffaReply, leagueFocusOf, type GaffaTurn } from './gaffaTurn';
+import { buildGaffaTurn, finishGaffaReply, formatGaffaClubBlock, leagueFocusOf, type GaffaTurn } from './gaffaTurn';
+import { inferInvolvedGaffaPlayers } from './gaffaLineupAudit';
 import { correctReply, formatGateFeedback, gateFeedbackEnabled, GATE_FEEDBACK_STAGE_LABEL, type CorrectionModel, type GateFeedbackStats } from './gateFeedback';
 import { createViewTools, gateSegments, joinSegments, makeCardLookup, MAX_REPLY_VIEWS, ReplyComposer, splitSegments, viewToolDeclarations } from './replyBlocks';
 import type { VerdictDb } from './debateVerdicts';
@@ -76,6 +77,7 @@ import {
   pastInstructions,
   pastUncheckedFor,
   standingsOf,
+  type PastCommitState,
   type PastContext,
   type PastNetwork,
 } from './pastTurn';
@@ -135,6 +137,10 @@ export const CHAT_MAX_SEARCHES = 4;
 export const CHAT_MAX_ROUNDS = 10;
 /** How long the turn waits for stored snapshots and today's coaches before the first round. */
 export const CHAT_CONTEXT_WAIT_MS = 1_500;
+/** A trade turn reads at most this many players' season records before scoring the trade. */
+export const TRADE_RECORD_PLAYERS = 4;
+/** How long the trade scorecard waits for those records; one still running is filed as slow. */
+export const TRADE_RECORD_WAIT_MS = 6_000;
 /** A round's text this long, with no tool call yet, starts streaming as the answer. */
 const STREAM_HOLD_CHARS = 200;
 /**
@@ -230,14 +236,15 @@ export interface PathInfo {
   fallback?: FallbackReason;
 }
 
-/** Minimum time remaining before the turn deadline required to start the stage fallback. */
-export const STAGE_FALLBACK_MIN_REMAINING_MS = 150_000;
+/** Minimum time remaining before the turn deadline required to start the plain-answer fallback. */
+export const STAGE_FALLBACK_MIN_REMAINING_MS = 30_000;
 
 /**
- * Runs a chat turn and, if the loop gives up, the stage pipeline once in its place. It falls back
- * only after the loop has thrown or ended with no answer, never on slowness, so a turn doesn't
- * pay twice for research that succeeded; the stage run starts after the loop has stopped, and only
- * when at least 150 seconds remain before the turn's deadline.
+ * Runs a chat turn and, if the loop gives up, runs the fallback once in its place (a single
+ * tool-less plain-answer call over the evidence already gathered). It falls back only after the
+ * loop has thrown or ended with no answer, never on slowness, so a turn doesn't pay twice for
+ * research that succeeded; the fallback starts after the loop has stopped, and only when at least
+ * `STAGE_FALLBACK_MIN_REMAINING_MS` remains before the turn's deadline.
  */
 export async function runChatWithFallback(
   loop: () => Promise<string>,
@@ -313,7 +320,7 @@ export const liveChatModel: ChatModel = {
     const resolved = resolveTaskModelConfig('chatTurn', { thinkingLevel });
     const config = {
       systemInstruction,
-      tools: [{ functionDeclarations: declarations }],
+      ...(declarations.length ? { tools: [{ functionDeclarations: declarations }] } : {}),
       ...samplingFor(resolved.model, resolved.temperature),
       thinkingConfig: { thinkingLevel: THINKING_LEVEL_MAP[resolved.thinkingLevel] },
     };
@@ -327,12 +334,14 @@ export const liveChatModel: ChatModel = {
         // Declarations stay so the history's calls still read; function calling is what turns off.
         const stream = await chat.sendMessageStream({
           message: parts,
-          ...(!tools
-            ? { config: { ...config, toolConfig: { functionCallingConfig: { mode: FunctionCallingConfigMode.NONE } } } }
-            : only?.length
-              ? // The model may call one of these, or write: never any other function.
-                { config: { ...config, toolConfig: { functionCallingConfig: { mode: FunctionCallingConfigMode.VALIDATED, allowedFunctionNames: only } } } }
-              : {}),
+          ...(!declarations.length
+            ? {}
+            : !tools
+              ? { config: { ...config, toolConfig: { functionCallingConfig: { mode: FunctionCallingConfigMode.NONE } } } }
+              : only?.length
+                ? // The model may call one of these, or write: never any other function.
+                  { config: { ...config, toolConfig: { functionCallingConfig: { mode: FunctionCallingConfigMode.VALIDATED, allowedFunctionNames: only } } } }
+                : {}),
         });
         let text = '';
         let finishReason: string | undefined;
@@ -586,6 +595,10 @@ export function chatInstructions(args: {
 const RESEARCH_OVER =
   'Research is over: the budget is spent. Write the whole answer now from what you have, and say plainly what you could not verify.';
 
+/** Appended to instructions on the tool-less plain-answer fallback when the loop gave up. */
+export const PLAIN_FALLBACK_NOTE =
+  ' No further lookups or tools are available for this reply: answer directly from the conversation, cards, snapshots, and evidence above, and say plainly what you could not verify.';
+
 /** The note on a past turn whose budget ran out before it committed: it may still commit, then writes. */
 const COMMIT_STILL_OPEN = 'If the answer is a judgment you have not yet recorded with commit_verdict, call it now, before you write; no other tool is available.';
 
@@ -687,8 +700,32 @@ export interface ChatTurnParams {
   historical?: boolean;
 }
 
+export interface ChatTurnFallbackState {
+  past: boolean;
+  anchored: boolean;
+  isArchive: boolean;
+  analyticalMode: string;
+  cardsInPlay: PlayerProfile[];
+  storedBlock: string;
+  gaffaBag?: GaffaContextBag;
+  gaffaTurn: GaffaTurn | null;
+  anchoredBlocks: string;
+  ongoingThread: string;
+  notes: string;
+  signature: string;
+  getLedger: () => EvidenceLedger;
+  getToolResults: () => string[];
+  getVerifiedManagers: () => Promise<VerifiedClubManager[]>;
+  getVerifiedSync: () => VerifiedClubManager[];
+  getCommitState: () => PastCommitState | null;
+}
+
 export interface ChatTurnDeps {
   model?: ChatModel;
+  /** Model used by `runPlainAnswerFallback`; defaults to `liveChatModel`. */
+  fallbackModel?: ChatModel;
+  /** Receives live references to evidence and context gathered before a loop failure, for the plain-answer fallback. */
+  onFallbackState?: (state: ChatTurnFallbackState) => void;
   tools?: ResearchToolset;
   snapshots?: SnapshotSource | null;
   managers?: (clubs: string[]) => Promise<VerifiedClubManager[]>;
@@ -806,16 +843,41 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   // A Gaffa club attached in the app or panel: its blocks, as the focus decides, before round 1.
   // On a trade turn, build the trade scorecard before round 1 and emit it above the capped reply.
   let gaffaTurn: GaffaTurn | null = null;
+  // A trade's scorecard is scored before round 1, so it first reads the traded players' live season
+  // records (their club, form and availability now), as research gave it on the stage pipeline.
+  // Feed lookups, no model call; they count against the budget and go in the ledger below.
+  let tradeCalls: ResearchCall[] = [];
+  let tradeOutcomes: ToolOutcome[] = [];
   if (gaffaBag) {
     const focusHint = leagueFocusOf(message, history, gaffaBag);
     params.onStageChange?.(focusHint === 'trade' ? 'Scoring the trade...' : 'Reading your Gaffa club...');
+    let scorecardFoundation = priorGrounding;
+    if (focusHint === 'trade') {
+      const named = [...inferInvolvedGaffaPlayers(message, gaffaBag), ...inferInvolvedGaffaPlayers(ongoingThread, gaffaBag), ...route.targetPlayers];
+      const seen = new Set<string>();
+      const players = named.filter((n) => {
+        const key = n.trim().toLowerCase();
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }).slice(0, TRADE_RECORD_PLAYERS);
+      tradeCalls = players.map((subject) => ({ tool: 'player_season' as const, subject, purpose: 'the trade scorecard' }));
+      tradeOutcomes = await Promise.all(
+        tradeCalls.map(async (call): Promise<ToolOutcome> =>
+          (await within(executeCall(call, tools), TRADE_RECORD_WAIT_MS)) ?? { status: 'failed', result: null, missing: [], slow: true },
+        ),
+      );
+      const tradeEvidence = fileOutcomes(emptyLedger(), tradeCalls, tradeOutcomes);
+      if (hasEvidence(tradeEvidence)) scorecardFoundation = [priorGrounding, formatLedger(tradeEvidence)].filter(Boolean).join('\n\n');
+      perf?.(`trade records (${tradeOutcomes.filter((o) => o.result).length} of ${tradeCalls.length})`);
+    }
     gaffaTurn = await buildGaffaTurn({
       message,
       history,
       bag: gaffaBag,
       cards: allCalibrated,
       ongoingThread,
-      factualFoundation: priorGrounding,
+      factualFoundation: scorecardFoundation,
       fetchAvailability: deps.gaffaAvailability,
       buildScorecard: deps.gaffaScorecard,
       scorecard: true,
@@ -869,6 +931,8 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   if (priorGrounding) {
     ledger = addEvidence(ledger, { kind: 'prior_turn', label: 'Research from the previous turn', content: priorGrounding.slice(0, 1400) });
   }
+  // The trade scorecard's season records: the loop reads them rather than asking again.
+  if (tradeCalls.length) ledger = fileOutcomes(ledger, tradeCalls, tradeOutcomes);
   // The records fetched before the first round, and the stored era snapshots, are evidence like any
   // lookup: the model reads them and the figure gate counts them. A past turn's records only: on a
   // present turn comparing versions the model reads what it needs.
@@ -920,8 +984,8 @@ ${
     thinkingLevel: deps.thinkingLevel,
   });
 
-  // Budget.
-  let calls = 0;
+  // Budget. The trade scorecard's season records were lookups too.
+  let calls = tradeCalls.length;
   let searches = 0;
   let rounds = 0;
   const left = (): ResearchBudget => ({
@@ -1235,6 +1299,27 @@ ${
   let viewRounds = 0;
   let commitRounds = 0;
   const isPresentation = (name: string) => name === 'show_dossier' || (viewsEnabled && VIEW_TOOL_NAMES.has(name));
+  // Share live accessors for everything gathered so far (and during any rounds before a failure)
+  // so `runPlainAnswerFallback` reuses it without repeating lookups or losing cards/commitments.
+  deps.onFallbackState?.({
+    past,
+    anchored,
+    isArchive,
+    analyticalMode,
+    cardsInPlay,
+    storedBlock,
+    gaffaBag,
+    gaffaTurn,
+    anchoredBlocks,
+    ongoingThread,
+    notes: `${shownNote}${missingNote}${gapNote}`,
+    signature,
+    getLedger: () => ledger,
+    getToolResults: () => toolResults,
+    getVerifiedManagers: managers,
+    getVerifiedSync: () => verified,
+    getCommitState: () => commitTool?.state ?? null,
+  });
   params.onStageChange?.('Thinking it through...');
   let reply = await conversation.send(prompt, {
     tools: true,
@@ -1386,12 +1471,193 @@ ${
   return finalText;
 }
 
+/**
+ * Plain-answer fallback when `runChatTurn` gives up (throws, ends empty, or spends its budget
+ * without answering): a single tool-less call on the chat model over the conversation, cards,
+ * stored snapshots, Gaffa block, and evidence ledger the loop already gathered, passed through the
+ * exact same gates (figure gate — scoped with figure budget on historical turns — manager scrub,
+ * number gate, prompt leak gate, gate feedback, observation quote drop, and Gaffa reply finish).
+ */
+export async function runPlainAnswerFallback(
+  params: ChatTurnParams,
+  state: ChatTurnFallbackState | null,
+  deps: ChatTurnDeps = {},
+): Promise<string> {
+  const { message, route, history, perf } = params;
+  const composer = params.composer ?? new ReplyComposer();
+  const model = deps.fallbackModel ?? liveChatModel;
+  const now = deps.now ?? Date.now;
+  const { year, month, currentSeason, seasonStartYear } = getCurrentSeasonInfo();
+
+  const isArchive = state ? state.isArchive : route.intent === 'archive_inventory';
+  const past = state ? state.past : !isArchive && Boolean(params.historical);
+  const allCalibrated = mergeAllCalibratedDossiers(params.savedDossiers, params.conversationDossiers);
+  const fallbackCards = state ? null : cardsForTurn(message, route.targetPlayers, allCalibrated, past);
+  const cardsInPlay: PlayerProfile[] = state ? [...state.cardsInPlay] : [...(fallbackCards?.lockedCards ?? [])];
+  const anchored = state ? state.anchored : !isArchive && (past || comparesVersions(cardsInPlay));
+  const ongoingThread = state ? state.ongoingThread : buildOngoingThreadBlock(history);
+  const gaffaBag = state ? state.gaffaBag : !isArchive && !past && params.gaffaBag?.connected ? params.gaffaBag : undefined;
+  const gaffaTurn = state ? state.gaffaTurn : null;
+  const gaffaBlock = gaffaTurn?.block ?? (gaffaBag ? formatGaffaClubBlock(gaffaBag, leagueFocusOf(message, history, gaffaBag)) : '');
+  // Keep a trade scorecard already built by the loop before it gave up.
+  if (gaffaTurn?.scorecard) composer.setScorecard(gaffaTurn.scorecard);
+  const storedBlock = state?.storedBlock ?? '';
+  const anchoredBlocks = state?.anchoredBlocks ?? (anchored ? formatCardsInPlay(standingsOf(cardsInPlay)) : '');
+  const ledger: EvidenceLedger = state ? state.getLedger() : emptyLedger();
+  const toolResults: string[] = state ? [...state.getToolResults()] : [];
+  const commitState: PastCommitState | null = state ? state.getCommitState() : null;
+  const verified: VerifiedClubManager[] = state
+    ? (await within(state.getVerifiedManagers(), 2_000)) ?? state.getVerifiedSync()
+    : [];
+
+  const analyticalMode =
+    state?.analyticalMode ??
+    route.analyticalMode ??
+    (route.intent === 'compare'
+      ? 'head_to_head'
+      : isArchive
+        ? 'archive'
+        : route.targetPlayers.length === 1
+          ? 'player_qa'
+          : 'debate_or_verdict');
+
+  let notes = state?.notes ?? '';
+  if (!state) {
+    const gaps = editionGaps(cardsInPlay, past, message, fallbackCards?.matchedCards ?? cardsInPlay);
+    const shownNames = composer.cards.map((c) => c.basicInfo.name);
+    const shownNote = shownNames.length
+      ? ` The user sees the dossier card of ${shownNames.join(' and ')} under your reply, so answer from it without reciting its attributes.`
+      : '';
+    const missingCards = composer.scoutOffers;
+    const missingNote = missingCards.length
+      ? ` No stored card exists for ${missingCards.join(' or ')}; they were already checked, so don't look them up.`
+      : '';
+    const gapNote = gaps.length ? ` ${gaps.map(editionGapNote).join(' ')}` : '';
+    notes = `${shownNote}${missingNote}${gapNote}`;
+  }
+
+  const factualFoundation = hasEvidence(ledger)
+    ? `<factual_foundation>\n${formatLedger(ledger, past ? {} : { seasonStart: seasonStartDate(seasonStartYear) })}\n</factual_foundation>`
+    : '';
+
+  const instructions = past
+    ? pastInstructions({ notes: `${notes}${PLAIN_FALLBACK_NOTE}` })
+    : chatInstructions({ route, analyticalMode, currentSeason, notes: `${notes}${PLAIN_FALLBACK_NOTE}`, gaffa: Boolean(gaffaBag) });
+
+  const prompt = `<context>System Date: ${month} ${year}. Season: ${currentSeason}</context>
+${gaffaBlock}
+${ongoingThread}
+${storedBlock}
+${factualFoundation}
+${formatVerifiedManagersBlock(verified)}
+${params.peerLedgerBlock ?? ''}
+${params.lockedDossiersBlock}
+${params.savedDossiersBlock}${anchoredBlocks ? `\n${anchoredBlocks}` : ''}
+${instructions}
+<task>${message}</task>`;
+
+  const pastNotes = `${past ? `\n\n${PAST_RESEARCH_NOTE}` : ''}${anchored ? `\n\n${CARD_ANCHOR_NOTE}` : ''}`;
+  const conversation = model.open({
+    systemInstruction: `${buildConversationalScoutInstruction(params.isEAFCRequest)}${pastNotes}`,
+    history: buildHistoryContents(history, params.conversationDossiers),
+    declarations: [],
+    thinkingLevel: deps.thinkingLevel,
+  });
+
+  const budget = past ? pastFigureBudget(commitState) : undefined;
+  const figureCheck: FigureCheck = {
+    evidence: () =>
+      [
+        storedBlock,
+        expandTables(formatLedger(ledger)),
+        params.lockedDossiersBlock,
+        params.peerLedgerBlock ?? '',
+        params.savedDossiersBlock,
+        formatVerifiedManagersBlock(verified),
+        gaffaBlock,
+        ongoingThread,
+        message,
+        ...cardsInPlay.map(serializeProfileForHistory),
+        ...toolResults,
+      ].join('\n'),
+    grounded: [],
+    ...(past ? { options: budget ? { scoped: true, budget } : { scoped: true } } : {}),
+  };
+  const managerContext = { verifiedFacts: [formatLedger(ledger)].filter(Boolean), clubManagers: verified, ...(past ? { past: true } : {}) };
+  const clean = (text: string) => sanitizeScoutProse(text, managerContext, cardsInPlay, figureCheck);
+  const finishGaffa = (text: string, log = false) => finishGaffaReply(text, gaffaBag, gaffaTurn, log);
+  const unquoted = (text: string, log = false) => {
+    const excerpts = ledger.entries.filter((e) => e.kind === 'observation').map((e) => e.content.replace(/^"|"$/g, ''));
+    const { text: out, removed } = dropLongQuotes(text, excerpts);
+    if (log && removed) console.info(`[kb] observations: removed ${removed} sentences that quoted an excerpt at length`);
+    return out;
+  };
+  composer.setGate((segments) => gateSegments(segments, clean).map((t) => finishGaffa(unquoted(t))));
+
+  let firstToken = true;
+  const onText = (roundText: string) => {
+    if (!params.onStreamChunk) return;
+    if (firstToken) {
+      firstToken = false;
+      perf?.('first fallback token');
+    }
+    composer.setText(roundText);
+    params.onStreamChunk(composer.displayText());
+  };
+
+  const reply = await conversation.send(prompt, {
+    tools: false,
+    ...(params.imageData ? { imageData: params.imageData } : {}),
+    onText,
+  });
+  if (!reply.text.trim()) throw blockedOrEmptyResponseError(reply.finishReason);
+
+  composer.setText(reply.text);
+  const finalFigures: FigureCheck = {
+    ...figureCheck,
+    onRemoved: (removed: FigureClaim[]) => {
+      if (removed.length) console.info(`[FigureGate] Removed ${removed.length} figures from a fallback reply: ${removed.map((r) => r.text).join('; ')}`);
+    },
+  };
+  const segments = composer.rawProse();
+  let finalJoined: string;
+  let feedback: GateFeedbackStats | null = null;
+  if (gateFeedbackEnabled()) {
+    const corrected = await correctReply({
+      raw: joinSegments(segments),
+      sanitize: (text) => sanitizeScoutProseDetailed(text, managerContext, cardsInPlay, finalFigures),
+      strip: stripScoutMarkup,
+      correct: deps.gateFeedback,
+      onCorrecting: () => params.onStageChange?.(GATE_FEEDBACK_STAGE_LABEL),
+      now,
+    });
+    feedback = corrected.stats;
+    finalJoined = corrected.text;
+    if (feedback) perf?.(`fallback gate feedback: ${formatGateFeedback(feedback)}`);
+  } else {
+    finalJoined = sanitizeScoutProse(joinSegments(segments), managerContext, cardsInPlay, finalFigures);
+  }
+  const parts = (splitSegments(finalJoined, segments.length) ?? segments.map((seg) => sanitizeScoutProse(seg, managerContext, cardsInPlay, finalFigures))).map((part) =>
+    finishGaffa(unquoted(part, true), true),
+  );
+  composer.settle(parts);
+  const finalText = parts.filter((p) => p.trim()).join('\n\n');
+
+  if (state && ledger.entries.some((e) => e.kind !== 'prior_turn')) {
+    const thread = threadStateFor(params.conversationId ?? 'local');
+    thread.signature = state.signature;
+    thread.grounding = formatLedger({ ...ledger, entries: ledger.entries.filter((e) => e.kind !== 'prior_turn') }, past ? {} : { seasonStart: seasonStartDate(seasonStartYear) });
+  }
+  return finalText;
+}
+
 registerLeakCorpusSources([
   ...extractDeclarationTexts(CHAT_DECLARATIONS),
   researchRules(DEFAULT_RESEARCH_BUDGET),
   researchRules(PAST_BUDGET),
   researchRules(GAFFA_PANEL_BUDGET, false),
   CHAT_GAFFA_RULE,
+  PLAIN_FALLBACK_NOTE,
   chatInstructions({
     route: {
       intent: 'tactical_chat',

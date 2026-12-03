@@ -251,16 +251,23 @@ globalThis.fetch = (async (input: any, init?: any) => {
   const prompt = JSON.stringify([body.contents ?? '', body.systemInstruction ?? '']);
   const structured = raw.includes('responseSchema') || raw.includes('responseJsonSchema');
   prompts.push(prompt);
-  if (prompt.includes('first-team head coach')) return respond('COACH: UNKNOWN | SINCE: UNKNOWN | PREVIOUS: UNKNOWN | SOURCE_DATE: UNKNOWN');
+  const respond = (text: string, streaming = false) => {
+    const payload = JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }], usageMetadata: {} });
+    return streaming
+      ? new Response(`data: ${payload}\n\n`, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+      : new Response(payload, { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const streaming = url.includes('streamGenerateContent');
+  if (prompt.includes('first-team head coach')) return respond('COACH: UNKNOWN | SINCE: UNKNOWN | PREVIOUS: UNKNOWN | SOURCE_DATE: UNKNOWN', streaming);
   if (structured && prompt.includes('Classify')) {
-    return respond(JSON.stringify({ intent: 'tactical_chat', analyticalMode: 'squad_or_recruitment', targetPlayers: [], targetClubs: [], searchQueries: [], reasoningComplexity: 'low', isHistorical: false, wantsRegeneration: false, needsSearch: false }));
+    return respond(JSON.stringify({ intent: 'tactical_chat', analyticalMode: 'squad_or_recruitment', targetPlayers: [], targetClubs: [], searchQueries: [], reasoningComplexity: 'low', isHistorical: false, wantsRegeneration: false, needsSearch: false }), streaming);
   }
   if (structured && prompt.includes('You are planning the research')) {
-    return respond(JSON.stringify({ understanding: 'Who to start', need: { goal: 'Pick this week\'s starting XI for the Gaffa club', settle: ['Who is fit'], objection: '', objectionFact: '' }, focus: 'Fitness', timeframe: 'live', outline: ['XI'], calls: [{ tool: 'web_search', subject: 'Arsenal team news', purpose: 'availability', stage: 'facts' }] }));
+    return respond(JSON.stringify({ understanding: 'Who to start', need: { goal: 'Pick this week\'s starting XI for the Gaffa club', settle: ['Who is fit'], objection: '', objectionFact: '' }, focus: 'Fitness', timeframe: 'live', outline: ['XI'], calls: [{ tool: 'web_search', subject: 'Arsenal team news', purpose: 'availability', stage: 'facts' }] }), streaming);
   }
-  if (structured) return respond('{}');
-  if (raw.includes('googleSearch') && !raw.includes('functionDeclarations')) return respond('[2026-11-10] Nothing new.');
-  return respond('Start Mahamadou Sarr at centre-back and keep your €45m Club Balance for the window. Saka has 9 goals.');
+  if (structured) return respond('{}', streaming);
+  if (raw.includes('googleSearch') && !raw.includes('functionDeclarations')) return respond('[2026-11-10] Nothing new.', streaming);
+  return respond('Start Mahamadou Sarr at centre-back and keep your €45m Club Balance for the window. Saka has 9 goals.', streaming);
 }) as typeof fetch;
 
 const { sendMessageToAI } = await import('../services/geminiService');
@@ -274,16 +281,12 @@ const quietly = async <T>(fn: () => Promise<T>): Promise<T> => {
   }
 };
 
-await test('an attached club reaches the writer, and its names and figures survive the gates', async () => {
+await test('an attached club reaches the chat loop, and its names and figures survive the gates', async () => {
   const reply = await quietly(() => sendMessageToAI('Who should I start this week?', [], undefined, [], [], { gaffaBag: bag }));
   const writer = prompts.filter((p) => p.includes('<task>')).at(-1) ?? '';
   assert.match(writer, /<gaffa_club>[\s\S]*Hackney Wanderers/);
   assert.match(writer, /<gaffa_rules>/);
-  // The need is still the writer's first block, ahead of the club and the manager's reasoning.
-  const need = writer.indexOf('<user_need>');
-  assert.ok(need > 0, 'the writer got the need');
-  assert.ok(need < writer.indexOf('<gaffa_club>'), 'the need comes before the club');
-  assert.ok(writer.includes('<gaffa_manager_reasoning>') && need < writer.indexOf('<gaffa_manager_reasoning>'), 'the need comes before the manager reasoning');
+  assert.ok(writer.includes('<gaffa_manager_reasoning>'), 'the loop got the manager reasoning');
   // The squad's name is copied exactly; the balance stays because the club block gives it, and a
   // figure nothing gave goes with its sentence.
   assert.equal(reply, 'Start Mamadou Sarr at centre-back and keep your €45m Club Balance for the window.');

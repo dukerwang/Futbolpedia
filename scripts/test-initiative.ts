@@ -620,7 +620,7 @@ await test('the stage flag sends a present-day turn to the writer, and without i
   assert.equal(answered.writer.length, 0);
 });
 
-await test('a loop that fails runs the writer once, after an error, an empty reply and a spent budget', async () => {
+await test('a loop that fails runs the tool-less plain-answer fallback once, never the stage writer', async () => {
   const cases: [string, LoopScript, Record<string, unknown>][] = [
     [
       'error',
@@ -640,11 +640,13 @@ await test('a loop that fails runs the writer once, after an error, an empty rep
   ];
   for (const [name, script, extra] of cases) {
     const loop = fakeLoop(script);
-    const t = await loopTurn(loop, { stage: false }, { chatDeps: extra });
-    assert.equal(t.reply, 'The stage answer.', name);
+    const fallback = fakeLoop([says('The plain fallback answer.')]);
+    const t = await loopTurn(loop, { stage: false }, { chatDeps: { ...extra, fallbackModel: fallback.deps().model } });
+    assert.equal(t.reply, 'The plain fallback answer.', name);
     assert.equal(loop.opened.length, 1, `${name}: the loop made one attempt`);
-    assert.equal(t.writer.length, 1, `${name}: the writer ran once`);
-    assert.ok(OTHER_THREE.every((n) => t.writer[0].tools.includes(n)), name);
+    assert.equal(fallback.opened.length, 1, `${name}: the plain-answer fallback ran once`);
+    assert.deepEqual(fallback.opened[0], [], `${name}: fallback has no tools`);
+    assert.equal(t.writer.length, 0, `${name}: the stage writer never ran`);
     assert.equal(t.labels.filter((l) => l === FALLBACK_LABEL).length, 1, name);
   }
 });

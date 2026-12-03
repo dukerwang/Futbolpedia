@@ -17,7 +17,16 @@ import {
 } from './conversationalScout';
 import { lookUpDossier, replaceSupersededPrimes } from './dossierLookup';
 import { ReplyComposer, type ComposerExtras } from './replyBlocks';
-import { runChatTurn, runChatWithFallback, takesChatLoop, type ChatTurnDeps, type PathInfo } from './chatTurn';
+import {
+  runChatTurn,
+  runChatWithFallback,
+  runPlainAnswerFallback,
+  takesChatLoop,
+  type ChatTurnDeps,
+  type ChatTurnFallbackState,
+  type ChatTurnParams,
+  type PathInfo,
+} from './chatTurn';
 import {
   CALIBRATION_EPOCH_MS,
   buildHistoryContents,
@@ -1278,40 +1287,46 @@ export const sendMessageToAI = async (
   let fellBack = false;
   let reply: string;
   if (loop) {
-    // What the loop attached before it gave up goes with it; the stage run builds its own.
+    // What the loop attached before it gave up goes with it; the plain-answer fallback reuses the
+    // gathered evidence, cards, snapshots, and Gaffa block in one tool-less call.
     const before = composer.snapshot();
+    let fallbackState: ChatTurnFallbackState | null = null;
+    const chatTurnParams: ChatTurnParams = {
+      message,
+      route,
+      history,
+      isEAFCRequest,
+      conversationDossiers,
+      savedDossiers: turnDossiers,
+      lockedDossiersBlock,
+      savedDossiersBlock,
+      peerLedgerBlock,
+      imageData,
+      // A thread about the past runs without the club, as the stage pipeline does.
+      gaffaBag: historicalThread ? undefined : options?.gaffaBag,
+      onGaffaScorecard,
+      noRating: options?.noRating,
+      views: !options?.noRating,
+      composer,
+      onStreamChunk,
+      onStageChange: options?.onStageChange,
+      conversationId: options?.conversationId,
+      perf,
+      historical: historicalThread,
+    };
+    const chatDeps: ChatTurnDeps = {
+      ...options?.chatDeps,
+      onFallbackState: (state) => {
+        fallbackState = state;
+        options?.chatDeps?.onFallbackState?.(state);
+      },
+    };
     reply = await runChatWithFallback(
-      () =>
-        runChatTurn(
-          {
-            message,
-            route,
-            history,
-            isEAFCRequest,
-            conversationDossiers,
-            savedDossiers: turnDossiers,
-            lockedDossiersBlock,
-            savedDossiersBlock,
-            peerLedgerBlock,
-            imageData,
-            // A thread about the past runs without the club, as the stage pipeline does.
-            gaffaBag: historicalThread ? undefined : options?.gaffaBag,
-            onGaffaScorecard,
-            noRating: options?.noRating,
-            views: !options?.noRating,
-            composer,
-            onStreamChunk,
-            onStageChange: options?.onStageChange,
-            conversationId: options?.conversationId,
-            perf,
-            historical: historicalThread,
-          },
-          options?.chatDeps,
-        ),
+      () => runChatTurn(chatTurnParams, chatDeps),
       () => {
         fellBack = true;
         composer.restore(before);
-        return runStage();
+        return runPlainAnswerFallback(chatTurnParams, fallbackState, options?.chatDeps);
       },
       { onStageChange: options?.onStageChange, onPath: options?.onPath },
     );
@@ -1319,7 +1334,7 @@ export const sendMessageToAI = async (
     options?.onPath?.({ path: 'stage' });
     reply = await runStage();
   }
-  perf(loop && !fellBack ? 'chat turn' : 'conversational scout');
+  perf(loop ? (fellBack ? 'chat fallback' : 'chat turn') : 'conversational scout');
   // The reply's blocks, with its final text: what the app stores.
   composer.finish(reply);
   return reply;
