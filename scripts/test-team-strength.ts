@@ -44,7 +44,7 @@ import {
 import { MARKER_TEAM, memoryTeamStrengthStore, supabaseTeamStrengthStore, type TeamStrengthStore } from '../services/kb/teamStrengthStore';
 import { createTeamStrengthReader, teamStrengthHandler } from '../services/kb/teamStrengthRoute';
 import { lookUpTeamStrength, runTeamStrength, TEAM_STRENGTH_DECLARATION } from '../services/kb/teamStrengthTool';
-import { createProxyLimiter } from '../services/geminiProxy';
+import { createProxyLimiter } from '../services/rateLimiter';
 import { LIVE_LEAGUES } from '../services/liveFootball';
 import type { PermanentStore } from '../services/historyFootball';
 import type { ResearchToolset } from '../services/researchTools';

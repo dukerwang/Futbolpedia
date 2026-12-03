@@ -23,11 +23,12 @@ const FORBIDDEN_MODULES: RegExp[] = [
   /constants\/gaffaRules\.ts$/,
   /services\/serverTurnContext\.ts$/,
   /services\/cardSigning\.ts$/,
-  /services\/geminiProxy\.ts$/,
+  /services\/rateLimiter\.ts$/,
+  /services\/serverGuards\.ts$/,
+  /services\/adminAccess\.ts$/,
   /services\/snapshotServer\.ts$/,
   /services\/clubManagerServer\.ts$/,
   /services\/corsPolicy\.ts$/,
-  /services\/platformProbes\.ts$/,
   /services\/gaffaChatApi\.ts$/,
   /services\/scoutDay\.ts$/,
   /services\/cardReview\.ts$/,
@@ -89,6 +90,31 @@ assert.deepEqual(
   `Leaked keys, Supabase refs, or prompt text in browser bundle: ${scanHits.map((h) => `${h.asset}: ${h.reason}`).join('; ')}`,
 );
 
+// Moved from deleted test-gemini-proxy.ts: Vite's build config must define no Gemini API key for
+// the browser, whatever GEMINI_API_KEY / API_KEY hold in the build environment.
+const prevGeminiKey = process.env.GEMINI_API_KEY;
+const prevApiKey = process.env.API_KEY;
+try {
+  const fakeKey = 'AIza' + 'X'.repeat(35);
+  process.env.GEMINI_API_KEY = fakeKey;
+  process.env.API_KEY = fakeKey;
+  // Vite bundles its config as CommonJS, where __dirname exists; loaded here as ESM it doesn't.
+  (globalThis as any).__dirname ??= process.cwd();
+  const config = (await import('../vite.config')).default as any;
+  const resolved = typeof config === 'function' ? config({ mode: 'production', command: 'build' }) : config;
+  const defineValues = Object.values(resolved.define ?? {}).map(String);
+  assert.ok(defineValues.length > 0, 'vite.config define block should be non-empty');
+  for (const v of defineValues) {
+    assert.ok(!v.includes(fakeKey) && !/AIza/.test(v), `Gemini key reached vite.config define: ${v}`);
+  }
+} finally {
+  if (prevGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
+  else process.env.GEMINI_API_KEY = prevGeminiKey;
+  if (prevApiKey === undefined) delete process.env.API_KEY;
+  else process.env.API_KEY = prevApiKey;
+}
+
 console.log(`✓ browser graph (${inputs.length} modules) pulls in zero server, prompt, Gemini SDK, or Supabase modules`);
 console.log(`✓ browser output (${result.outputFiles.length} chunks) contains zero keys, Supabase refs, or prompt slices`);
-console.log('2 passed, 0 failed');
+console.log('✓ vite.config defines no Gemini key for the browser, whatever the environment holds');
+console.log('3 passed, 0 failed');

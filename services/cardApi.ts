@@ -16,7 +16,7 @@ import {
 } from './dossierCache';
 import { getCardKey, isPlayerProfile } from './dossierCards';
 import { isUuid } from './gaffaContext';
-import { originAllowed } from './geminiProxy';
+import { originAllowed } from './corsPolicy';
 import {
   findStoredMatch,
   lookupSingleStoredCard,

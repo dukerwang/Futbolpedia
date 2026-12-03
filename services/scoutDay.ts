@@ -1183,13 +1183,13 @@ export type ScoutDay = ReturnType<typeof createScoutDay>;
 
 /**
  * `GET /api/scout/journal?days=7`: the last `days` journal rows (one to thirty), newest first.
- * Public and read-only; the rows hold counts and names the live data resolved, never user text.
+ * Secret-gated in `server.ts`; the rows hold counts and names the live data resolved, never user text.
  */
 export function scoutJournalHandler(scoutDay: Pick<ScoutDay, 'recent'>) {
   return async (req: { query: Record<string, unknown> }, res: { set(k: string, v: string): unknown; json(b: unknown): unknown; status(n: number): { json(b: unknown): unknown } }) => {
     const days = Math.max(1, Math.min(30, Math.floor(Number(req.query.days)) || 7));
     try {
-      res.set('Cache-Control', 'public, max-age=300');
+      res.set('Cache-Control', 'private, no-store');
       return res.json({ days: await scoutDay.recent(days) });
     } catch (err) {
       console.warn('[scout-day] journal read failed:', (err as Error)?.message ?? err);

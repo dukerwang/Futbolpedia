@@ -19,17 +19,17 @@ import { createLiveFootball } from "./services/liveFootball";
 import { createHistoryFootball, type PermanentStore } from "./services/historyFootball";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { supabasePublishableKey, supabaseUrl } from "./services/dossierCache";
-import { createSnapshotServer, inProcessGet, parseAvailabilityNames, supabaseSnapshotDb } from "./services/snapshotServer";
-import { CLUB_MANAGER_LIMITS, clubManagerHandler, createClubManagerServer, supabaseClubManagerDb } from "./services/clubManagerServer";
+import { createSnapshotServer, inProcessGet, supabaseSnapshotDb } from "./services/snapshotServer";
+import { createClubManagerServer, supabaseClubManagerDb } from "./services/clubManagerServer";
 import { useServerClubManagers } from "./services/clubManagers";
 import { createXiPredictions, memoryXiStore, supabaseXiStore } from "./services/xiPredictions";
 import { SCOUT_DAY_DEFAULT_CALLS, createScoutDay, createScoutTally, liveScoutActors, liveScoutSources, memoryScoutStores, scoutJournalHandler, supabaseScoutStores } from "./services/scoutDay";
 import { subjectFromTitle } from "./services/eraSnapshots";
 import { liveToolset } from "./services/researchTools";
 import { CARD_REVIEW_DEFAULT_CALLS, liveCardReview, memoryCardReviewStore, supabaseCardReviewStore } from "./services/cardReview";
-import { readDisagreementReport, setDisagreementSink } from "./services/cardDisagreements";
+import { setDisagreementSink } from "./services/cardDisagreements";
 import { readCardRows, servedPool } from "./services/cardReview";
-import { createProxyLimiter, decideProxy, PROXY_GLOBAL_PER_DAY } from "./services/geminiProxy";
+import { createProxyLimiter } from "./services/rateLimiter";
 import { applyServerKey } from "./services/serverKey";
 import { createKbStore, supabaseKbDb } from "./services/kb/store";
 import { KB_GLOBAL_PER_DAY, KB_PER_DAY, KB_PER_MINUTE, whoIsHandler } from "./services/kb/route";
@@ -44,7 +44,6 @@ import { createAppearanceFill } from "./services/kb/appearancesFill";
 import { createKbRecords } from "./services/kb/records";
 import { RECORD_LIMITS, recordsHandlers } from "./services/kb/recordsRoute";
 import { ceilingFromEnv, createSizeGuard, megabytes } from "./services/kb/sizeGuard";
-import { citedLinksFromBody, requestsGrounding } from "./services/kb/citations";
 import { createPageFetcher, isPrivateAddress } from "./services/kb/observationsFetch";
 import { createObservationsJob } from "./services/kb/observationsJob";
 import { createObservationsStore, memoryObservationsDb, supabaseObservationsDb } from "./services/kb/observationsStore";
@@ -53,8 +52,8 @@ import { subjectKey } from "./services/kb/observations";
 import { setGlobalModelCallHook, setGroundingSink } from "./services/aiClient";
 import { lookup as dnsLookup } from "dns/promises";
 
-import { SITE_ORIGIN_HOSTS, restrictedCorsMiddleware } from "./services/corsPolicy";
-import { addressProbeHandler, createInstanceMeta, instanceLogMiddleware, streamProbeHandler } from "./services/platformProbes";
+import { restrictedCorsMiddleware } from "./services/corsPolicy";
+import { apiNotFoundHandler, proxyGoneHandler, requireReadSecret } from "./services/serverGuards";
 import { installServerTurnContext } from "./services/serverTurnContext";
 import { awaitPendingBackground, createTurnContext, exitTurnContext, getTurnContext, runWithTurnContext, trackBackground } from "./services/turnContext";
 import { useServerLiveGet } from "./services/serverLiveGet";
@@ -67,21 +66,16 @@ import { CHAT_IMAGE_BODY_LIMIT, createTurnHandlers, RATING_BODY_LIMIT, TITLE_BOD
 import { CARD_SHARE_BODY_LIMIT, CHAT_SHARE_BODY_LIMIT, createCardHandlers } from "./services/cardApi";
 import { checkCardSigningSecretAtStartup } from "./services/cardSigning";
 import { BUILD_ID_HEADER, isBuildCompatible, STALE_BUILD_MESSAGE } from "./services/buildId";
-
-/** The site's own hosts, allowed as `Origin` on the Gemini proxy beside the request's own host. */
-const PROXY_SITE_ORIGINS = SITE_ORIGIN_HOSTS;
 import { eraEntry, rowToSnapshot } from "./services/eraSnapshots";
 import { getCardKey } from "./services/dossierCards";
 import {
   DEBATE_SETTLE_DEFAULT_CALLS,
   PAST_MODE,
   createVerdictSettler,
-  departureHandler,
   eraKeyForSubject,
   memoryVerdictDb,
   nameFromSubject,
   settleEnabled,
-  settleHandler,
   supabaseVerdictDb,
 } from "./services/debateVerdicts";
 
@@ -132,12 +126,7 @@ async function startServer() {
   // than 32 chars, without crashing the server so chat stays up until the secret is rotated.
   const cardSigningSecret = checkCardSigningSecretAtStartup(process.env.CARD_SIGNING_SECRET);
 
-  // Per-process instance ID for Phase 0 Cloud Run measurements (services/platformProbes.ts).
-  const instanceMeta = createInstanceMeta();
-  console.log(`[startup] instance id=${instanceMeta.id}`);
-
   app.use(restrictedCorsMiddleware());
-  app.use(instanceLogMiddleware(instanceMeta));
 
   // Enforce narrow per-route body limits before express.json buffers oversized payloads.
   const rejectOverLimit = (maxBytes: number): express.RequestHandler => (req, res, next) => {
@@ -194,10 +183,6 @@ async function startServer() {
     cardSigningSecret ||
     process.env.FUTBOLPEDIA_READ_SECRET ||
     disagreementSalt;
-  const disagreementSource = (req: express.Request): string => {
-    const ip = extractClientIp(req);
-    return createHash("sha256").update(`${disagreementSalt}|${ip}`).digest("hex").slice(0, 16);
-  };
   setDisagreementSink((pairs) => {
     const source = getTurnContext()?.disagreementSource ?? "server";
     pairs.forEach((p) => scoutTally.cardDisagreement(p, source));
@@ -244,11 +229,6 @@ async function startServer() {
   app.get("/api/health", (_req, res) => {
     res.json({ status: "ok" });
   });
-
-  // Temporary Phase 0 probes (services/platformProbes.ts), secret-gated with FUTBOLPEDIA_READ_SECRET
-  // (or PHASE0_PROBE_SECRET). Measure X-Forwarded-For shape and long NDJSON streaming on Cloud Run.
-  app.get("/api/probe/address", addressProbeHandler(instanceMeta));
-  app.get("/api/probe/stream", streamProbeHandler(instanceMeta));
 
   // Connect with Gaffa: the browser holds a read-only grant token and these routes forward it to
   // Gaffa. They never attach the shared read secret, which would let anyone read any club.
@@ -413,18 +393,6 @@ async function startServer() {
       console.error("[cards/lookup]", err?.message || err);
       return res.status(502).json({ error: "Card lookup failed" });
     }
-  });
-
-  // Card order disagreements from browsers: card keys and a path only, at most eight a report.
-  // Always 204, whatever was counted; nothing is read from the database here.
-  app.post("/api/cards/disagreements", (req, res) => {
-    const pairs = readDisagreementReport(req.body);
-    if (pairs.length) {
-      const source = disagreementSource(req);
-      const counted = pairs.filter((p) => scoutTally.cardDisagreement(p, source)).length;
-      if (counted) console.log(`[disagreements] ${counted} of ${pairs.length} pairs counted`);
-    }
-    res.status(204).end();
   });
 
   const API_KEY = process.env.API_FOOTBALL_KEY;
@@ -763,34 +731,6 @@ async function startServer() {
       return res.json({ available: false, player: null });
     }
   };
-  app.get("/api/football/player", footballPlayerHandler);
-
-  app.get("/api/football/squad", async (req, res) => {
-    try {
-      const { team } = req.query;
-      if (!team) return res.status(400).json({ error: "Missing team name" });
-
-      // 1. Search for team
-      const teamRes = await apiFootballGet("teams", { search: team as string });
-
-      if (!teamRes.data.response || teamRes.data.response.length === 0) {
-        return res.status(404).json({ error: "Team not found" });
-      }
-
-      const teamId = teamRes.data.response[0].team.id;
-      const teamName = teamRes.data.response[0].team.name;
-      if (teamName) teamIdCache.set(String(teamName).toLowerCase(), teamId);
-      teamIdCache.set(String(team).toLowerCase().trim(), teamId);
-
-      // 2. Get Squad
-      const squadRes = await apiFootballGet("players/squads", { team: teamId });
-
-      res.json(squadRes.data);
-    } catch (error: any) {
-      console.error(error?.response?.data || error);
-      res.status(500).json({ error: "Failed to fetch from API-Football" });
-    }
-  });
 
   const footballFixturesHandler = async (req: express.Request, res: express.Response) => {
     try {
@@ -830,11 +770,11 @@ async function startServer() {
       return res.status(500).json({ error: "Failed to fetch fixtures from API-Football" });
     }
   };
-  app.get("/api/football/fixtures", footballFixturesHandler);
 
   // Current-season facts for chat research and the writer's tools, from ESPN's public match data
   // and the Fantasy Premier League feed (services/liveFootball.ts). Both are free and keyless;
-  // API-Football's free plan can't read the current season. Lookups are cached for every user.
+  // API-Football's free plan can't read the current season. Lookups are cached for every user
+  // and invoked in-process via `useServerLiveGet` (no public HTTP routes).
   const live = createLiveFootball(async (url) => {
     const res = await axios.get(url, {
       timeout: 6000,
@@ -845,68 +785,6 @@ async function startServer() {
   // Filled in once the snapshots and predictions below exist; a no-op until then.
   let xiLazy: (club: string) => void = () => {};
   const liveQuery = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 80) : "");
-
-  app.get("/api/live/club", async (req, res) => {
-    const name = liveQuery(req.query.name);
-    if (!name) return res.status(400).json({ error: "Missing club name" });
-    const start = Date.now();
-    try {
-      const result = await live.club(name);
-      console.log(`[live] club "${name}": ${result.found ? `${result.team}, ${result.league}` : "not found"} (${Date.now() - start}ms)${result.missing.length ? `; missing: ${result.missing.map((m) => `${m.item} [${m.status}]`).join("; ")}` : ""}`);
-      // A club somebody asks about gets its XI predicted before the next sweep (fire and forget).
-      if (result.found) {
-        xiLazy(result.team);
-        scoutTally.club(result.team);
-        result.missing.forEach((m) => scoutTally.gap(m.item, m.status));
-      }
-      return res.json(result);
-    } catch (error: any) {
-      console.warn(`[live] club "${name}" failed:`, error?.message || error);
-      return res.json({ found: false, status: "failed", missing: [{ item: `Live match data for ${name} (lookup failed)`, status: "failed" }] });
-    }
-  });
-
-  app.get("/api/live/player", async (req, res) => {
-    const name = liveQuery(req.query.name);
-    if (!name) return res.status(400).json({ error: "Missing player name" });
-    try {
-      const result = await live.player(name);
-      console.log(`[live] player "${name}": ${"reason" in result ? result.reason : `${result.name}, ${result.team}`}`);
-      if (result.found) scoutTally.player(result.name);
-      return res.json(result);
-    } catch (error: any) {
-      console.warn(`[live] player "${name}" failed:`, error?.message || error);
-      return res.json({ found: false, status: "failed", reason: "lookup failed" });
-    }
-  });
-
-  // FPL availability for a squad in one request, read from the cached FPL feed (no model calls):
-  // `names` is "Full Name|Club" entries separated by ";". A player FPL can't place is left out.
-  app.get("/api/live/availability", async (req, res) => {
-    const entries = parseAvailabilityNames(typeof req.query.names === "string" ? req.query.names : "");
-    if (!entries.length) return res.status(400).json({ error: "Missing names" });
-    try {
-      const result = await live.availability(entries);
-      console.log(`[live] availability for ${entries.length}: ${"players" in result ? `${result.players.length} matched, ${result.players.filter((p) => !p.available).length} not available` : result.reason}`);
-      return res.json(result);
-    } catch (error: any) {
-      console.warn("[live] availability failed:", error?.message || error);
-      return res.json({ found: false, status: "failed", reason: "lookup failed" });
-    }
-  });
-
-  app.get("/api/live/table", async (req, res) => {
-    const league = liveQuery(req.query.league);
-    if (!league) return res.status(400).json({ error: "Missing league name" });
-    try {
-      const result = await live.table(league, liveQuery(req.query.country) || undefined);
-      console.log(`[live] table "${league}": ${"reason" in result ? result.reason : `${result.league}, ${result.season}`}`);
-      return res.json(result);
-    } catch (error: any) {
-      console.warn(`[live] table "${league}" failed:`, error?.message || error);
-      return res.json({ found: false, status: "failed", reason: "lookup failed" });
-    }
-  });
 
   // Facts about past seasons for chat research (services/historyFootball.ts): Wikipedia's club
   // season and player articles, and ESPN's results and lineups for seasons from 2003-04 on. Past
@@ -941,44 +819,9 @@ async function startServer() {
     currentSeasonStart: () => getRealWorldFootballSeason().seasonStartYear,
   });
 
-  app.get("/api/history/club-season", async (req, res) => {
-    const club = liveQuery(req.query.club);
-    const season = liveQuery(req.query.season);
-    if (!club || !season) return res.status(400).json({ error: "Missing club or season" });
-    const start = Date.now();
-    try {
-      const result = await history.clubSeason(club, season);
-      if (result.found) {
-        scoutTally.season(subjectFromTitle(result.title, "club_season"), season);
-        result.missing.forEach((m) => scoutTally.gap(m.item, m.status));
-      }
-      console.log(`[history] club season "${club}" ${season}: ${"reason" in result ? result.reason : result.title} (${Date.now() - start}ms)${result.missing.length ? `; missing: ${result.missing.map((m) => `${m.item} [${m.status}]`).join("; ")}` : ""}`);
-      return res.json(result);
-    } catch (error: any) {
-      console.warn(`[history] club season "${club}" ${season} failed:`, error?.message || error);
-      return res.json({ found: false, status: "failed", reason: "lookup failed", missing: [] });
-    }
-  });
-
-  app.get("/api/history/player", async (req, res) => {
-    const name = liveQuery(req.query.name);
-    if (!name) return res.status(400).json({ error: "Missing player name" });
-    const start = Date.now();
-    try {
-      const result = await history.playerCareer(name);
-      if (result.found) result.missing.forEach((m) => scoutTally.gap(m.item, m.status));
-      console.log(`[history] player "${name}": ${"reason" in result ? result.reason : result.title} (${Date.now() - start}ms)`);
-      return res.json(result);
-    } catch (error: any) {
-      console.warn(`[history] player "${name}" failed:`, error?.message || error);
-      return res.json({ found: false, status: "failed", reason: "lookup failed", missing: [] });
-    }
-  });
-
-  // Shared club and era snapshots (services/snapshotServer.ts). Browsers read the tables but can't
-  // write them; these routes build a snapshot from the server's own lookups and searches and store
-  // it with the Supabase secret key. Without the key, builds are kept in this process's memory and
-  // era snapshots aren't built at all.
+  // Shared club and era snapshots (services/snapshotServer.ts), built in-process from the server's
+  // own lookups and searches and stored with the Supabase secret key. Without the key, builds are
+  // kept in this process's memory and era snapshots aren't built at all.
   if (GEMINI_API_KEY) process.env.API_KEY = GEMINI_API_KEY; // services/aiClient.ts reads API_KEY
   console.log(`[startup] SUPABASE_SECRET_KEY set: ${!!SUPABASE_SECRET_KEY}`);
   // The football knowledge base, phase 1 (services/kb/): who a name means, read from Wikidata by
@@ -1181,52 +1024,14 @@ async function startServer() {
     }),
   );
 
-  app.get("/api/predictions/club", async (req, res) => {
+  app.get("/api/predictions/club", requireReadSecret(), async (req, res) => {
     const name = liveQuery(req.query.name);
     if (!name) return res.status(400).json({ error: "Missing club" });
     const record = await predictions.record(name).catch(() => null);
     if (!record) return res.status(404).json({ error: "No such club" });
     scoutTally.club(record.club);
-    res.set("Cache-Control", "public, max-age=300");
+    res.set("Cache-Control", "private, no-store");
     return res.json(record);
-  });
-
-  app.get("/api/snapshots/club/research", async (req, res) => {
-    const club = liveQuery(req.query.club);
-    if (!club) return res.status(400).json({ error: "Missing club" });
-    const start = Date.now();
-    const research = await snapshots.clubResearch(club).catch(() => null);
-    // The research pass names no club; the live data (cached by now) says which one this was.
-    if (research) {
-      const resolved = await live.club(club).catch(() => null);
-      if (resolved?.found) scoutTally.club(resolved.team);
-    }
-    console.log(`[snapshots] club research "${club}": ${research ? `${research.calls.length} searches` : "none"} (${Date.now() - start}ms)`);
-    return res.json({ research });
-  });
-
-  app.get("/api/snapshots/club", async (req, res) => {
-    const club = liveQuery(req.query.club);
-    if (!club) return res.status(400).json({ error: "Missing club" });
-    const start = Date.now();
-    const snapshot = await snapshots.club(club).catch(() => null);
-    console.log(`[snapshots] club "${club}": ${snapshot ? `${snapshot.club}, built ${snapshot.builtAt}` : "none"} (${Date.now() - start}ms)`);
-    if (snapshot) {
-      xiLazy(snapshot.club);
-      scoutTally.club(snapshot.club);
-    }
-    return res.json({ snapshot });
-  });
-
-  app.get("/api/snapshots/era", async (req, res) => {
-    const kind = req.query.kind;
-    const subject = liveQuery(req.query.subject);
-    const period = liveQuery(req.query.period).slice(0, 20);
-    if ((kind !== "club_season" && kind !== "player_window") || !subject || !period) return res.status(400).json({ error: "Missing kind, subject or period" });
-    const start = Date.now();
-    const snapshot = await snapshots.era(kind, subject, period).catch(() => null);
-    console.log(`[snapshots] era ${kind} "${subject}" ${period}: ${snapshot ? snapshot.key : "none"} (${Date.now() - start}ms)`);
-    return res.json({ snapshot });
   });
 
   // The scout's day (services/scoutDay.ts): once a day, after the first prediction sweep, one
@@ -1236,10 +1041,7 @@ async function startServer() {
   // SCOUT_DAY=off stops it; without the secret key nothing it finds could be kept, so it doesn't run.
   const publicClient = createSupabaseClient(supabaseUrl, supabasePublishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
 
-  // Verified head coaches (services/clubManagerServer.ts). Browsers read the `club_managers` table
-  // but can't write it: they send a club name here, and the server searches and stores the answer
-  // with the secret key (in memory only without one). The server's own turns skip the route and its
-  // per-visitor limit.
+  // Verified head coaches (services/clubManagerServer.ts), called in-process by server turns.
   const clubManagers = createClubManagerServer({
     db: supabaseClubManagerDb(secretClient ?? publicClient, secretClient),
     // A verified coach's appointment joins the knowledge base's timeline as the club's coach change.
@@ -1249,8 +1051,6 @@ async function startServer() {
     const answer = await clubManagers.get(club);
     return answer && "record" in answer ? answer : null;
   });
-  const managerLimiter = createProxyLimiter(CLUB_MANAGER_LIMITS);
-  app.get("/api/clubs/manager", clubManagerHandler(clubManagers, (req) => managerLimiter.take(disagreementSource(req))));
 
   const scoutStores = secretClient ? supabaseScoutStores(secretClient, secretClient) : { ...supabaseScoutStores(null, publicClient), notes: memoryScoutStores().notes };
   const scoutCalls = Number(process.env.SCOUT_DAY_CALLS) > 0 ? Math.floor(Number(process.env.SCOUT_DAY_CALLS)) : SCOUT_DAY_DEFAULT_CALLS;
@@ -1305,22 +1105,13 @@ async function startServer() {
   });
   scoutDay.start();
 
-  // The journal of recent passes: what the scout looked at, why, and what it spent. Public and read-only.
-  app.get("/api/scout/journal", scoutJournalHandler(scoutDay));
+  // The journal of recent passes: what the scout looked at, why, and what it spent. Secret-gated.
+  app.get("/api/scout/journal", requireReadSecret(), scoutJournalHandler(scoutDay));
 
-  // Settled verdicts on questions about the past (services/debateVerdicts.ts). A browser proposes a
-  // choice among subjects it resolved (card keys, a player's window, a club season); the server
-  // resolves them itself, holds a card-settled criterion to the cards, and stores the verdict only
-  // when one check call over the stored records accepts it. Browsers read the table; only this
-  // server writes it. DEBATE_SETTLE_CALLS (default 20) caps the calls a day, DEBATE_SETTLE=off stops
-  // them, and without the `debate_verdicts` table nothing is stored or called. The route is public
-  // and nothing in the app proposes a verdict until PAST_MODE is on, so until then it spends nothing
-  // (DEBATE_SETTLE=on forces it on for a local run).
-  const verdictSalt = randomBytes(16).toString("hex");
-  const verdictSource = (req: express.Request): string => {
-    const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",").map((s) => s.trim()).filter(Boolean).pop() ?? "";
-    return createHash("sha256").update(`${verdictSalt}|${forwarded}|${req.socket.remoteAddress ?? ""}`).digest("hex").slice(0, 16);
-  };
+  // Settled verdicts on questions about the past (services/debateVerdicts.ts), invoked in-process
+  // by server turns via `useServerTurnNetwork`. DEBATE_SETTLE_CALLS (default 20) caps the calls a
+  // day, DEBATE_SETTLE=off stops them, and without the `debate_verdicts` table nothing is stored
+  // or called (DEBATE_SETTLE=on forces it on for a local run).
   const verdictTools = liveToolset([], liveGet);
   const verdictEras = supabaseSnapshotDb(secretClient ?? publicClient);
   let verdictPool: { at: number; cards: Promise<Map<string, any>> } | null = null;
@@ -1364,8 +1155,6 @@ async function startServer() {
   console.log(
     `[startup] settled verdicts: ${settleOn ? `on, ${settleCalls} calls a day${secretClient ? "" : ", in memory"}` : "off"} (PAST_MODE ${PAST_MODE ? "on" : "off"}, DEBATE_SETTLE ${process.env.DEBATE_SETTLE || "unset"})`,
   );
-  app.post("/api/debates/settle", settleHandler(verdicts, verdictSource));
-  app.post("/api/debates/departure", departureHandler(verdicts, verdictSource));
 
   // Direct in-process handlers for server-side pipeline calls (Gaffa's panel, card review, and
   // future server turn routes), replacing the loopback fetch monkey-patch.
@@ -1555,81 +1344,9 @@ async function startServer() {
     },
   });
 
-  // The browser's only way to Gemini (services/geminiProxy.ts). The browser holds no key: the SDK in
-  // services/aiClient.ts sends its calls here, and this route adds the server's key. The route is
-  // public, so it forwards only POSTs from a page on this site to the app's own models and content
-  // methods, within per-visitor and daily limits; everything else is refused before it reaches
-  // Google. Any incoming key header is ignored.
-  const proxySalt = randomBytes(16).toString("hex");
-  const proxyGlobalCap =
-    Number(process.env.PROXY_GLOBAL_PER_DAY) > 0
-      ? Math.floor(Number(process.env.PROXY_GLOBAL_PER_DAY))
-      : PROXY_GLOBAL_PER_DAY;
-  const proxyLimiter = createProxyLimiter({ globalPerDay: proxyGlobalCap });
-  app.all("/gemini-api-proxy/*path", async (req, res) => {
-    try {
-      const proxyPath = Array.isArray(req.params.path) ? req.params.path.join('/') : String(req.params.path ?? '');
-      const ip = extractClientIp(req);
-      const source = createHash("sha256").update(`${proxySalt}|${ip}`).digest("hex").slice(0, 16);
-      const decision = decideProxy(
-        {
-          method: req.method,
-          path: proxyPath,
-          query: req.query as Record<string, unknown>,
-          body: req.body,
-          origin: typeof req.headers.origin === "string" ? req.headers.origin : undefined,
-          host: req.headers["x-forwarded-host"] ? String(req.headers["x-forwarded-host"]).split(",")[0].trim() : req.headers.host,
-          source,
-        },
-        { key: GEMINI_API_KEY, limiter: proxyLimiter, extraOrigins: PROXY_SITE_ORIGINS },
-      );
-      if (decision.forward === false) {
-        const refusal = decision as { status: number; error: string };
-        console.warn(`[gemini-proxy] refused ${req.method} ${proxyPath.slice(0, 120)}: ${refusal.error}`);
-        res.status(refusal.status).json({ error: refusal.error });
-        return;
-      }
-      const response = await axios({
-        method: "POST",
-        url: decision.url,
-        params: decision.params,
-        data: req.body,
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": GEMINI_API_KEY || "",
-        },
-        responseType: "stream",
-        validateStatus: () => true,
-      });
-      if (response.status >= 400) console.warn(`[gemini-proxy] ${decision.model}: Google answered ${response.status}`);
-      // A grounded answer names the pages it cites: their publishers are tallied, to order which
-      // observation feeds are read first. Only the links are read, from a copy capped at 1 MB; the
-      // answer passes through unchanged.
-      if (response.status < 400 && requestsGrounding(req.body)) {
-        const copy: Buffer[] = [];
-        let size = 0;
-        response.data.on("data", (chunk: Buffer) => {
-          if (size < 1_000_000) copy.push(chunk);
-          size += chunk.length;
-        });
-        response.data.on("end", () => {
-          try {
-            const links = citedLinksFromBody(Buffer.concat(copy).toString("utf8"));
-            if (links.length) observationsJob.noteCited(links);
-          } catch {
-            // A body that can't be read is skipped; the answer has already gone to the browser.
-          }
-        });
-      }
-      res.status(response.status);
-      const forward = ["content-type", "x-goog-safety-encoding", "cache-control"];
-      forward.forEach(h => { if (response.headers[h]) res.setHeader(h, response.headers[h]); });
-      response.data.pipe(res);
-    } catch (error: any) {
-      // Only genuine network errors reach here (not HTTP 4xx/5xx)
-      res.status(500).json({ error: "Gemini proxy error", details: error.message });
-    }
-  });
+  // Retired Gemini proxy stub (Phase 4): returns 410 so stale tabs prompt a reload, spending nothing.
+  app.all("/gemini-api-proxy", proxyGoneHandler);
+  app.all("/gemini-api-proxy/*path", proxyGoneHandler);
 
   // robots.txt: every crawler may read the site, but not the API routes (they spend the server's
   // keys). Without this route the SPA fallback answered with the app's HTML, which crawlers that
@@ -1652,6 +1369,9 @@ async function startServer() {
   app.use(["/p", "/c", "/og"], sharePageRateLimit);
   // Owner access: the same app with the per-visitor limits lifted (services/adminAccess.ts).
   registerAdminRoutes(app, { visitorSecret, clientIp: extractClientIp });
+  // Any unregistered /api/* path answers 404 JSON instead of falling through to the SPA HTML.
+  app.all("/api", apiNotFoundHandler);
+  app.all("/api/*path", apiNotFoundHandler);
   const { registerShareRoutes, builtIndexHtml } = await import("./services/shareServer");
 
   // Vite middleware for development

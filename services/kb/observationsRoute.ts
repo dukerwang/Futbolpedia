@@ -1,4 +1,4 @@
-import type { ProxyLimiter } from '../geminiProxy';
+import type { ProxyLimiter } from '../rateLimiter';
 import { readTopic } from './observations';
 import type { ObservationsStore } from './observationsStore';
 
