@@ -42,39 +42,44 @@ Two concrete gaps exist after Stage 2:
 
 **Finding:** Paying 3–4 Gemini calls to rebuild `story` after every completed match mostly rewrites an unchanged season narrative, whereas 100% of the deterministic post-match staleness lives in `core` (fixable for 0 Gemini calls) and non-PL `story.newsAbsences` (fixable by invalidating pre-match entries once a newer match exists).
 
-### What Changes (Smaller, Zero-Spend Design)
+### What Changes (Read-Time Refresh, Zero Spend, No Write Path)
 
 1. **Pure post-match staleness checks (`services/clubSnapshots.ts` / `services/situationSnapshot.ts`):**
-   - Add `snapshotNextFixtureDate(snapshot)` (parses `YYYY-MM-DD` from `core.nextFixture`) and `isSnapshotPreMatch(snapshot, nowMs)`: returns true when `core.nextFixture` has a date on or before today (UTC) and `builtAt` predates that fixture day (or kickoff if stored), signalling that a scheduled match may have finished since `builtAt`.
-   - Add `hasCompletedMatchAfter(snapshot, report)`: compares `report.results[0]` (latest completed match date + score/opponent) against `snapshot.core.form[0]` and `snapshot.builtAt` to know for certain that a match completed after the snapshot's `core` was built.
-2. **Pre-match tagging in `<stored_snapshots>` (`services/chatTurn.ts` `formatStoredSnapshots`):**
-   - When `isSnapshotPreMatch(s, now())` is true, tag that club's block explicitly in code: `(built YYYY-MM-DD HH:MM — a match was scheduled since then; XI, form, and absences here predate it; call get_club_recent_team for post-match data)`.
-   - For non-PL clubs (`!s.core.outCovered`) whose snapshot is pre-match, mark `newsAbsences` as pre-match rather than current.
-3. **Demand-triggered, match-bounded `core` refresh (`services/clubSnapshots.ts`, `services/snapshotServer.ts`, `services/chatTurn.ts`, `services/replyBlocks/pitch.ts`):**
-   - When a turn's `get_club_recent_team` returns a `LiveClubReport` with `hasCompletedMatchAfter(storedSnapshot, report) === true`:
-     - In-turn: `show_pitch` (`services/replyBlocks/pitch.ts`) already derives fresh `core` from `entry.club`; pass `story` with `newsAbsences: []` when the stored story predates the completed match so pre-match non-PL injuries never render on a post-match pitch.
-     - Server persistence (demand-only, no sweep): add a lightweight `POST /api/snapshots/club/refresh-core` (or in-process `snapshots.refreshCore(club, report)` on the server) that overwrites `snapshot.core` with `deriveClubCore(report)` and clears pre-match `story.newsAbsences` (for `!core.outCovered`) while keeping `story.changes`, `story.distinctive`, and `built_at` untouched (so the 24h story TTL and existing DB schema require **no Supabase migration**).
-     - Bound to **at most one `core` refresh per club per completed match** (keyed by `${clubKey}|${latestMatchId}` in memory, plus checking `row.snapshot.core.form[0]` before writing).
+   - Store optional `nextFixtureKickoff?: string | null` (ISO UTC, already present on `ClubMatch.kickoff` in `services/liveFootball.ts:175`) on `ClubCore` when deriving cores, falling back to the `YYYY-MM-DD` date in `core.nextFixture` for existing stored rows.
+   - Add `isSnapshotPreMatch(snapshot, nowMs)`: returns true when a scheduled match in `core.nextFixture` may have finished since `builtAt` (when `nextFixtureKickoff` is present: `Date.parse(nextFixtureKickoff) + 2h <= nowMs`; when only a `YYYY-MM-DD` date is present: that date is before today UTC, or equal to today UTC and `builtAt` predates it — never treating a match with a future kickoff later today as finished).
+   - Add `hasCompletedMatchAfter(snapshot, report)`: compares `report.results[0]` against `snapshot.core.form[0]` and `snapshot.builtAt` to confirm that a match completed after the snapshot's `core` was built.
+2. **Read-time `core` refresh in `services/chatTurn.ts` (`CHAT_CONTEXT_WAIT_MS` bounded, 0 Gemini calls):**
+   - After `snapshots.stored(c, noLive)` resolves before round 1, for any club where `isSnapshotPreMatch(s, now())` is true, read the club's live report (`tools.clubRecentTeam(s.club)` — free ESPN/FPL feed, cached 20m, bounded by the remaining `CHAT_CONTEXT_WAIT_MS`).
+   - **If the live read succeeds:**
+     - Compute `freshCore = deriveClubCore(report)`.
+     - If `hasCompletedMatchAfter(s, report)` is true and `!freshCore.outCovered` (non-PL club), drop stale pre-match `story.newsAbsences` (`newsAbsences: []`) so pre-match injury notes never leak into the prompt or `show_pitch`.
+     - File the fetched `club_context` entry into the turn's starting ledger so `show_pitch`, `uncheckedFor`, and the chat model share one post-match core with no redundant read.
+     - Render `<stored_snapshots>` from `applyStory(freshCore, story)` (so the first message already carries the post-match XI, form, record, next fixture, and PL absences, with no extra tag telling the model to call a tool).
+   - **If the live read fails or exceeds `CHAT_CONTEXT_WAIT_MS`:**
+     - Fall back to the stored `core` and append a one-line code tag with the build time: `(built YYYY-MM-DD HH:MM; a match was scheduled since then and live refresh did not finish — XI, form, and absences here may predate it)`.
+   - **No write-back to `club_snapshots`:** Skip server `refresh-core` write-back and per-match persistence bookkeeping. Everything that reads the core (the chat loop, `show_pitch`, `xiPredictions`) can read the cached live feed for free, avoiding write races with `scoutDay.ts` and card review rows.
    - If later evaluation shows non-PL `story.distinctive` or `story.changes` genuinely drifting inside 24 hours after matches, a follow-up can add a match-keyed full rebuild (3–4 calls/club/match, ~$0.35–$0.70/matchweek for 10–15 active clubs); do not pay that cost upfront when the story rarely changes.
 
 ### Why It's an Improvement
 
-- Eliminates stale post-match XI, form, record, `nextFixture`, and PL injury lists from `<stored_snapshots>` and `show_pitch` after the first user turn reads the club post-match.
+- First-round `<stored_snapshots>` and `show_pitch` immediately carry the post-match XI, form, record, `nextFixture`, and PL injury list on one consistent core.
 - Stops stale pre-match non-PL `newsAbsences` from leaking into post-match replies and pitch views.
-- Costs zero Gemini calls and requires zero Supabase schema migrations.
+- Costs zero Gemini calls, adds zero write paths or race conditions, and requires zero Supabase schema migrations.
 
 ### What Could Regress
 
-- A club with a postponed or same-day evening fixture (not yet kicked off) could be flagged "a match was scheduled since then" slightly early if checked by UTC day alone; worst case the model calls `get_club_recent_team` (free feed, ~200ms cached), which is already encouraged. Storing optional `nextFixtureKickoff?: string` (ISO UTC, already available on `ClubMatch.kickoff` in `services/liveFootball.ts:175`) on `ClubCore` makes the check accurate to kickoff + 2 hours with zero breaking change to older rows (falls back to date when absent).
-- Writing `core` back to `club_snapshots` must never overwrite a fresher `story` written concurrently by `scoutDay.ts` or reset `built_at` (which would falsely extend the 24h `story` TTL). The write must preserve `built_at` and re-read the row before updating only `snapshot.core` (and clearing stale `newsAbsences`).
+- A club with a postponed or same-day evening fixture (not yet kicked off) could trigger an unnecessary live check if checked by UTC day alone; reading `nextFixtureKickoff` (ISO UTC) plus a 2-hour match window avoids treating a match later today as finished.
+- A slow ESPN/FPL response could delay round 1 if unbounded; bounding the live refresh inside `CHAT_CONTEXT_WAIT_MS` and falling back cleanly to the stored core with the one-line build-time tag keeps first-token latency capped.
+- A stored snapshot built *after* the club's last match (with `nextFixture` in the future) must make zero extra live reads.
 
 ### How to Prove It Didn't
 
 - Unit tests in `scripts/test-club-snapshots.ts` and `scripts/test-chat-turn.ts`:
-  - Stored snapshot before a completed match triggers `isSnapshotPreMatch` tag in `<stored_snapshots>` and `hasCompletedMatchAfter` on `get_club_recent_team`.
-  - `refreshCore` updates `core` (XI, form, record, PL `out`), clears pre-match non-PL `newsAbsences`, preserves `story.changes`/`story.distinctive` and original `built_at`, and runs at most once per `(club, matchId)` across concurrent and repeated calls.
-  - `show_pitch` after a post-match `get_club_recent_team` never prints pre-match `newsAbsences`.
-  - A match scheduled for later today (kickoff in the future) is not falsely tagged pre-match.
+  - A stored row from before a finished match triggers the read-time live fetch and prints the post-match `core` (XI, form, record, next fixture, PL `out`) in the first message, and drops pre-match non-PL `newsAbsences`.
+  - A stored row built after the club's last match (next fixture in the future) makes zero extra live reads.
+  - A match scheduled for later today (kickoff in the future) is not treated as finished and makes zero extra live reads.
+  - A failed or slow live read keeps the stored `core` and appends the one-line pre-match build-time tag.
+  - `show_pitch` uses the same post-match core with pre-match non-PL `newsAbsences` dropped.
 
 ### Gemini Cost
 
@@ -116,10 +121,10 @@ Two concrete gaps exist after Stage 2:
      - Else if `NEWS_CUES.test(query)` and the newest dated source is > 14 days before `today`: return a warning stating the newest source date and age in days.
    - Attach `freshnessWarning` to `describe(outcome)` for `web_search` on present turns (`!past`).
 2. **Injury-question `uncheckedFor` line for Premier League clubs (`services/chatTurn.ts`):**
-   - Pass `message` (optional) into `uncheckedFor`. When a club has `fplPlayers !== null` (PL) and `NEWS_CUES.test(message)` and `!searched(club, NEWS_CUES)`, include `latest team news on ${club}'s absences (injury lists lag recent knocks)` in `uncheckedFor`.
+   - Pass `message` (optional) into `uncheckedFor`. When a club has `fplPlayers !== null` (PL) and `NEWS_CUES.test(message)` and `!searched(club, NEWS_CUES)`, include `latest team news on ${club}'s absences (injury lists lag recent knocks)` in `uncheckedFor` (at most once per club per turn, disappearing as soon as a search on that club's news has run).
 3. **Card freshness metadata in `look_up_dossier` tool response (`services/conversationalScout.ts` / `services/chatTurn.ts`):**
    - Return `evaluatedOn` and `latestUpdateAsOf` (and `staleForLiveFacts: true` when `!isPrimeCard(card)` and `evaluationDate` is > 7 days old) as structured fields on the `look_up_dossier` JSON tool response — leaving `serializeProfileForHistory` / `buildLockedDossiersBlock` byte-identical so `scripts/test-chat-prompt.ts` hashes do not churn.
-4. **Prompt changes:** None required. `buildConversationalScoutInstruction`, `researchRules`, `chatInstructions`, and `CHAT_DECLARATIONS` remain byte-identical.
+4. **Prompt changes:** None required. Verify that passing `{ seasonStart }` to `formatLedger` on the first message does not change any pinned hash in `scripts/test-chat-prompt.ts`; `buildConversationalScoutInstruction`, `researchRules`, `chatInstructions`, and `CHAT_DECLARATIONS` remain byte-identical.
 
 ### Why It's an Improvement
 
@@ -202,10 +207,12 @@ Add regex fast paths **only** where `intent`, `analyticalMode`, `targetPlayers`,
 
 ### How to Prove It Didn't
 
+- Record the real LLM classifier's actual `TurnRoute` output for all 38 turns once (14 live, 14 historical, 10 conversation turns) as JSON fixtures under `scripts/fixtures/` (~38 routing calls on the eval key, a few cents; requires Duke's OK before recording).
 - Add a dedicated offline router parity test (`scripts/test-turn-router.ts`, added to `npm test`) containing:
-  1. All 14 questions in `live-questions.md`, all 14 in `historical-questions.md`, and all 10 turns in C1–C5, asserting every fast-pathed question produces the exact `intent`, `analyticalMode`, `targetPlayers`, `targetClubs`, and `isHistorical` expected from the classifier (blocking any network/LLM call for fast-pathed items and confirming unmatched items fall through to the classifier).
-  2. Adversarial trap cases that **must** fall through to the LLM classifier (never fast-pathed): `"Is Bukayo Saka injured at Arsenal?"`, `"How is Pedri playing in Barcelona's midfield?"`, `"Paolo Maldini or Franz Beckenbauer: who was the better defender?"`, `"Inter Miami's best XI"`, `"Compare Arsenal's 2003-04 side with Man Utd 1998-99"`, `"Why did you rate him 86?"`.
-  3. All existing router tests (`test-chat-dossiers.ts`, `test-dossier-cards.ts`, `test-dossier-pipeline.ts`, `test-rating-command.ts`) remain green.
+  1. Parity against the recorded real-classifier fixtures for all 38 turns, asserting **every** field of `TurnRoute` (`intent`, `analyticalMode`, `targetPlayers`, `targetClubs`, `reasoningComplexity`, `isHistorical`, `requestedSeason`, `requestedEra`, `wantsCurrentForm`, `wantsRegeneration`, `needsSearch`, `rerate`), with any deliberate improvement over the recorded classifier output (such as the `H7` possessive cleanup or decade `isHistorical`) explicitly documented in the PR.
+  2. An end-to-end test for decade `isHistorical` confirming a decade turn takes the exact same path (past mode, same card editions) before and after, since `threadIsHistorical` previously corrected it downstream.
+  3. Adversarial trap cases that **must** fall through to the LLM classifier (never fast-pathed): `"Is Bukayo Saka injured at Arsenal?"`, `"How is Pedri playing in Barcelona's midfield?"`, `"Arsenal's best XI in the Premier League"` (verify club extraction without misreading "Premier League" as a player), a Gaffa free-agent market message that names a player (e.g. `"Should I nominate Caoimhín Kelleher as a free agent for my weakest starting slot?"`), `"Paolo Maldini or Franz Beckenbauer: who was the better defender?"`, `"Inter Miami's best XI"`, `"Compare Arsenal's 2003-04 side with Man Utd 1998-99"`, `"Why did you rate him 86?"`.
+  4. All existing router tests (`test-chat-dossiers.ts`, `test-dossier-cards.ts`, `test-dossier-pipeline.ts`, `test-rating-command.ts`) remain green.
 
 ### Gemini Cost
 
@@ -239,7 +246,7 @@ Inspecting all five saved chat-loop reports in `docs/superpowers/evals/reports/`
    - Pass a live getter (`pool: () => [...cardsInPlay, ...allCalibrated]`) into `makeCardLookup` and memoize `lookUp(name, edition)` per turn.
    - In `createDossierTools.lookUp`: match `cardsInPlay` / `readCards` synchronously first (respecting requested `edition` vs `isHistoricalThread`). When a full card is already in `cardsInPlay`, return immediately with zero network call; if that card was already provided in `<locked_dossiers>` or already filed in `ledger` by `cardKey`, return a concise response (`{ found: true, alreadyInPlay: true, name, edition, overall, summary }` or reference) and skip appending a duplicate `card` entry to `ledger`.
 2. **In-turn ledger hit + in-flight coalescing for deterministic tools (`services/chatTurn.ts`):**
-   - Before executing a deterministic tool (`get_club_recent_team`, `get_player_season`, `get_league_table`, `club_season`, `player_career`, `who_is`), check if `ledger` already has a `found` entry for the same tool + normalized subject (+ season/country) — including pre-loaded `pastContext` records and `tradeCalls` records! If found, return `{ status: 'found', alreadyInEvidence: true, source: entry.label, data: entry.content }` immediately, **without charging `calls`** and without duplicating the ledger entry.
+   - Before executing a deterministic tool (`get_club_recent_team`, `get_player_season`, `get_league_table`, `club_season`, `player_career`, `who_is`), check if `ledger` already has a `found` entry for the same tool + normalized subject (+ season/country) — including pre-loaded `pastContext` records and `tradeCalls` records! If found, return a short reference (`{ status: 'found', alreadyInEvidence: true, entryId: entry.id, source: entry.label }`, **not** repeating `entry.content`, which is already in the model's context) immediately, **without charging `calls`** and without duplicating the ledger entry.
    - Share an in-flight `Map<string, Promise<ToolOutcome>>` across parallel calls in the same round (including `pitch.ts` / `table.ts` view builds) so `get_club_recent_team("Arsenal")` + `show_pitch("Arsenal")` in one round perform one fetch, not two.
 3. **`show_table` reads from ledger first (`services/replyBlocks/table.ts`):**
    - Check `ctx.ledger.read().entries.find((e) => e.table && sameLeagueName(e.table.league, league))` before calling `executeCall({ tool: 'league_table', ... })`, matching `pitch.ts`.
@@ -322,7 +329,7 @@ Do **not** change models or run a model comparison until Items 1–4 are impleme
 Each PR is small, self-contained, and stacked cleanly on `stage2/delete-stage-pipeline`:
 
 1. **PR S3-0 (this PR, `stage3/plan`):** Docs-only design spec (`docs/superpowers/specs/2026-12-03-stage3-freshness-and-speed-design.md`).
-2. **PR S3-1 (`stage3/snapshot-freshness`):** Item 1 — post-match staleness detection, pre-match tagging, non-PL `newsAbsences` invalidation, and demand-triggered match-bounded `core` refresh (0 Gemini calls).
+2. **PR S3-1 (`stage3/snapshot-freshness`):** Item 1 — post-match staleness detection, read-time live `core` refresh bounded by `CHAT_CONTEXT_WAIT_MS`, non-PL `newsAbsences` drop on post-match reports, and fallback pre-match tag when live refresh fails or times out (0 Gemini calls, no write-back).
 3. **PR S3-2 (`stage3/freshness-rules`):** Item 2 — `webFreshnessWarning` in `describe()`, `{ seasonStart }` on `priorFoundation`, PL injury-question `uncheckedFor` team-news line, and `look_up_dossier` card-age metadata.
 4. **PR S3-3 (`stage3/router-fast-paths`):** Item 3 — zero-misroute router fast paths + decade `isHistorical` + possessive cleanup + full 38-question parity & trap-case test suite (`scripts/test-turn-router.ts`).
 5. **PR S3-4 (`stage3/dedupe-rounds`):** Item 4 — live `cardsInPlay` pool + per-turn card cache, deterministic in-turn lookup dedup + in-flight coalescing, `show_table` ledger reuse, and identical-view dedup.
@@ -343,6 +350,7 @@ Estimates captured via `--dry-run` on `27f1ada` (placeholder pricing: $0.50/M in
 | `npm run eval:live -- --conversations --grade` *(5 cases / 8 tested turns; C1 & C5 need `EVAL_GAFFA_CLUB` + `FUTBOLPEDIA_READ_SECRET`)* | 58 | 0.77M / 0.06M | 10 | $0.72 | $3.23 |
 | **One pass (Baseline or After)** | **94** | **1.14M / 0.10M** | **28** | **$1.29** | **$5.07** |
 | **Baseline + After (two passes)** | **188** | **2.28M / 0.20M** | **56** | **$2.58** | **$10.14** |
+| *(Item 3 fixture recording)* Real classifier × 38 turns | 38 | ~0.04M / 0.01M | 0 | ~$0.05 | ~$0.10 |
 | *(Optional Item 5)* `scripts/smoke-model.ts` × 2 models | 12–16 | ~0.10M / 0.02M | 8–12 | ~$0.25 | ~$0.40 |
 
 Nothing paid runs until Duke approves the estimate.
