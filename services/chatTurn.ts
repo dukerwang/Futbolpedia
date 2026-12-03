@@ -40,6 +40,9 @@ import {
   type FigureCheck,
 } from './conversationalScout';
 import { buildHistoryContents, getCardKey, grepDossiers, mergeAllCalibratedDossiers, serializeProfileForHistory, type DossierGrepParams } from './dossierStore';
+import { toBasePlayerSlug } from './dossierCards';
+import type { DossierLookup } from './dossierLookup';
+import { leagueKey, nameTokens, sameLeagueName } from './liveFootball';
 import {
   addEvidence,
   addGap,
@@ -457,6 +460,46 @@ const RESEARCH_FUNCTIONS: Record<string, (args: Record<string, unknown>) => Rese
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
+const normDedupText = (s: string | undefined): string =>
+  (s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+const normDedupSeason = (s: string | undefined): string =>
+  normDedupText(s).replace(/[–—/]/g, '-').replace(/\s*-\s*/g, '-');
+
+/** Normalized key for deterministic in-turn research tools (excludes `web_search` and `card`). */
+const deterministicKey = (call: ResearchCall): string | null => {
+  switch (call.tool) {
+    case 'club_recent_team': {
+      const k = nameTokens(call.subject).join(' ');
+      return k ? `club_recent_team:${k}` : null;
+    }
+    case 'player_season': {
+      const k = toBasePlayerSlug(call.subject);
+      return k ? `player_season:${k}` : null;
+    }
+    case 'league_table': {
+      const k = leagueKey(call.subject, call.country);
+      return k ? `league_table:${k}` : null;
+    }
+    case 'club_season': {
+      const club = nameTokens(call.subject).join(' ');
+      const season = normDedupSeason(call.season);
+      return club && season ? `club_season:${club}:${season}` : null;
+    }
+    case 'player_career': {
+      const k = toBasePlayerSlug(call.subject);
+      return k ? `player_career:${k}` : null;
+    }
+    default:
+      return null;
+  }
+};
+
+const whoIsKey = (name: string, hint?: string): string | null => {
+  const slug = toBasePlayerSlug(name);
+  return slug ? `who_is:${slug}:${normDedupText(hint)}` : null;
+};
+
 /** View tools offered when views are enabled (Gaffa's panel and trade scorecards turn them off). */
 const VIEW_TOOL_NAMES = new Set(viewToolDeclarations().map((d) => String(d.name)));
 
@@ -779,6 +822,8 @@ export interface ChatTurnDeps {
   gaffaScorecard?: (args: { message: string; factualFoundation: string; bag: GaffaContextBag; ongoingThread: string }) => Promise<GaffaTradeScorecard>;
   /** Called with the Gaffa turn the loop built, for tests. */
   onGaffaTurn?: (turn: GaffaTurn) => void;
+  /** Optional card lookup resolver override (defaults to `lookUpDossier`), for tests. */
+  lookUpDossier?: (name: string, pool: PlayerProfile[], historical: boolean) => Promise<DossierLookup>;
   /** Past mode: stored era snapshots, the settled-verdict table, and where proposals, departures and card pairs go. */
   eras?: EraSnapshotSource | null;
   verdicts?: VerdictDb | null;
@@ -1001,16 +1046,74 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   );
 
   let ledger: EvidenceLedger = emptyLedger();
+  // Deterministic in-turn index: maps a normalized tool+subject key to the existing ledger entry id
+  // so repeats of pre-loaded or earlier-round lookups return a short reference at zero budget cost.
+  const filedKeys = new Map<string, string>();
+  const findLedgerEntry = (
+    call: ResearchCall | null,
+    whoIs: { name: string; hint?: string } | null = null,
+  ): EvidenceEntry | null => {
+    const key = call ? deterministicKey(call) : whoIs ? whoIsKey(whoIs.name, whoIs.hint) : null;
+    if (key) {
+      const id = filedKeys.get(key);
+      if (id) {
+        const hit = ledger.entries.find((e) => e.id === id);
+        if (hit) return hit;
+      }
+    }
+    if (call?.tool === 'club_recent_team') {
+      return ledger.entries.find((e) => e.club && sameClubName(e.club.team, call.subject)) ?? null;
+    }
+    if (call?.tool === 'league_table') {
+      return ledger.entries.find((e) => e.table && sameLeagueName(e.table.league, call.subject, call.country)) ?? null;
+    }
+    return null;
+  };
+  const indexOutcomeEntry = (call: ResearchCall, entry: EvidenceEntry | undefined) => {
+    if (!entry) return;
+    const key = deterministicKey(call);
+    if (key) filedKeys.set(key, entry.id);
+    if (call.tool === 'club_recent_team' && entry.club?.team) {
+      const canon = nameTokens(entry.club.team).join(' ');
+      if (canon) filedKeys.set(`club_recent_team:${canon}`, entry.id);
+    }
+    if (call.tool === 'league_table' && entry.table?.league) {
+      const canon = leagueKey(entry.table.league);
+      if (canon) filedKeys.set(`league_table:${canon}`, entry.id);
+    }
+    if (call.tool === 'player_season' && entry.label) {
+      const labelPlayer = entry.label.replace(/\s*\([^)]*\)\s*$/, '').trim();
+      const canon = toBasePlayerSlug(labelPlayer);
+      if (canon) filedKeys.set(`player_season:${canon}`, entry.id);
+    }
+  };
+  const fileResearchOutcomes = (callsList: ResearchCall[], outcomesList: ToolOutcome[]) => {
+    for (let i = 0; i < callsList.length; i++) {
+      const call = callsList[i];
+      const outcome = outcomesList[i];
+      if (outcome.status === 'found' && outcome.result) {
+        const existing = findLedgerEntry(call);
+        if (existing) {
+          indexOutcomeEntry(call, existing);
+          continue;
+        }
+      }
+      const before = ledger.entries.length;
+      ledger = fileOutcomes(ledger, [call], [outcome]);
+      if (outcome.status === 'found' && outcome.result && ledger.entries.length > before) {
+        indexOutcomeEntry(call, ledger.entries[ledger.entries.length - 1]);
+      }
+    }
+  };
   if (priorGrounding) {
     ledger = addEvidence(ledger, { kind: 'prior_turn', label: 'Research from the previous turn', content: priorGrounding.slice(0, 1400) });
   }
   // The trade scorecard's season records: the loop reads them rather than asking again.
-  if (tradeCalls.length) ledger = fileOutcomes(ledger, tradeCalls, tradeOutcomes);
+  if (tradeCalls.length) fileResearchOutcomes(tradeCalls, tradeOutcomes);
   // Pre-match stored snapshots refreshed live: file their live club report so pitch views,
   // unchecked items and the figure gate all share one post-match core.
   if (refreshedClubs.length) {
-    ledger = fileOutcomes(
-      ledger,
+    fileResearchOutcomes(
       refreshedClubs.map((r) => ({ tool: 'club_recent_team' as const, subject: r.club, stage: 'facts' as const })),
       refreshedClubs.map((r) => r.outcome),
     );
@@ -1018,7 +1121,16 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   // The records fetched before the first round, and the stored era snapshots, are evidence like any
   // lookup: the model reads them and the figure gate counts them. A past turn's records only: on a
   // present turn comparing versions the model reads what it needs.
-  if (past) for (const r of pastContext?.records ?? []) if (r.outcome.result) ledger = addEvidence(ledger, r.outcome.result);
+  if (past) {
+    for (const r of pastContext?.records ?? []) {
+      if (!r.outcome.result) continue;
+      const before = ledger.entries.length;
+      ledger = addEvidence(ledger, r.outcome.result);
+      if (r.outcome.status === 'found' && ledger.entries.length > before) {
+        indexOutcomeEntry(r.call, ledger.entries[ledger.entries.length - 1]);
+      }
+    }
+  }
   for (const s of pastContext?.snapshots ?? []) ledger = addEvidence(ledger, eraEvidence(s));
   for (const { id: _id, ...entry } of scoutNotesLedger.entries) ledger = addEvidence(ledger, entry);
   for (const { id: _id, ...entry } of cardReviewsLedger.entries) ledger = addEvidence(ledger, entry);
@@ -1163,22 +1275,62 @@ ${
   };
   composer.setGate((segments) => gateSegments(segments, clean).map((t) => finishGaffa(unquoted(t))));
 
+  // Share one in-flight map across parallel tool calls in a round (including pitch/table view
+  // builds) so `get_club_recent_team` + `show_pitch` or `get_league_table` + `show_table` perform
+  // one underlying fetch instead of two.
+  const inFlight = new Map<string, Promise<ToolOutcome>>();
+  const coalesce = (key: string | null, run: () => Promise<ToolOutcome>): Promise<ToolOutcome> => {
+    if (!key) return run();
+    const existing = inFlight.get(key);
+    if (existing) return existing;
+    const pending = run().finally(() => {
+      if (inFlight.get(key) === pending) inFlight.delete(key);
+    });
+    inFlight.set(key, pending);
+    return pending;
+  };
+  const roundTools: ResearchToolset = {
+    clubRecentTeam: (club) => coalesce(deterministicKey({ tool: 'club_recent_team', subject: club }), () => tools.clubRecentTeam(club)),
+    playerSeason: (name) => coalesce(deterministicKey({ tool: 'player_season', subject: name }), () => tools.playerSeason(name)),
+    leagueTable: (league, country) => coalesce(deterministicKey({ tool: 'league_table', subject: league, country }), () => tools.leagueTable(league, country)),
+    webSearch: (query, options) => tools.webSearch(query, options),
+    card: (name, edition) => tools.card(name, edition),
+    clubSeason: (club, season) => coalesce(deterministicKey({ tool: 'club_season', subject: club, season }), () => tools.clubSeason(club, season)),
+    playerCareer: (name) => coalesce(deterministicKey({ tool: 'player_career', subject: name }), () => tools.playerCareer(name)),
+    ...(tools.whoIs ? { whoIs: (name, hint) => coalesce(whoIsKey(name, hint), () => tools.whoIs!(name, hint)) } : {}),
+  };
+
   // The loop's text always streams from the model, so views and cards sit inside the reply.
-  const dossierTools = createDossierTools({ cardsInPlay, localCards: allCalibrated, historical: past, composer, inline: true, now });
+  const cardCache = new Map<string, Promise<DossierLookup>>();
+  const alreadyProvidedCardKeys = new Set<string>(params.lockedDossiersBlock.trim() ? lockedCards.map(getCardKey) : []);
+  const dossierTools = createDossierTools({
+    cardsInPlay,
+    localCards: allCalibrated,
+    historical: past,
+    composer,
+    inline: true,
+    now,
+    alreadyProvidedKeys: alreadyProvidedCardKeys,
+    cache: cardCache,
+    resolve: deps.lookUpDossier,
+  });
   const dossiersPool = [...params.savedDossiers, ...params.conversationDossiers];
-  // The turn's card lookup: your dossiers, then the shared cards. A card it finds joins the cards in play.
+  // The turn's card lookup: live getter over cardsInPlay + your dossiers, then shared cards, memoized per turn.
   const cardLookup = makeCardLookup({
-    pool: [...cardsInPlay, ...allCalibrated],
+    pool: () => [...cardsInPlay, ...allCalibrated],
+    inPlay: () => cardsInPlay,
     preferPrime: (name) => wantsPrimeOf(message, name, past),
     onCard: (card) => {
       if (!cardsInPlay.some((c) => getCardKey(c) === getCardKey(card))) cardsInPlay.push(card);
     },
+    cache: cardCache,
+    resolve: deps.lookUpDossier,
   });
   const viewTools = createViewTools({
     composer,
     inline: true,
     context: {
-      tools,
+      tools: roundTools,
       ledger: { read: () => ledger, write: (next) => { ledger = next; } },
       stored,
       cards: cardLookup,
@@ -1210,9 +1362,51 @@ ${
 
   /** Runs one round: refuses what the budget can't cover, runs the rest in parallel, files the results. */
   const runRound = async (round: ChatFunctionCall[]): Promise<ChatToolResponse[]> => {
-    const jobs = round.map(async (call): Promise<{ response: Record<string, unknown>; filed?: { call: ResearchCall; outcome: ToolOutcome }; identity?: ToolOutcome; evidence?: Omit<EvidenceEntry, 'id'> | null; observed?: Omit<EvidenceEntry, 'id'>[] }> => {
+    const firstInRound = new Map<string, number>();
+    const jobs = round.map(async (call, index): Promise<{
+      response: Record<string, unknown>;
+      filed?: { call: ResearchCall; outcome: ToolOutcome };
+      eraTrigger?: { call: ResearchCall; outcome: ToolOutcome };
+      identity?: { outcome: ToolOutcome; key: string | null };
+      evidence?: Omit<EvidenceEntry, 'id'> | null;
+      observed?: Omit<EvidenceEntry, 'id'>[];
+      cardKey?: string;
+      dedupOf?: { index: number; call: ResearchCall | null; whoIs: { name: string; hint?: string } | null };
+    }> => {
       const args = call.args ?? {};
       const research = RESEARCH_FUNCTIONS[call.name];
+      const researchCall = research ? research(args) : null;
+      const whoIsArgs = call.name === 'who_is' && str(args.name) ? { name: str(args.name), hint: str(args.hint) || undefined } : null;
+      const dedupKey = researchCall ? deterministicKey(researchCall) : whoIsArgs ? whoIsKey(whoIsArgs.name, whoIsArgs.hint) : null;
+
+      // In-turn ledger hit for deterministic lookups: return a short reference at zero budget cost.
+      if (dedupKey) {
+        const existing = findLedgerEntry(researchCall, whoIsArgs);
+        if (existing) {
+          if (researchCall?.tool === 'club_recent_team' && !past && !verified.some((m) => sameClubName(m.club, researchCall.subject))) {
+            void startManagers([researchCall.subject]);
+          }
+          const eraTrigger =
+            past && researchCall && (researchCall.tool === 'player_career' || researchCall.tool === 'club_season')
+              ? { call: researchCall, outcome: { status: 'found' as const, result: existing, missing: [] } }
+              : undefined;
+          return {
+            response: {
+              status: 'found',
+              alreadyInEvidence: true,
+              entryId: existing.id,
+              source: existing.label,
+            },
+            ...(eraTrigger ? { eraTrigger } : {}),
+          };
+        }
+        const prevIndex = firstInRound.get(dedupKey);
+        if (prevIndex !== undefined) {
+          return { response: {}, dedupOf: { index: prevIndex, call: researchCall, whoIs: whoIsArgs } };
+        }
+        firstInRound.set(dedupKey, index);
+      }
+
       if (call.name === 'look_up_dossier' && ++cardReads > MAX_CARD_READS) {
         return { response: { status: 'not_run', reason: `The card-read ceiling (${MAX_CARD_READS} a turn) is reached.` } };
       }
@@ -1232,7 +1426,6 @@ ${
         if (calls >= budget.calls) return { response: { status: 'not_run', reason: 'The lookup budget is spent.' } };
         if (call.name === 'web_search' && searches >= budget.searches) return { response: { status: 'not_run', reason: 'The web search budget is spent.' } };
       }
-      const researchCall = research ? research(args) : null;
       if (research && !researchCall) return { response: { status: 'not_run', reason: 'Missing argument.' } };
       if (COUNTED.has(call.name)) {
         calls++;
@@ -1246,7 +1439,7 @@ ${
           const context = researchCall.stage === 'analysis' ? formatFactContext(coresFromLedger(ledger)) : undefined;
           const coach = researchCall.tool === 'club_recent_team' ? startManagers([researchCall.subject]) : null;
           const outcome =
-            (await within(executeCall(researchCall, tools, context || undefined), timeLeft)) ??
+            (await within(executeCall(researchCall, roundTools, context || undefined), timeLeft)) ??
             ({ status: 'failed', result: null, missing: [], note: 'too slow: the time budget ran out', slow: true } as ToolOutcome);
           const response = describe(outcome);
           if (coach) {
@@ -1262,8 +1455,8 @@ ${
         }
         switch (call.name) {
           case 'look_up_dossier': {
-            const result = (await dossierTools.lookUp(args as { name?: string; edition?: string })) as Record<string, unknown>;
-            return { response: result };
+            const { cardKey, ...result } = (await dossierTools.lookUp(args as { name?: string; edition?: string })) as Record<string, unknown>;
+            return { response: result, ...(typeof cardKey === 'string' ? { cardKey } : {}) };
           }
           case 'show_dossier':
             return { response: (await dossierTools.show(args as { name?: string })) as Record<string, unknown> };
@@ -1271,11 +1464,11 @@ ${
             return { response: grepDossiers(dossiersPool, args as DossierGrepParams) as unknown as Record<string, unknown> };
           case 'who_is': {
             if (!str(args.name)) return { response: { status: 'not_run', reason: 'Missing argument.' } };
-            if (!tools.whoIs) return { response: { status: 'failed', error: 'Name lookups are not available here.' } };
+            if (!roundTools.whoIs) return { response: { status: 'failed', error: 'Name lookups are not available here.' } };
             const outcome =
-              (await within(tools.whoIs(str(args.name), str(args.hint)), timeLeft)) ??
+              (await within(roundTools.whoIs(str(args.name), str(args.hint)), timeLeft)) ??
               ({ status: 'failed', result: null, missing: [], note: 'too slow: the time budget ran out', slow: true } as ToolOutcome);
-            return { response: describe(outcome), identity: outcome };
+            return { response: describe(outcome), identity: { outcome, key: whoIsKey(str(args.name), str(args.hint)) } };
           }
           case 'grep_gaffa_market':
             if (!gaffaBag) return { response: { error: 'No Gaffa club is attached to this conversation.' } };
@@ -1314,8 +1507,8 @@ ${
     const done = await Promise.all(jobs);
     // Filed in call order, so ledger ids follow the round.
     const filed = done.flatMap((d) => (d.filed ? [d.filed] : []));
-    ledger = fileOutcomes(ledger, filed.map((f) => f.call), filed.map((f) => f.outcome));
-    if (past) startEraBuild(filed);
+    fileResearchOutcomes(filed.map((f) => f.call), filed.map((f) => f.outcome));
+    if (past) startEraBuild(done.flatMap((d) => (d.filed ? [d.filed] : d.eraTrigger ? [d.eraTrigger] : [])));
     // Attach code-level freshness notes to present-turn web_search results after the round's live
     // club reports are filed, so a parallel get_club_recent_team + web_search sees the latest match.
     if (!past) {
@@ -1343,23 +1536,42 @@ ${
     }
     // A name's identity is evidence, so the figures gate counts its dates and years.
     round.forEach((call, i) => {
-      const identity = done[i].identity;
-      if (!identity) return;
+      const idWrap = done[i].identity;
+      if (!idWrap) return;
+      const { outcome: identity, key } = idWrap;
       const subject = str(call.args?.name);
-      if (identity.result) ledger = addEvidence(ledger, identity.result);
-      else ledger = addGap(ledger, `Identity of ${subject} (Wikidata)${identity.note ? `: ${identity.note}` : ''}`, identity.slow ? 'slow' : identity.status === 'found' ? 'empty' : identity.status);
+      if (identity.result) {
+        const before = ledger.entries.length;
+        ledger = addEvidence(ledger, identity.result);
+        if (identity.status === 'found' && key && ledger.entries.length > before) {
+          filedKeys.set(key, ledger.entries[ledger.entries.length - 1].id);
+        }
+      } else {
+        ledger = addGap(ledger, `Identity of ${subject} (Wikidata)${identity.note ? `: ${identity.note}` : ''}`, identity.slow ? 'slow' : identity.status === 'found' ? 'empty' : identity.status);
+      }
       ledger = logLookup(ledger, { tool: 'who_is', subject, status: identity.status, ...(identity.note ? { note: identity.note } : {}) });
     });
     for (const d of done) if (d.evidence) ledger = addEvidence(ledger, d.evidence);
     // Each excerpt is its own dated entry, with its own link.
     for (const d of done) for (const e of d.observed ?? []) ledger = addEvidence(ledger, e);
-    // A card the model read is evidence too.
+    // A card the model read is evidence too (filed once per cardKey).
     round.forEach((call, i) => {
       const card = done[i].response.card;
       if (call.name === 'look_up_dossier' && typeof card === 'string') {
-        ledger = addEvidence(ledger, { kind: 'card', label: `${str(call.args?.name)} (stored card)`, content: card });
+        const key = done[i].cardKey;
+        if (!key || !ledger.entries.some((e) => e.kind === 'card' && e.cardKey === key)) {
+          ledger = addEvidence(ledger, { kind: 'card', label: `${str(call.args?.name)} (stored card)`, content: card, ...(key ? { cardKey: key } : {}) });
+        }
       }
     });
+    // Populate responses for duplicate deterministic calls made in the same round.
+    for (const d of done) {
+      if (!d.dedupOf) continue;
+      const hit = findLedgerEntry(d.dedupOf.call, d.dedupOf.whoIs);
+      d.response = hit
+        ? { status: 'found', alreadyInEvidence: true, entryId: hit.id, source: hit.label }
+        : { ...done[d.dedupOf.index].response };
+    }
     return round.map((call, i) => ({ name: call.name, response: done[i].response }));
   };
 
