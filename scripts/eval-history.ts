@@ -29,13 +29,29 @@ export const paraphrasePairs = (questions: EvalQuestion[]): [number, number][] =
     return m ? [[Number(m[1]), q.n] as [number, number]] : [];
   });
 
+/** Read-only Supabase RPCs that the eval's wrapped client is allowed to invoke. */
+const READ_ONLY_RPCS = new Set(['get_shared_conversation', 'kb_database_bytes']);
+
+/** Picks `SUPABASE_SECRET_KEY` when set so evals keep reading once public table access is revoked. */
+export function resolveReadOnlySupabaseKey(
+  fallbackKey: string,
+  env: Record<string, string | undefined> = process.env,
+): { key: string; usingSecret: boolean } {
+  const secret = env.SUPABASE_SECRET_KEY?.trim();
+  if (secret) return { key: secret, usingSecret: true };
+  return { key: fallbackKey, usingSecret: false };
+}
+
+/** True when `SUPABASE_SECRET_KEY` is present in `env` for post-Phase-5 read-only eval access. */
+export function hasReadOnlySupabaseSecret(env: Record<string, string | undefined> = process.env): boolean {
+  return Boolean(env.SUPABASE_SECRET_KEY?.trim());
+}
+
 /**
- * A Supabase client that reads like the app's and never writes: inserts, upserts, updates and
- * deletes answer as if they'd worked, so an eval run never changes the shared tables. The app
- * reaches Supabase through `window.supabase`, so this installs a stand-in there. Call it before
- * the app's modules are imported.
+ * Wraps a Supabase client so every write (`insert`, `upsert`, `update`, `delete`) and every
+ * mutating `rpc` resolves as a no-op `{ data: null, error: null }` without reaching Supabase.
  */
-export function installReadOnlySupabase(): void {
+export function wrapReadOnlySupabaseClient<T extends object>(client: T): T {
   const noWrite = (): any => {
     const done = Promise.resolve({ data: null, error: null });
     const chain: any = new Proxy(() => chain, {
@@ -44,21 +60,44 @@ export function installReadOnlySupabase(): void {
     });
     return chain;
   };
-  const readOnly = (client: any) =>
-    new Proxy(client, {
-      get(target, prop) {
-        if (prop !== 'from') return Reflect.get(target, prop);
+  return new Proxy(client as any, {
+    get(target, prop) {
+      if (prop === 'from') {
         return (table: string) => {
           const builder = target.from(table);
           return new Proxy(builder, {
             get: (b, p) => (p === 'insert' || p === 'upsert' || p === 'update' || p === 'delete' ? noWrite : Reflect.get(b, p)),
           });
         };
-      },
-    });
+      }
+      if (prop === 'rpc') {
+        return (fn: string, ...args: unknown[]) =>
+          READ_ONLY_RPCS.has(fn) ? target.rpc(fn, ...args) : noWrite();
+      }
+      return Reflect.get(target, prop);
+    },
+  });
+}
+
+/**
+ * A Supabase client that reads like the server's (using `SUPABASE_SECRET_KEY` when set, so evals
+ * keep working after Phase 5 revokes public reads) and never writes: inserts, upserts, updates,
+ * deletes and mutating RPCs answer as if they'd worked, so an eval run never changes the shared
+ * tables. Call it before the app's modules are imported.
+ */
+export function installReadOnlySupabase(env: Record<string, string | undefined> = process.env): void {
   (globalThis as any).window = {
     ...(globalThis as any).window,
-    supabase: { createClient: (url: string, key: string, options?: any) => readOnly(createClient(url, key, options)) },
+    supabase: {
+      createClient: (url: string, key: string, options?: any) => {
+        const resolved = resolveReadOnlySupabaseKey(key, env);
+        const mergedOptions = {
+          ...options,
+          auth: { persistSession: false, autoRefreshToken: false, ...(options?.auth ?? {}) },
+        };
+        return wrapReadOnlySupabaseClient(createClient(url, resolved.key, mergedOptions));
+      },
+    },
     FUTBOLPEDIA_PERF: true,
   };
 }

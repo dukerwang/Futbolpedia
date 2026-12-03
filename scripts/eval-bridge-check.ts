@@ -46,6 +46,10 @@ try {
 // The read-only Supabase client goes in before any app module loads (see eval-live-questions.ts):
 // the cards are read, and nothing the run does can write them.
 const history = await import('./eval-history');
+if (!history.hasReadOnlySupabaseSecret()) {
+  console.error('SUPABASE_SECRET_KEY is required to read shared cards from Supabase (inside the read-only eval wrapper). Set it in .env.local or your environment. Nothing was asked.');
+  process.exit(1);
+}
 history.installReadOnlySupabase();
 if (!(await history.sharedCardsLoaded())) {
   console.error('The shared cards did not load. Nothing was asked.');

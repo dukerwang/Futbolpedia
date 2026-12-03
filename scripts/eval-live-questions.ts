@@ -66,7 +66,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ThinkingLevel, Type } from '@google/genai';
-import { finishRun, loadEnvFiles, parseEvalFlags, repeatFor, startEvalSessionOrExit, usageLine, usageSection, type EvalSession, type Usage } from './eval-guard';
+import { EvalKeyError, finishRun, loadEnvFiles, parseEvalFlags, repeatFor, resolveEvalKey, startEvalSessionOrExit, usageLine, usageSection, type EvalSession, type Usage } from './eval-guard';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -155,11 +155,24 @@ if (flags.dryRun) {
   process.exit(0);
 }
 
+// Check EVAL_GEMINI_API_KEY before touching Supabase or loading app modules.
+try {
+  resolveEvalKey(process.env, flags);
+} catch (e) {
+  if (!(e instanceof EvalKeyError)) throw e;
+  console.error(e.message);
+  process.exit(1);
+}
+
 // The read-only Supabase client goes in before any app module loads: `services/dossierCache.ts` reads
 // it once, when it is first imported, and the session below imports the app's model client, which
 // loads it. Installed after, the run had no shared cards, era snapshots or settled verdicts.
 const history = await import('./eval-history');
 if (set === 'historical' || sharedCards) {
+  if (!history.hasReadOnlySupabaseSecret()) {
+    console.error('SUPABASE_SECRET_KEY is required to read shared cards from Supabase (inside the read-only eval wrapper). Set it in .env.local or your environment. Nothing was asked.');
+    process.exit(1);
+  }
   history.installReadOnlySupabase();
   // Loads the card store now, with the client in place; it fails if an app module got there first.
   if (!(await history.sharedCardsLoaded())) {
