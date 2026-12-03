@@ -21,6 +21,8 @@ import { extractDeclarationTexts, registerLeakCorpusSources } from './promptLeak
 import { getTurnContext, TurnAbortedError, TurnBudgetError } from './turnContext';
 import { formatVerifiedManagersBlock, getVerifiedClubManagers } from './clubManagers';
 import { liveClubSnapshots, type SnapshotSource } from './clubSnapshots';
+import { fileCardReviews, liveCardReviews, type CardReviewSource } from './cardReviewNotes';
+import { fileScoutNotes, liveScoutNotes, type ScoutNoteSource } from './scoutNotes';
 import {
   cardsForTurn,
   createDossierTools,
@@ -756,6 +758,10 @@ export interface ChatTurnDeps {
   verdicts?: VerdictDb | null;
   pastNetwork?: PastNetwork;
   reportDisagreements?: (pairs: CardDisagreement[]) => void;
+  /** Stored scout notes for spotted clubs and players, for tests. */
+  scoutNotes?: ScoutNoteSource | null;
+  /** Published card reviews for cards in play and named players, for tests. */
+  cardReviews?: CardReviewSource | null;
 }
 
 export interface TurnStats {
@@ -805,6 +811,8 @@ const within = <T>(p: Promise<T>, ms: number): Promise<T | null> => {
 };
 
 const noLive: Promise<ToolOutcome> = Promise.resolve({ status: 'empty', result: null, missing: [] });
+const defaultScoutNotes = liveScoutNotes();
+const defaultCardReviews = liveCardReviews();
 
 export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {}): Promise<string> {
   const { message, route, history, perf } = params;
@@ -918,14 +926,32 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
         waitMs: CHAT_CONTEXT_WAIT_MS,
       }).catch(() => null)
     : Promise.resolve(null);
-  const [storedRaw, managersAtStart, pastContext] = await Promise.all([
+  const scoutNotesSource = deps.scoutNotes === undefined ? (deps.now ? liveScoutNotes(now) : defaultScoutNotes) : deps.scoutNotes;
+  const cardReviewsSource = deps.cardReviews === undefined ? (deps.now ? liveCardReviews(now) : defaultCardReviews) : deps.cardReviews;
+  const turnPlayers = [...new Set([...route.targetPlayers, ...lockedCards.map((c) => c.basicInfo.name)])];
+  const scoutSubjects = [...spottedClubs, ...turnPlayers];
+  const scoutNotesJob: Promise<EvidenceLedger> =
+    !past && !isArchive && scoutNotesSource && scoutSubjects.length
+      ? fileScoutNotes(emptyLedger(), scoutSubjects, scoutNotesSource, new Date(now()).toISOString().slice(0, 10)).catch(() => emptyLedger())
+      : Promise.resolve(emptyLedger());
+  const cardReviewsJob: Promise<EvidenceLedger> =
+    !isArchive && cardReviewsSource && (lockedCards.length || turnPlayers.length)
+      ? fileCardReviews(emptyLedger(), { cardKeys: lockedCards.map(getCardKey), players: turnPlayers }, cardReviewsSource, now()).catch(() => emptyLedger())
+      : Promise.resolve(emptyLedger());
+  const [storedRaw, managersAtStart, pastContext, scoutNotesLedger, cardReviewsLedger] = await Promise.all([
     Promise.all(storedJobs.map((j) => within(j, CHAT_CONTEXT_WAIT_MS))),
     within(firstManagers, CHAT_CONTEXT_WAIT_MS),
     pastJob,
+    scoutNotesJob,
+    cardReviewsJob,
   ]);
   const stored = storedRaw.filter((s): s is ClubSnapshot => Boolean(s));
   const storedBlock = formatStoredSnapshots(stored);
-  perf?.(`chat context (${stored.length} stored snapshots, ${managersAtStart?.length ?? 0} coaches)`);
+  perf?.(
+    `chat context (${stored.length} stored snapshots, ${managersAtStart?.length ?? 0} coaches${
+      scoutNotesLedger.entries.length ? `, ${scoutNotesLedger.entries.length} scout notes` : ''
+    }${cardReviewsLedger.entries.length ? `, ${cardReviewsLedger.entries.length} card reviews` : ''})`,
+  );
 
   let ledger: EvidenceLedger = emptyLedger();
   if (priorGrounding) {
@@ -938,6 +964,8 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   // present turn comparing versions the model reads what it needs.
   if (past) for (const r of pastContext?.records ?? []) if (r.outcome.result) ledger = addEvidence(ledger, r.outcome.result);
   for (const s of pastContext?.snapshots ?? []) ledger = addEvidence(ledger, eraEvidence(s));
+  for (const { id: _id, ...entry } of scoutNotesLedger.entries) ledger = addEvidence(ledger, entry);
+  for (const { id: _id, ...entry } of cardReviewsLedger.entries) ledger = addEvidence(ledger, entry);
   if (pastContext) perf?.(`past context (${past ? pastContext.records.length : 0} records, ${pastContext.snapshots.length} era snapshots, ${pastContext.settled.length} settled verdicts)`);
   const priorFoundation = hasEvidence(ledger) ? `<factual_foundation>\n${formatLedger(ledger)}\n</factual_foundation>` : '';
 

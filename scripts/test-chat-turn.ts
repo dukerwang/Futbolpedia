@@ -970,5 +970,239 @@ await test('historical plain-answer fallback uses past fact rules, runs scoped f
   assert.ok(text.includes('Zidane still controlled the biggest nights better.'), 'prose verdict kept');
 });
 
+await test('scout notes and card reviews land in the starting ledger and pass the figure gate', async () => {
+  const { CALIBRATION_EPOCH_MS } = await import('../services/dossierCache');
+  const { getCardKey } = await import('../services/dossierStore');
+  type ScoutNoteSource = import('../services/scoutNotes').ScoutNoteSource;
+  type CardReviewSource = import('../services/cardReviewNotes').CardReviewSource;
+  const nowMs = Date.parse('2026-11-25T12:00:00Z');
+  const mainNineCard = {
+    basicInfo: { name: 'Main Nine', age: 25, nationality: 'Spain', club: 'Southside', position: 'Striker' },
+    ratings: { overall: 85, potential: 87 },
+    attributes: {},
+    strengths: [],
+    weaknesses: [],
+    playstyleAndRole: { playstyle: { archetype: 'Poacher', description: 'Prose.' }, bestRoles: [] },
+    shortBio: 'Bio.',
+    latestUpdate: 'Update.',
+    evaluationDate: '2026-11-20',
+    createdAt: CALIBRATION_EPOCH_MS + 1000,
+  } as unknown as import('../types').PlayerProfile;
+
+  let noteSubjectsAsked: string[] = [];
+  const scoutNotes: ScoutNoteSource = {
+    async forSubjects(subjects) {
+      noteSubjectsAsked = subjects;
+      return [
+        {
+          day: '2026-11-23',
+          subject: 'Southside',
+          question: 'Who is leading the line?',
+          note: '[2026-11-22] Main Nine has 7 league goals in his last ten starts.',
+          sources: ['Local Daily (https://example.test/southside)'],
+        },
+        {
+          day: '2026-10-01',
+          subject: 'Southside',
+          question: 'Old note outside 14-day window',
+          note: '[2026-10-01] Stale 99 goals.',
+          sources: ['Old (https://example.test/old)'],
+        },
+      ];
+    },
+  };
+  let reviewSlugsAsked: string[] = [];
+  const cardReviews: CardReviewSource = {
+    async published(playerSlugs) {
+      reviewSlugsAsked = playerSlugs;
+      return [
+        {
+          day: '2026-11-20',
+          action: 'rerate_current',
+          player: 'Main Nine',
+          player_slug: 'main-nine',
+          edition: 'current',
+          card_key: 'main-nine:current:2026-09-01',
+          published_card_key: getCardKey(mainNineCard),
+          published_at: '2026-11-20T10:00:00Z',
+          reason: 'He added 11 assists across the last window and moved into a deeper link role.',
+          verdict: 'rerated',
+          reasons: [],
+          old_overall: 82,
+          new_overall: 85,
+        },
+        {
+          day: '2026-05-01',
+          action: 'rerate_current',
+          player: 'Main Nine',
+          player_slug: 'main-nine',
+          edition: 'current',
+          card_key: 'main-nine:current:2026-03-01',
+          published_card_key: 'main-nine:current:2026-05-01',
+          published_at: '2026-05-01T10:00:00Z',
+          reason: 'Expired review older than 90 days.',
+          verdict: 'rerated',
+          reasons: [],
+          old_overall: 79,
+          new_overall: 81,
+        },
+      ];
+    },
+  };
+
+  const fake = fakeModel([
+    answer(
+      'Main Nine has 7 league goals recently, and his card moved from Overall 82 to Overall 85 after 11 assists. He also scored 19 league goals in cup ties.',
+    ),
+  ]);
+  const reply = await quietly(() =>
+    runChatTurn(
+      {
+        ...baseParams('Why did Main Nine get re-rated for Southside?'),
+        route: { ...route(), targetPlayers: ['Main Nine'], targetClubs: ['Southside'] },
+        savedDossiers: [mainNineCard],
+      },
+      {
+        model: fake.model,
+        tools: fakeTools({ t: 0 }).tools,
+        snapshots: null,
+        managers: async () => [],
+        now: () => nowMs,
+        scoutNotes,
+        cardReviews,
+        gateFeedback: async () => ({ replacements: [] }),
+      },
+    ),
+  );
+
+  assert.equal(fake.sent.length, 1, 'no extra model call');
+  assert.ok(noteSubjectsAsked.includes('Southside') && noteSubjectsAsked.includes('Main Nine'));
+  assert.ok(reviewSlugsAsked.includes('main-nine'));
+  const firstPrompt = String(fake.sent[0].message);
+  assert.ok(firstPrompt.includes('<factual_foundation>'));
+  assert.ok(firstPrompt.includes("The scout's note"), 'scout_note entry reaches first message');
+  assert.ok(firstPrompt.includes('7 league goals in his last ten starts'));
+  assert.ok(!firstPrompt.includes('Stale 99 goals'), 'scout note outside SCOUT_NOTE_DAYS is excluded');
+  assert.ok(firstPrompt.includes("The scout's card review"), 'card_review entry reaches first message');
+  assert.ok(firstPrompt.includes('from Overall 82 to Overall 85'));
+  assert.ok(!firstPrompt.includes('Expired review older than 90 days'), 'review older than 90 days is excluded');
+  assert.ok(reply.includes('7 league goals'), 'figure from scout note passes figure gate');
+  assert.ok(reply.includes('11 assists'), 'figure from card review passes figure gate');
+  assert.ok(!reply.includes('19 league goals'), 'unsupported figure removed by figure gate');
+});
+
+await test('past turns file card reviews without reading scout notes, and down tables leave the ledger unchanged', async () => {
+  const { CALIBRATION_EPOCH_MS } = await import('../services/dossierCache');
+  const { getCardKey } = await import('../services/dossierStore');
+  type ScoutNoteSource = import('../services/scoutNotes').ScoutNoteSource;
+  type CardReviewSource = import('../services/cardReviewNotes').CardReviewSource;
+  const nowMs = Date.parse('2026-11-25T12:00:00Z');
+  const prime = {
+    basicInfo: { name: 'Fa Legend', age: 29, nationality: 'France', club: 'Northgate', position: 'Midfielder' },
+    ratings: { overall: 91, potential: 91 },
+    attributes: {},
+    strengths: [],
+    weaknesses: [],
+    playstyleAndRole: { playstyle: { archetype: 'Maestro', description: 'Prose.' }, bestRoles: [] },
+    shortBio: 'Bio.',
+    latestUpdate: 'Update.',
+    evaluationDate: '2026-11-20',
+    createdAt: CALIBRATION_EPOCH_MS + 1000,
+    version: { id: 'fa-prime', type: 'prime', label: 'Prime (2002-04)', evaluationDate: '2026-11-20', seasonOrEra: '2002-04' },
+  } as unknown as import('../types').PlayerProfile;
+
+  let scoutNotesCalled = 0;
+  const scoutNotes: ScoutNoteSource = {
+    async forSubjects() {
+      scoutNotesCalled++;
+      return [];
+    },
+  };
+  const cardReviews: CardReviewSource = {
+    async published() {
+      return [
+        {
+          day: '2026-11-22',
+          action: 'review_prime',
+          player: 'Fa Legend',
+          player_slug: 'fa-legend',
+          edition: 'prime',
+          card_key: 'fa-legend:prime:2002-04',
+          published_card_key: getCardKey(prime),
+          published_at: '2026-11-22T10:00:00Z',
+          reason: 'New career record showed 14 assists in 2003-04.',
+          verdict: 'accept',
+          reasons: ['Evidence supports the move.'],
+          old_overall: 90,
+          new_overall: 91,
+        },
+      ];
+    },
+  };
+
+  const pastModel = fakeModel([
+    answer('Fa Legend moved from Overall 90 to Overall 91 after the record showed 14 assists in 2003-04. He won 7 trophies that year.'),
+  ]);
+  const pastReply = await quietly(() =>
+    runChatTurn(
+      {
+        ...baseParams('Why did prime Fa Legend move up?'),
+        route: { ...route(), targetPlayers: ['Fa Legend'], targetClubs: [], isHistorical: true },
+        savedDossiers: [prime],
+        historical: true,
+      },
+      {
+        model: pastModel.model,
+        tools: fakeTools({ t: 0 }).tools,
+        snapshots: null,
+        eras: null,
+        verdicts: null,
+        managers: async () => [],
+        pastNetwork: { settle: () => {}, depart: () => {} },
+        now: () => nowMs,
+        scoutNotes,
+        cardReviews,
+        gateFeedback: async () => ({ replacements: [] }),
+      },
+    ),
+  );
+  assert.equal(scoutNotesCalled, 0, 'past turn does not read present-day scout notes');
+  assert.ok(String(pastModel.sent[0].message).includes('from Overall 90 to Overall 91'), 'prime card_review reaches past turn first message');
+  assert.ok(pastReply.includes('14 assists in 2003-04'), 'figure from card_review passes scoped figure gate on past turn');
+  assert.ok(!pastReply.includes('7 trophies'), 'unsupported figure cut on past turn');
+
+  // Slow or missing tables leave the starting ledger unchanged.
+  const downNotes: ScoutNoteSource = {
+    async forSubjects() {
+      throw new Error('relation "scout_notes" does not exist');
+    },
+  };
+  const downReviews: CardReviewSource = {
+    async published() {
+      throw new Error('relation "card_reviews" does not exist');
+    },
+  };
+  const downModel = fakeModel([answer('Southside press high.')]);
+  const downReply = await quietly(() =>
+    runChatTurn(
+      {
+        ...baseParams('How do Southside press?'),
+        route: { ...route(), targetPlayers: ['Main Nine'], targetClubs: ['Southside'] },
+      },
+      {
+        model: downModel.model,
+        tools: fakeTools({ t: 0 }).tools,
+        snapshots: null,
+        managers: async () => [],
+        now: () => nowMs,
+        scoutNotes: downNotes,
+        cardReviews: downReviews,
+      },
+    ),
+  );
+  assert.equal(downReply, 'Southside press high.');
+  assert.ok(!String(downModel.sent[0].message).includes('</factual_foundation>'), 'down tables leave ledger empty');
+});
+
 console.log(`${passes} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);
