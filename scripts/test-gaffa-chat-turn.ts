@@ -447,6 +447,26 @@ await test('a Gaffa trade (and follow-up) takes the loop, builds the scorecard b
   assert.equal(followUp.scorecards.length, 1);
 });
 
+await test("a trade's scorecard reads the traded players' season records first, and the loop reads them as evidence", async () => {
+  const foundations: string[] = [];
+  const t = await sendGaffa('Would you trade Saka and €10m for Morgan Rogers?', [answer('Hold.')], {
+    gaffaScorecard: async (args) => (foundations.push(args.factualFoundation), fakeScorecard),
+  });
+  assert.ok(t.asked.includes('player Bukayo Saka'), `Saka's record read: ${t.asked.join(', ')}`);
+  assert.ok(t.asked.includes('player Morgan Rogers'), `Rogers's record read: ${t.asked.join(', ')}`);
+  assert.equal(foundations.length, 1);
+  assert.match(foundations[0], /Bukayo Saka: season/, 'the scorecard sees the outgoing player now');
+  assert.match(foundations[0], /Morgan Rogers: season/, 'and the incoming one');
+  assert.match(t.first, /<factual_foundation>[\s\S]*Morgan Rogers: season/, 'the loop reads the same records');
+  assert.ok((t.stats?.calls ?? 0) >= 2, 'the records count against the lookups');
+
+  const squad = await sendGaffa('Who is my weakest starter?', [answer('Kinský.')], {
+    gaffaScorecard: async (args) => (foundations.push(args.factualFoundation), fakeScorecard),
+  });
+  assert.ok(!squad.asked.some((a) => a.startsWith('player ')), 'no records read up front on a turn that is not a trade');
+  assert.equal(foundations.length, 1, 'and no scorecard');
+});
+
 await test("Gaffa's panel (noRating) takes the loop with view tools off, tighter budget, and past mode on historical threads", async () => {
   const t = await sendGaffa(
     'Who is the weakest starter in my squad right now?',
