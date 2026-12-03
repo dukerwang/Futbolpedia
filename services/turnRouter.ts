@@ -1,7 +1,7 @@
 import { Type } from '@google/genai';
 import type { ChatMessage, PlayerProfile } from '../types';
 import { CLUB_CANON } from '../constants/ratingTiers';
-import { generateStructured, getCurrentSeasonInfo } from './aiClient';
+import { generateStructured } from './aiClient';
 import {
   findReferencedDossiers,
   isPlayerProfile,
@@ -11,7 +11,6 @@ import {
   toPlayerSlug,
   wantsSavedDossierInventory,
 } from './dossierStore';
-import { buildSquadTurnoverQuery } from './groundingService';
 import {
   KNOWN_CLUB_REGEX,
   cleanEraName,
@@ -51,7 +50,6 @@ export interface TurnRoute {
   analyticalMode?: AnalyticalMode;
   targetPlayers: string[];
   targetClubs?: string[];
-  searchQueries?: string[];
   reasoningComplexity?: 'low' | 'medium' | 'high';
   isHistorical: boolean;
   /**
@@ -79,7 +77,6 @@ const buildRoute = (
 ): TurnRoute => ({
   targetPlayers: [],
   targetClubs: [],
-  searchQueries: [],
   reasoningComplexity: 'medium',
   isHistorical: false,
   wantsRegeneration: false,
@@ -111,12 +108,6 @@ const TURN_ROUTE_SCHEMA: Record<string, unknown> = {
       items: { type: Type.STRING },
       description:
         'Standard names of any football clubs central to the query (e.g. ["Arsenal"], ["Real Madrid", "FC Barcelona"]). Empty array if none.',
-    },
-    searchQueries: {
-      type: Type.ARRAY,
-      items: { type: Type.STRING },
-      description:
-        'When needsSearch is true, provide 1-2 targeted web search queries to verify current-season stats, club/manager facts, tactical usage, or recent results for this exact question. Empty array when needsSearch is false.',
     },
     reasoningComplexity: {
       type: Type.STRING,
@@ -151,7 +142,6 @@ const TURN_ROUTE_SCHEMA: Record<string, unknown> = {
     'analyticalMode',
     'targetPlayers',
     'targetClubs',
-    'searchQueries',
     'reasoningComplexity',
     'isHistorical',
     'wantsRegeneration',
@@ -464,9 +454,6 @@ async function classifyTurnBase(params: {
         analyticalMode: 'debate_or_verdict',
         targetPlayers: [targetDossier.basicInfo.name],
         targetClubs: referencedClubs,
-        searchQueries: needsSearch
-          ? [`${targetDossier.basicInfo.name} ${trimmed} current season stats verification`]
-          : [],
         isHistorical,
         needsSearch,
       });
@@ -486,7 +473,6 @@ async function classifyTurnBase(params: {
       intent: 'tactical_chat',
       analyticalMode: 'ranking_or_tierlist',
       targetClubs: referencedClubs,
-      searchQueries: [`${trimmed} world football rankings performance stats`],
       reasoningComplexity: 'high',
       isHistorical,
     });
@@ -506,16 +492,10 @@ async function classifyTurnBase(params: {
     const isSquadMode = /\b(squad|lineup|starting\s+xi|signings|targets|transfer|recruitment)\b/i.test(
       trimmed,
     );
-    const clubLabel = referencedClubs.join(' ');
-    const { year: currentYear } = getCurrentSeasonInfo();
     return buildRoute({
       intent: 'tactical_chat',
       analyticalMode: isSquadMode ? 'squad_or_recruitment' : 'tactical_or_system',
       targetClubs: referencedClubs,
-      searchQueries: [
-        buildSquadTurnoverQuery(clubLabel, currentYear),
-        `${clubLabel} latest match reports: starting lineups, injured and unavailable players, and how the team has set up in possession and out of possession this season: ${trimmed}`,
-      ],
       reasoningComplexity: 'high',
       isHistorical,
     });
@@ -565,7 +545,6 @@ Intent rules:
 
 Analytical mode rules:
 - Choose the exact \`analyticalMode\` matching the user's intent ("dossier", "head_to_head", "debate_or_verdict", "ranking_or_tierlist", "tactical_or_system", "squad_or_recruitment", "player_qa", "archive").
-- When \`needsSearch\` is true, generate 1-2 sharp \`searchQueries\` tailored to verify current-season stats, club/coach facts, tactical usage, or peer benchmarks for this specific prompt.
 
 User message: "${trimmed}"`;
 

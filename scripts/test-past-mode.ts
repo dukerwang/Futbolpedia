@@ -218,12 +218,11 @@ function pastDeps(over: Record<string, unknown> = {}) {
 
 // --- The entry rule ---------------------------------------------------------------------------
 
-await test('questions about the past take the chat loop, while rating, challenge, and stage exclusions still hold', () => {
+await test('questions about the past take the chat loop, while rating and challenge exclusions still hold', () => {
   const r = (intent: string) => ({ intent }) as any;
   assert.equal(takesChatLoop({ route: r('compare'), historical: true }), true);
   assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: true }), true);
   assert.equal(takesChatLoop({ route: r('archive_inventory'), historical: true }), true);
-  assert.equal(takesChatLoop({ route: r('compare'), historical: true, stage: true }), false);
   for (const intent of ['single_dossier', 'challenge_or_revise']) {
     assert.equal(takesChatLoop({ route: r(intent), historical: true }), false, intent);
   }
@@ -615,9 +614,9 @@ await test('the eval installs the read-only Supabase client before any app modul
   const dryRunBlock = [source.indexOf('if (flags.dryRun) {'), source.indexOf('process.exit(0);', source.indexOf('if (flags.dryRun) {'))];
   const early = [...source.matchAll(/await import\('\.\.\/services\//g)].map((m) => m.index!).filter((i) => i < install);
   assert.ok(dryRunBlock[0] > 0 && early.every((i) => i > dryRunBlock[0] && i < dryRunBlock[1]), 'and before any service module outside the dry run');
-  // The card store reads the client once, when it loads: installed after the model client, it has none.
+  // The card store reads the client once, when it loads: installed after `dossierCache.ts`, it has none.
   const loaded = (late: boolean) => {
-    const code = `(async () => { const h = await import(${JSON.stringify(join(root, 'scripts/eval-history.ts'))}); ${late ? `await import(${JSON.stringify(join(root, 'services/aiClient.ts'))});` : ''} h.installReadOnlySupabase(); process.stdout.write(String(await h.sharedCardsLoaded())); })();`;
+    const code = `(async () => { const h = await import(${JSON.stringify(join(root, 'scripts/eval-history.ts'))}); ${late ? `await import(${JSON.stringify(join(root, 'services/dossierCache.ts'))});` : ''} h.installReadOnlySupabase(); process.stdout.write(String(await h.sharedCardsLoaded())); })();`;
     const out = spawnSync('npx', ['tsx', '-e', code], { cwd: root, encoding: 'utf8', timeout: 90_000 });
     return out.stdout.trim().split('\n').pop();
   };

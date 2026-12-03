@@ -22,7 +22,7 @@ import {
   seasonStartDate,
   sourceDates,
 } from '../services/evidenceLedger';
-import { proseToolMode, sanitizeScoutProse } from '../services/conversationalScout';
+import { sanitizeScoutProse } from '../services/conversationalScout';
 
 let passes = 0;
 let failures = 0;
@@ -126,15 +126,6 @@ test('a research pass that found nothing still tells the writer what failed', ()
   assert.match(text, /\[Not found\]/);
   assert.match(text, /- Club lineups/);
   assert.equal(formatLedger(emptyLedger()), '');
-});
-
-test('the writer keeps every tool whenever the turn researched live facts', () => {
-  assert.equal(proseToolMode({ researched: true, isArchive: false, cardsLocked: true }), 'full');
-  assert.equal(proseToolMode({ researched: true, isArchive: false, cardsLocked: false }), 'full');
-  // Answered from stored cards or the archive: only the instant local tools.
-  assert.equal(proseToolMode({ researched: false, isArchive: false, cardsLocked: true }), 'local_only');
-  assert.equal(proseToolMode({ researched: false, isArchive: true, cardsLocked: false }), 'local_only');
-  assert.equal(proseToolMode({ researched: false, isArchive: false, cardsLocked: false }), 'full');
 });
 
 test('ledger ids never reach the reader', () => {

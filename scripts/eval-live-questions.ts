@@ -80,8 +80,10 @@ const argValue = (flag: string) => {
 };
 const only = argValue('--only')?.split(',').map((n) => Number(n.trim())).filter((n) => Number.isFinite(n));
 const warm = args.includes('--warm');
-/** `--stage`: send every question with `stage: true`, so it takes the stage pipeline even where the chat loop would take it. */
-const stage = args.includes('--stage');
+if (args.includes('--stage')) {
+  console.error('--stage is gone: the stage pipeline has been removed.');
+  process.exit(1);
+}
 if (args.includes('--deep')) {
   console.error('--deep is gone: the chat loop is the default path.');
   process.exit(1);
@@ -97,7 +99,7 @@ if (args.includes('--past-mode')) {
  */
 const noPrior = args.includes('--no-prior');
 const set = argValue('--set') === 'historical' ? 'historical' : 'live';
-const historicalLoop = set === 'historical' && !stage;
+const historicalLoop = set === 'historical';
 const flags = parseEvalFlags(args);
 /** Runs of each question: one unless `--repeat N` says otherwise, on the historical set too. */
 const repeat = repeatFor(args);
@@ -106,7 +108,7 @@ const repeatFlow = set === 'live' && !args.includes('--conversations') && (repea
 const maxQuestions = Number(argValue('--max-questions')) || undefined;
 /** `--shared-cards`: read the shared cards (and stored club snapshots) from Supabase through a read-only client. */
 const sharedCards = args.includes('--shared-cards');
-const label = (argValue('--label') ?? (stage ? 'stage' : warm ? 'warm' : 'run')).replace(/[^a-z0-9-]+/gi, '-');
+const label = (argValue('--label') ?? (warm ? 'warm' : 'run')).replace(/[^a-z0-9-]+/gi, '-');
 const reportsDir = join(root, 'docs/superpowers/evals/reports');
 
 if (flags.dryRun) {
@@ -123,12 +125,11 @@ if (flags.dryRun) {
     grade: flags.grade,
     figureCheck: flags.figureCheck,
     builds: flags.builds,
-    stage,
     prices,
     sizes: { chatFixedTokens: Math.round(chars / 4) },
     baseline: readReportBaseline(reportsDir),
   };
-  const flagsLine = `Flags reflected: ${[flags.grade ? '--grade' : 'no --grade', flags.figureCheck ? '--figure-check' : '', `--repeat ${repeat}`, flags.builds ? '--builds' : '', stage ? '--stage' : ''].filter(Boolean).join(', ')}.`;
+  const flagsLine = `Flags reflected: ${[flags.grade ? '--grade' : 'no --grade', flags.figureCheck ? '--figure-check' : '', `--repeat ${repeat}`, flags.builds ? '--builds' : ''].filter(Boolean).join(', ')}.`;
   const liveFile = join(root, 'docs/superpowers/evals/live-questions.md');
   if (args.includes('--conversations')) {
     const conv = await import('./eval-conversations');
@@ -143,11 +144,11 @@ if (flags.dryRun) {
     const picked = all.filter((q) => !only || only.includes(q.n));
     const pairs = hist.paraphrasePairs(all).filter(([a, b]) => picked.some((q) => q.n === a) && picked.some((q) => q.n === b)).length;
     const e = estimateSet({ ...common, set: 'historical', questions: picked.map((q) => q.n), pairs, cardMentions: false });
-    console.log(formatEstimate(e, { questions: picked.map((q) => q.n), repeat, path: stage ? 'the stage pipeline' : 'the chat loop in past mode', header: `Dry run, historical set: ${picked.length} question${picked.length === 1 ? '' : 's'} (${picked.map((q) => q.n).join(', ')}) × ${repeat} run${repeat === 1 ? '' : 's'} = ${e.turns} turns through ${stage ? 'the stage pipeline' : 'the chat loop in past mode'}. No call is made.\n${flagsLine}`, notes: e.notes }));
+    console.log(formatEstimate(e, { questions: picked.map((q) => q.n), repeat, path: 'the chat loop in past mode', header: `Dry run, historical set: ${picked.length} question${picked.length === 1 ? '' : 's'} (${picked.map((q) => q.n).join(', ')}) × ${repeat} run${repeat === 1 ? '' : 's'} = ${e.turns} turns through the chat loop in past mode. No call is made.\n${flagsLine}`, notes: e.notes }));
   } else {
     const picked = selectQuestions(readLiveQuestionsFile(liveFile), { only, max: maxQuestions });
     const e = estimateSet({ ...common, set: 'live', questions: picked.map((q) => q.n), pairs: 0, cardMentions: repeatFlow && !args.includes('--no-card-mentions') });
-    console.log(formatEstimate(e, { questions: picked.map((q) => q.n), repeat, path: stage ? 'the stage pipeline' : 'the chat loop', header: `Dry run: ${picked.length} question${picked.length === 1 ? '' : 's'} (${picked.map((q) => q.n).join(', ')}) × ${repeat} run${repeat === 1 ? '' : 's'} = ${e.turns} turns through ${stage ? 'the stage pipeline' : 'the chat loop'}. No call is made.\n${flagsLine}`, notes: e.notes }));
+    console.log(formatEstimate(e, { questions: picked.map((q) => q.n), repeat, path: 'the chat loop', header: `Dry run: ${picked.length} question${picked.length === 1 ? '' : 's'} (${picked.map((q) => q.n).join(', ')}) × ${repeat} run${repeat === 1 ? '' : 's'} = ${e.turns} turns through the chat loop. No call is made.\n${flagsLine}`, notes: e.notes }));
   }
   process.exit(0);
 }
@@ -376,9 +377,9 @@ interface RunResult {
 }
 
 interface Research {
-  /** The path that produced the answer: the chat loop, or the stage pipeline (also after a chat turn gave up). */
-  path: 'stage' | 'chat';
-  /** Set when a chat turn gave up and the stage pipeline answered: why the loop gave up. */
+  /** The path that produced the answer: the chat loop, or the plain-answer fallback after the loop gave up. */
+  path: 'chat' | 'fallback' | 'challenge';
+  /** Set when a chat turn gave up and the fallback answered: why the loop gave up. */
   fallback?: import('../services/chatTurn').FallbackReason;
   /** Lookups the turn ran (live feeds, history routes, web searches, cards), snapshot builds included. */
   lookups: number;
@@ -436,7 +437,7 @@ function researchOf(
     views: viewsDrawn(attached),
     ...(feedback ? { gateFeedback: feedback } : {}),
   };
-  if (stats && path?.path !== 'stage') {
+  if (stats && path?.path !== 'fallback') {
     return {
       path: 'chat',
       lookups: lookupLines.length,
@@ -448,9 +449,14 @@ function researchOf(
       ...(stats.past ? { past: stats.past } : {}),
     };
   }
-  const researched = perf.some((l) => l.includes(' brief ('));
-  const rounds = (researched ? 1 : 0) + perf.filter((l) => l.includes('research round 2')).length + perf.filter((l) => l.includes('writer tool calls')).length;
-  return { path: 'stage', ...(path?.fallback ? { fallback: path.fallback } : {}), lookups: lookupLines.length, searches: lookupLines.filter((l) => l.startsWith('[Perf] lookup web_search')).length, rounds, ...shown };
+  return {
+    path: path?.path ?? 'chat',
+    ...(path?.fallback ? { fallback: path.fallback } : {}),
+    lookups: lookupLines.length,
+    searches: lookupLines.filter((l) => l.startsWith('[Perf] lookup web_search')).length,
+    rounds: stats?.rounds ?? 0,
+    ...shown,
+  };
 }
 
 type AskContext = { history?: import('../types').ChatMessage[]; conversationId?: string; gaffaBag?: import('../types').GaffaContextBag };
@@ -492,7 +498,6 @@ async function askInner(question: string, context: AskContext = {}): Promise<Run
       onPath: (p) => {
         path = p;
       },
-      ...(stage ? { stage: true } : {}),
       chatDeps: { onStats: (s) => (stats = s), ...(historicalLoop ? { verdicts: noPrior ? memoryVerdictDb() : evalVerdicts } : {}) },
     });
     const answer = typeof reply === 'string' ? reply : `[Rated a card instead of answering: ${reply.basicInfo.name}]`;
@@ -720,7 +725,7 @@ if (repeatFlow) {
   // Each question `repeat` times, one run after another; the report is rewritten after every run.
   const stampRepeat = stampOf('consistency-');
   const cardMentions = flags.grade && !args.includes('--no-card-mentions');
-  const path = stage ? 'the stage pipeline (`--stage`)' : 'the chat loop';
+  const path = 'the chat loop';
   const writeRepeat = (r: import('./eval-consistency').RepeatResult) =>
     write(
       stampRepeat,
@@ -753,7 +758,7 @@ function writeReport(results: import('./eval-plain').PlainResult<Grade, RunResul
   const tokens = (u?: Usage) => (u ? `${u.inputTokens} / ${u.outputTokens + u.thinkingTokens} / ${u.searches}` : '–');
   const gateTotals = `- Gate feedback (flagged sentences the model fixed, dropped, or lost to the second pass): ${results.reduce((n, r) => n + (r.run.research?.gateFeedback?.fixed ?? 0), 0)} fixed, ${results.reduce((n, r) => n + (r.run.research?.gateFeedback?.dropped ?? 0), 0)} dropped, ${results.reduce((n, r) => n + (r.run.research?.gateFeedback?.removed ?? 0), 0)} removed, across ${results.filter((r) => r.run.research?.gateFeedback).length} turns with a correction round. A turn with no round (nothing flagged, a spent budget, a late reply or a failed call) shows 0, 0, 0.`;
 
-  const intro = `Ran ${results.length} questions through the ${stage ? 'stage pipeline (`--stage`)' : 'chat loop'}${warm ? ', each answered once beforehand so club snapshots were already built' : stage ? ', cold: every club snapshot built during the run' : ', cold: no stored club snapshots (the chat loop reads them but never builds one)'}; ${
+  const intro = `Ran ${results.length} questions through the chat loop${warm ? ', each answered once beforehand so club snapshots were already built' : ', cold: no stored club snapshots (the chat loop reads them but never builds one)'}; ${
     flags.grade ? `${graded.length} were graded. Graded by ${FLASH_MODEL} with Google Search and the live feeds.` : 'none were graded (no `--grade`): the answers are saved below for a person to read. Pass `--grade` to have a grader model score them.'
   }${stoppedEarly ? `\n\n**Run stopped early:** ${stoppedEarly.replace(/\|/g, '/')}. Nothing was retried; the sections below cover what finished.` : ''}`;
   const stats = flags.grade
@@ -771,7 +776,7 @@ ${results
     const x = r.run.research;
     // A turn with nothing flagged shows 0, 0, 0: no round ran. The counts are those of `[GateFeedback]`.
     const gate = x?.gateFeedback ? `${x.gateFeedback.fixed} | ${x.gateFeedback.dropped} | ${x.gateFeedback.removed}` : '0 | 0 | 0';
-    const research = x ? `${x.fallback ? `chat, then stage (${x.fallback})` : x.path} | ${x.lookups} | ${x.searches} | ${x.rounds} | ${viewsLine(x.views)} | ${gate}` : '– | – | – | – | – | – | – | –';
+    const research = x ? `${x.fallback ? `chat, then fallback (${x.fallback})` : x.path} | ${x.lookups} | ${x.searches} | ${x.rounds} | ${viewsLine(x.views)} | ${gate}` : '– | – | – | – | – | – | – | –';
     return r.grade
       ? `| ${r.q.n} | ${r.grade.staleFacts.length} | ${r.grade.inventedFacts.length} | ${r.grade.saysWhatChanged} | ${r.grade.decisiveness} | ${r.grade.hedgedRoles} | ${r.grade.gapsAdmitted} | ${research} | ${secs(r.run.firstTokenMs)} | ${secs(r.run.totalMs)} | ${tokens(r.run.usage)} | ${r.grade.notes.replace(/\|/g, '/').replace(/\n/g, ' ')} |`
       : `| ${r.q.n} | – | – | – | – | – | – | ${research} | ${secs(r.run.firstTokenMs)} | ${secs(r.run.totalMs)} | ${tokens(r.run.usage)} | ${r.run.error ? `Pipeline failed: ${r.run.error.replace(/\|/g, '/')}` : flags.grade ? 'Grading failed' : 'Not graded'} |`;

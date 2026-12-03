@@ -153,7 +153,6 @@ const route = (): import('../services/turnRouter').TurnRoute => ({
   analyticalMode: 'tactical_or_system',
   targetPlayers: [],
   targetClubs: ['Southside'],
-  searchQueries: [],
   isHistorical: false,
   wantsRegeneration: false,
   needsSearch: true,
@@ -581,13 +580,11 @@ await test('the budget rules ask for what changed and for team news on absences'
 
 // --- The entry rule ---------------------------------------------------------------------------
 
-await test('every chat turn takes the chat loop, and the stage flag sends it to the stage pipeline', () => {
+await test('every chat turn takes the chat loop, while ratings and challenges keep their own paths', () => {
   const r = (intent: string) => ({ intent }) as any;
   assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: false }), true);
   assert.equal(takesChatLoop({ route: r('compare'), historical: false }), true);
   assert.equal(takesChatLoop({ route: r('archive_inventory'), historical: false }), true);
-  assert.equal(takesChatLoop({ stage: true, route: r('tactical_chat'), historical: false }), false);
-  assert.equal(takesChatLoop({ stage: false, route: r('tactical_chat'), historical: false }), true);
   // Questions about the past take the chat loop too.
   assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: true }), true);
   assert.equal(takesChatLoop({ route: r('single_dossier'), historical: false }), false);
@@ -698,39 +695,39 @@ await test('the loop reports why it gave up: no text at all, or its budget spent
   );
 });
 
-await test('a loop that fails runs the stage pipeline once, with its label and a log line; one that answers does not', async () => {
+await test('a loop that fails runs the fallback once, with its label and a log line; one that answers does not', async () => {
   const labels: string[] = [];
   const paths: PathInfo[] = [];
-  let stageRuns = 0;
+  let fallbackRuns = 0;
   const hooks = { onStageChange: (l: string) => labels.push(l), onPath: (p: PathInfo) => paths.push(p) };
-  const stage = async () => (++stageRuns, 'the stage answer');
+  const fallback = async () => (++fallbackRuns, 'the fallback answer');
 
   for (const [reason, failure] of [
     ['error', new Error('network down')],
     ['empty', new ChatTurnFailure('empty', 'no text')],
     ['budget', new ChatTurnFailure('budget', 'spent')],
   ] as const) {
-    labels.length = paths.length = stageRuns = 0;
-    const { value, warnings } = await warned(() => runChatWithFallback(async () => Promise.reject(failure), stage, hooks));
-    assert.equal(value, 'the stage answer', reason);
-    assert.equal(stageRuns, 1, `${reason}: the stage pipeline ran once`);
+    labels.length = paths.length = fallbackRuns = 0;
+    const { value, warnings } = await warned(() => runChatWithFallback(async () => Promise.reject(failure), fallback, hooks));
+    assert.equal(value, 'the fallback answer', reason);
+    assert.equal(fallbackRuns, 1, `${reason}: the fallback ran once`);
     assert.deepEqual(labels, [FALLBACK_STAGE_LABEL]);
-    assert.deepEqual(paths, [{ path: 'chat' }, { path: 'stage', fallback: reason }]);
+    assert.deepEqual(paths, [{ path: 'chat' }, { path: 'fallback', fallback: reason }]);
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], new RegExp(`^\\[chat\\] fallback \\(${reason}\\): `));
   }
 
-  labels.length = paths.length = stageRuns = 0;
-  const { value, warnings } = await warned(() => runChatWithFallback(async () => 'the loop answer', stage, hooks));
+  labels.length = paths.length = fallbackRuns = 0;
+  const { value, warnings } = await warned(() => runChatWithFallback(async () => 'the loop answer', fallback, hooks));
   assert.equal(value, 'the loop answer');
-  assert.equal(stageRuns, 0);
+  assert.equal(fallbackRuns, 0);
   assert.deepEqual(labels, []);
   assert.deepEqual(paths, [{ path: 'chat' }]);
   assert.deepEqual(warnings, []);
   assert.match(FALLBACK_STAGE_LABEL, /second look/);
 });
 
-await test('the stage run starts only after the loop has stopped', async () => {
+await test('the fallback starts only after the loop has stopped', async () => {
   const events: string[] = [];
   await warned(() =>
     runChatWithFallback(
@@ -740,15 +737,15 @@ await test('the stage run starts only after the loop has stopped', async () => {
         events.push('loop end');
         throw new Error('boom');
       },
-      async () => (events.push('stage'), 'ok'),
+      async () => (events.push('fallback'), 'ok'),
     ),
   );
-  assert.deepEqual(events, ['loop start', 'loop end', 'stage']);
+  assert.deepEqual(events, ['loop start', 'loop end', 'fallback']);
 });
 
-// --- Both paths through sendMessageToAI -------------------------------------------------------
+// --- Paths through sendMessageToAI ------------------------------------------------------------
 
-/** One turn through sendMessageToAI with the loop's model faked; the stage pipeline reaches only the refusing fetch. */
+/** One turn through sendMessageToAI with the loop's model faked; the fallback reaches only the refusing fetch unless faked. */
 async function sendTurn(message: string, options: Record<string, unknown>, script: (ChatRoundReply | ((sent: Sent[]) => ChatRoundReply))[], chatDeps: Record<string, unknown> = {}) {
   const fake = fakeModel(script);
   const paths: PathInfo[] = [];
@@ -780,23 +777,14 @@ await test('a present-day or past message runs the loop, and a rating takes the 
   assert.deepEqual(rating.paths, []);
 });
 
-await test('the stage flag sends a present-day message to the stage pipeline', async () => {
-  const forced = await sendTurn(PRESENT, { stage: true }, LOOP_ANSWER);
-  assert.equal(forced.opened, false);
-  assert.deepEqual(forced.paths, [{ path: 'stage' }]);
-  // A forced stage turn is not a fallback: nothing was warned and no label said the route changed.
-  assert.deepEqual(forced.warnings.filter((w) => w.includes('[chat]')), []);
-  assert.ok(!forced.stages.includes(FALLBACK_STAGE_LABEL));
-});
-
-await test('a loop that throws falls back to the stage pipeline once, with the label and the log line', async () => {
+await test('a loop that throws falls back once, with the label and the log line', async () => {
   const turn = await sendTurn(PRESENT, {}, [
     () => {
       throw new Error('model unavailable');
     },
   ]);
   assert.ok(turn.opened);
-  assert.deepEqual(turn.paths, [{ path: 'chat' }, { path: 'stage', fallback: 'error' }]);
+  assert.deepEqual(turn.paths, [{ path: 'chat' }, { path: 'fallback', fallback: 'error' }]);
   assert.ok(turn.stages.includes(FALLBACK_STAGE_LABEL));
   assert.equal(turn.stages.filter((l) => l === FALLBACK_STAGE_LABEL).length, 1);
   assert.equal(turn.warnings.filter((w) => w.startsWith('[chat] fallback (error)')).length, 1);
@@ -805,14 +793,14 @@ await test('a loop that throws falls back to the stage pipeline once, with the l
 
 await test('an empty reply and a spent budget with no answer each fall back once', async () => {
   const empty = await sendTurn(PRESENT, {}, [{ text: '', calls: [], finishReason: 'STOP' }]);
-  assert.deepEqual(empty.paths, [{ path: 'chat' }, { path: 'stage', fallback: 'empty' }]);
+  assert.deepEqual(empty.paths, [{ path: 'chat' }, { path: 'fallback', fallback: 'empty' }]);
   const spent = await sendTurn(
     PRESENT,
     {},
     [callsReply(call('get_league_table', { league: 'A' })), callsReply(call('get_league_table', { league: 'B' })), { text: '', calls: [] }],
     { budget: { rounds: 1 } },
   );
-  assert.deepEqual(spent.paths, [{ path: 'chat' }, { path: 'stage', fallback: 'budget' }]);
+  assert.deepEqual(spent.paths, [{ path: 'chat' }, { path: 'fallback', fallback: 'budget' }]);
   assert.equal(spent.warnings.filter((w) => w.startsWith('[chat] fallback (budget)')).length, 1);
 });
 
@@ -861,7 +849,7 @@ await test('present plain-answer fallback reuses gathered evidence in one tool-l
       },
     }),
   );
-  assert.deepEqual(paths, [{ path: 'chat' }, { path: 'stage', fallback: 'error' }]);
+  assert.deepEqual(paths, [{ path: 'chat' }, { path: 'fallback', fallback: 'error' }]);
   assert.equal(fallback.sent.length, 1, 'single tool-less fallback call');
   assert.equal(fallback.sent[0].tools, false);
   assert.deepEqual(fallback.opened()!.declarations, []);
@@ -951,7 +939,7 @@ await test('historical plain-answer fallback uses past fact rules, runs scoped f
       },
     }),
   );
-  assert.deepEqual(paths, [{ path: 'chat' }, { path: 'stage', fallback: 'error' }]);
+  assert.deepEqual(paths, [{ path: 'chat' }, { path: 'fallback', fallback: 'error' }]);
   assert.equal(fallback.sent.length, 1);
   assert.equal(fallback.sent[0].tools, false);
   assert.deepEqual(fallback.opened()!.declarations, []);

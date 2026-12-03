@@ -115,18 +115,17 @@ import { extractThreadClubs, type TurnRoute } from './turnRouter';
 import type { VerifiedClubManager } from '../packages/engine/src/gates/managerMentions.ts';
 
 /**
- * The chat turn: one model loop decides every lookup, for every present-day question, with the
- * stage pipeline as its fallback. Instead of the brief, reflect and situation calls the stage
- * pipeline runs in an order code sets, the chat model gets the
- * conversation, the cards in play, each spotted club's stored snapshot and today's date, plus every
- * tool the writer and research have, and is told its budget. It calls what it wants, in the order
- * it wants; calls in one round run in parallel; each result ends with what's left of the budget.
- * Code enforces only the hard stops: once any budget is spent, the next round goes out with tools
- * off and a note that research is over, so the model must write.
+ * The chat turn: one model loop decides every lookup for every chat question (present, past,
+ * archive, images, Gaffa trades, and Gaffa's panel), with a single tool-less plain-answer fallback
+ * if the loop gives up. The chat model gets the conversation, the cards in play, each spotted
+ * club's stored snapshot, recent scout notes, published card reviews, and today's date, plus every
+ * tool it needs, and is told its budget. It calls what it wants, in the order it wants; calls in
+ * one round run in parallel; each result ends with what's left of the budget. Code enforces only
+ * the hard stops: once any budget is spent, the next round goes out with tools off and a note that
+ * research is over, so the model must write.
  *
- * What the model may claim doesn't change: every tool result is filed in the evidence ledger, and
- * the figure gate, the manager lookup and scrub, and the number gate run on the reply exactly as
- * on a researched turn.
+ * Every tool result is filed in the evidence ledger, and the figure gate, the manager lookup and
+ * scrub, the number gate, and gate feedback run on the reply.
  */
 
 /** Research time for the whole turn, from its start; the answer is written after it. */
@@ -199,16 +198,12 @@ export const GAFFA_PANEL_BUDGET: ResearchBudget = {
 /**
  * Whether a turn takes the chat loop. Every chat turn takes the loop — present, past, archive,
  * images, Gaffa trades, and Gaffa's panel (`noRating`); ratings and challenges keep their own
- * pipelines. `stage` sends a turn the loop would take to the stage pipeline instead: only the
- * eval's `--stage` and the tests send it.
+ * pipelines.
  */
 export function takesChatLoop(turn: {
-  /** Forces the stage pipeline, for the eval's `--stage` and the tests. */
-  stage?: boolean;
   route: Pick<TurnRoute, 'intent'>;
   historical?: boolean;
 }): boolean {
-  if (turn.stage) return false;
   return !['single_dossier', 'challenge_or_revise'].includes(turn.route.intent);
 }
 
@@ -233,8 +228,8 @@ export class ChatTurnFailure extends Error {
 export const FALLBACK_STAGE_LABEL = 'Taking a second look...';
 
 export interface PathInfo {
-  path: 'chat' | 'stage';
-  /** Set on the stage run that followed a chat turn's failure. */
+  path: 'chat' | 'fallback' | 'challenge';
+  /** Set on the plain-answer fallback that followed a chat turn's failure. */
   fallback?: FallbackReason;
 }
 
@@ -250,7 +245,7 @@ export const STAGE_FALLBACK_MIN_REMAINING_MS = 30_000;
  */
 export async function runChatWithFallback(
   loop: () => Promise<string>,
-  stage: () => Promise<string>,
+  fallback: () => Promise<string>,
   hooks: { onStageChange?: (label: string) => void; onPath?: (info: PathInfo) => void; now?: () => number } = {},
 ): Promise<string> {
   hooks.onPath?.({ path: 'chat' });
@@ -266,8 +261,8 @@ export async function runChatWithFallback(
     const reason: FallbackReason = e instanceof ChatTurnFailure ? e.reason : 'error';
     console.warn(`[chat] fallback (${reason}): ${String(e?.message ?? e).slice(0, 160)}`);
     hooks.onStageChange?.(FALLBACK_STAGE_LABEL);
-    hooks.onPath?.({ path: 'stage', fallback: reason });
-    return stage();
+    hooks.onPath?.({ path: 'fallback', fallback: reason });
+    return fallback();
   }
 }
 

@@ -24,7 +24,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Type } from '@google/genai';
-import { generateProseTurn, generateStructured, getAi, runGroundedSearch, setSearchCache } from '../services/aiClient';
+import { generateStructured, getAi, runGroundedSearch, setSearchCache } from '../services/aiClient';
+import { liveChatModel } from '../services/chatTurn';
 import {
   EVAL_KEY_VAR,
   EvalCapError,
@@ -204,7 +205,14 @@ globalThis.fetch = (async (input: any, init?: any) => {
     return new Response(JSON.stringify({ error: { code: 429, message: CAP_MESSAGE, status: 'RESOURCE_EXHAUSTED' } }), { status: 429, headers: { 'Content-Type': 'application/json' } });
   }
   const searched = JSON.stringify(init?.body ?? '').includes('googleSearch');
-  return new Response(JSON.stringify(answer('{"ok":true}', searched ? { groundingMetadata: { webSearchQueries: ['one query'], groundingChunks: [{ web: { uri: 'https://example.com/a', title: 'A' } }] } } : {})), {
+  const payload = JSON.stringify(answer('{"ok":true}', searched ? { groundingMetadata: { webSearchQueries: ['one query'], groundingChunks: [{ web: { uri: 'https://example.com/a', title: 'A' } }] } } : {}));
+  if (url.includes('streamGenerateContent')) {
+    return new Response(`data: ${payload}\n\n`, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    });
+  }
+  return new Response(payload, {
     status: 200,
     headers: { 'Content-Type': 'application/json' },
   });
@@ -217,7 +225,7 @@ await test('the eval key reaches every model call the pipeline makes, and the ap
   const before = seen.length;
   await generateStructured({ task: 'routing', prompt: 'x', schema: { type: Type.OBJECT } });
   await runGroundedSearch('arsenal team news', { digest: 'evidence' });
-  await generateProseTurn({ message: 'hi', historyContents: [], systemInstruction: 'be brief', toolMode: 'none' });
+  await liveChatModel.open({ systemInstruction: 'be brief', history: [], declarations: [] }).send('hi', { tools: false });
   assert.equal(seen.length, before + 3);
   assert.ok(seen.length >= 4, 'the cap check came first');
   assert.ok(seen.every((r) => r.key === 'eval-key-123'), JSON.stringify(seen.map((r) => r.key)));
@@ -339,7 +347,7 @@ await test('a 429 mid-run stops the run: the call that got it is not retried and
   // Everything after it throws at once, whatever the call: nothing is sent.
   await assert.rejects(() => runGroundedSearch('later', { digest: 'brief' }).then((r) => { if (r.error) throw new Error(r.error); }), /429|stopped|refused/i);
   await assert.rejects(() => generateStructured({ task: 'routing', prompt: 'x', schema: { type: Type.OBJECT } }), /Eval stopped/);
-  await assert.rejects(() => generateProseTurn({ message: 'hi', historyContents: [], systemInstruction: 's', toolMode: 'none' }), /Eval stopped/);
+  await assert.rejects(() => liveChatModel.open({ systemInstruction: 's', history: [], declarations: [] }).send('hi', { tools: false }), /Eval stopped/);
   assert.equal(seen.length, before + 1, 'still one request: the later calls never reached the network');
   assert.match(realSession.stopReason()!, /429/);
   setSearchCache(null);
@@ -670,7 +678,6 @@ const input = (over: Partial<SetEstimateInput> = {}): SetEstimateInput => ({
   grade: false,
   figureCheck: false,
   builds: false,
-  stage: false,
   cardMentions: false,
   pairs: 0,
   sizes,
@@ -711,7 +718,7 @@ await test('saved reports of every kind give their answers', () => {
   assert.equal(answersIn([{ run: { research: { path: 'deep', lookups: 1, searches: 0, rounds: 1 } } }])[0].path, 'deep');
 });
 
-await test('the live dry run reflects --grade, --repeat and --stage', () => {
+await test('the live dry run reflects --grade and --repeat', () => {
   const plain = estimateSet(input());
   assert.equal(plain.turns, 3);
   assert.deepEqual(names(plain).length, 1, 'no grader components without --grade');
@@ -726,10 +733,9 @@ await test('the live dry run reflects --grade, --repeat and --stage', () => {
   assert.ok(names(twice).some((n) => /Card-mention/.test(n)));
   assert.equal(estimateSet(input({ repeat: 2 })).expected.components.length, 1, 'repeat alone adds no grader');
   assert.equal(estimateSet(input({ repeat: 2 })).expected.total.calls, plain.expected.total.calls * 2);
-  assert.deepEqual(names(estimateSet(input({ stage: true }))), ['Stage-path controls, 3'], 'every question is priced as a stage pipeline turn');
 });
 
-await test('the historical dry run reflects --grade, --figure-check, --repeat and --stage', () => {
+await test('the historical dry run reflects --grade, --figure-check and --repeat', () => {
   const h = (over: Partial<SetEstimateInput> = {}) => estimateSet(input({ set: 'historical', questions: [1, 2, 3, 13], pairs: 1, ...over }));
   const plain = h();
   assert.equal(plain.turns, 4, 'one run per question');
@@ -744,9 +750,6 @@ await test('the historical dry run reflects --grade, --figure-check, --repeat an
   const twice = h({ grade: true, repeat: 2 });
   assert.equal(twice.turns, 8);
   assert.match(names(twice).find((n) => /Verdict/.test(n))!, /Verdict comparisons, 5/, 'four questions twice, and the pair');
-  const staged = h({ stage: true });
-  assert.equal(names(staged).length, 1);
-  assert.ok(/Stage pipeline answers, 4/.test(names(staged)[0]));
   assert.ok(h({ builds: true }).notes.some((n) => /--builds.*never completes/.test(n)));
 });
 

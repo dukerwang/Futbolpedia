@@ -2,7 +2,6 @@ import { Type } from '@google/genai';
 import { generateStructured } from './aiClient';
 import { gateUnsupportedFigures, segmentReply, type FigureFinding } from './figureGate';
 import type { DossierNumberFinding } from './dossierNumberGate';
-import { REFLECT_CUTOFF_MS } from './researchAgent';
 import type { ManagerReplacement } from '../packages/engine/src/gates/managerMentions.ts';
 
 /**
@@ -18,16 +17,6 @@ import type { ManagerReplacement } from '../packages/engine/src/gates/managerMen
 
 /** How long the correction call may take before the gated reply is kept as it is. */
 export const GATE_FEEDBACK_TIMEOUT_MS = 8_000;
-/**
- * On the stage pipeline, the longest the writer may have taken to finish its reply for a
- * correction to follow, counted from the writer's start. It is the mark the reflect call already
- * uses: past `REFLECT_CUTOFF_MS` a stage doesn't get another optional call. Reflect measures it
- * from the turn's start because its inputs are research; here it counts from the writer's start,
- * since research alone uses most of that time before the reply begins. A reply that took longer to
- * write than the mark is a slow turn, and the user keeps the gated text rather than waiting up to
- * `GATE_FEEDBACK_TIMEOUT_MS` more.
- */
-export const GATE_FEEDBACK_CUTOFF_MS = REFLECT_CUTOFF_MS;
 /** Flagged sentences one round sends. The rest are left to the gates, as they were before. */
 export const GATE_FEEDBACK_MAX_FLAGGED = 8;
 /** The progress line while the correction runs. */
@@ -355,9 +344,4 @@ export async function correctReply(args: CorrectReplyArgs): Promise<CorrectReply
   stats.ms = now() - start;
   console.info(`[GateFeedback] ${formatGateFeedback(stats)} (${stats.ms} ms)`);
   return { text: second.text, stats, called: true };
-}
-
-/** Whether the stage pipeline lets a reply have a correction round: a researched turn whose writer finished in time. */
-export function stageFeedbackAllowed(turn: { researched: boolean; figureCheck: boolean; writerMs: number }): boolean {
-  return gateFeedbackEnabled() && turn.researched && turn.figureCheck && turn.writerMs <= GATE_FEEDBACK_CUTOFF_MS;
 }

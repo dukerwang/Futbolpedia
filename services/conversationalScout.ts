@@ -1,15 +1,11 @@
 import { Type } from '@google/genai';
-import type { AskPrompt, ChatMessage, GaffaContextBag, GaffaTradeScorecard, GoDeeper, PlayerProfile } from '../types';
-import type { ThinkingTier } from '../constants/modelProfiles';
+import type { ChatMessage, PlayerProfile } from '../types';
 import { ATTRIBUTE_KEYS } from '../constants/ratingTiers';
-import { buildConversationalScoutInstruction, INITIATIVE_RULES, viewRules } from '../prompts/chatPrompt';
+import { buildConversationalScoutInstruction } from '../prompts/chatPrompt';
 import {
-  generateProseTurn,
-  type ProseToolMode,
   generateStructured,
   getCurrentSeasonInfo,
   type DossierToolHandlers,
-  type InitiativeToolHandlers,
 } from './aiClient';
 import { buildOngoingThreadBlock, CONTINUITY_REMINDER } from './chatContinuity';
 import { gatePromptLeaks, registerLeakCorpusSources } from './promptLeakGate';
@@ -17,7 +13,6 @@ import { scopedConversationKey } from './turnContext';
 import {
   applyDossierPatch,
   buildClosestPeersBlock,
-  buildHistoryContents,
   buildPositionalPeerLedgerBlock,
   buildLockedDossiersBlock,
   DossierPatch,
@@ -35,20 +30,7 @@ import {
   recordDossierRevision,
 } from './dossierStore';
 import { gatherSearchFoundation } from './groundingService';
-import { formatBriefForWriter, formatBriefNeedForWriter, runResearch, type ResearchBrief } from './researchAgent';
-import { liveToolset, type ToolOutcome } from './researchTools';
-import { liveClubSnapshots } from './clubSnapshots';
-import { formatSituation, type Situation } from './situationSnapshot';
-import {
-  addEvidence,
-  addGap,
-  emptyLedger,
-  formatLedger,
-  hasEvidence,
-  seasonStartDate,
-  type EvidenceLedger,
-} from './evidenceLedger';
-import { extractThreadClubs, type TurnRoute } from './turnRouter';
+import type { TurnRoute } from './turnRouter';
 import {
   scrubUnverifiedManagerText,
   scrubUnverifiedManagerTextDetailed,
@@ -58,11 +40,9 @@ import { formatVerifiedManagersBlock, getVerifiedClubManagers } from './clubMana
 import { reconcileDossierNumbers } from './dossierNumberGate';
 import { cardEdition, toBasePlayerSlug } from './dossierCards';
 import { lookUpDossier } from './dossierLookup';
-import { askedDirectly, createPreparer, validateAsk } from './initiative';
-import { createViewTools, gateSegments, joinSegments, makeCardLookup, ReplyComposer, splitSegments } from './replyBlocks';
-import { buildGaffaTurn, finishGaffaReply, leagueFocusOf, starterClubs, type GaffaTurn } from './gaffaTurn';
-import { correctReply, formatGateFeedback, GATE_FEEDBACK_STAGE_LABEL, stageFeedbackAllowed, type CorrectionModel, type Sanitized } from './gateFeedback';
-import { expandTables, gateFigureFindings, gateUnsupportedFigures, type FigureClaim, type FigureGateOptions } from './figureGate';
+import type { ReplyComposer } from './replyBlocks';
+import type { Sanitized } from './gateFeedback';
+import { gateFigureFindings, gateUnsupportedFigures, type FigureClaim, type FigureGateOptions } from './figureGate';
 import { placeRevisedOverall } from './ratingPlacement';
 import {
   comparePeers,
@@ -77,17 +57,12 @@ import {
 
 /**
  * What a conversation's last turn found, so a follow-up ("Which full-back is tucking in?") keeps
- * the verified facts and situation snapshot of the turn before. Kept per conversation: on the
- * server, Gaffa managers' conversations run side by side, and one manager's research or club XI
- * must never reach another's follow-up.
+ * the verified facts of the turn before. Kept per conversation: on the server, Gaffa managers'
+ * conversations run side by side, and one manager's research must never reach another's follow-up.
  */
 export interface ThreadState {
   signature: string;
   grounding: string;
-  situationSignature: string;
-  situation: string;
-  /** The structured snapshot behind `situation`, so a follow-up can draw the same XI. */
-  situationData: Situation | null;
   touchedAt: number;
 }
 
@@ -99,7 +74,7 @@ const threadStates = new Map<string, ThreadState>();
 export function threadStateFor(conversationId: string, now = Date.now()): ThreadState {
   const key = scopedConversationKey(conversationId);
   if (!key) {
-    return { signature: '', grounding: '', situationSignature: '', situation: '', situationData: null, touchedAt: now };
+    return { signature: '', grounding: '', touchedAt: now };
   }
   const existing = threadStates.get(key);
   if (existing && now - existing.touchedAt < THREAD_STATE_TTL_MS) {
@@ -109,7 +84,7 @@ export function threadStateFor(conversationId: string, now = Date.now()): Thread
     threadStates.set(key, existing);
     return existing;
   }
-  const fresh: ThreadState = { signature: '', grounding: '', situationSignature: '', situation: '', situationData: null, touchedAt: now };
+  const fresh: ThreadState = { signature: '', grounding: '', touchedAt: now };
   threadStates.delete(key);
   threadStates.set(key, fresh);
   while (threadStates.size > THREAD_STATE_LIMIT) {
@@ -326,7 +301,7 @@ export const offerPrimeScout = (composer: ReplyComposer, name: string): void => 
 /** Adds a card to show under the reply, once. A current card leaves an offer of his prime in place. */
 export const showCard = (composer: ReplyComposer, card: PlayerProfile): void => composer.showCard(card);
 
-export interface ConversationalScoutParams {
+export interface ChallengeTurnParams {
   message: string;
   route: TurnRoute;
   history: ChatMessage[];
@@ -334,67 +309,22 @@ export interface ConversationalScoutParams {
   isEAFCRequest: boolean;
   conversationDossiers: PlayerProfile[];
   savedDossiers: PlayerProfile[];
-  lockedDossiersBlock: string;
-  savedDossiersBlock: string;
-  peerLedgerBlock?: string;
-  /** Filled with the cards the model shows and the players it found no card for. */
-  composer?: ReplyComposer;
   /** The card the user chose to challenge; a challenge turn revises this one. */
   challengeCard?: PlayerProfile;
   onDossierUpdated?: (updatedProfile: PlayerProfile) => void;
   onStreamChunk?: (accumulatedText: string) => void;
   onStageChange?: (stageLabel: string) => void;
-  /** Marks a step for the turn's timing log. */
-  perf?: (label: string) => void;
-  /** The question's web search, when it started during routing. */
-  questionSearch?: Promise<ToolOutcome> | null;
-  /** The Gaffa club attached to the conversation (`gaffaTurn.ts`). Ignored on a thread about the past. */
-  gaffaBag?: GaffaContextBag;
-  /** Called with a Gaffa trade scorecard before the reply streams. */
-  onGaffaScorecard?: (scorecard: GaffaTradeScorecard) => void;
-  /** Whose follow-up state this turn reads and writes (`threadStateFor`). */
-  conversationId?: string;
-  /**
-   * Gives the writer its initiative tools (ask, prepare, offer). Left out on turns that can't show
-   * them: Gaffa's panel and any turn the caller rules out. A challenge turn never gets them, whatever
-   * is passed.
-   */
-  initiative?: boolean;
-  /**
-   * Offers the writer the view tools (pitch, table, comparison, ranking). Left out on Gaffa's panel,
-   * whose replies Gaffa draws as text; a challenge turn and a Gaffa trade scorecard never get them.
-   */
-  views?: boolean;
-  /** The gate feedback round's model and clock, for tests (`gateFeedback.ts`). */
-  gateFeedback?: { correct?: CorrectionModel; now?: () => number };
 }
 
 /**
- * Which tools the writer gets. A turn that researched live facts keeps every tool, so it can look
- * up what research missed. A turn answered entirely from stored cards or the archive gets only the
- * instant local tools, so it doesn't pause to search for facts it already has.
- */
-export function proseToolMode(turn: { researched: boolean; isArchive: boolean; cardsLocked: boolean }): ProseToolMode {
-  if (turn.researched) return 'full';
-  return turn.isArchive || turn.cardsLocked ? 'local_only' : 'full';
-}
-
-/**
- * How tactical and squad answers use the club's recent team. The squad list says who is registered;
- * only recent lineups and the injury list say who plays, so the answer starts there.
- */
-const RECENT_TEAM_RULES =
-  'Build the team from the first-choice XI in <situation_snapshot>, and otherwise from the recent starting XIs and the injury list in <factual_foundation>, never from the registered squad or memory. Name one player for each role and commit to him; mention another only where the snapshot marks an even split, as the alternative, never as a joint holder of the role or a pair of names in a heading. A player listed as out is unavailable and must not be described as playing; a registered player missing from recent XIs is at most a rotation option, however prominent he once was. Recent signings and positional changes override what you remember of the club. If neither block has recent lineups, say which parts of the shape you could not verify rather than filling them from memory.';
-
-/**
- * The writer's guidance for the kind of answer the turn asks for. The chat loop passes its own rules
- * for building a team, since it reads recent lineups from its tool results rather than a snapshot.
+ * The chat loop's guidance for the kind of answer the turn asks for. The caller passes the team
+ * rules for building a lineup from the turn's evidence.
  */
 export function proseModeGuidance(
   route: TurnRoute,
   analyticalMode: string,
   currentSeason: string,
-  teamRules: string = RECENT_TEAM_RULES,
+  teamRules: string = '',
 ): string {
   if (route.intent === 'compare' || analyticalMode === 'head_to_head') {
     return `Write a detailed, scout-grade head-to-head comparison covering every player named (${route.targetPlayers.join(', ') || 'all named players'}). Contrast their footballing identity/mould directly across concrete phases of play (build-up/progression, final-third creation or box threat, out-of-possession/rest-defense, and transition) rather than writing two isolated bios. Highlight the key separators across the 25-attribute framework and genuine limitations, worked out from the cards in <locked_dossiers> and put in football terms (what each does better and where it shows). Keep it consistent with those cards. Conclude with a definitive verdict on who holds the higher current standing, who has the higher ceiling, and which tactical setup favors each player. Never output a JSON dossier object.`;
@@ -505,12 +435,6 @@ export function createDossierTools(args: {
   inline?: boolean;
   /** Called with each card the model reads. */
   onRead?: (card: PlayerProfile) => void;
-  /**
-   * Whether a lookup that finds no card offers the player to Scout by rule. Left out, every missing
-   * player is offered (the chat loop). The default chat path offers only a player the user asked about
-   * directly, and leaves the rest to the writer's `offer_rating`.
-   */
-  offerMissing?: (name: string) => boolean;
 }): DossierToolHandlers {
   const { cardsInPlay, localCards, historical: isHistoricalThread, composer } = args;
   const readCards = new Map<string, PlayerProfile>();
@@ -521,11 +445,8 @@ export function createDossierTools(args: {
       const result = await lookUpDossier(name, [...cardsInPlay, ...localCards], historical);
       if (result.status === 'ambiguous') return { found: false, matchingPlayers: result.names };
       if (result.status === 'missing') {
-        const offered = Boolean(composer) && (args.offerMissing?.(name) ?? true);
-        if (composer && offered) composer.offerScout(name);
-        return offered || !args.offerMissing
-          ? { found: false }
-          : { found: false, note: 'No card yet. If his card matters to your answer, call offer_rating so the user can have him scouted.' };
+        if (composer) composer.offerScout(name);
+        return { found: false };
       }
       readCards.set(toBasePlayerSlug(name), result.card);
       readCards.set(toBasePlayerSlug(result.card.basicInfo.name), result.card);
@@ -548,69 +469,13 @@ export function createDossierTools(args: {
 }
 
 /**
- * The writer's initiative tools for one turn (`initiative.ts` has the rules behind them), written
- * onto the reply's composer. `endTurn` is what the model loop checks after each round of tool
- * calls: once the writer has asked a valid question, the question is the reply.
- */
-export function createInitiativeTools(args: {
-  composer: ReplyComposer;
-  cardsInPlay: PlayerProfile[];
-  localCards: PlayerProfile[];
-  historical: boolean;
-  conversationId: string;
-  /** Clubs this turn already reads, which `prepare_club` leaves alone. */
-  clubsInPlay: string[];
-  /** Starts a club's build; defaults to the server's snapshot route. */
-  startBuild?: (club: string) => void;
-}): { tools: InitiativeToolHandlers; endTurn: () => string | null } {
-  const { composer } = args;
-  let asked: AskPrompt | null = null;
-  const prepare = createPreparer(args.conversationId, args.clubsInPlay, args.startBuild);
-  const tools: InitiativeToolHandlers = {
-    ask: ({ question, options }) => {
-      if (asked) return { asked: true, note: 'Already asked. Your reply is that question.' };
-      const checked = validateAsk(question, options);
-      if ('error' in checked) return { asked: false, error: checked.error };
-      asked = checked.ask;
-      // The question is the whole reply: nothing drawn for an answer stays under it.
-      composer.setAsk(asked);
-      return { asked: true, note: 'Your reply is this question. Write nothing else.' };
-    },
-    prepare,
-    offer: async ({ name, edition }) => {
-      const player = typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : '';
-      if (!player || player.length > 80) return { offered: false, error: 'Missing or unusable player name' };
-      const prime = edition === 'prime';
-      const pool = [...composer.cards, ...args.cardsInPlay, ...args.localCards];
-      const result = await lookUpDossier(player, pool, prime);
-      if (result.status === 'ambiguous') return { offered: false, matchingPlayers: result.names };
-      if (result.status === 'found') {
-        // He has a card for this version: nothing to offer. A card of the other version doesn't count.
-        if (isPrimeCard(result.card) === prime) return { offered: false, reason: 'He already has a card for that version.' };
-        if (prime) composer.offerPrimeScout(result.card.basicInfo.name);
-        else composer.offerScout(result.card.basicInfo.name);
-        return { offered: true };
-      }
-      if (prime) composer.offerPrimeScout(player);
-      else composer.offerScout(player);
-      return { offered: true };
-    },
-  };
-  return { tools, endTurn: () => asked?.question ?? null };
-}
-
-/** The writer's rules for the initiative tools, as one instruction: ask, prepare and offer come together. */
-export const initiativeRules = (): string => [INITIATIVE_RULES.ask, INITIATIVE_RULES.prepare, INITIATIVE_RULES.offer].join(' ');
-
-/**
  * What a turn about the present may state as fact, and how precise figures are sourced: facts
- * only from the turn's evidence, tools or cards, judgment left to the scout. Shared by the
- * researched writer and the chat loop (`chatTurn.ts`), so both keep the same code of conduct.
+ * only from the turn's evidence, tools or cards, judgment left to the scout.
  * `sources` names where this turn's facts sit.
  */
 export const presentFactRules = (
   currentSeason: string,
-  sources = "<situation_snapshot>, the numbered entries in <factual_foundation>, tool calls (`get_club_recent_team`, `get_player_season`, `get_league_table`, Google Search), or existing dossiers",
+  sources = "your tool results this turn, <stored_snapshots>, the numbered entries in <factual_foundation>, or existing dossiers",
 ): string =>
   `Current-state facts (club, manager, squad membership, who starts and where, injuries, transfers, results, ${currentSeason} stats) must come from ${sources}, never from memory. If the answer needs a fact, first look for it in every entry and tool result (partial evidence, such as a status or a percentage chance of playing, is an answer); if none gives it, look it up with a tool; only if that comes back empty, say so in one sentence and build the rest of the answer on what is verified. Never name an unverified head coach. A precise figure (a statistic, fee, percentage, table position, points total, the minute of an event, a shirt number, a quotation) goes in only when one of those sources gives it; for standings call \`get_league_table\`, and otherwise describe the pattern without a number.`;
 
@@ -623,28 +488,6 @@ registerLeakCorpusSources([
   MANAGER_FIDELITY_RULE,
   CONTINUITY_REMINDER,
 ]);
-
-/**
- * The stage writer's `<instructions>`: the answer guidance for the turn's mode, its notes (cards
- * shown, cards missing, a prime with no card), the fact, manager and continuity rules, and the
- * offered tools' rules (`extraRules`). Pinned in `scripts/test-chat-prompt.ts`.
- */
-export function stageInstructions(args: {
-  route: TurnRoute;
-  analyticalMode: string;
-  currentSeason: string;
-  notes: string;
-  extraRules: string[];
-}): string {
-  const { route, analyticalMode, currentSeason, notes, extraRules } = args;
-  const modeGuidance = proseModeGuidance(route, analyticalMode, currentSeason);
-  return `<instructions>
-1. ${modeGuidance}${notes}
-2. ${presentFactRules(currentSeason)}
-3. ${MANAGER_FIDELITY_RULE}
-4. ${CONTINUITY_REMINDER}${extraRules.map((rule, i) => `\n${5 + i}. ${rule}`).join('')}
-</instructions>`;
-}
 
 /** The challenge task's `<instructions>`, which define its structured output. Pinned in `scripts/test-chat-prompt.ts`. */
 export const challengeInstructions = (): string => `<instructions>
@@ -714,9 +557,15 @@ const challengeContext = (message: string, card: PlayerProfile): string =>
     .filter(Boolean)
     .join('\n');
 
-export async function runConversationalScout(
-  params: ConversationalScoutParams,
-): Promise<string> {
+/**
+ * Live Dossier Challenge / Revision Path. Evaluates a button-initiated challenge against the card,
+ * peer ledger, and head-to-head comparisons. Returns `null` if an image is attached, no card can be
+ * resolved, or the structured call fails, so the caller can fall back cleanly to the plain-answer
+ * fallback.
+ */
+export async function runChallengeTurn(
+  params: ChallengeTurnParams,
+): Promise<string | null> {
   const {
     message,
     route,
@@ -725,86 +574,81 @@ export async function runConversationalScout(
     isEAFCRequest,
     conversationDossiers,
     savedDossiers,
-    lockedDossiersBlock,
-    savedDossiersBlock,
-    peerLedgerBlock,
-    composer,
     onDossierUpdated,
     onStreamChunk,
     onStageChange,
-    perf,
   } = params;
+
+  if (route.intent !== 'challenge_or_revise' || conversationDossiers.length === 0 || imageData) {
+    return null;
+  }
 
   const { year, month, currentSeason } = getCurrentSeasonInfo();
   const systemInstruction = buildConversationalScoutInstruction(isEAFCRequest);
-  const ongoingThread = buildOngoingThreadBlock(history);
 
-  // 1. Live Dossier Challenge / Revision Path
-  if (route.intent === 'challenge_or_revise' && conversationDossiers.length > 0 && !imageData) {
-    // A player can have a current and a prime card in the same conversation. Revise the edition
-    // the message names, otherwise the card the user was most recently shown.
-    const referenced = findReferencedDossiers(
-      message,
-      conversationDossiers,
+  // A player can have a current and a prime card in the same conversation. Revise the edition
+  // the message names, otherwise the card the user was most recently shown.
+  const referenced = findReferencedDossiers(
+    message,
+    conversationDossiers,
+    route.targetPlayers,
+  );
+  const candidates = referenced.length > 0 ? referenced : conversationDossiers;
+  const targetDossier =
+    params.challengeCard ??
+    (route.isHistorical ? pickCardPerPlayer(candidates, true).find(isPrimeCard) : undefined) ??
+    mostRecentlyShownCard(history, candidates) ??
+    referenced[0] ??
+    conversationDossiers[conversationDossiers.length - 1];
+
+  // Every other player the thread is about gets his full card too, in the target's edition,
+  // so a comparison inside a challenge quotes stored numbers instead of regenerating them.
+  const targetSlug = toBasePlayerSlug(targetDossier.basicInfo.name);
+  const otherCards = pickCardPerPlayer(
+    findReferencedDossiers(
+      `${recentThreadText(history)}\n${message}`,
+      mergeAllCalibratedDossiers(savedDossiers, conversationDossiers),
       route.targetPlayers,
-    );
-    const candidates = referenced.length > 0 ? referenced : conversationDossiers;
-    const targetDossier =
-      params.challengeCard ??
-      (route.isHistorical ? pickCardPerPlayer(candidates, true).find(isPrimeCard) : undefined) ??
-      mostRecentlyShownCard(history, candidates) ??
-      referenced[0] ??
-      conversationDossiers[conversationDossiers.length - 1];
+    ),
+    isPrimeCard(targetDossier),
+  ).filter((p) => toBasePlayerSlug(p.basicInfo.name) !== targetSlug);
+  const challengeThread = buildOngoingThreadBlock(history, { maxAiChars: 2400 });
 
-    // Every other player the thread is about gets his full card too, in the target's edition,
-    // so a comparison inside a challenge quotes stored numbers instead of regenerating them.
-    const targetSlug = toBasePlayerSlug(targetDossier.basicInfo.name);
-    const otherCards = pickCardPerPlayer(
-      findReferencedDossiers(
-        `${recentThreadText(history)}\n${message}`,
-        mergeAllCalibratedDossiers(savedDossiers, conversationDossiers),
-        route.targetPlayers,
-      ),
-      isPrimeCard(targetDossier),
-    ).filter((p) => toBasePlayerSlug(p.basicInfo.name) !== targetSlug);
-    const challengeThread = buildOngoingThreadBlock(history, { maxAiChars: 2400 });
-
-    const challengeManagersPromise = getVerifiedClubManagers([targetDossier.basicInfo.club]);
-    let groundingNotes = '';
-    if (route.needsSearch) {
-      onStageChange?.(`Taking another look at ${targetDossier.basicInfo.name}...`);
-      try {
-        const customQueries =
-          route.searchQueries && route.searchQueries.length > 0
-            ? route.searchQueries.slice(0, 1)
-            : [
-                `[Date: ${month} ${year}] ${targetDossier.basicInfo.name}: ${message} (${currentSeason} stats and scouting verification)`,
-              ];
-        groundingNotes = await gatherSearchFoundation(
-          customQueries,
-          [targetDossier.basicInfo.name],
-        );
-      } catch {
-        groundingNotes = '';
-      }
-    }
-
-    onStageChange?.(`Reconsidering ${targetDossier.basicInfo.name}'s rating...`);
-
+  const challengeManagersPromise = isPrimeCard(targetDossier)
+    ? Promise.resolve<VerifiedClubManager[]>([])
+    : getVerifiedClubManagers([targetDossier.basicInfo.club]);
+  let groundingNotes = '';
+  if (route.needsSearch) {
+    onStageChange?.(`Taking another look at ${targetDossier.basicInfo.name}...`);
     try {
-      const challengeManagers = await challengeManagersPromise;
-      // A challenge places a moved Overall the way a rating places a new card: against the whole
-      // library, with the closest peers at his position in full.
-      await fetchSupabaseCalibratedPool().catch(() => []);
-      const libraryOptions = { wholeLibrary: true, historical: isPrimeCard(targetDossier), exclude: (p: PlayerProfile) => toBasePlayerSlug(p.basicInfo.name) === targetSlug };
-      const library = selectPositionalPeerLedger(savedDossiers, conversationDossiers, libraryOptions);
-      const placementLedger = ratingPeers([...otherCards, ...library], isPrimeCard(targetDossier));
-      const closestPeers = selectClosestPeers(library, { position: targetDossier.basicInfo.position, centre: targetDossier.ratings.overall });
-      const challengeLedgerBlock = library.length
-        ? buildPositionalPeerLedgerBlock(savedDossiers, conversationDossiers, libraryOptions, library) +
-          buildClosestPeersBlock(closestPeers)
-        : '';
-      const challengePrompt = `<context>System Date: ${month} ${year}. Season: ${currentSeason}</context>
+      const customQueries = [
+        `[Date: ${month} ${year}] ${targetDossier.basicInfo.name}: ${message} (${currentSeason} stats and scouting verification)`,
+      ];
+      groundingNotes = await gatherSearchFoundation(
+        customQueries,
+        [targetDossier.basicInfo.name],
+      );
+    } catch {
+      groundingNotes = '';
+    }
+  }
+
+  onStageChange?.(`Reconsidering ${targetDossier.basicInfo.name}'s rating...`);
+
+  try {
+    const challengeManagers = await challengeManagersPromise;
+    // A challenge places a moved Overall the way a rating places a new card: against the whole
+    // library, with the closest peers at his position in full.
+    await fetchSupabaseCalibratedPool().catch(() => []);
+    const libraryOptions = { wholeLibrary: true, historical: isPrimeCard(targetDossier), exclude: (p: PlayerProfile) => toBasePlayerSlug(p.basicInfo.name) === targetSlug };
+    const library = selectPositionalPeerLedger(savedDossiers, conversationDossiers, libraryOptions);
+    const placementLedger = ratingPeers([...otherCards, ...library], isPrimeCard(targetDossier));
+    const closestPeers = selectClosestPeers(library, { position: targetDossier.basicInfo.position, centre: targetDossier.ratings.overall });
+    const challengeLedgerBlock = library.length
+      ? buildPositionalPeerLedgerBlock(savedDossiers, conversationDossiers, libraryOptions, library) +
+        buildClosestPeersBlock(closestPeers)
+      : '';
+    const challengePrompt = `<context>System Date: ${month} ${year}. Season: ${currentSeason}</context>
 ${challengeThread}
 ${formatVerifiedManagersBlock(challengeManagers)}
 ${challengeLedgerBlock}
@@ -816,463 +660,88 @@ ${groundingNotes ? `<grounding_verification>\n${groundingNotes}\n</grounding_ver
 ${challengeInstructions()}
 <user_message>${message}</user_message>`;
 
-      const askChallenge = (prompt: string) =>
-        generateStructured<ChallengeTurnResponse>({
-          task: 'chat',
-          prompt,
-          systemInstruction,
-          schema: CHALLENGE_TURN_SCHEMA,
-          thinkingLevelOverride: 'low',
-        });
-      const patchOf = (r: ChallengeTurnResponse) =>
-        r.revisedDossier && r.dossierPatch ? applyDossierPatch(targetDossier, r.dossierPatch) : targetDossier;
+    const askChallenge = (prompt: string) =>
+      generateStructured<ChallengeTurnResponse>({
+        task: 'chat',
+        prompt,
+        systemInstruction,
+        schema: CHALLENGE_TURN_SCHEMA,
+        thinkingLevelOverride: 'low',
+      });
+    const patchOf = (r: ChallengeTurnResponse) =>
+      r.revisedDossier && r.dossierPatch ? applyDossierPatch(targetDossier, r.dossierPatch) : targetDossier;
 
-      let result = await askChallenge(challengePrompt);
-      let revisedTarget = patchOf(result);
-      let reply = result.replyProse;
-      const proposed = revisedTarget.ratings.overall;
-      if (revisedTarget !== targetDossier && proposed !== targetDossier.ratings.overall) {
-        // A moved Overall is judged head to head against the closest peers, with the user's
-        // argument in view and no number shown, and the card shows the Overall those comparisons
-        // allow, or the best fit when they contradict each other (services/peerComparison.ts).
-        const comparison = await comparePeers({
-          subjectName: targetDossier.basicInfo.name,
-          subjectEvidence: challengeSubject(targetDossier, groundingNotes),
-          task: `Judge ${targetDossier.basicInfo.name}, ${targetDossier.version?.label ?? 'Current Form'}.`,
-          peers: closestPeers,
-          context: challengeContext(message, targetDossier),
-        });
-        const fit = fitComparisons(comparison.compared);
-        if (fit) {
-          const nearest = (n: number) => Math.min(fit.max, Math.max(fit.min, n));
-          const placed = nearest(proposed);
-          if (placed !== proposed) {
-            // The reply argued for a number the comparisons don't allow. One more round writes it
-            // for the number the card will show, so the reply and the card agree.
-            console.warn(
-              `[ChallengePlacement] ${targetDossier.basicInfo.name}: proposed ${proposed}, comparisons allow ${fit.min}-${fit.max}${fit.broken.length ? ' (best fit)' : ''}; asking again for ${placed}`,
-            );
-            try {
-              const retry = await askChallenge(`${challengePrompt}\n${comparisonCheckBlock(comparison.compared, fit, proposed, placed)}`);
-              const again = patchOf(retry);
-              if (again !== targetDossier && retry.replyProse?.trim()) {
-                result = retry;
-                revisedTarget = again;
-                reply = retry.replyProse;
-              }
-            } catch (e) {
-              console.warn('[ChallengePlacement] second round failed:', e);
-            }
-            reply = alignStatedOverall(alignStatedOverall(reply, revisedTarget.ratings.overall, placed), proposed, placed);
-          }
-          const held = holdToComparisons(
-            { ...revisedTarget, ratings: { ...revisedTarget.ratings, overall: placed } },
-            comparison.compared,
-            isPrimeCard(targetDossier),
+    let result = await askChallenge(challengePrompt);
+    let revisedTarget = patchOf(result);
+    let reply = result.replyProse;
+    const proposed = revisedTarget.ratings.overall;
+    if (revisedTarget !== targetDossier && proposed !== targetDossier.ratings.overall) {
+      // A moved Overall is judged head to head against the closest peers, with the user's
+      // argument in view and no number shown, and the card shows the Overall those comparisons
+      // allow, or the best fit when they contradict each other (services/peerComparison.ts).
+      const comparison = await comparePeers({
+        subjectName: targetDossier.basicInfo.name,
+        subjectEvidence: challengeSubject(targetDossier, groundingNotes),
+        task: `Judge ${targetDossier.basicInfo.name}, ${targetDossier.version?.label ?? 'Current Form'}.`,
+        peers: closestPeers,
+        context: challengeContext(message, targetDossier),
+      });
+      const fit = fitComparisons(comparison.compared);
+      if (fit) {
+        const nearest = (n: number) => Math.min(fit.max, Math.max(fit.min, n));
+        const placed = nearest(proposed);
+        if (placed !== proposed) {
+          // The reply argued for a number the comparisons don't allow. One more round writes it
+          // for the number the card will show, so the reply and the card agree.
+          console.warn(
+            `[ChallengePlacement] ${targetDossier.basicInfo.name}: proposed ${proposed}, comparisons allow ${fit.min}-${fit.max}${fit.broken.length ? ' (best fit)' : ''}; asking again for ${placed}`,
           );
-          if (held) revisedTarget = held;
-        } else {
-          // No comparison stood: the model's own placement places the Overall, as a rating's
-          // does (`ratingPlacement.ts`).
-          const placement = placeRevisedOverall(targetDossier, revisedTarget, result.dossierPatch?.peerPlacement, placementLedger);
-          revisedTarget = placement.profile;
-          reply = alignStatedOverall(reply, placement.proposed, placement.placed);
-        }
-      }
-      if (revisedTarget !== targetDossier) {
-        // The challenger keeps this as their revision; the shared card weighs it at its next re-rating.
-        void recordDossierRevision(targetDossier, revisedTarget, reply, groundingNotes);
-        onDossierUpdated?.(revisedTarget);
-      }
-
-      const cleanedReply = sanitizeScoutProse(
-        reply,
-        {
-          verifiedFacts: groundingNotes ? [groundingNotes] : [],
-          clubManagers: challengeManagers,
-        },
-        [revisedTarget, ...otherCards],
-      );
-      onStreamChunk?.(cleanedReply);
-      return cleanedReply;
-    } catch (e) {
-      console.warn('[ConversationalScout] Structured challenge path failed, falling back to prose:', e);
-    }
-  }
-
-  // 2. Universal Calibrated Ledger Matching & Pre-Grounding across Comparisons, Debates, Rankings & Tactical Chat
-  let ledger: EvidenceLedger | null = null;
-  let brief: ResearchBrief | null = null;
-  let situation: Situation | null = null;
-  // The clubs the router spotted (or the thread carries), not those the Gaffa club adds.
-  let targetClubsInPlay: string[] = [];
-  let researched = false;
-  let effectiveLockedBlock = lockedDossiersBlock;
-  let verifiedManagers: VerifiedClubManager[] = [];
-  let cardsInPlay: PlayerProfile[] = [];
-  let gaps: { name: string; label: string }[] = [];
-  const isHistoricalThread = threadIsHistorical(route, history, message, { userOnly: Boolean(params.gaffaBag?.connected) });
-  const thread = threadStateFor(params.conversationId ?? 'local');
-  // A Gaffa club attached to the conversation. A question about its squad also researches the
-  // Premier League clubs most of its starters play for.
-  const gaffaBag = params.gaffaBag?.connected && !isHistoricalThread ? params.gaffaBag : undefined;
-  const gaffaFocus = gaffaBag ? leagueFocusOf(message, history, gaffaBag) : 'none';
-  const gaffaClubs = gaffaBag && (gaffaFocus === 'squad' || gaffaFocus === 'lineup') ? starterClubs(gaffaBag) : [];
-  // Switching clubs mid-conversation starts the follow-up state afresh.
-  const threadSignature = getThreadSignature(history, message) + (gaffaBag ? `|${gaffaBag.club_id}` : '');
-
-  if (!imageData && route.intent !== 'archive_inventory') {
-    const allCalibrated = mergeAllCalibratedDossiers(savedDossiers, conversationDossiers);
-    const { matchedCards, unratedPlayers, lockedCards } = cardsForTurn(message, route.targetPlayers, allCalibrated, isHistoricalThread);
-    if (lockedCards.length > 0) {
-      effectiveLockedBlock = buildLockedDossiersBlock(lockedCards);
-    }
-    cardsInPlay = lockedCards;
-    gaps = editionGaps(lockedCards, isHistoricalThread, message, matchedCards);
-
-    const routeClubs =
-      route.targetClubs && route.targetClubs.length > 0
-        ? route.targetClubs
-        : extractThreadClubs(message, history);
-    targetClubsInPlay = routeClubs;
-    const targetClubs = [...new Set([...routeClubs, ...gaffaClubs])];
-
-    // Verified managers for the clubs in play, looked up alongside pre-grounding. Today's coaches
-    // don't matter to a question about the past.
-    const managersPromise = isHistoricalThread
-      ? Promise.resolve<VerifiedClubManager[]>([])
-      : getVerifiedClubManagers([...targetClubs, ...lockedCards.filter((c) => !isPrimeCard(c)).map((c) => c.basicInfo.club)]);
-
-    // Extract any capitalized 2-word player names mentioned in the message (e.g. "Marc Cucurella", "Malo Gusto")
-    // so API-Football player lookup verifies their registered club even on tactical/pushback turns.
-    const clubLowerSet = new Set(targetClubs.map((c) => c.toLowerCase()));
-    const inlinePlayerCandidates = Array.from(
-      message.matchAll(/\b([A-Z][a-zà-öø-ÿ]+(?:\s+[A-Z][a-zà-öø-ÿ'-]+)+)\b/g),
-      (m) => m[1],
-    ).filter(
-      (name) =>
-        !clubLowerSet.has(name.toLowerCase()) &&
-        !/\b(Premier League|Champions League|La Liga|Serie A|Bundesliga|Ligue 1|World Cup|Real Madrid|Manchester City|Manchester United|Aston Villa|Bayern Munich|Borussia Dortmund|Inter Milan|AC Milan|Paris Saint-Germain)\b/i.test(
-          name,
-        ),
-    );
-
-    const playerNamesForGrounding = [
-      ...new Set([...unratedPlayers, ...inlinePlayerCandidates]),
-    ].slice(0, 3);
-
-    const asksLiveSeasonUpdate =
-      /\b(stats?|goals?|assists?|appearances?|minutes|form|injured|injury|lineup|starting\s+xi|fixtures?|table|standings|transfer|manager|coach|which|who\s+plays|who\s+starts|tuck(?:ing|s)?\s+in|invert(?:ing|s)?)\b/i.test(
-        message,
-      );
-
-    // If all compared players are already locked in calibrated dossiers and the user isn't asking
-    // for live stats/fixture updates, skip redundant web search and stream directly from locked dossiers.
-    const allTargetsAlreadyCalibrated =
-      route.targetPlayers.length > 0 &&
-      unratedPlayers.length === 0 &&
-      targetClubs.length === 0 &&
-      !asksLiveSeasonUpdate;
-
-    // Research is for the present. A thread about primes and past seasons answers from cards, and
-    // the writer keeps its tools for anything it needs to check.
-    const shouldPreGround =
-      !isHistoricalThread &&
-      !allTargetsAlreadyCalibrated &&
-      (playerNamesForGrounding.length > 0 ||
-        targetClubs.length > 0 ||
-        asksLiveSeasonUpdate ||
-        (route.needsSearch && Boolean(route.searchQueries?.length)));
-
-    if (shouldPreGround) {
-      try {
-        const research = await runResearch(
-          {
-            message,
-            thread: ongoingThread.slice(-3000),
-            cardsInPlay: lockedCards.map((c) => `${c.basicInfo.name} (${isPrimeCard(c) ? 'prime' : 'current form'})`),
-            hints: { clubs: targetClubs, players: playerNamesForGrounding },
-            present: !isHistoricalThread,
-            questionSearch: params.questionSearch,
-          },
-          liveToolset([...lockedCards, ...allCalibrated]),
-          { onStage: onStageChange, perf, snapshots: liveClubSnapshots },
-        );
-        brief = research.brief;
-        situation = research.situation;
-        researched = research.brief.calls.length > 0;
-        if (researched) ledger = research.ledger;
-      } catch (e) {
-        console.warn('[ConversationalScout] Research failed:', e);
-        researched = true;
-        ledger = addGap(emptyLedger(), 'All research for this turn (the lookups failed)');
-      }
-    }
-
-    verifiedManagers = await managersPromise;
-
-    // A follow-up in the same thread keeps what the last turn found, as a lower-priority entry.
-    const currentSig = threadSignature;
-    const sameThread = Boolean(currentSig && currentSig === thread.signature && thread.grounding);
-    if (hasEvidence(ledger)) {
-      const thisTurn = formatLedger(ledger!);
-      if (sameThread && !thisTurn.includes(thread.grounding.slice(0, 120))) {
-        ledger = addEvidence(ledger!, { kind: 'prior_turn', label: 'Research from the previous turn', content: thread.grounding.slice(0, 1400) });
-      }
-      thread.signature = currentSig;
-      thread.grounding = thisTurn;
-    } else if (sameThread) {
-      ledger = addEvidence(ledger ?? emptyLedger(), { kind: 'prior_turn', label: 'Research from the previous turn', content: thread.grounding });
-    }
-  }
-  const { seasonStartYear } = getCurrentSeasonInfo();
-  const factualFoundation =
-    ledger && (ledger.entries.length > 0 || ledger.gaps.length > 0)
-      ? formatLedger(ledger, isHistoricalThread ? {} : { seasonStart: seasonStartDate(seasonStartYear) })
-      : '';
-  let situationBlock = formatSituation(situation);
-  let situationData = situation;
-  const threadSig = threadSignature;
-  if (situationBlock) {
-    thread.situation = situationBlock;
-    thread.situationData = situation;
-    thread.situationSignature = threadSig;
-  } else if (threadSig && threadSig === thread.situationSignature && !isHistoricalThread) {
-    situationBlock = thread.situation;
-    situationData = thread.situationData;
-  }
-
-  // The attached club's blocks: the club and squad always; the lineup audit, market lock, bid math
-  // or a trade scorecard when the question is about those.
-  let gaffaTurn: GaffaTurn | null = null;
-  if (gaffaBag) {
-    onStageChange?.(gaffaFocus === 'trade' ? 'Scoring the trade...' : 'Reading your Gaffa club...');
-    gaffaTurn = await buildGaffaTurn({
-      message,
-      history,
-      bag: gaffaBag,
-      cards: mergeAllCalibratedDossiers(savedDossiers, conversationDossiers),
-      ongoingThread,
-      factualFoundation,
-    });
-    if (gaffaTurn.scorecard) params.onGaffaScorecard?.(gaffaTurn.scorecard);
-    perf?.(`gaffa club (${gaffaTurn.focus})`);
-  }
-  const gaffaBlock = gaffaTurn?.block ?? '';
-
-  const analyticalMode =
-    route.analyticalMode ??
-    (route.intent === 'compare'
-      ? 'head_to_head'
-      : route.intent === 'archive_inventory'
-        ? 'archive'
-        : route.targetPlayers.length === 1
-          ? 'player_qa'
-          : 'debate_or_verdict');
-
-  const shownNames = (composer?.cards ?? []).map((c) => c.basicInfo.name);
-  const shownNote = shownNames.length
-    ? ` The user sees the dossier card of ${shownNames.join(' and ')} under your reply, so answer from it without reciting its attributes.`
-    : '';
-  // Cards this turn already looked for and didn't find, so the writer doesn't spend a tool round on them.
-  const missingCards = composer?.scoutOffers ?? [];
-  const missingNote = missingCards.length
-    ? ` No stored card exists for ${missingCards.join(' or ')}; they were already checked, so don't look them up.`
-    : '';
-  const gapNote = gaps.length ? ` ${gaps.map(editionGapNote).join(' ')}` : '';
-  // The initiative tools (ask, prepare, offer) are the default chat path's; a challenge turn that
-  // fell back to prose never gets them.
-  const offersInitiative = Boolean(params.initiative && composer && route.intent !== 'challenge_or_revise');
-  const initiativeNote = offersInitiative ? initiativeRules() : '';
-  // The view tools: on every prose turn that can draw them, the past and cards-only turns included.
-  // A challenge turn, Gaffa's panel and a Gaffa trade scorecard (which has its own view) get none.
-  const offersViews = Boolean(params.views && composer && route.intent !== 'challenge_or_revise' && !gaffaTurn?.scorecard);
-  const viewNote = offersViews ? viewRules() : '';
-  const extraRules = [initiativeNote, viewNote].filter(Boolean);
-  // What the user is trying to do, from the research brief, read before everything else.
-  const needBlock = formatBriefNeedForWriter(brief);
-  const fullPrompt = `<context>System Date: ${month} ${year}. Season: ${currentSeason}</context>
-${needBlock}
-${gaffaBlock}
-${ongoingThread}
-${situationBlock}
-${factualFoundation ? `<factual_foundation>\n${factualFoundation}\n</factual_foundation>` : ''}
-${brief && researched ? formatBriefForWriter(brief) : ''}
-${formatVerifiedManagersBlock(verifiedManagers)}
-${peerLedgerBlock ?? ''}
-${effectiveLockedBlock}
-${savedDossiersBlock}
-${stageInstructions({ route, analyticalMode, currentSeason, notes: `${shownNote}${missingNote}${gapNote}`, extraRules })}
-<task>${message}</task>`;
-
-  const historyContents = buildHistoryContents(history, conversationDossiers);
-  const dossiersPool = [...savedDossiers, ...conversationDossiers];
-
-  // Low thinking for every prose turn: a researched turn did its planning in the brief, and on a
-  // debate from stored cards medium thinking held the first token back by 15 s or more in the evals.
-  const thinkingLevelOverride: ThinkingTier = 'low';
-
-  const toolMode: ProseToolMode = proseToolMode({
-    researched,
-    isArchive: route.intent === 'archive_inventory',
-    cardsLocked: route.targetPlayers.length > 0 && Boolean(effectiveLockedBlock),
-  });
-
-  onStageChange?.('Writing scouting analysis...');
-
-  const scoutManagerContext = {
-    verifiedFacts: factualFoundation ? [factualFoundation] : [],
-    clubManagers: verifiedManagers,
-    past: isHistoricalThread,
-  };
-  // On a researched turn, precise figures must come from what the turn found: its research, the
-  // cards, and what the writer's own tools returned.
-  const toolResults: string[] = [];
-  const figureCheck: FigureCheck | undefined = researched
-    ? {
-        evidence: () =>
-          [
-            situationBlock,
-            expandTables(factualFoundation),
-            effectiveLockedBlock,
-            peerLedgerBlock ?? '',
-            savedDossiersBlock,
-            formatVerifiedManagersBlock(verifiedManagers),
-            gaffaBlock,
-            ongoingThread,
-            message,
-            ...cardsInPlay.map(serializeProfileForHistory),
-            ...toolResults,
-          ].join('\n'),
-        grounded: [],
-      }
-    : undefined;
-  if (cardsInPlay.length === 0) {
-    cardsInPlay = pickCardPerPlayer(
-      findReferencedDossiers(message, conversationDossiers, route.targetPlayers),
-      isHistoricalThread,
-    );
-  }
-
-  // The model reads any player's card, yours or shared, and shows the ones that answer the user.
-  const writerCards = mergeAllCalibratedDossiers(savedDossiers, conversationDossiers);
-  const initiative =
-    offersInitiative
-      ? createInitiativeTools({
-          composer: composer!,
-          cardsInPlay,
-          localCards: writerCards,
-          historical: isHistoricalThread,
-          conversationId: params.conversationId ?? 'local',
-          clubsInPlay: [...targetClubsInPlay, ...gaffaClubs],
-        })
-      : null;
-  // Views sit inside the reply only when its text streams, so each can follow the text that leads into it.
-  const streaming = Boolean(onStreamChunk);
-  const dossierTools = createDossierTools({
-    cardsInPlay,
-    localCards: writerCards,
-    historical: isHistoricalThread,
-    composer,
-    inline: streaming && offersViews,
-    // With the offer tool, a missing player is offered by rule only when the user named him.
-    ...(initiative ? { offerMissing: (name: string) => askedDirectly(name, route.targetPlayers, message) } : {}),
-  });
-  let viewLedger: EvidenceLedger = ledger ?? emptyLedger();
-  const viewTools = offersViews
-    ? createViewTools({
-        composer: composer!,
-        inline: streaming,
-        context: {
-          tools: liveToolset([...cardsInPlay, ...writerCards]),
-          ledger: { read: () => viewLedger, write: (next) => { viewLedger = next; } },
-          stored: [],
-          situation: () => situationData,
-          cards: makeCardLookup({
-            pool: [...cardsInPlay, ...writerCards],
-            preferPrime: (name) => wantsPrimeOf(message, name, isHistoricalThread),
-            onCard: (card) => {
-              if (!cardsInPlay.some((c) => getCardKey(c) === getCardKey(card))) cardsInPlay.push(card);
-            },
-          }),
-          now: Date.now,
-        },
-      })
-    : null;
-  // The market rule, squad and market names copied exactly, and a scorecard reply kept short.
-  const finishGaffa = (text: string, log = false): string => finishGaffaReply(text, gaffaBag, gaffaTurn, log);
-  let firstChunk = true;
-  const clock = params.gateFeedback?.now ?? Date.now;
-  const writerStart = clock();
-  // The gates read the reply a prose segment at a time, together, so a view the model placed stays
-  // where it called it however much a segment loses. A composer-less turn (a test, a caller with no
-  // reply to compose) gates the whole text as it always did.
-  const gateText = (text: string, figures: FigureCheck | undefined = figureCheck) => sanitizeScoutProse(text, scoutManagerContext, cardsInPlay, figures);
-  if (composer) composer.setGate((segments) => gateSegments(segments, (t) => gateText(t)).map((t) => finishGaffa(t)));
-  const rawReply = await generateProseTurn({
-    message: fullPrompt,
-    historyContents,
-    systemInstruction,
-    imageData,
-    thinkingLevelOverride,
-    toolMode,
-    dossiersPool,
-    gaffaBag,
-    dossierTools,
-    ...(initiative ? { initiativeTools: initiative.tools, endTurn: initiative.endTurn } : {}),
-    ...(viewTools ? { viewTools } : {}),
-    onToolCalls: (names) => perf?.(`writer tool calls: ${names.join(', ')}`),
-    onToolResult: (_name, result) => toolResults.push(typeof result === 'string' ? result : JSON.stringify(result)),
-    onGrounded: (segment) => figureCheck?.grounded.push(segment),
-    onStreamChunk: onStreamChunk
-      ? (partial) => {
-          if (firstChunk) {
-            firstChunk = false;
-            perf?.('first answer token');
+          try {
+            const retry = await askChallenge(`${challengePrompt}\n${comparisonCheckBlock(comparison.compared, fit, proposed, placed)}`);
+            const again = patchOf(retry);
+            if (again !== targetDossier && retry.replyProse?.trim()) {
+              result = retry;
+              revisedTarget = again;
+              reply = retry.replyProse;
+            }
+          } catch (e) {
+            console.warn('[ChallengePlacement] second round failed:', e);
           }
-          if (!composer) return onStreamChunk(finishGaffa(gateText(partial)));
-          // A question the writer asked is the whole reply, so it replaces what came before it.
-          const asked = initiative?.endTurn();
-          if (asked) composer.replaceProse(asked);
-          else composer.setText(partial);
-          onStreamChunk(composer.displayText());
+          reply = alignStatedOverall(alignStatedOverall(reply, revisedTarget.ratings.overall, placed), proposed, placed);
         }
-      : undefined,
-  });
-  const writerMs = clock() - writerStart;
+        const held = holdToComparisons(
+          { ...revisedTarget, ratings: { ...revisedTarget.ratings, overall: placed } },
+          comparison.compared,
+          isPrimeCard(targetDossier),
+        );
+        if (held) revisedTarget = held;
+      } else {
+        // No comparison stood: the model's own placement places the Overall, as a rating's
+        // does (`ratingPlacement.ts`).
+        const placement = placeRevisedOverall(targetDossier, revisedTarget, result.dossierPatch?.peerPlacement, placementLedger);
+        revisedTarget = placement.profile;
+        reply = alignStatedOverall(reply, placement.proposed, placement.placed);
+      }
+    }
+    if (revisedTarget !== targetDossier) {
+      // The challenger keeps this as their revision; the shared card weighs it at its next re-rating.
+      void recordDossierRevision(targetDossier, revisedTarget, reply, groundingNotes);
+      onDossierUpdated?.(revisedTarget);
+    }
 
-  const finalFigures: FigureCheck | undefined = figureCheck && {
-    ...figureCheck,
-    onRemoved: (removed) => {
-      if (removed.length) console.info(`[FigureGate] Removed ${removed.length} figures (unsupported, or over a debate's budget): ${removed.map((r) => r.text).join('; ')}`);
-    },
-  };
-  // The reply's prose in the segments the views closed. Without a composer it is one segment.
-  const asked = initiative?.endTurn();
-  if (composer) {
-    if (asked) composer.replaceProse(asked);
-    else composer.setText(rawReply);
+    const cleanedReply = sanitizeScoutProse(
+      reply,
+      {
+        verifiedFacts: groundingNotes ? [groundingNotes] : [],
+        clubManagers: challengeManagers,
+        past: isPrimeCard(targetDossier),
+      },
+      [revisedTarget, ...otherCards],
+    );
+    onStreamChunk?.(cleanedReply);
+    return cleanedReply;
+  } catch (e) {
+    console.warn('[ConversationalScout] Structured challenge path failed, falling back to plain answer:', e);
+    return null;
   }
-  const segments = composer ? composer.rawProse() : [rawReply];
-  // A researched turn whose writer finished in time gives the model one chance to fix what the gates
-  // flag before they cut it. It reads the segments as one reply, marks between them, so one call fixes
-  // the whole reply and a figure budget spans it; the stream above showed the gated text.
-  let finalJoined: string;
-  if (stageFeedbackAllowed({ researched, figureCheck: Boolean(figureCheck), writerMs })) {
-    const corrected = await correctReply({
-      raw: joinSegments(segments),
-      sanitize: (text) => sanitizeScoutProseDetailed(text, scoutManagerContext, cardsInPlay, finalFigures),
-      strip: stripScoutMarkup,
-      correct: params.gateFeedback?.correct,
-      onCorrecting: () => onStageChange?.(GATE_FEEDBACK_STAGE_LABEL),
-      now: clock,
-    });
-    if (corrected.stats) perf?.(`gate feedback: ${formatGateFeedback(corrected.stats)}`);
-    finalJoined = corrected.text;
-  } else {
-    finalJoined = sanitizeScoutProse(joinSegments(segments), scoutManagerContext, cardsInPlay, finalFigures);
-  }
-  const parts = (splitSegments(finalJoined, segments.length) ?? segments.map((seg) => sanitizeScoutProse(seg, scoutManagerContext, cardsInPlay, finalFigures))).map((part) => finishGaffa(part, true));
-  composer?.settle(parts);
-  return parts.filter((p) => p.trim()).join('\n\n');
 }

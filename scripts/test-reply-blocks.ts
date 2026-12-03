@@ -723,5 +723,38 @@ await test('history of a legacy reply is unchanged: its content, nothing about i
   assert.deepEqual(history[0].parts!.map((p) => p.text), ['Old reply.']);
 });
 
+// --- Stored chips -----------------------------------------------------------------------------
+
+await test('the ask chips draw one button per option', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { AskChips } = await import('../components/ReplyChips');
+  const html = renderToStaticMarkup(React.createElement(AskChips, { options: ['His current form', 'His prime'], onAsk: () => {} }));
+  assert.match(html, /aria-label="Reply options"/);
+  assert.equal((html.match(/<button/g) ?? []).length, 2);
+  assert.match(html, />His current form</);
+  assert.match(html, />His prime</);
+  assert.doesNotMatch(html, /disabled=""/);
+});
+
+await test('the Go deeper chip is gone, and a stored Go deeper flag still reads but draws nothing', async () => {
+  const ReplyChips = await import('../components/ReplyChips');
+  assert.equal('GoDeeperChip' in ReplyChips, false);
+  const { drawnBlocksOf } = await import('../services/replyBlocks');
+  const old = {
+    id: 'old-reply',
+    sender: 'ai',
+    content: 'An answer from when the chat loop was opt-in.',
+    timestamp: 0,
+    goDeeper: { reason: 'The recent lineups were not read.' },
+  } as any;
+  assert.deepEqual(blocksOf(old).map((b) => b.kind), ['prose', 'goDeeper'], 'the stored field still parses');
+  assert.deepEqual(drawnBlocksOf(old).map((b) => b.kind), ['prose']);
+  const stored = { ...old, goDeeper: undefined, blocks: blocksOf(old) };
+  assert.deepEqual(drawnBlocksOf(stored).map((b) => b.kind), ['prose'], 'a reply stored as blocks too');
+  const source = await (await import('node:fs/promises')).readFile(new URL('../components/ReplyBody.tsx', import.meta.url), 'utf8');
+  assert.match(source, /drawnBlocksOf\(message\)/);
+});
+
 console.log(`\n${passes} passed, ${failures} failed`);
 if (failures) process.exit(1);
