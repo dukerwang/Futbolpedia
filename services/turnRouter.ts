@@ -195,10 +195,14 @@ const hasChallengeOrQuestionCue = (msg: string): boolean =>
   /\byou (?:rate|rated|gave|ranked|put|said)\b/i.test(msg) ||
   /\byour (?:rating|ranking|score|take|analysis)\b/i.test(msg);
 
-const hasCompareCue = (msg: string): boolean =>
-  /\b(compare|versus|vs\.?|who(?:'s| is) better|between .+ and)\b/i.test(msg) ||
+const hasBaseCompareCue = (msg: string): boolean =>
+  /\b(compare|versus|vs\.?|who(?:'s| is) better|between .+ and)\b/i.test(msg);
+
+const hasPrimeCompareCue = (msg: string): boolean =>
   /^(?:prime|peak)\s+.+\s+or\s+(?:prime|peak)\s+/i.test(msg.trim()) ||
   /\bwho\s+was\s+better\s+at\s+(?:his|their)\s+(?:peak|prime|best)\b/i.test(msg);
+
+const hasCompareCue = (msg: string): boolean => hasBaseCompareCue(msg);
 
 const hasRegenCue = (msg: string): boolean =>
   /\b(update|refresh|latest|redo|re-?rate|re-?evaluate|recheck|instead|current form|as a|at (?:st|cf|rw|lw|cam|cm|cdm|lb|rb|cb|gk|striker|winger|midfielder|fullback))\b/i.test(
@@ -208,8 +212,24 @@ const hasRegenCue = (msg: string): boolean =>
 const RERATE_RE = /\bre-?rate\b/i;
 
 const hasHistoricalWordCue = (msg: string): boolean =>
-  /\b(prime|peak|all[- ]time|historical|(?:19|20)\d0s)\b/i.test(msg) ||
-  /\bwho\s+was\s+better\s+at\s+(?:his|their)\s+best\b/i.test(msg);
+  /\b(prime|peak|all[- ]time|historical)\b/i.test(msg);
+
+const PRESENT_DECADE_EXCLUSIONS = /\b(so\s+far|right\s+now|current(?:ly)?|today|this\s+season|at\s+the\s+moment)\b/i;
+
+/**
+ * True when `msg` names a completed decade earlier than the current one (computed from `nowMs`,
+ * never hardcoded) and carries no present-day qualifier ("so far", "right now", "current").
+ * Used only inside the ranking fast path so turns handled by the LLM classifier stay unchanged.
+ */
+const hasPastDecadeCue = (msg: string, nowMs: number = Date.now()): boolean => {
+  if (PRESENT_DECADE_EXCLUSIONS.test(msg)) return false;
+  const currentDecade = Math.floor(new Date(nowMs).getUTCFullYear() / 10) * 10;
+  for (const m of msg.matchAll(/\b((?:19|20)\d0)s\b/gi)) {
+    const decade = Number(m[1]);
+    if (Number.isFinite(decade) && decade < currentDecade) return true;
+  }
+  return false;
+};
 
 const hasHistoricalCue = (msg: string): boolean =>
   hasHistoricalWordCue(msg) || pastSeasonIn(msg) !== null;
@@ -254,39 +274,86 @@ const challengeNeedsWebSearch = (msg: string): boolean =>
     msg,
   );
 
-/** Known competitions, acronyms and non-player capitalized tokens allowed in club/market fast paths. */
-const KNOWN_NON_PLAYER_PROPER =
-  /\b(?:English\s+Premier\s+League|Premier\s+League|La\s*Liga|Serie\s+A|Bundesliga|Ligue\s+1|UEFA\s+Champions\s+League|Champions\s+League|UEFA\s+Europa\s+League|Europa\s+League|Conference\s+League|World\s+Cup|Euros|FA\s+Cup|Carabao\s+Cup|Copa\s+del\s+Rey|Coppa\s+Italia|DFB[- ]Pokal|EPL|UCL|UEL|XI|FC|CF|AFC|SC|GK|CB|LB|RB|LWB|RWB|CDM|DM|CM|CAM|AM|LW|RW|ST|IR|FA|Gaffa|Club\s+Balance|January|February|March|April|May|June|July|August|September|October|November|December|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/g;
+/** Known competition names stripped before checking club/market fast-path vocabulary. */
+const KNOWN_COMPETITIONS_RE =
+  /\b(?:english\s+premier\s+league|premier\s+league|la\s*liga|serie\s+a|bundesliga|ligue\s+1|uefa\s+champions\s+league|champions\s+league|uefa\s+europa\s+league|europa\s+league|conference\s+league|world\s+cup|euros|fa\s+cup|carabao\s+cup|copa\s+del\s+rey|coppa\s+italia|dfb[- ]pokal|epl|ucl|uel)\b/gi;
 
 /**
- * True when `message` carries a capitalized word after the opening word that isn't a known club,
- * competition, acronym, or pronoun "I". Used to stop club and free-agent fast paths from swallowing
- * messages that name a specific player (e.g. "Is Bukayo Saka injured at Arsenal?").
+ * Ordinary function words and football/market terms allowed to remain in a club or open-ended
+ * free-agent fast path after stripping known clubs, competitions, and seasons. Any word outside
+ * this allowlist (such as a player's name in either case: "saka", "odegaard", "mbeumo") sends the
+ * message to the LLM classifier.
  */
-const hasExtraProperNoun = (message: string): boolean => {
+const CLUB_MARKET_VOCAB = new Set([
+  // Function words & pronouns
+  'a', 'about', 'after', 'all', 'am', 'an', 'and', 'any', 'are', 'as', 'at',
+  'be', 'been', 'being', 'but', 'by', 'can', 'could', 'did', 'do', 'does',
+  'doing', 'down', 'far', 'for', 'from', 'give', 'go', 'going', 'had', 'has',
+  'have', 'he', 'his', 'how', 'i', 'if', 'in', 'into', 'is', 'it', 'its',
+  'like', 'look', 'looking', 'made', 'make', 'many', 'may', 'me', 'might',
+  'moment', 'more', 'most', 'much', 'my', 'no', 'not', 'now', 'of', 'off',
+  'on', 'or', 'our', 'out', 'over', 'right', 'set', 'should', 'so', 'some',
+  'tell', 'that', 'the', 'their', 'them', 'these', 'they', 'this', 'those',
+  'to', 'under', 'up', 'us', 'very', 'was', 'we', 'were', 'what', 'when',
+  'where', 'which', 'who', 'will', 'with', 'without', 'would', 'you', 'your',
+  // Verbs & general descriptors
+  'add', 'analyse', 'analyze', 'best', 'better', 'big', 'biggest', 'break',
+  'buy', 'currently', 'describe', 'drop', 'explain', 'good', 'improve', 'key',
+  'last', 'lately', 'main', 'new', 'next', 'pick', 'play', 'played', 'playing',
+  'recent', 'recently', 'sell', 'show', 'sign', 'strengthen', 'strong',
+  'stronger', 'strongest', 'today', 'top', 'upgrade', 'use', 'used', 'using',
+  'usual', 'weak', 'weakest', 'win', 'winning', 'work', 'worked', 'working',
+  'worst', 'worth',
+  // Football tactical, squad, injury, table, and Gaffa market terms
+  'absences', 'absent', 'agent', 'agents', 'attack', 'attacking', 'auction',
+  'auctions', 'back', 'backs', 'balance', 'bench', 'bid', 'block', 'budget',
+  'build', 'campaign', 'cb', 'cbs', 'cdm', 'center', 'centre', 'choice', 'club',
+  'cost', 'cup', 'defence', 'defense', 'defensive', 'depth', 'dm', 'double',
+  'doubt', 'doubtful', 'doubts', 'era', 'fee', 'first', 'fit', 'fitness', 'five',
+  'fixtures', 'form', 'formation', 'forward', 'forwards', 'four', 'free',
+  'fullback', 'fullbacks', 'gaffa', 'gk', 'goalkeeper', 'goalkeepers', 'half',
+  'high', 'injuries', 'injured', 'injury', 'invincibles', 'ir', 'january',
+  'keeper', 'keepers', 'lb', 'league', 'line', 'lineup', 'list', 'low', 'market',
+  'midfield', 'midfielder', 'midfielders', 'missing', 'news', 'nominate',
+  'option', 'options', 'place', 'points', 'pool', 'position', 'preferred',
+  'press', 'pressing', 'price', 'rb', 'recruitment', 'rest', 'results', 'roster',
+  'rotation', 'season', 'shape', 'side', 'signing', 'signings', 'slot', 'space',
+  'spaces', 'spot', 'spots', 'squad', 'standings', 'starting', 'striker',
+  'strikers', 'summer', 'suspended', 'suspensions', 'system', 'table', 'tactical',
+  'tactics', 'target', 'targets', 'team', 'three', 'title', 'transfer',
+  'transfers', 'treble', 'two', 'value', 'window', 'winger', 'wingers', 'winter',
+  'xi',
+]);
+
+/**
+ * True only when every word remaining in `message` after removing known clubs, competitions, and
+ * seasons belongs to `CLUB_MARKET_VOCAB`. Any unrecognized word (including lowercase player names
+ * like "saka", "odegaard", or "mbeumo") returns false so the turn falls through to the classifier.
+ */
+const onlyAllowedClubOrMarketWords = (message: string): boolean => {
   const scrubbed = message
     .replace(KNOWN_CLUB_REGEX, ' ')
-    .replace(KNOWN_NON_PLAYER_PROPER, ' ')
-    .replace(/['\u2019]s\b/gi, '');
-  const words = scrubbed
-    .replace(/[^A-Za-zÀ-ÖØ-öø-ÿ0-9'’\s-]/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  // Skip the first word only if the original message started with it (sentence capitalization).
-  const firstOriginal = message
-    .trim()
-    .replace(/^[^A-Za-zÀ-ÖØ-öø-ÿ]+/, '')
-    .split(/\s+/)[0]
-    ?.replace(/['\u2019]s\b/gi, '')
-    .replace(/[^A-Za-zÀ-ÖØ-öø-ÿ0-9'’-]/g, '') ?? '';
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i];
-    if (i === 0 && firstOriginal && w === firstOriginal) continue;
-    if (/^I(?:['\u2019](?:m|d|ve|ll))?$/.test(w)) continue;
-    if (/^\p{Lu}/u.test(w)) return true;
+    .replace(KNOWN_COMPETITIONS_RE, ' ')
+    .replace(/\b(?:19|20)\d{2}(?:\s*[-/–]\s*(?:19|20)?\d{2})?\b/g, ' ')
+    .replace(/['\u2019](?:s|re|ve|ll|d|m)\b/gi, '');
+  const words: string[] = scrubbed.match(/\p{L}+/gu) ?? [];
+  return words.every((w) => CLUB_MARKET_VOCAB.has(w.toLowerCase()));
+};
+
+/**
+ * For the new prime/peak and "at his best" comparison shortcuts: accepts a name only when it has
+ * at least two capitalized words (e.g. "Thierry Henry", "Virgil van Dijk") or matches an active
+ * dossier card in `conversationDossiers` exactly, so shortened or lowercase names fall through to
+ * the LLM classifier for full-name resolution.
+ */
+const isSafePrimeCompareName = (name: string, conversationDossiers: PlayerProfile[]): boolean => {
+  const trimmed = name.trim();
+  if (!trimmed) return false;
+  if (conversationDossiers.some((d) => d.basicInfo.name.trim().toLowerCase() === trimmed.toLowerCase())) {
+    return true;
   }
-  return false;
+  const capitalizedWords = trimmed.split(/\s+/).filter((w) => /^\p{Lu}/u.test(w));
+  return capitalizedWords.length >= 2;
 };
 
 /**
@@ -471,16 +538,22 @@ function classifyTurnFastBase(params: ClassifyTurnParams): TurnRoute | null {
     }
   }
 
-  // 4. 0ms local fast-path for head-to-head player comparisons ("Wharton vs Baleba", "Compare Saka and Salah")
-  if (!hasImage && hasCompare && !hasChallenge) {
+  // 4. 0ms local fast-path for head-to-head player comparisons ("Wharton vs Baleba", "Compare Saka and Salah",
+  //    or explicit prime/peak comparisons when every name is a full capitalized name or an exact dossier card).
+  const isPrimeCompare = !hasCompare && hasPrimeCompareCue(trimmed);
+  if (!hasImage && (hasCompare || isPrimeCompare) && !hasChallenge) {
     const comparedPlayers = extractComparedPlayersFast(trimmed, conversationDossiers);
-    if (comparedPlayers && comparedPlayers.length >= 2) {
+    if (
+      comparedPlayers &&
+      comparedPlayers.length >= 2 &&
+      (!isPrimeCompare || comparedPlayers.every((n) => isSafePrimeCompareName(n, conversationDossiers)))
+    ) {
       return buildRoute({
         intent: 'compare',
         analyticalMode: 'head_to_head',
         targetPlayers: comparedPlayers,
         targetClubs: referencedClubs,
-        isHistorical,
+        isHistorical: isHistorical || isPrimeCompare,
       });
     }
   }
@@ -523,7 +596,7 @@ function classifyTurnFastBase(params: ClassifyTurnParams): TurnRoute | null {
       analyticalMode: 'ranking_or_tierlist',
       targetClubs: referencedClubs,
       reasoningComplexity: 'high',
-      isHistorical,
+      isHistorical: isHistorical || hasPastDecadeCue(trimmed),
     });
   }
 
@@ -544,7 +617,7 @@ function classifyTurnFastBase(params: ClassifyTurnParams): TurnRoute | null {
     !hasCompare &&
     !hasPronounToDossier &&
     referencedClubs.length > 0 &&
-    !hasExtraProperNoun(trimmed) &&
+    onlyAllowedClubOrMarketWords(trimmed) &&
     (CLUB_SQUAD_CUE.test(trimmed) || CLUB_TACTICAL_CUE.test(trimmed) || CLUB_PAST_PLAY_CUE)
   ) {
     const isSquadMode = CLUB_SQUAD_CUE.test(trimmed);
@@ -565,7 +638,7 @@ function classifyTurnFastBase(params: ClassifyTurnParams): TurnRoute | null {
     !hasCompare &&
     !isHistorical &&
     referencedClubs.length === 0 &&
-    !hasExtraProperNoun(trimmed) &&
+    onlyAllowedClubOrMarketWords(trimmed) &&
     /^(?:which|who(?:'s| is)|what)\b.*\bfree\s+agent\b/i.test(trimmed) &&
     /\b(?:nominate|starting\s+slot|roster|auction|club\s+balance|my\s+(?:weakest|squad|lineup|attack|midfield|defen[cs]e|team))\b/i.test(
       trimmed,

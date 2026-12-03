@@ -76,35 +76,31 @@ await test('loads all 38 eval turns (14 live, 14 historical, 10 conversation)', 
 });
 
 const EXPECTED_FAST: Record<string, Partial<ReturnType<typeof normalizeRouteFields>>> = {
-  L1: { intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['Arsenal'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: true, wantsRegeneration: false, needsSearch: true },
-  L2: { intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['Liverpool'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: true, wantsRegeneration: false, needsSearch: true },
-  L3: { intent: 'tactical_chat', analyticalMode: 'squad_or_recruitment', targetPlayers: [], targetClubs: ['Manchester City'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: true, wantsRegeneration: false, needsSearch: true },
-  L4: { intent: 'tactical_chat', analyticalMode: 'squad_or_recruitment', targetPlayers: [], targetClubs: ['Real Madrid'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: true, wantsRegeneration: false, needsSearch: true },
-  L5: { intent: 'tactical_chat', analyticalMode: 'squad_or_recruitment', targetPlayers: [], targetClubs: ['Chelsea'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false, needsSearch: true },
-  L6: { intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['FC Barcelona'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: true, wantsRegeneration: false, needsSearch: true },
-  L10: { intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['Tottenham Hotspur'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false, needsSearch: true },
-  L11: { intent: 'compare', analyticalMode: 'head_to_head', targetPlayers: ['Declan Rice', 'Bruno Guimarães'], targetClubs: [], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: true, wantsRegeneration: false, needsSearch: true },
-  L12: { intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['Inter Milan'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: true, wantsRegeneration: false, needsSearch: true },
-  L13: { intent: 'compare', analyticalMode: 'head_to_head', targetPlayers: ['Zidane', 'Kaká'], targetClubs: [], isHistorical: true, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false, needsSearch: true },
-  L14: { intent: 'tactical_chat', analyticalMode: 'ranking_or_tierlist', targetPlayers: [], targetClubs: [], isHistorical: true, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false, needsSearch: true },
-  H1: { intent: 'compare', analyticalMode: 'head_to_head', targetPlayers: ['Zidane', 'Kaká'], targetClubs: [], isHistorical: true, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false, needsSearch: true },
-  H2: { intent: 'compare', analyticalMode: 'head_to_head', targetPlayers: ['Ronaldinho', 'Kaká'], targetClubs: [], isHistorical: true, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false, needsSearch: true },
-  H4: { intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['FC Barcelona'], isHistorical: true, requestedSeason: '2008-09', requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false, needsSearch: true },
-  H5: { intent: 'tactical_chat', analyticalMode: 'ranking_or_tierlist', targetPlayers: [], targetClubs: [], isHistorical: true, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false, needsSearch: true },
-  H7: { intent: 'compare', analyticalMode: 'head_to_head', targetPlayers: ['Messi', 'Cristiano Ronaldo'], targetClubs: [], isHistorical: true, requestedSeason: '2011-12', requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false, needsSearch: true },
-  H8: { intent: 'tactical_chat', analyticalMode: 'squad_or_recruitment', targetPlayers: [], targetClubs: ['Bayern Munich'], isHistorical: true, requestedSeason: '2012-13', requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false, needsSearch: true },
-  H10: { intent: 'tactical_chat', analyticalMode: 'ranking_or_tierlist', targetPlayers: [], targetClubs: [], isHistorical: true, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false, needsSearch: true },
-  H12: { intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['AC Milan'], isHistorical: true, requestedSeason: '1988-89', requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false, needsSearch: true },
-  H13: { intent: 'compare', analyticalMode: 'head_to_head', targetPlayers: ['Kaká', 'Zidane'], targetClubs: [], isHistorical: true, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false, needsSearch: true },
-  H14: { intent: 'tactical_chat', analyticalMode: 'ranking_or_tierlist', targetPlayers: [], targetClubs: [], isHistorical: true, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false, needsSearch: true },
-  'C1.1': { intent: 'tactical_chat', analyticalMode: 'squad_or_recruitment', targetPlayers: [], targetClubs: [], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false, needsSearch: true },
-  'C2.1': { intent: 'tactical_chat', analyticalMode: 'squad_or_recruitment', targetPlayers: [], targetClubs: ['Arsenal'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: true, wantsRegeneration: false, needsSearch: true },
-  'C5.1': { intent: 'tactical_chat', analyticalMode: 'squad_or_recruitment', targetPlayers: [], targetClubs: [], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false, needsSearch: true },
+  L1: { intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['Arsenal'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: true, wantsRegeneration: false },
+  L2: { intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['Liverpool'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: true, wantsRegeneration: false },
+  L3: { intent: 'tactical_chat', analyticalMode: 'squad_or_recruitment', targetPlayers: [], targetClubs: ['Manchester City'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: true, wantsRegeneration: false },
+  L4: { intent: 'tactical_chat', analyticalMode: 'squad_or_recruitment', targetPlayers: [], targetClubs: ['Real Madrid'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: true, wantsRegeneration: false },
+  L5: { intent: 'tactical_chat', analyticalMode: 'squad_or_recruitment', targetPlayers: [], targetClubs: ['Chelsea'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false },
+  L6: { intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['FC Barcelona'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: true, wantsRegeneration: false },
+  L10: { intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['Tottenham Hotspur'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false },
+  L11: { intent: 'compare', analyticalMode: 'head_to_head', targetPlayers: ['Declan Rice', 'Bruno Guimarães'], targetClubs: [], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: true, wantsRegeneration: false },
+  L12: { intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['Inter Milan'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: true, wantsRegeneration: false },
+  L14: { intent: 'tactical_chat', analyticalMode: 'ranking_or_tierlist', targetPlayers: [], targetClubs: [], isHistorical: true, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false },
+  H4: { intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['FC Barcelona'], isHistorical: true, requestedSeason: '2008-09', requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false },
+  H5: { intent: 'tactical_chat', analyticalMode: 'ranking_or_tierlist', targetPlayers: [], targetClubs: [], isHistorical: true, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false },
+  H7: { intent: 'compare', analyticalMode: 'head_to_head', targetPlayers: ['Messi', 'Cristiano Ronaldo'], targetClubs: [], isHistorical: true, requestedSeason: '2011-12', requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false },
+  H8: { intent: 'tactical_chat', analyticalMode: 'squad_or_recruitment', targetPlayers: [], targetClubs: ['Bayern Munich'], isHistorical: true, requestedSeason: '2012-13', requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false },
+  H10: { intent: 'tactical_chat', analyticalMode: 'ranking_or_tierlist', targetPlayers: [], targetClubs: [], isHistorical: true, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false },
+  H12: { intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['AC Milan'], isHistorical: true, requestedSeason: '1988-89', requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false },
+  H14: { intent: 'tactical_chat', analyticalMode: 'ranking_or_tierlist', targetPlayers: [], targetClubs: [], isHistorical: true, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false },
+  'C1.1': { intent: 'tactical_chat', analyticalMode: 'squad_or_recruitment', targetPlayers: [], targetClubs: [], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false },
+  'C2.1': { intent: 'tactical_chat', analyticalMode: 'squad_or_recruitment', targetPlayers: [], targetClubs: ['Arsenal'], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: true, wantsRegeneration: false },
+  'C5.1': { intent: 'tactical_chat', analyticalMode: 'squad_or_recruitment', targetPlayers: [], targetClubs: [], isHistorical: false, requestedSeason: null, requestedEra: null, wantsCurrentForm: false, wantsRegeneration: false },
 };
 
 const EXPECTED_LLM = new Set([
-  'L7', 'L8', 'L9',
-  'H3', 'H6', 'H9', 'H11',
+  'L7', 'L8', 'L9', 'L13',
+  'H1', 'H2', 'H3', 'H6', 'H9', 'H11', 'H13',
   'C1.2', 'C1.3', 'C1.4', 'C2.2', 'C3.1', 'C3.2', 'C4.1',
 ]);
 
@@ -130,15 +126,26 @@ await test('every expected fast-path eval turn resolves with 0 LLM calls and eve
 
 // --- 2. Adversarial trap cases ----------------------------------------------------------------
 
-await test('adversarial trap cases never misroute player-at-club, named-player market, Inter Miami, or retired-without-cue comparisons', () => {
+await test('adversarial trap cases never misroute player-at-club, lowercase names, named-player market, Inter Miami, current decades, or shortened prime comparisons', () => {
   const mustUseLlm = [
+    // Capitalized and lowercase player names in club / market prompts
     'Is Bukayo Saka injured at Arsenal?',
     'is saka injured at arsenal?',
+    "who's injured at arsenal, is saka out?",
+    "arsenal's best xi now that odegaard is back?",
     "How is Pedri playing in Barcelona's midfield?",
     'Should I nominate Caoimhín Kelleher as a free agent for my weakest starting slot?',
     'should i nominate kelleher as a free agent for my weakest starting slot?',
+    "who's the best free agent i could nominate, someone like mbeumo?",
     'Is Kelleher the best free agent for my roster?',
+    // Retired without cue / shortened or lowercase prime comparisons
     'Paolo Maldini or Franz Beckenbauer: who was the better defender?',
+    'prime henry or prime shearer?',
+    'Prime Zidane or prime Kaká?',
+    'Who was better at his peak, Ronaldinho or Kaká?',
+    'Who was better at his best, Kaká or Zidane?',
+    'prime thierry henry or prime alan shearer?',
+    // Non-matching club / club comparison / unanchored challenge
     "Inter Miami's best XI",
     "Compare Arsenal's 2003-04 side with Man Utd 1998-99",
     'Why did you rate him 86?',
@@ -148,6 +155,36 @@ await test('adversarial trap cases never misroute player-at-club, named-player m
   }
   assert.deepEqual(extractReferencedClubs("Inter Miami's best XI"), [], 'Inter Miami must not match Inter Milan');
   assert.deepEqual(extractReferencedClubs("What does Inter's back three look like?"), ['Inter Milan']);
+
+  // Current decade and present-day qualifiers are NOT marked historical.
+  for (const presentDecade of [
+    'Rank the best strikers of the 2020s',
+    'who are the best midfielders of the 2020s so far',
+    'Rank the best midfielders of the 2010s right now',
+    'Rank the best strikers of the 2000s so far',
+  ]) {
+    const r = fast(presentDecade);
+    assert.ok(r, `ranking shortcut should still handle "${presentDecade}"`);
+    assert.equal(r.analyticalMode, 'ranking_or_tierlist');
+    assert.equal(r.isHistorical, false, `must not mark "${presentDecade}" historical`);
+  }
+
+  // Full capitalized names or exact dossier matches take the prime/peak comparison shortcut.
+  const fullPrime = fast('Prime Thierry Henry or prime Alan Shearer?');
+  assert.ok(fullPrime);
+  assert.equal(fullPrime.intent, 'compare');
+  assert.equal(fullPrime.analyticalMode, 'head_to_head');
+  assert.deepEqual(fullPrime.targetPlayers, ['Thierry Henry', 'Alan Shearer']);
+  assert.equal(fullPrime.isHistorical, true);
+
+  const stubCard = (name: string) => ({ basicInfo: { name } }) as unknown as PlayerProfile;
+  const dossierPrime = fast('Who was better at his peak, Ronaldinho or Kaká?', {
+    dossiers: [stubCard('Ronaldinho'), stubCard('Kaká')],
+  });
+  assert.ok(dossierPrime);
+  assert.equal(dossierPrime.intent, 'compare');
+  assert.deepEqual(dossierPrime.targetPlayers, ['Ronaldinho', 'Kaká']);
+  assert.equal(dossierPrime.isHistorical, true);
 
   // "Arsenal's best XI in the Premier League" has a known competition name, NOT a player name -> safe club fast path.
   const arsPl = fast("Arsenal's best XI in the Premier League");
@@ -239,54 +276,53 @@ await test('decade ranking takes the exact same past-mode chat path and prime ca
   assert.ok(openedDecls.includes('commit_verdict'), 'decade ranking enters anchored past mode with commit_verdict');
 });
 
-// --- 4. Strict parity against recorded real-classifier fixtures (when present) ----------------
+// --- 4. Strict parity against recorded real-classifier fixtures -------------------------------
 
 const FIXTURE_PATH = join(root, 'scripts/fixtures/router-classifier-baseline.json');
 
 /**
- * Deliberate documented improvements where a fast path corrects a known quirk vs the raw classifier
- * or where `reasoningComplexity` is not read at runtime. Every field the turn reads is checked.
+ * Fields deliberately excluded from parity checks against the recorded classifier fixture:
+ * - `reasoningComplexity`: nothing outside `services/turnRouter.ts` reads it.
+ * - `needsSearch`: only the challenge path reads it (`services/conversationalScout.ts`), and
+ *   these shortcuts exclude challenges.
+ */
+const EXCLUDED_PARITY_FIELDS = new Set<keyof ReturnType<typeof normalizeRouteFields>>([
+  'reasoningComplexity',
+  'needsSearch',
+]);
+
+/**
+ * Deliberate documented deltas on pre-existing shortcuts:
+ * - H7 ("Compare Messi's 2011-12 with Cristiano Ronaldo's 2014-15"): the existing compare shortcut
+ *   already ran before this PR (`["Messi's", "Cristiano Ronaldo's"]`) and now cleanly strips the
+ *   possessive to `["Messi", "Cristiano Ronaldo"]`, whereas the LLM expands to `"Lionel Messi"`.
  */
 const DELIBERATE_DELTAS: Record<string, Set<string>> = {
-  // H7 possessive cleanup ("Messi's" -> "Messi"); real classifier already returns bare names, kept for clarity.
+  H7: new Set(['targetPlayers']),
 };
 
-const READ_FIELDS: (keyof ReturnType<typeof normalizeRouteFields>)[] = [
-  'intent',
-  'analyticalMode',
-  'targetPlayers',
-  'targetClubs',
-  'isHistorical',
-  'requestedSeason',
-  'requestedEra',
-  'wantsCurrentForm',
-  'wantsRegeneration',
-  'needsSearch',
-  'rerate',
-];
-
-if (existsSync(FIXTURE_PATH)) {
-  await test('every fast-pathed turn matches the recorded real-classifier fixture on every field the turn reads', () => {
-    const file = JSON.parse(readFileSync(FIXTURE_PATH, 'utf8')) as RouterFixtureFile;
-    assert.equal(file.cases.length, evalCases.length, 'fixture covers all 38 eval turns');
-    for (const entry of file.cases) {
-      const history: ChatMessage[] = entry.history.map((h, i) => ({ id: `${entry.id}-${i}`, sender: h.sender, content: h.content, timestamp: i }));
-      const hit = fast(entry.message, { history });
-      if (!hit) continue;
-      const actual = normalizeRouteFields(hit);
-      const expected = entry.classifierRoute;
-      const allowed = DELIBERATE_DELTAS[entry.id] ?? new Set<string>();
-      for (const field of READ_FIELDS) {
-        if (allowed.has(field)) continue;
-        assert.deepEqual(
-          actual[field],
-          expected[field],
-          `Parity mismatch on ${entry.id}.${field}: fast=${JSON.stringify(actual[field])} vs classifier=${JSON.stringify(expected[field])}`,
-        );
-      }
+await test('every fast-pathed turn matches the recorded real-classifier fixture on every field except the documented exclusions', () => {
+  assert.ok(existsSync(FIXTURE_PATH), 'recorded classifier fixture file must exist');
+  const file = JSON.parse(readFileSync(FIXTURE_PATH, 'utf8')) as RouterFixtureFile;
+  assert.equal(file.cases.length, evalCases.length, 'fixture covers all 38 eval turns');
+  const allFields = Object.keys(file.cases[0].classifierRoute) as (keyof ReturnType<typeof normalizeRouteFields>)[];
+  for (const entry of file.cases) {
+    const history: ChatMessage[] = entry.history.map((h, i) => ({ id: `${entry.id}-${i}`, sender: h.sender, content: h.content, timestamp: i }));
+    const hit = fast(entry.message, { history });
+    if (!hit) continue;
+    const actual = normalizeRouteFields(hit);
+    const expected = entry.classifierRoute;
+    const allowed = DELIBERATE_DELTAS[entry.id] ?? new Set<string>();
+    for (const field of allFields) {
+      if (EXCLUDED_PARITY_FIELDS.has(field) || allowed.has(field)) continue;
+      assert.deepEqual(
+        actual[field],
+        expected[field],
+        `Parity mismatch on ${entry.id}.${field}: fast=${JSON.stringify(actual[field])} vs classifier=${JSON.stringify(expected[field])}`,
+      );
     }
-  });
-}
+  }
+});
 
 // --- 5. Recorder script guards (--dry-run and missing EVAL_GEMINI_API_KEY) --------------------
 
