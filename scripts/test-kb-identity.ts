@@ -696,7 +696,7 @@ await test('a turn may ask only so many names', async () => {
 
 await test('a question about the past has who_is too', async () => {
   const fake = fakeModel([calls({ name: 'who_is', args: { name: 'Nuno Mendes', hint: 'born 1978' } }), reply('The older one was born in 1978.')]);
-  await quietly(() => runChatTurn(params('kb-past', { historical: true, pastMode: true }), { ...deps(fake.model, kbTools().tools), pastNetwork: { settle: async () => {}, depart: async () => {} } as any }));
+  await quietly(() => runChatTurn(params('kb-past', { historical: true }), { ...deps(fake.model, kbTools().tools), pastNetwork: { settle: async () => {}, depart: async () => {} } as any }));
   assert.ok(fake.opened().declarations.includes('who_is'));
   assert.match(fake.opened().systemInstruction, /- who_is says/);
   assert.match(String((fake.sent[1] as ChatToolResponse[])[0].response.data), /Born: 1978-04-07/);

@@ -65,7 +65,7 @@ export const isGoalkeeperSide = (side: ComparisonSide): boolean =>
 // ---------------------------------------------------------------------------------------------
 // Ranking
 
-/** The debate brief's criteria (`debateBrief.ts`): what a ranking is ordered by. */
+/** The criteria (`debateConsistency.ts`): what a ranking is ordered by. */
 export const RANKING_CRITERIA = ['peak level', 'sustained level', 'output', 'influence', 'versatility', 'mixed'] as const;
 export type RankingCriterion = (typeof RANKING_CRITERIA)[number];
 

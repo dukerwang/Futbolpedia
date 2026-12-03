@@ -936,7 +936,6 @@ for (const historical of [false, true]) {
           composer: new ReplyComposer(),
           conversationId: `strength-${historical}`,
           historical,
-          pastMode: true,
         },
         {
           model,

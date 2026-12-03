@@ -671,7 +671,6 @@ const input = (over: Partial<SetEstimateInput> = {}): SetEstimateInput => ({
   figureCheck: false,
   builds: false,
   stage: false,
-  pastMode: false,
   cardMentions: false,
   pairs: 0,
   sizes,
@@ -730,15 +729,14 @@ await test('the live dry run reflects --grade, --repeat and --stage', () => {
   assert.deepEqual(names(estimateSet(input({ stage: true }))), ['Stage-path controls, 3'], 'every question is priced as a stage pipeline turn');
 });
 
-await test('the historical dry run reflects --grade, --figure-check, --repeat and --past-mode', () => {
+await test('the historical dry run reflects --grade, --figure-check, --repeat and --stage', () => {
   const h = (over: Partial<SetEstimateInput> = {}) => estimateSet(input({ set: 'historical', questions: [1, 2, 3, 13], pairs: 1, ...over }));
   const plain = h();
   assert.equal(plain.turns, 4, 'one run per question');
-  assert.equal(names(plain).length, 1);
-  assert.ok(/Stage pipeline answers, 4/.test(names(plain)[0]));
+  assert.ok(names(plain).some((n) => /Past mode answers, 4/.test(n)) && names(plain).some((n) => /Settled-verdict/.test(n)));
   const graded = h({ grade: true });
-  assert.deepEqual(names(graded).map((n) => n.split(',')[0]), ['Stage pipeline answers', 'Historical grade', 'Verdict comparisons']);
-  assert.match(names(graded)[2], /Verdict comparisons, 1/, 'only the paraphrase pair: one run each compares nothing else');
+  assert.deepEqual(names(graded).map((n) => n.split(',')[0]), ['Past mode answers', 'Settled-verdict proposals', 'Historical grade', 'Verdict comparisons']);
+  assert.match(names(graded)[3], /Verdict comparisons, 1/, 'only the paraphrase pair: one run each compares nothing else');
   const figures = h({ grade: true, figureCheck: true });
   assert.ok(names(figures).some((n) => /Figure check, 4/.test(n)));
   assert.ok(figures.ceiling.total.grounded > figures.expected.total.grounded, 'the ceiling allows more searches per figure check');
@@ -746,8 +744,9 @@ await test('the historical dry run reflects --grade, --figure-check, --repeat an
   const twice = h({ grade: true, repeat: 2 });
   assert.equal(twice.turns, 8);
   assert.match(names(twice).find((n) => /Verdict/.test(n))!, /Verdict comparisons, 5/, 'four questions twice, and the pair');
-  const past = h({ pastMode: true });
-  assert.ok(names(past).some((n) => /Past mode answers, 4/.test(n)) && names(past).some((n) => /Settled-verdict/.test(n)));
+  const staged = h({ stage: true });
+  assert.equal(names(staged).length, 1);
+  assert.ok(/Stage pipeline answers, 4/.test(names(staged)[0]));
   assert.ok(h({ builds: true }).notes.some((n) => /--builds.*never completes/.test(n)));
 });
 
@@ -773,7 +772,7 @@ await test('--dry-run prices every set with no key, no network and no call', () 
   assert.match(live.stdout, /Rubric grade, 6/);
   const hist = run('--set', 'historical', '--only', '1,2', '--grade', '--figure-check');
   assert.equal(hist.status, 0, hist.stderr);
-  assert.match(hist.stdout, /Dry run, historical set: 2 questions \(1, 2\) × 1 run = 2 turns through the stage pipeline\. No call is made\./);
+  assert.match(hist.stdout, /Dry run, historical set: 2 questions \(1, 2\) × 1 run = 2 turns through the chat loop in past mode\. No call is made\./);
   assert.match(hist.stdout, /Flags reflected: --grade, --figure-check, --repeat 1\./);
   assert.match(hist.stdout, /Figure check, 2/);
   const conv = run('--conversations', '--only', 'C2,C4');

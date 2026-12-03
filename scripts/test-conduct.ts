@@ -24,16 +24,10 @@ import {
   type ResearchContext,
   type ResearchModel,
 } from '../services/researchAgent';
-import {
-  BRIEF_SCHEMA as DEBATE_BRIEF_SCHEMA,
-  buildDebateBriefPrompt,
-  ensureDebateObjectionCheck,
-  readDebateBrief,
-} from '../services/debateBrief';
 import { addGap, emptyLedger, formatLedger } from '../services/evidenceLedger';
 import { fileOutcomes, type ResearchToolset, type ToolOutcome } from '../services/researchTools';
 import { CONVERSATIONAL_SCOUT_MANDATE } from '../prompts/chatPrompt';
-import { presentFactRules, proseModeGuidance, writerNeedsNetwork } from '../services/conversationalScout';
+import { presentFactRules, proseModeGuidance } from '../services/conversationalScout';
 import { DEFAULT_RESEARCH_BUDGET, researchRules } from '../services/chatTurn';
 import {
   checksFor,
@@ -84,22 +78,16 @@ await test('a need is read from the model, trimmed and capped, and an empty one 
   assert.equal(hasCheckableObjection(readNeed({ goal: 'x', objection: 'a judgment call' })), false);
 });
 
-await test('both briefs ask for the need in their schema and prompt', () => {
-  for (const schema of [BRIEF_SCHEMA, DEBATE_BRIEF_SCHEMA] as any[]) {
-    assert.equal(schema.properties.need, NEED_SCHEMA);
-    assert.ok(schema.required.includes('need'));
-  }
+await test('the research brief asks for the need in its schema and prompt', () => {
+  assert.equal((BRIEF_SCHEMA as any).properties.need, NEED_SCHEMA);
+  assert.ok((BRIEF_SCHEMA as any).required.includes('need'));
   assert.deepEqual((NEED_SCHEMA as any).required, ['goal', 'settle', 'objection', 'objectionFact']);
   const ctx: ResearchContext = { message: 'm', thread: '', cardsInPlay: [], hints: { clubs: [], players: [] } };
   const live = buildBriefPrompt(ctx);
-  const past = buildDebateBriefPrompt({ message: 'm', thread: '', cards: [], hints: { clubs: [], players: [] } });
-  for (const prompt of [live, past]) {
-    assert.match(prompt, /objectionFact: when the objection rests on a fact that can be checked/);
-    assert.match(prompt, /the user's word neither settles it nor is dismissed, so plan the lookup that settles it/);
-    assert.match(prompt, /what they own or control, what they can do next, and what they have already told you/);
-  }
+  assert.match(live, /objectionFact: when the objection rests on a fact that can be checked/);
+  assert.match(live, /the user's word neither settles it nor is dismissed, so plan the lookup that settles it/);
+  assert.match(live, /what they own or control, what they can do next, and what they have already told you/);
   assert.match(live, /When need\.objectionFact is set, one call has to settle it/);
-  assert.match(past, /when need\.objectionFact is set, plan the call that settles it/);
 });
 
 await test('the writer reads the need as its own block, with the disputed fact to settle', () => {
@@ -115,11 +103,6 @@ await test('the writer reads the need as its own block, with the disputed fact t
   assert.equal(formatNeedForWriter(null), '');
   assert.equal(formatBriefNeedForWriter(null), '');
   assert.equal(formatBriefNeedForWriter({ need } as ResearchBrief), block);
-});
-
-await test('a stored settled debate without a need still reads, and a new one keeps its need', () => {
-  assert.equal(readDebateBrief({ verdict: 'x', kind: 'head_to_head' }, { message: 'm' }).need, null);
-  assert.deepEqual(readDebateBrief({ kind: 'other', need }, { message: 'm' }).need, need);
 });
 
 // --- A disputed fact is always researched --------------------------------------------------------
@@ -173,16 +156,6 @@ await test('research on a pushback turn looks up the disputed fact even when the
   assert.match(formatLedger(ledger), /75% chance of playing/);
 });
 
-await test('the debate brief checks a disputed past fact the same way', () => {
-  const b = readDebateBrief({ kind: 'other', need, calls: [] }, { message: 'm' });
-  const checked = ensureDebateObjectionCheck(b, { hints: { clubs: [], players: ['Player A', 'Player B'] } });
-  assert.deepEqual(checked.calls.map((c) => `${c.tool}:${c.subject}`), ['player_career:Player A', 'player_career:Player B']);
-  const search = ensureDebateObjectionCheck(b, { hints: { clubs: [], players: [] } });
-  assert.deepEqual(search.calls.map((c) => c.tool), ['web_search']);
-  const none = readDebateBrief({ kind: 'other', calls: [] }, { message: 'm' });
-  assert.equal(ensureDebateObjectionCheck(none, { hints: { clubs: [], players: ['Player A'] } }), none);
-});
-
 // --- Too-slow lookups --------------------------------------------------------------------------
 
 await test('a slow lookup is filed as unchecked, under its own heading, and the other headings are unchanged', () => {
@@ -202,14 +175,6 @@ await test('a slow lookup is filed as unchecked, under its own heading, and the 
   assert.ok(text.indexOf('[Lookup failed]') < text.indexOf('[Not back in time]') && text.indexOf('[Not back in time]') < text.indexOf('[Not found]'));
 });
 
-await test('a records-only writer gets its network tools when a lookup was too slow, as when one failed', () => {
-  assert.equal(writerNeedsNetwork(null), false);
-  assert.equal(writerNeedsNetwork(addGap(emptyLedger(), 'x', 'empty')), false);
-  assert.equal(writerNeedsNetwork(addGap(emptyLedger(), 'x', 'not_covered')), false);
-  assert.equal(writerNeedsNetwork(addGap(emptyLedger(), 'x', 'failed')), true);
-  assert.equal(writerNeedsNetwork(addGap(emptyLedger(), 'x', 'slow')), true);
-});
-
 // --- Conduct rules -----------------------------------------------------------------------------
 
 await test('the system prompt reads the user, checks before conceding and never narrates the pipeline', () => {
@@ -226,13 +191,9 @@ await test('the system prompt reads the user, checks before conceding and never 
   assert.doesNotMatch(m, /When the answer needs a fact you can't verify, say so plainly in one sentence and work around it\./);
 });
 
-await test('the per-turn fact rules and the past-debate rules say the same', () => {
+await test('the per-turn fact rules and mode guidance say the same', () => {
   assert.match(presentFactRules('2026-27'), /first look for it in every entry and tool result \(partial evidence, such as a status or a percentage chance of playing, is an answer\); if none gives it, look it up with a tool; only if that comes back empty, say so in one sentence/);
   const route = { intent: 'player_qa', targetPlayers: [], targetClubs: [] } as any;
-  const other = proseModeGuidance(route, 'debate_or_verdict', '2026-27', readDebateBrief({ kind: 'other' }, { message: 'm' }));
-  assert.match(other, /Check a disputed fact against <factual_foundation> or with a tool before conceding or holding firm, never on the user's word alone/);
-  const debate = proseModeGuidance(route, 'debate_or_verdict', '2026-27', readDebateBrief({ kind: 'head_to_head' }, { message: 'm' }));
-  assert.match(debate, /check a disputed fact against <factual_foundation> or with a tool before conceding or holding firm/);
   assert.match(proseModeGuidance(route, 'debate_or_verdict', '2026-27'), /check it against <factual_foundation> or with a tool before agreeing or holding firm/);
 });
 

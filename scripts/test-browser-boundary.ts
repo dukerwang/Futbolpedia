@@ -40,7 +40,6 @@ const FORBIDDEN_MODULES: RegExp[] = [
   /services\/chatTitle\.ts$/,
   /services\/conversationalScout\.ts$/,
   /services\/researchAgent\.ts$/,
-  /services\/debateBrief\.ts$/,
   /services\/promptLeakGate\.ts$/,
   /services\/dossierCache\.ts$/,
   /services\/dossierRevisions\.ts$/,

@@ -70,7 +70,6 @@ import { eraEntry, rowToSnapshot } from "./services/eraSnapshots";
 import { getCardKey } from "./services/dossierCards";
 import {
   DEBATE_SETTLE_DEFAULT_CALLS,
-  PAST_MODE,
   createVerdictSettler,
   eraKeyForSubject,
   memoryVerdictDb,
@@ -1118,7 +1117,7 @@ async function startServer() {
   const settleCalls = process.env.DEBATE_SETTLE_CALLS && Number.isFinite(Number(process.env.DEBATE_SETTLE_CALLS))
     ? Math.max(0, Math.floor(Number(process.env.DEBATE_SETTLE_CALLS)))
     : DEBATE_SETTLE_DEFAULT_CALLS;
-  const settleOn = settleEnabled({ pastMode: PAST_MODE, setting: process.env.DEBATE_SETTLE, calls: settleCalls });
+  const settleOn = settleEnabled({ setting: process.env.DEBATE_SETTLE, calls: settleCalls });
   // Without the secret key verdicts stay in memory, but only once the table exists.
   const publicVerdicts = supabaseVerdictDb(publicClient);
   const verdicts = createVerdictSettler({
@@ -1153,7 +1152,7 @@ async function startServer() {
     },
   });
   console.log(
-    `[startup] settled verdicts: ${settleOn ? `on, ${settleCalls} calls a day${secretClient ? "" : ", in memory"}` : "off"} (PAST_MODE ${PAST_MODE ? "on" : "off"}, DEBATE_SETTLE ${process.env.DEBATE_SETTLE || "unset"})`,
+    `[startup] settled verdicts: ${settleOn ? `on, ${settleCalls} calls a day${secretClient ? "" : ", in memory"}` : "off"} (DEBATE_SETTLE ${process.env.DEBATE_SETTLE || "unset"})`,
   );
 
   // Direct in-process handlers for server-side pipeline calls (Gaffa's panel, card review, and

@@ -120,6 +120,7 @@ function fakeTools(clock: { t: number }, delayMs = 0) {
 interface Sent {
   message: string | ChatToolResponse[];
   tools: boolean;
+  imageData?: string;
 }
 
 /** A model that plays back `script`: each entry is the reply to the next send, or a function of what was sent. */
@@ -130,8 +131,8 @@ function fakeModel(script: (ChatRoundReply | ((sent: Sent[]) => ChatRoundReply))
     open(args) {
       opened = { systemInstruction: args.systemInstruction, declarations: args.declarations.map((d) => String(d.name)) };
       return {
-        async send(message, { tools, onText }) {
-          sent.push({ message, tools });
+        async send(message, { tools, imageData, onText }) {
+          sent.push({ message, tools, ...(imageData ? { imageData } : {}) });
           const next = script[Math.min(sent.length - 1, script.length - 1)];
           const reply = typeof next === 'function' ? next(sent) : next;
           if (reply.text) onText?.(reply.text);
@@ -580,44 +581,81 @@ await test('the budget rules ask for what changed and for team news on absences'
 
 // --- The entry rule ---------------------------------------------------------------------------
 
-await test('every question about the present takes the chat loop, and the stage flag sends it to the stage pipeline', () => {
+await test('every chat turn takes the chat loop, and the stage flag sends it to the stage pipeline', () => {
   const r = (intent: string) => ({ intent }) as any;
   assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: false }), true);
   assert.equal(takesChatLoop({ route: r('compare'), historical: false }), true);
+  assert.equal(takesChatLoop({ route: r('archive_inventory'), historical: false }), true);
   assert.equal(takesChatLoop({ stage: true, route: r('tactical_chat'), historical: false }), false);
   assert.equal(takesChatLoop({ stage: false, route: r('tactical_chat'), historical: false }), true);
-  // The turns the rule rejects.
-  // A question about the past takes the loop while past mode is on (`PAST_MODE`), and never with it off.
+  // Questions about the past take the chat loop too.
   assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: true }), true);
-  assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: true, pastMode: false }), false);
   assert.equal(takesChatLoop({ route: r('single_dossier'), historical: false }), false);
   assert.equal(takesChatLoop({ route: r('challenge_or_revise'), historical: false }), false);
-  assert.equal(takesChatLoop({ route: r('archive_inventory'), historical: false }), false);
-  assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: false, noRating: true }), false);
-  assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: false, gaffaTrade: true }), false);
-  assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: false, image: true }), false);
 });
 
 const { sendMessageToAI } = await import('../services/geminiService');
-const sendLoop = async (message: string) => {
-  const fake = fakeModel([answer('An answer about the present.')]);
+const { PAST_RESEARCH_NOTE, PAST_LOOP_FACT_RULES } = await import('../services/pastTurn');
+const { GAFFA_PANEL_BUDGET, PLAIN_FALLBACK_NOTE } = await import('../services/chatTurn');
+const sendLoop = async (message: string, imageData?: string, history: any[] = [], opts: Record<string, unknown> = {}) => {
+  const fake = fakeModel([answer('An answer about the turn.')]);
   const reply = await quietly(() =>
-    sendMessageToAI(message, [], undefined, [], [], {
-      chatDeps: { model: fake.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, managers: async () => [] },
+    sendMessageToAI(message, history, imageData, [], [], {
+      ...opts,
+      chatDeps: {
+        model: fake.model,
+        tools: fakeTools({ t: 0 }).tools,
+        snapshots: null,
+        managers: async () => [],
+        eras: null,
+        verdicts: null,
+        pastNetwork: { settle: () => {}, depart: () => {} },
+      },
     }).catch((e) => `failed: ${e?.message ?? e}`),
   );
-  return { opened: fake.opened() !== null, reply };
+  return { opened: fake.opened(), sent: fake.sent, reply };
 };
 
 await test('a question about the present goes through the chat loop', async () => {
   const { opened, reply } = await sendLoop("Break down Southside's build-up shape this season");
   assert.ok(opened, 'the loop model was opened');
-  assert.equal(reply, 'An answer about the present.');
+  assert.equal(reply, 'An answer about the turn.');
 });
 
-await test('a rating takes its own path, and a historical question takes the loop in past mode', async () => {
-  assert.equal((await sendLoop('rate Main Nine')).opened, false);
-  assert.equal((await sendLoop('Prime Zidane or prime Kaká?')).opened, true);
+await test('a rating takes its own path, and archive, image and historical questions take the loop', async () => {
+  assert.equal((await sendLoop('rate Main Nine')).opened, null);
+  assert.ok((await sendLoop('Prime Zidane or prime Kaká?')).opened);
+
+  // Archive inventory takes the loop even inside a historical thread, staying in archive mode.
+  const archive = await sendLoop('What saved dossiers do I have?', undefined, [
+    { id: 'u1', sender: 'user', content: 'Prime Zidane or prime Kaká?', timestamp: 1 },
+    { id: 'a1', sender: 'ai', content: 'Zidane edges it.', timestamp: 2 },
+  ]);
+  assert.ok(archive.opened, 'archive_inventory takes the loop');
+  assert.ok(archive.opened!.declarations.includes('grep_saved_dossiers'));
+  assert.ok(!archive.opened!.systemInstruction.includes(PAST_RESEARCH_NOTE), 'archive stays out of past mode');
+  assert.match(String(archive.sent[0].message), /saved dossier archive/i);
+
+  // Image turn takes the loop and forwards imageData on round 1 (present and historical).
+  const img = 'data:image/png;base64,iVBORw0KGgo=';
+  const presentImg = await sendLoop('How are they pressing in this clip?', img);
+  assert.ok(presentImg.opened, 'present image turn takes the loop');
+  assert.equal(presentImg.sent[0].imageData, img);
+  assert.ok(!presentImg.opened!.systemInstruction.includes(PAST_RESEARCH_NOTE));
+
+  const pastImg = await sendLoop('How did prime Zidane open up space in this clip?', img);
+  assert.ok(pastImg.opened, 'historical image turn takes the loop');
+  assert.equal(pastImg.sent[0].imageData, img);
+  assert.ok(pastImg.opened!.systemInstruction.includes(PAST_RESEARCH_NOTE), 'historical image turn takes past mode');
+  assert.ok(pastImg.opened!.declarations.includes('commit_verdict'), 'historical image turn anchors with commit_verdict');
+
+  // Panel (noRating) on a historical thread takes past mode with views off and tighter budget.
+  const pastPanel = await sendLoop('Prime Zidane or prime Kaká?', undefined, [], { noRating: true });
+  assert.ok(pastPanel.opened, 'historical noRating turn takes the loop');
+  assert.ok(pastPanel.opened!.systemInstruction.includes(PAST_RESEARCH_NOTE), 'historical panel turn takes past mode');
+  assert.match(pastPanel.opened!.systemInstruction, new RegExp(`Budget for this turn: ${GAFFA_PANEL_BUDGET.ms / 1000} seconds`));
+  assert.ok(!pastPanel.opened!.declarations.includes('show_table'), 'panel has view tools off');
+  assert.ok(pastPanel.opened!.declarations.includes('show_dossier'), 'panel keeps show_dossier for card links');
 });
 
 await test('the composer has no speed toggle: the chat loop is the one path', async () => {
@@ -728,14 +766,14 @@ async function sendTurn(message: string, options: Record<string, unknown>, scrip
 const PRESENT = "Break down Southside's build-up shape this season";
 const LOOP_ANSWER = [answer('An answer about the present.')];
 
-await test('a present-day message runs the loop, and with past mode off a past thread takes the stage pipeline', async () => {
+await test('a present-day or past message runs the loop, and a rating takes the rating pipeline', async () => {
   const present = await sendTurn(PRESENT, {}, LOOP_ANSWER);
   assert.ok(present.opened);
   assert.equal(present.reply, 'An answer about the present.');
   assert.deepEqual(present.paths, [{ path: 'chat' }]);
-  const past = await sendTurn('Prime Zidane or prime Kaká?', { pastMode: false }, LOOP_ANSWER);
-  assert.equal(past.opened, false);
-  assert.deepEqual(past.paths, [{ path: 'stage' }]);
+  const past = await sendTurn('Prime Zidane or prime Kaká?', {}, LOOP_ANSWER);
+  assert.equal(past.opened, true);
+  assert.deepEqual(past.paths, [{ path: 'chat' }]);
   // A rating takes the rating pipeline, which has no chat path to report.
   const rating = await sendTurn('rate Main Nine', {}, LOOP_ANSWER);
   assert.equal(rating.opened, false);
@@ -791,6 +829,145 @@ await test('a loop that is slow but answers never falls back', async () => {
   assert.deepEqual(turn.paths, [{ path: 'chat' }]);
   assert.deepEqual(turn.warnings.filter((w) => w.includes('[chat] fallback')), []);
   assert.ok(!turn.stages.includes(FALLBACK_STAGE_LABEL));
+});
+
+await test('present plain-answer fallback reuses gathered evidence in one tool-less call and runs figure gate, manager scrub, and gate feedback', async () => {
+  const clock = { t: 0 };
+  const { tools, events } = fakeTools(clock);
+  const fallback = fakeModel([
+    answer('Under Coach Verified, Main Nine has scored 9 league goals for Southside. He also hit 44 shots on target. Rival FC is coached by Unverified Boss.'),
+  ]);
+  let feedbackCalled = 0;
+  const loop = fakeModel([
+    callsReply(call('get_club_recent_team', { team: 'Southside' }), call('web_search', { query: 'Main Nine goals 2026-27' })),
+    () => {
+      throw new Error('stream dropped');
+    },
+  ]);
+  const paths: PathInfo[] = [];
+  const { value: reply } = await warned(() =>
+    sendMessageToAI(PRESENT, [], undefined, [], [], {
+      onPath: (p) => paths.push(p),
+      chatDeps: {
+        model: loop.model,
+        fallbackModel: fallback.model,
+        tools,
+        snapshots: null,
+        managers: async () => [{ club: 'Southside', coach: 'Coach Verified' }],
+        gateFeedback: async () => {
+          feedbackCalled++;
+          return { replacements: [] };
+        },
+      },
+    }),
+  );
+  assert.deepEqual(paths, [{ path: 'chat' }, { path: 'stage', fallback: 'error' }]);
+  assert.equal(fallback.sent.length, 1, 'single tool-less fallback call');
+  assert.equal(fallback.sent[0].tools, false);
+  assert.deepEqual(fallback.opened()!.declarations, []);
+  const prompt = String(fallback.sent[0].message);
+  assert.ok(prompt.includes('Main Nine has scored 9 league goals for Southside'), 'reused ledger entry from before failure');
+  assert.ok(prompt.includes(PLAIN_FALLBACK_NOTE.trim()));
+  assert.equal(events.filter((e) => e.startsWith('start search')).length, 1, 'no duplicate lookup on fallback');
+  assert.equal(feedbackCalled, 1, 'gate feedback ran on fallback reply');
+  assert.ok(String(reply).includes('9 league goals'), 'supported figure kept');
+  assert.ok(!String(reply).includes('44 shots on target'), 'unsupported figure removed by figure gate');
+  assert.ok(String(reply).includes('Coach Verified'), 'verified coach kept');
+  assert.ok(!String(reply).includes('Unverified Boss'), 'unverified manager scrubbed');
+});
+
+await test('historical plain-answer fallback uses past fact rules, runs scoped figure gate with budget, and keeps past coaches', async () => {
+  const { CALIBRATION_EPOCH_MS } = await import('../services/dossierCache');
+  const primeCard = (name: string, overall: number, season: string) =>
+    ({
+      basicInfo: { name, age: 28, nationality: 'N/A', club: 'Milan', position: 'Attacking Midfielder' },
+      ratings: { overall, potential: overall },
+      attributes: {},
+      strengths: [],
+      weaknesses: [],
+      playstyleAndRole: { playstyle: { archetype: 'Archetype', description: 'Prose.' }, bestRoles: [] },
+      shortBio: 'Bio.',
+      latestUpdate: 'Update.',
+      evaluationDate: '2026-10-25',
+      createdAt: CALIBRATION_EPOCH_MS + 1000,
+      version: { id: `${name}-prime`, type: 'prime', label: `Prime (${season})`, evaluationDate: '2026-10-25', seasonOrEra: season },
+    }) as unknown as import('../types').PlayerProfile;
+  const zidane = primeCard('Zinedine Zidane', 96, '1999-02');
+  const kaka = primeCard('Kaká', 95, '2005-07');
+  const careerTable = [
+    'Wikipedia, "Kaká".',
+    'Club appearances and goals by season (Wikipedia career statistics):',
+    'Club | Season | League Apps | League Goals | Total Apps | Total Goals',
+    'Milan | 2006–07 | 31 | 8 | 50 | 18',
+  ].join('\n');
+  const historyTools: ResearchToolset = {
+    ...fakeTools({ t: 0 }).tools,
+    playerCareer: async (name) =>
+      name.toLowerCase().includes('kak')
+        ? { status: 'found', result: { kind: 'career_record', label: 'Career record (Wikipedia) — Kaká', content: careerTable, sources: ['https://en.wikipedia.org/wiki/Kaka'] }, missing: [] }
+        : { status: 'empty', result: null, missing: [] },
+  };
+  const fallback = fakeModel([
+    answer(
+      [
+        'Under Carlo Ancelotti, Kaká scored 8 league goals in 2006-07.',
+        'He made 31 league appearances in 2006-07.',
+        'He scored 18 goals in all competitions in 2006-07.',
+        'He made 50 appearances in all competitions in 2006-07.',
+        'He scored 18 league goals in 2006-07.',
+        'He won 5 titles that season.',
+        'Zidane still controlled the biggest nights better.',
+      ].join(' '),
+    ),
+  ]);
+  const loop = fakeModel([
+    callsReply(
+      call('commit_verdict', {
+        kind: 'head_to_head',
+        criterion: 'peak_level',
+        sides: ['Zinedine Zidane (1999-02)', 'Kaká (2005-07)'],
+        verdict: 'Zinedine Zidane (1999-02)',
+        figures: ["Kaká's league goals in 2006-07"],
+      }),
+    ),
+    () => {
+      throw new Error('upstream reset');
+    },
+  ]);
+  const paths: PathInfo[] = [];
+  const { value: reply } = await warned(() =>
+    sendMessageToAI('Prime Zidane or prime Kaká?', [], undefined, [], [zidane, kaka], {
+      onPath: (p) => paths.push(p),
+      chatDeps: {
+        model: loop.model,
+        fallbackModel: fallback.model,
+        tools: historyTools,
+        snapshots: null,
+        eras: null,
+        verdicts: null,
+        managers: async () => [],
+        pastNetwork: { settle: () => {}, depart: () => {} },
+        gateFeedback: async () => ({ replacements: [] }),
+      },
+    }),
+  );
+  assert.deepEqual(paths, [{ path: 'chat' }, { path: 'stage', fallback: 'error' }]);
+  assert.equal(fallback.sent.length, 1);
+  assert.equal(fallback.sent[0].tools, false);
+  assert.deepEqual(fallback.opened()!.declarations, []);
+  const prompt = String(fallback.sent[0].message);
+  assert.ok(prompt.includes(PAST_LOOP_FACT_RULES), 'historical fallback uses past fact rules');
+  assert.ok(!prompt.includes('CRITICAL MANAGER FIDELITY'), 'historical fallback does not use present manager fidelity rule');
+  assert.ok(prompt.includes('<cards_in_play>'), 'historical fallback includes cards in play');
+  assert.ok(prompt.includes('Career record (Wikipedia) — Kaká'), 'historical fallback reuses pre-loaded career record');
+  assert.ok(fallback.opened()!.systemInstruction.includes(PAST_RESEARCH_NOTE));
+  const text = String(reply);
+  assert.ok(text.includes('Carlo Ancelotti'), 'past coach preserved (not scrubbed as unverified current coach)');
+  assert.ok(text.includes('8 league goals in 2006-07'), 'sourced committed figure kept');
+  assert.ok(!text.includes('18 league goals'), 'mislabelled competition total cut by scoped figure gate');
+  assert.ok(!text.includes('5 titles'), 'invented figure cut by figure gate');
+  assert.ok(!text.includes('50 appearances in all competitions'), 'excess decorative figure trimmed by past figure budget');
+  assert.ok(text.includes('Zidane still controlled the biggest nights better.'), 'prose verdict kept');
 });
 
 console.log(`${passes} passed, ${failures} failed`);

@@ -192,8 +192,7 @@ export function leagueFocusOf(message: string, history: ChatMessage[], bag: Gaff
 
 /**
  * Whether a turn with a club attached is a trade: its focus (which a follow-up in a trade thread
- * keeps) or its own wording. A trade stays on the stage pipeline, whose scorecard is shown above a
- * capped reply.
+ * keeps) or its own wording.
  */
 export function isGaffaTrade(message: string, history: ChatMessage[], bag: GaffaContextBag | undefined): boolean {
   if (!bag?.connected) return false;
@@ -284,7 +283,14 @@ export async function buildGaffaTurn(params: {
   factualFoundation?: string;
   /** Reads the squad's FPL availability; tests swap it. A failed read leaves the club block as it was. */
   fetchAvailability?: AvailabilityFetcher;
-  /** False in the chat loop, which never takes a trade: no scorecard call is made whatever the focus. */
+  /** Builds a trade scorecard; tests swap it so trade turns run offline. */
+  buildScorecard?: (args: {
+    message: string;
+    factualFoundation: string;
+    bag: GaffaContextBag;
+    ongoingThread: string;
+  }) => Promise<GaffaTradeScorecard>;
+  /** Set false to skip the scorecard call even when focus is `trade`. */
   scorecard?: boolean;
 }): Promise<GaffaTurn> {
   const { message, history, bag, cards } = params;
@@ -316,8 +322,9 @@ export async function buildGaffaTurn(params: {
   let scorecard: GaffaTradeScorecard | null = null;
   if (focus === 'trade' && params.scorecard !== false) {
     const { buildTradeScorecard, formatScorecardBlock, SCORECARD_FAILED_BLOCK } = await import('./gaffaChatService');
+    const score = params.buildScorecard ?? buildTradeScorecard;
     try {
-      scorecard = await buildTradeScorecard({
+      scorecard = await score({
         message,
         factualFoundation: params.factualFoundation ?? '',
         bag,

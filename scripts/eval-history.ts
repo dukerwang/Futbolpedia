@@ -179,7 +179,7 @@ export function parseAgreement(raw: string): { agreement: Agreement; why: string
 
 // --- The historical run -----------------------------------------------------------------------
 
-/** What a run looked up and committed to, when the runner reports it (`--past-mode` runs carry `past`). */
+/** What a run looked up and committed to, when the runner reports it (chat loop runs carry `past`). */
 export interface HistoryResearch {
   path: 'stage' | 'chat';
   fallback?: string;
@@ -455,7 +455,7 @@ ${r.run.perf.map((l) => `    ${l}`).join('\n') || '    (no perf lines)'}
 
 // --- Research and commitments ----------------------------------------------------------------
 
-/** Summary lines for runs that report their research; empty when none do (the stage runner before `--past-mode`). */
+/** Summary lines for runs that report their research; empty when none do (saved reports from before past mode). */
 export function researchSummary(runs: HistoricalRun[]): string {
   const withResearch = runs.filter((r) => r.run.research);
   if (!withResearch.length) return '';

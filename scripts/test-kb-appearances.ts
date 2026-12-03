@@ -1068,7 +1068,7 @@ for (const historical of [false, true]) {
     const { reply, sent, stats } = await chatTurn(
       [{ text: '', calls: [{ name: 'player_record', args: { player: 'Declan Rice' } }] }, { text: `${supported}\n\nHe also made 212 tackles.`, calls: [] }],
       `records-${historical}`,
-      historical ? { historical: true, pastMode: true } : {},
+      historical ? { historical: true } : {},
     );
     const results = sent[1] as ChatToolResponse[];
     assert.equal(results[0].response.status, 'found');

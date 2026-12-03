@@ -15,7 +15,7 @@ process.env.API_KEY = 'offline-test-key';
 const { CONVERSATIONAL_SCOUT_MANDATE } = await import('../prompts/chatPrompt');
 const { proseModeGuidance } = await import('../services/conversationalScout');
 const { readFileSync } = await import('node:fs');
-const { formatDebateBriefForWriter } = await import('../services/debateBrief');
+const { formatCardsInPlay } = await import('../services/pastTurn');
 
 let passes = 0;
 let failures = 0;
@@ -74,12 +74,10 @@ await test('the locked cards block keeps the numbers exact but leaves quoting to
   assert.ok(!source.includes('are LAW'));
 });
 
-await test("the writer always sees the cards' order, whatever the question turns on", () => {
-  const brief = { understanding: 'u', kind: 'head_to_head', criterion: 'influence', criteria: [], versions: [], disagreement: '', counterCase: '', verdict: 'A', ranking: [], calls: [], outline: [], cardNotes: [] } as any;
-  const card = { name: 'A', slug: 'a', overall: 90, edition: 'prime', period: null, placement: null } as any;
-  for (const criterion of ['influence', 'output', 'mixed'] as const) {
-    assert.ok(formatDebateBriefForWriter({ ...brief, criterion }, [card]).includes("The stored cards' order:"), criterion);
-  }
+await test("the loop always sees the cards' order in <cards_in_play>", () => {
+  const a = { name: 'A', slug: 'a', overall: 92, edition: 'prime', period: null, placement: null } as any;
+  const b = { name: 'B', slug: 'b', overall: 90, edition: 'prime', period: null, placement: null } as any;
+  assert.ok(formatCardsInPlay([a, b]).includes('In the order their ratings put them:'));
 });
 
 console.log(`${passes} passed, ${failures} failed`);
