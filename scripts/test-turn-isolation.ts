@@ -16,9 +16,9 @@ import {
   TurnAbortedError,
   TurnBudgetError,
 } from '../services/turnContext';
-import { generateProseTurn, wrapMeteredAi } from '../services/aiClient';
+import { getAi, THINKING_LEVEL_MAP, wrapMeteredAi } from '../services/aiClient';
 import { threadStateFor } from '../services/conversationalScout';
-import { createPreparer, resetPrepared } from '../services/initiative';
+import { CHAT_DECLARATIONS } from '../services/chatTurn';
 import { createClubSnapshotStore } from '../services/clubSnapshots';
 import { createClubManagerServer } from '../services/clubManagerServer';
 import { getClientId } from '../services/dossierRevisions';
@@ -46,20 +46,15 @@ installServerTurnContext();
 
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
-await test('interleaved visitors with the same conversationId share no thread state or preparer', async () => {
-  resetPrepared();
+await test('interleaved visitors with the same conversationId share no thread state', async () => {
   const ctxA = createTurnContext({ visitorId: 'visitor-a', revisionClientId: 'keyed-hash-a' });
   const ctxB = createTurnContext({ visitorId: 'visitor-b', revisionClientId: 'keyed-hash-b' });
-  const startedA: string[] = [];
-  const startedB: string[] = [];
 
   await Promise.all([
     runWithTurnContext(ctxA, async () => {
       const state = threadStateFor('same-conv');
       state.signature = 'arsenal';
       state.grounding = 'visitor-a research';
-      const prep = createPreparer('same-conv', [], (c) => startedA.push(c));
-      assert.equal(prep({ club: 'Arsenal' }).started, true);
       await tick(15);
       assert.equal(threadStateFor('same-conv').grounding, 'visitor-a research');
       assert.equal(getClientId(), 'keyed-hash-a');
@@ -70,14 +65,9 @@ await test('interleaved visitors with the same conversationId share no thread st
       assert.equal(state.grounding, '');
       state.signature = 'chelsea';
       state.grounding = 'visitor-b research';
-      const prep = createPreparer('same-conv', [], (c) => startedB.push(c));
-      assert.equal(prep({ club: 'Arsenal' }).started, true);
       assert.equal(getClientId(), 'keyed-hash-b');
     }),
   ]);
-
-  assert.deepEqual(startedA, ['Arsenal']);
-  assert.deepEqual(startedB, ['Arsenal']);
 });
 
 await test('getClientId requires keyed revisionClientId on server turns and refuses missing one', () => {
@@ -243,7 +233,7 @@ await test('withFreshLatestUpdate on the server never rewrites an unstored calle
   assert.equal(ctx.meter.snapshot().calls, 0);
 });
 
-await test('generateProseTurn preserves systemInstruction, tools, and thinkingConfig inside TurnContext with signal (stream & non-stream)', async () => {
+await test('metered chat sessions preserve systemInstruction, tools, and thinkingConfig inside TurnContext with signal (stream & non-stream)', async () => {
   const sentBodies: any[] = [];
   const origFetch = globalThis.fetch;
   globalThis.fetch = (async (input: any, init?: any) => {
@@ -273,29 +263,22 @@ await test('generateProseTurn preserves systemInstruction, tools, and thinkingCo
     const ac = new AbortController();
     const ctx = createTurnContext({ visitorId: 'v-chat-config', signal: ac.signal });
     await runWithTurnContext(ctx, async () => {
-      // Non-stream
-      const r1 = await generateProseTurn({
-        message: 'Who is Arsenal captain?',
-        historyContents: [],
+      const config = {
         systemInstruction: 'UNIQUE_SYS_INSTRUCTION_MARKER',
-        enableTools: true,
-        toolMode: 'full',
-      });
-      assert.equal(r1, 'Non-stream scout reply.');
+        tools: [{ functionDeclarations: CHAT_DECLARATIONS }],
+        thinkingConfig: { thinkingLevel: THINKING_LEVEL_MAP.low },
+      };
+      // Non-stream
+      const chat1 = getAi().chats.create({ model: 'gemini-3-flash-preview', config, history: [] });
+      const r1 = await chat1.sendMessage({ message: 'Who is Arsenal captain?' });
+      assert.equal(r1.text, 'Non-stream scout reply.');
 
       // Stream
+      const chat2 = getAi().chats.create({ model: 'gemini-3-flash-preview', config, history: [] });
       let streamed = '';
-      const r2 = await generateProseTurn({
-        message: 'Who is Arsenal captain?',
-        historyContents: [],
-        systemInstruction: 'UNIQUE_SYS_INSTRUCTION_MARKER',
-        enableTools: true,
-        toolMode: 'full',
-        onStreamChunk: (t) => {
-          streamed = t;
-        },
-      });
-      assert.equal(r2, 'Streamed scout reply.');
+      for await (const chunk of await chat2.sendMessageStream({ message: 'Who is Arsenal captain?' })) {
+        if (chunk.text) streamed += chunk.text;
+      }
       assert.equal(streamed, 'Streamed scout reply.');
     });
 

@@ -218,12 +218,11 @@ function pastDeps(over: Record<string, unknown> = {}) {
 
 // --- The entry rule ---------------------------------------------------------------------------
 
-await test('questions about the past take the chat loop, while rating, challenge, and stage exclusions still hold', () => {
+await test('questions about the past take the chat loop, while rating and challenge exclusions still hold', () => {
   const r = (intent: string) => ({ intent }) as any;
   assert.equal(takesChatLoop({ route: r('compare'), historical: true }), true);
   assert.equal(takesChatLoop({ route: r('tactical_chat'), historical: true }), true);
   assert.equal(takesChatLoop({ route: r('archive_inventory'), historical: true }), true);
-  assert.equal(takesChatLoop({ route: r('compare'), historical: true, stage: true }), false);
   for (const intent of ['single_dossier', 'challenge_or_revise']) {
     assert.equal(takesChatLoop({ route: r(intent), historical: true }), false, intent);
   }
@@ -312,7 +311,7 @@ await test('a commitment against the cards: told so, asked for a reason, the pai
   const commit = (departs?: string) =>
     call('commit_verdict', { kind: 'head_to_head', criterion: 'peak_level', sides: ['Aldo Stopper', 'Bruno Marker'], verdict: 'Bruno Marker', ...(departs ? { departs } : {}) });
   const fake = fakeModel([
-    callsReply(call('player_career', { name: 'Bruno Marker' }), commit()),
+    callsReply(call('club_season', { club: 'Northside', season: '2003-04' }), commit()),
     callsReply(commit('His record in those seasons was stronger.')),
     answer('Marker, though the cards rate Stopper higher: his record in those seasons was stronger.'),
   ]);
@@ -615,9 +614,9 @@ await test('the eval installs the read-only Supabase client before any app modul
   const dryRunBlock = [source.indexOf('if (flags.dryRun) {'), source.indexOf('process.exit(0);', source.indexOf('if (flags.dryRun) {'))];
   const early = [...source.matchAll(/await import\('\.\.\/services\//g)].map((m) => m.index!).filter((i) => i < install);
   assert.ok(dryRunBlock[0] > 0 && early.every((i) => i > dryRunBlock[0] && i < dryRunBlock[1]), 'and before any service module outside the dry run');
-  // The card store reads the client once, when it loads: installed after the model client, it has none.
+  // The card store reads the client once, when it loads: installed after `dossierCache.ts`, it has none.
   const loaded = (late: boolean) => {
-    const code = `(async () => { const h = await import(${JSON.stringify(join(root, 'scripts/eval-history.ts'))}); ${late ? `await import(${JSON.stringify(join(root, 'services/aiClient.ts'))});` : ''} h.installReadOnlySupabase(); process.stdout.write(String(await h.sharedCardsLoaded())); })();`;
+    const code = `(async () => { const h = await import(${JSON.stringify(join(root, 'scripts/eval-history.ts'))}); ${late ? `await import(${JSON.stringify(join(root, 'services/dossierCache.ts'))});` : ''} h.installReadOnlySupabase(); process.stdout.write(String(await h.sharedCardsLoaded())); })();`;
     const out = spawnSync('npx', ['tsx', '-e', code], { cwd: root, encoding: 'utf8', timeout: 90_000 });
     return out.stdout.trim().split('\n').pop();
   };
@@ -670,7 +669,7 @@ await test(`card reads stop at ${MAX_CARD_READS} a turn`, async () => {
 await test('a past turn at its budget may still call commit_verdict, and only it, before writing', async () => {
   const h = pastDeps({ eras: null, budget: { calls: 1 } });
   const fake = fakeModel([
-    callsReply(call('player_career', { name: 'Aldo Stopper' })),
+    callsReply(call('club_season', { club: 'Northside', season: '2003-04' })),
     callsReply(call('commit_verdict', { kind: 'head_to_head', criterion: 'peak_level', sides: ['Aldo Stopper', 'Bruno Marker'], verdict: 'Aldo Stopper' })),
     answer('Stopper.'),
   ]);
@@ -690,13 +689,13 @@ await test('at the budget, a past turn that already committed, or writes instead
   // Already committed: calling goes off as before.
   const done = pastDeps({ eras: null, budget: { calls: 1 } });
   const commit = call('commit_verdict', { kind: 'head_to_head', criterion: 'peak_level', sides: ['Aldo Stopper', 'Bruno Marker'], verdict: 'Aldo Stopper' });
-  const fake = fakeModel([callsReply(commit, call('player_career', { name: 'Aldo Stopper' })), answer('Stopper.')]);
+  const fake = fakeModel([callsReply(commit, call('club_season', { club: 'Northside', season: '2003-04' })), answer('Stopper.')]);
   await quietly(() => runChatTurn(params('Stopper or Marker at their best?', [HIGH, LOW], { historical: true }), { ...done.deps, model: fake.model }));
   assert.equal(fake.sent[1].tools, false);
   assert.equal(fake.sent[1].only, undefined);
   // Offered the commit and wrote instead: the text is the answer.
   const wrote = pastDeps({ eras: null, budget: { calls: 1 } });
-  const fake2 = fakeModel([callsReply(call('player_career', { name: 'Aldo Stopper' })), answer('Stopper, on the record.')]);
+  const fake2 = fakeModel([callsReply(call('club_season', { club: 'Northside', season: '2003-04' })), answer('Stopper, on the record.')]);
   const reply = await quietly(() => runChatTurn(params('Stopper or Marker at their best?', [HIGH, LOW], { historical: true }), { ...wrote.deps, model: fake2.model }));
   assert.equal(reply, 'Stopper, on the record.');
   assert.equal(fake2.sent.length, 2);
@@ -720,7 +719,7 @@ await test('a model that refuses the commit-only round gets it again with callin
     open: () => ({
       async send(_message: unknown, { tools, only }: { tools: boolean; only?: string[] }) {
         sent.push({ tools, ...(only ? { only } : {}) });
-        if (sent.length === 1) return callsReply(call('player_career', { name: 'Aldo Stopper' }));
+        if (sent.length === 1) return callsReply(call('club_season', { club: 'Northside', season: '2003-04' }));
         if (only) throw new Error('HTTP 400: mode VALIDATED is not supported');
         return answer('Stopper.');
       },

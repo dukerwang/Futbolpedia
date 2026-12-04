@@ -154,7 +154,6 @@ export interface SetEstimateInput {
   grade: boolean;
   figureCheck: boolean;
   builds: boolean;
-  stage: boolean;
   /** The live set's repeat flow scores card figures (only with `--grade`). */
   cardMentions: boolean;
   /** Paraphrase pairs inside the selection (historical). */
@@ -198,9 +197,8 @@ export function estimateSet(input: SetEstimateInput): SetEstimate {
       consistency: input.grade && input.repeat >= 2,
       cardMentions: input.grade && input.cardMentions,
       rubric: input.grade,
-      stage: input.stage,
       expectedTurn: b.chat,
-      ...(b.measured.chat && !input.stage ? { measuredTurn: measuredComponent(b.measured.chat, 'Chat turn (measured)') } : {}),
+      ...(b.measured.chat ? { measuredTurn: measuredComponent(b.measured.chat, 'Chat turn (measured)') } : {}),
       prices,
       sizes: input.sizes,
     });
@@ -209,9 +207,6 @@ export function estimateSet(input: SetEstimateInput): SetEstimate {
 
   const turns = input.set === 'historical' ? input.questions.length * input.repeat : (input.conversationTurns?.live ?? 0);
   const answerOf = (ceiling: boolean): EstimateComponent[] => {
-    if (input.set === 'historical' && input.stage) {
-      return [{ name: `Stage pipeline answers, ${turns}`, calls: TOKENS.control.calls * turns, inputTokens: TOKENS.control.input * turns, outputTokens: TOKENS.control.output * turns, grounded: TOKENS.control.grounded * turns }];
-    }
     if (input.set === 'historical') {
       const shape = ceiling ? PAST_CEILING_TURN : b.past;
       const perTurn = !ceiling && b.measured.past ? measuredComponent(b.measured.past, 'Past mode turn (measured)') : chatTurnComponent(shape, input.sizes);
@@ -250,7 +245,7 @@ export function estimateSet(input: SetEstimateInput): SetEstimate {
     notes.push(`${input.conversationTurns.needGaffa} of ${input.conversationTurns.cases} cases need a Gaffa club (EVAL_GAFFA_CLUB with FUTBOLPEDIA_READ_SECRET) and are skipped without one; they are counted here.`);
   }
   if (input.set === 'conversations') notes.push('Every conversation turn is priced as a chat loop turn; a turn about the past may cost less.');
-  if (input.set === 'historical' && !input.stage && input.repeat < 2) notes.push('Each question runs once. `--repeat 2` runs it twice and adds one verdict comparison per question (with `--grade`).');
+  if (input.set === 'historical' && input.repeat < 2) notes.push('Each question runs once. `--repeat 2` runs it twice and adds one verdict comparison per question (with `--grade`).');
 
   const expected = [...answerOf(false), ...graders(false)];
   const ceiling = [...answerOf(true), ...graders(true)];

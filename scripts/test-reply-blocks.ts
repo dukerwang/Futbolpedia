@@ -366,7 +366,9 @@ await test('runViewTool: places a ready view, reports a failure as the result, a
   const bad = await runViewTool(REPLY_BLOCKS.pitch, { club: 'Nowhere' }, { ...base, tools: toolsFor([]) }, composer);
   assert.deepEqual(bad, { shown: false, reason: 'No live data for that club, so no XI to draw.' });
   const dup = await runViewTool(REPLY_BLOCKS.pitch, { club: 'Southside' }, base, composer);
-  assert.equal(dup.shown, true, 'the same club twice is allowed');
+  assert.equal(dup.shown, true);
+  assert.equal(dup.alreadyShown, true, 'an identical ready pitch is deduped instead of drawn twice');
+  assert.equal(composer.viewsOf('pitch').length, 1);
 
   const second = new ReplyComposer();
   let inFlight: string[] = [];
@@ -602,9 +604,19 @@ await test('view tools: placed where called with a skeleton, settled in place, a
   composer.setText('Here is the table. Arsenal lead.');
   assert.deepEqual(kinds(composer.blocks()), ['prose', 'table', 'prose']);
 
-  // Eleven more fit; the same table twice is the model's own choice; the thirteenth is refused.
-  for (let i = 0; i < MAX_REPLY_VIEWS - 1; i++) assert.equal((await tools.run('show_table', { league: 'Premier League' })).shown, true);
-  const refused = await tools.run('show_table', { league: 'Premier League' });
+  // Eleven more distinct views fit (different highlights); an identical repeat returns alreadyShown
+  // without spending a slot; the thirteenth distinct view is refused.
+  const dupTable = await tools.run('show_table', { league: 'Premier League', highlight: ['Arsenal'] });
+  assert.equal(dupTable.shown, true);
+  assert.equal(dupTable.alreadyShown, true, 'identical repeat table does not draw a second block');
+  assert.equal(composer.blocks().filter((b) => b.kind === 'table').length, 1);
+
+  for (let i = 0; i < MAX_REPLY_VIEWS - 1; i++) {
+    const res = await tools.run('show_table', { league: 'Premier League', highlight: [`Club ${i}`] });
+    assert.equal(res.shown, true);
+    assert.equal(res.alreadyShown, undefined);
+  }
+  const refused = await tools.run('show_table', { league: 'Premier League', highlight: ['Club Over Limit'] });
   assert.deepEqual(refused, { shown: false, reason: 'view limit reached, nothing drawn' });
   assert.equal(composer.blocks().filter((b) => b.kind === 'table').length, MAX_REPLY_VIEWS);
   // A failed view leaves a failed block, which draws nothing and frees no limit it never held.
@@ -721,6 +733,160 @@ await test('history reads a block reply in order, with each view as its stub', (
 await test('history of a legacy reply is unchanged: its content, nothing about its views', () => {
   const history = buildHistoryContents([ai({ content: 'Old reply.', lineups: [view('Southside')], scoutOffers: ['Pedri'] })]);
   assert.deepEqual(history[0].parts!.map((p) => p.text), ['Old reply.']);
+});
+
+// --- Stored chips -----------------------------------------------------------------------------
+
+await test('the ask chips draw one button per option', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { AskChips } = await import('../components/ReplyChips');
+  const html = renderToStaticMarkup(React.createElement(AskChips, { options: ['His current form', 'His prime'], onAsk: () => {} }));
+  assert.match(html, /aria-label="Reply options"/);
+  assert.equal((html.match(/<button/g) ?? []).length, 2);
+  assert.match(html, />His current form</);
+  assert.match(html, />His prime</);
+  assert.doesNotMatch(html, /disabled=""/);
+});
+
+await test('the Go deeper chip is gone, and a stored Go deeper flag still reads but draws nothing', async () => {
+  const ReplyChips = await import('../components/ReplyChips');
+  assert.equal('GoDeeperChip' in ReplyChips, false);
+  const { drawnBlocksOf } = await import('../services/replyBlocks');
+  const old = {
+    id: 'old-reply',
+    sender: 'ai',
+    content: 'An answer from when the chat loop was opt-in.',
+    timestamp: 0,
+    goDeeper: { reason: 'The recent lineups were not read.' },
+  } as any;
+  assert.deepEqual(blocksOf(old).map((b) => b.kind), ['prose', 'goDeeper'], 'the stored field still parses');
+  assert.deepEqual(drawnBlocksOf(old).map((b) => b.kind), ['prose']);
+  const stored = { ...old, goDeeper: undefined, blocks: blocksOf(old) };
+  assert.deepEqual(drawnBlocksOf(stored).map((b) => b.kind), ['prose'], 'a reply stored as blocks too');
+  const source = await (await import('node:fs/promises')).readFile(new URL('../components/ReplyBody.tsx', import.meta.url), 'utf8');
+  assert.match(source, /drawnBlocksOf\(message\)/);
+});
+
+await test('S3-4: show_table reuses ledger entries, identical views dedupe across all four kinds, and makeCardLookup uses a live pool', async () => {
+  const { makeCardLookup } = await import('../services/replyBlocks');
+  const { addEvidence } = await import('../services/evidenceLedger');
+
+  // 1) show_table reads an existing league_table entry from ctx.ledger (including aliases) with 0 extra fetches.
+  ledger = addEvidence(emptyLedger(), {
+    kind: 'league_table',
+    label: 'Premier League table, 2026-27',
+    content: '1. Arsenal — 29 pts',
+    stage: 'facts',
+    table: { league: 'Premier League', season: '2026-27', rows: PL_ROWS },
+  });
+  const tableCalls: string[] = [];
+  const tTools = tableTools(PL_ROWS, tableCalls);
+  const c1 = new ReplyComposer();
+  const vt1 = createViewTools({ composer: c1, inline: false, context: ctxFor(tTools) });
+  const r1 = await vt1.run('show_table', { league: 'EPL', highlight: ['Arsenal', 'Chelsea'] });
+  assert.equal(r1.shown, true);
+  assert.equal(tableCalls.length, 0, 'EPL reuses the Premier League table already in the ledger');
+
+  // Identical table with reordered highlights dedupes to alreadyShown: true and draws 1 block.
+  const r1Dup = await vt1.run('show_table', { league: 'Premier League', highlight: ['Chelsea FC', 'Arsenal'] });
+  assert.equal(r1Dup.shown, true);
+  assert.equal(r1Dup.alreadyShown, true);
+  assert.equal(c1.viewsOf('table').length, 1);
+
+  // Different highlight draws a 2nd block while still reusing the ledger (0 fetches).
+  const r1Diff = await vt1.run('show_table', { league: 'Premier League', highlight: ['Liverpool'] });
+  assert.equal(r1Diff.shown, true);
+  assert.equal(r1Diff.alreadyShown, undefined);
+  assert.equal(c1.viewsOf('table').length, 2);
+  assert.equal(tableCalls.length, 0);
+
+  // Different league/country misses the Premier League ledger entry and fetches.
+  await vt1.run('show_table', { league: 'Serie A', country: 'Brazil' });
+  assert.deepEqual(tableCalls, ['Serie A']);
+
+  // 2) Identical-view dedup for pitch (including parallel calls), comparison (unordered pair), and ranking.
+  pool.clear();
+  withCard('Zinedine Zidane', 94);
+  withCard('Xavi Hernandez', 90);
+  withCard('Andres Iniesta', 91);
+  ledger = emptyLedger();
+  const c2 = new ReplyComposer();
+  const vt2 = createViewTools({ composer: c2, inline: true, context: { ...ctxFor(toolsFor(['Southside', 'Northside'])), cards: cardsFake() } });
+
+  // Parallel identical pitch calls draw 1 pitch block.
+  const [p1, p2] = await Promise.all([
+    vt2.run('show_pitch', { club: 'Southside' }),
+    vt2.run('show_pitch', { club: 'Southside' }),
+  ]);
+  assert.equal(p1.shown, true);
+  assert.equal(p2.shown, true);
+  assert.equal(Boolean(p1.alreadyShown || p2.alreadyShown), true, 'one of the parallel identical pitches reports alreadyShown');
+  assert.equal(c2.viewsOf('pitch').length, 1);
+  // Different club draws a 2nd pitch.
+  const pOther = await vt2.run('show_pitch', { club: 'Northside' });
+  assert.equal(pOther.shown, true);
+  assert.equal(pOther.alreadyShown, undefined);
+  assert.equal(c2.viewsOf('pitch').length, 2);
+
+  // Comparison: unordered pair (A, B) vs (B, A) dedupes; different pair draws both.
+  const cmp1 = await vt2.run('show_comparison', { playerA: 'Zinedine Zidane', playerB: 'Xavi Hernandez' });
+  assert.equal(cmp1.shown, true);
+  assert.equal(cmp1.alreadyShown, undefined);
+  const cmpSwap = await vt2.run('show_comparison', { playerA: 'Xavi Hernandez', playerB: 'Zinedine Zidane' });
+  assert.equal(cmpSwap.shown, true);
+  assert.equal(cmpSwap.alreadyShown, true);
+  assert.equal(c2.viewsOf('comparison').length, 1);
+  const cmpDiff = await vt2.run('show_comparison', { playerA: 'Zinedine Zidane', playerB: 'Andres Iniesta' });
+  assert.equal(cmpDiff.shown, true);
+  assert.equal(cmpDiff.alreadyShown, undefined);
+  assert.equal(c2.viewsOf('comparison').length, 2);
+
+  // Ranking: identical title + criterion + order dedupes; different order/title/criterion draws a 2nd block.
+  const rk1 = await vt2.run('show_ranking', { title: 'Best Midfielders', names: ['Zinedine Zidane', 'Xavi Hernandez'], criterion: 'peak level' });
+  assert.equal(rk1.shown, true);
+  assert.equal(rk1.alreadyShown, undefined);
+  const rkDup = await vt2.run('show_ranking', { title: '  best midfielders ', names: ['Zinedine Zidane', 'Xavi Hernandez'], criterion: 'peak level' });
+  assert.equal(rkDup.shown, true);
+  assert.equal(rkDup.alreadyShown, true);
+  assert.equal(c2.viewsOf('ranking').length, 1);
+  const rkDiffCrit = await vt2.run('show_ranking', { title: 'Best Midfielders', names: ['Zinedine Zidane', 'Xavi Hernandez'], criterion: 'output' });
+  assert.equal(rkDiffCrit.shown, true);
+  assert.equal(rkDiffCrit.alreadyShown, undefined);
+  assert.equal(c2.viewsOf('ranking').length, 2);
+
+  // 3) makeCardLookup: live inPlay getter, edition isolation, and in-flight coalescing.
+  const currentCard = card('Declan Rice');
+  const primeCard = { ...card('Declan Rice'), version: { id: 'declan-rice-prime', type: 'prime' as const, label: 'Prime (2025-26)', evaluationDate: '2026-10-01', seasonOrEra: '2025-26' } } as PlayerProfile;
+  const remoteCard = card('Bukayo Saka');
+  const liveInPlay: PlayerProfile[] = [];
+  const resolveCalls: string[] = [];
+  const lookup = makeCardLookup({
+    pool: () => liveInPlay,
+    inPlay: () => liveInPlay,
+    preferPrime: () => false,
+    resolve: async (name, _pool, historical) => {
+      resolveCalls.push(`${name}:${historical ? 'prime' : 'current'}`);
+      await new Promise((r) => setTimeout(r, 5));
+      if (name === 'Declan Rice' && historical) return { status: 'found', card: primeCard };
+      if (name === 'Bukayo Saka') return { status: 'found', card: remoteCard };
+      return { status: 'missing' };
+    },
+  });
+  // Push card AFTER makeCardLookup was constructed: live getter finds it with 0 resolve calls.
+  liveInPlay.push(currentCard);
+  const localHit = await lookup.lookUp('Declan Rice', 'current');
+  assert.equal(localHit.status, 'found');
+  assert.equal(resolveCalls.length, 0, 'live inPlay getter resolves added card with 0 remote fetches');
+  // Requesting the prime edition misses the current card in inPlay and fetches prime.
+  const primeHit = await lookup.lookUp('Declan Rice', 'prime');
+  assert.equal(primeHit.status, 'found');
+  assert.deepEqual(resolveCalls, ['Declan Rice:prime']);
+  // Parallel lookups for an uncached player coalesce into 1 resolve call.
+  const [s1, s2] = await Promise.all([lookup.lookUp('Bukayo Saka'), lookup.lookUp('Bukayo Saka')]);
+  assert.equal(s1.status, 'found');
+  assert.equal(s2.status, 'found');
+  assert.deepEqual(resolveCalls, ['Declan Rice:prime', 'Bukayo Saka:current']);
 });
 
 console.log(`\n${passes} passed, ${failures} failed`);

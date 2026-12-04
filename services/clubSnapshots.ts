@@ -7,11 +7,14 @@ import { exitTurnContext } from './turnContext';
 import {
   buildSituation,
   deriveClubCore,
+  formatClubMatchLine,
   formatFactContext,
   liveSituationModel,
   type ClubSnapshot,
+  type ClubStory,
   type SituationModel,
 } from './situationSnapshot';
+import type { LiveClubReport } from './liveFootball';
 
 /**
  * Shared daily club snapshots. Each club's situation (first-choice XI, absences, form, what
@@ -26,6 +29,8 @@ import {
 /** Bump when the snapshot's shape or how it's built changes, so older rows are rebuilt. */
 export const SNAPSHOT_VERSION = 1;
 export const SNAPSHOT_REFRESH_MS = 24 * 60 * 60 * 1000;
+/** Time after a scheduled kickoff before a match is treated as finished for core-refresh checks. */
+export const MATCH_FINISH_BUFFER_MS = 2 * 60 * 60 * 1000;
 
 export interface SnapshotRow {
   club_key: string;
@@ -39,6 +44,66 @@ export interface SnapshotRow {
 /** Whether a stored snapshot can be reused: built under this version, less than a day ago. */
 export const isSnapshotFresh = (builtAtMs: number, version: number, nowMs: number = Date.now()): boolean =>
   version === SNAPSHOT_VERSION && Number.isFinite(builtAtMs) && nowMs - builtAtMs < SNAPSHOT_REFRESH_MS;
+
+/**
+ * Whether a stored snapshot's next scheduled fixture has had time to finish since the snapshot was
+ * built. Uses the ISO kickoff timestamp when present (kickoff + 2h <= now); falls back to the
+ * `YYYY-MM-DD` date in `nextFixture` for older rows (only a strictly earlier UTC day counts as
+ * finished, so a match scheduled later today without a kickoff timestamp is never treated as over).
+ */
+export function isSnapshotPreMatch(
+  snapshot: Pick<ClubSnapshot, 'builtAt' | 'core'>,
+  nowMs: number = Date.now(),
+): boolean {
+  const kickoff = snapshot.core?.nextFixtureKickoff;
+  if (kickoff) {
+    const kickoffMs = Date.parse(kickoff);
+    if (Number.isFinite(kickoffMs)) return kickoffMs + MATCH_FINISH_BUFFER_MS <= nowMs;
+  }
+  const dateMatch = snapshot.core?.nextFixture?.match(/^(\d{4}-\d{2}-\d{2})\b/);
+  if (!dateMatch) return false;
+  const today = new Date(nowMs).toISOString().slice(0, 10);
+  return dateMatch[1] < today;
+}
+
+/**
+ * Whether a live club report includes a completed match finished after the stored snapshot was
+ * built. Returns false when the latest completed result already sits at `snapshot.core.form[0]`
+ * or predates `snapshot.builtAt` (for example, when a scheduled match was postponed).
+ */
+export function hasCompletedMatchAfter(
+  snapshot: Pick<ClubSnapshot, 'builtAt' | 'core'>,
+  report: LiveClubReport,
+): boolean {
+  const latest = report.results[0];
+  if (!latest) return false;
+  const latestLine = formatClubMatchLine(latest);
+  if (snapshot.core?.form?.[0] === latestLine) return false;
+  const builtDay = snapshot.builtAt?.slice(0, 10) ?? '';
+  if (!latest.date || !builtDay) return false;
+  if (latest.date < builtDay) return false;
+  if (latest.date > builtDay) return true;
+  if (latest.kickoff) {
+    const kickoffMs = Date.parse(latest.kickoff);
+    const builtMs = Date.parse(snapshot.builtAt);
+    if (Number.isFinite(kickoffMs) && Number.isFinite(builtMs)) {
+      return kickoffMs + MATCH_FINISH_BUFFER_MS > builtMs;
+    }
+  }
+  return true;
+}
+
+/**
+ * The stored story to lay over a fresh live report. For non-Premier League clubs (no injury list),
+ * pre-match `newsAbsences` are dropped once a newer completed match is in `report` so pre-match
+ * injury notes don't render as current.
+ */
+export function storyForReport(snapshot: Pick<ClubSnapshot, 'builtAt' | 'core' | 'story'>, report: LiveClubReport): ClubStory {
+  if (report.fplPlayers === null && hasCompletedMatchAfter(snapshot, report) && snapshot.story.newsAbsences.length > 0) {
+    return { ...snapshot.story, newsAbsences: [] };
+  }
+  return snapshot.story;
+}
 
 export const snapshotToRow = (s: ClubSnapshot): SnapshotRow => ({
   club_key: toClubKey(s.club),

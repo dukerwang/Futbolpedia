@@ -358,10 +358,10 @@ await test('runs that looked up different things are counted, down to tools, cou
 
   const fellBack = lookupVariance(5, [
     repeatRun(5, 1, grade(), answerRun('a')),
-    repeatRun(5, 2, grade(), answerRun('b', { research: { path: 'stage', fallback: 'empty', lookups: 5, searches: 3, rounds: 1, views: {} } })),
+    repeatRun(5, 2, grade(), answerRun('b', { research: { path: 'fallback', fallback: 'empty', lookups: 5, searches: 3, rounds: 1, views: {} } })),
   ])!;
   assert.equal(fellBack.pathChanges, 1);
-  assert.match(fellBack.perRun[1].path, /chat, then stage \(empty\)/);
+  assert.match(fellBack.perRun[1].path, /chat, then fallback \(empty\)/);
   assert.equal(lookupVariance(6, [repeatRun(6, 1, grade())]), null, 'one run has nothing to vary against');
 });
 
@@ -523,11 +523,11 @@ await test('comparisons, card scoring and the rubric are in the estimate only wh
   assert.ok(cmp(3) > cmp(2));
 });
 
-await test('the historical controls take the stage pipeline and are priced as controls, not chat turns', () => {
+await test('every question in the live set is priced as a chat turn', () => {
   const e = estimateRun({ questions: [4, 13, 14], repeat: 2, consistency: false, cardMentions: false, sizes });
-  assert.equal(e.controlTurns, 4);
-  assert.deepEqual(e.expected.components.map((c) => c.name.split(',')[0]), ['Chat turns', 'Stage-path controls', 'Rubric grade']);
-  assert.match(e.expected.components[0].name, /Chat turns, 2/);
+  assert.equal(e.controlTurns, 0);
+  assert.deepEqual(e.expected.components.map((c) => c.name.split(',')[0]), ['Chat turns', 'Rubric grade']);
+  assert.match(e.expected.components[0].name, /Chat turns, 6/);
 });
 
 await test('the dollar figure follows the prices given and counts grounded searches', () => {
@@ -565,10 +565,10 @@ await test('--dry-run exits before any key check or call, so it runs with no key
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /Dry run: 1 question \(4\) × 2 runs = 2 turns through the chat loop\. No call is made\./);
   assert.match(out.stdout, /\$1\.000\/M input|\$1\.00\/M input/);
-  // `--stage` is priced too now (every question as a stage pipeline turn); scripts/test-eval-costs.ts covers the other sets.
+  // `--stage` is gone and rejected before any key check or call.
   const stage = spawnSync('npx', ['tsx', 'scripts/eval-live-questions.ts', '--stage', '--only', '4', '--dry-run'], { cwd: root, env, encoding: 'utf8', timeout: 60_000 });
-  assert.equal(stage.status, 0, stage.stderr);
-  assert.match(stage.stdout, /Dry run: 1 question \(4\) × 1 run = 1 turns through the stage pipeline\. No call is made\./);
+  assert.notEqual(stage.status, 0);
+  assert.match(stage.stderr, /--stage is gone/);
 });
 
 console.log(`${passes} passed, ${failures} failed`);

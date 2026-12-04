@@ -13,19 +13,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { formatNeedForWriter, hasCheckableObjection, NEED_SCHEMA, readNeed } from '../services/userNeed';
-import {
-  BRIEF_SCHEMA,
-  buildBriefPrompt,
-  ensureObjectionCheck,
-  formatBriefNeedForWriter,
-  runResearch,
-  type ResearchBrief,
-  type ResearchContext,
-  type ResearchModel,
-} from '../services/researchAgent';
 import { addGap, emptyLedger, formatLedger } from '../services/evidenceLedger';
-import { fileOutcomes, type ResearchToolset, type ToolOutcome } from '../services/researchTools';
+import { fileOutcomes, type ToolOutcome } from '../services/researchTools';
 import { CONVERSATIONAL_SCOUT_MANDATE } from '../prompts/chatPrompt';
 import { presentFactRules, proseModeGuidance } from '../services/conversationalScout';
 import { DEFAULT_RESEARCH_BUDGET, researchRules } from '../services/chatTurn';
@@ -57,104 +46,6 @@ async function test(name: string, fn: () => void | Promise<void>): Promise<void>
     console.error(`✗ ${name}\n  ${(err as Error).stack ?? err}`);
   }
 }
-
-const need = {
-  goal: 'Decide whether to spend the last roster spot on cover for an injured starter',
-  settle: ['When the starter is likely back', 'Whether cover is worth the spot'],
-  objection: 'The last reply recommended a third player in a position the user already covers',
-  objectionFact: "What is the starter's current availability?",
-};
-
-// --- The need read ------------------------------------------------------------------------------
-
-await test('a need is read from the model, trimmed and capped, and an empty one is none', () => {
-  const read = readNeed({ ...need, goal: `  ${need.goal}  `, settle: ['a', '', 'b', 'c', 'd', 'e', 3] });
-  assert.equal(read?.goal, need.goal);
-  assert.deepEqual(read?.settle, ['a', 'b', 'c', 'd']);
-  assert.equal(readNeed({}), null);
-  assert.equal(readNeed(undefined), null);
-  assert.equal(readNeed('nonsense'), null);
-  assert.equal(hasCheckableObjection(read), true);
-  assert.equal(hasCheckableObjection(readNeed({ goal: 'x', objection: 'a judgment call' })), false);
-});
-
-await test('the research brief asks for the need in its schema and prompt', () => {
-  assert.equal((BRIEF_SCHEMA as any).properties.need, NEED_SCHEMA);
-  assert.ok((BRIEF_SCHEMA as any).required.includes('need'));
-  assert.deepEqual((NEED_SCHEMA as any).required, ['goal', 'settle', 'objection', 'objectionFact']);
-  const ctx: ResearchContext = { message: 'm', thread: '', cardsInPlay: [], hints: { clubs: [], players: [] } };
-  const live = buildBriefPrompt(ctx);
-  assert.match(live, /objectionFact: when the objection rests on a fact that can be checked/);
-  assert.match(live, /the user's word neither settles it nor is dismissed, so plan the lookup that settles it/);
-  assert.match(live, /what they own or control, what they can do next, and what they have already told you/);
-  assert.match(live, /When need\.objectionFact is set, one call has to settle it/);
-});
-
-await test('the writer reads the need as its own block, with the disputed fact to settle', () => {
-  const block = formatNeedForWriter(need);
-  assert.match(block, /^<user_need>\n/);
-  assert.match(block, /What the user is trying to do: Decide whether/);
-  assert.match(block, /- When the starter is likely back/);
-  assert.match(block, /What they object to in the last reply: /);
-  assert.match(block, /The fact the objection turns on: What is the starter's current availability\?/);
-  assert.match(block, /partial evidence included\. Don't accept or reject it on the user's word/);
-  // No objection: no instruction about one.
-  assert.doesNotMatch(formatNeedForWriter({ ...need, objection: '', objectionFact: '' }), /objection/);
-  assert.equal(formatNeedForWriter(null), '');
-  assert.equal(formatBriefNeedForWriter(null), '');
-  assert.equal(formatBriefNeedForWriter({ need } as ResearchBrief), block);
-});
-
-// --- A disputed fact is always researched --------------------------------------------------------
-
-const briefOf = (calls: ResearchBrief['calls'], n = need): ResearchBrief => ({
-  understanding: 'u',
-  focus: '',
-  timeframe: 'timeless',
-  outline: [],
-  calls,
-  unresolved: [],
-  need: n,
-});
-
-await test('a brief with a disputed fact and no calls gets the lookups for the names spotted, or a search', () => {
-  const players = ensureObjectionCheck(briefOf([]), { hints: { clubs: ['Club'], players: ['Some Player'] } });
-  assert.deepEqual(players.calls.map((c) => `${c.tool}:${c.subject}`), ['player_season:Some Player', 'club_recent_team:Club']);
-  assert.equal(players.timeframe, 'live');
-  assert.ok(players.calls.every((c) => c.purpose === need.objectionFact));
-  const search = ensureObjectionCheck(briefOf([]), { hints: { clubs: [], players: [] } });
-  assert.deepEqual(search.calls.map((c) => `${c.tool}:${c.subject}`), [`web_search:${need.objectionFact}`]);
-  // A brief that planned its own calls, or has no disputed fact, is left alone.
-  const planned = briefOf([{ tool: 'card', subject: 'Some Player' }]);
-  assert.equal(ensureObjectionCheck(planned, { hints: { clubs: [], players: ['Some Player'] } }), planned);
-  const noFact = briefOf([], { ...need, objectionFact: '' });
-  assert.equal(ensureObjectionCheck(noFact, { hints: { clubs: [], players: ['Some Player'] } }), noFact);
-});
-
-await test('research on a pushback turn looks up the disputed fact even when the brief planned nothing', async () => {
-  const asked: string[] = [];
-  const tools = {
-    playerSeason: async (name: string) => (asked.push(`player:${name}`), { status: 'found', result: { kind: 'player_record', label: name, content: 'Status: doubtful: 75% chance of playing in the next Premier League gameweek (Head injury; FPL note dated 2026-10-17)' }, missing: [] }),
-    clubRecentTeam: async (club: string) => (asked.push(`club:${club}`), { status: 'empty', result: null, missing: [] }),
-  } as unknown as ResearchToolset;
-  const model: ResearchModel = { writeBrief: async () => briefOf([]), reflect: async () => ({ enough: true, calls: [], unresolved: [], discard: [] }) };
-  const quiet = { log: console.log, info: console.info, warn: console.warn };
-  console.log = console.info = console.warn = () => {};
-  const { brief, ledger } = await runResearch(
-    { message: 'shouldn’t you know?', thread: '<ongoing_thread>…</ongoing_thread>', cardsInPlay: [], hints: { clubs: [], players: ['Some Player'] } },
-    tools,
-    {
-      model,
-      situationModel: { enrich: async () => ({ clubs: [], players: [], unknowns: [] }) },
-      scoutNotes: null,
-      cardReviews: null,
-      snapshots: null,
-    },
-  ).finally(() => Object.assign(console, quiet));
-  assert.deepEqual(asked, ['player:Some Player']);
-  assert.equal(brief.calls.length, 1);
-  assert.match(formatLedger(ledger), /75% chance of playing/);
-});
 
 // --- Too-slow lookups --------------------------------------------------------------------------
 
@@ -205,7 +96,7 @@ await test("the chat loop's rules read the need and check a disputed fact this t
 });
 
 await test('the new guidance is descriptive: no players, clubs or sample replies', () => {
-  const text = [CONVERSATIONAL_SCOUT_MANDATE, researchRules(DEFAULT_RESEARCH_BUDGET), formatNeedForWriter(need), buildBriefPrompt({ message: '', thread: '', cardsInPlay: [], hints: { clubs: [], players: [] } })].join('\n');
+  const text = [CONVERSATIONAL_SCOUT_MANDATE, researchRules(DEFAULT_RESEARCH_BUDGET)].join('\n');
   for (const word of ['Martínez', 'Martinez', 'Kinský', 'Gaffa', 'goalkeeper', "You're right", 'timed out']) {
     assert.ok(!text.includes(word), `the guidance mentions ${word}`);
   }

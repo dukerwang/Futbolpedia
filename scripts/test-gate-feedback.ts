@@ -45,8 +45,7 @@ const { reconcileDossierNumbers } = await import('../services/dossierNumberGate'
 const { scrubUnverifiedManagerText, scrubUnverifiedManagerTextDetailed } = await import('../packages/engine/src/gates/managerMentions.ts');
 const { sanitizeScoutProse, sanitizeScoutProseDetailed, stripScoutMarkup } = await import('../services/conversationalScout');
 const feedback = await import('../services/gateFeedback');
-const { correctReply, flaggedSentences, parseReplacements, applyReplacements, buildFeedbackPrompt, stageFeedbackAllowed, GATE_FEEDBACK_CUTOFF_MS, GATE_FEEDBACK_TIMEOUT_MS } = feedback;
-const { REFLECT_CUTOFF_MS } = await import('../services/researchAgent');
+const { correctReply, flaggedSentences, parseReplacements, applyReplacements, buildFeedbackPrompt, GATE_FEEDBACK_TIMEOUT_MS } = feedback;
 const { runChatTurn } = await import('../services/chatTurn');
 type CorrectionModel = import('../services/gateFeedback').CorrectionModel;
 type ChatModel = import('../services/chatTurn').ChatModel;
@@ -460,21 +459,6 @@ await test('the chat loop makes no call when nothing is flagged, and its stream 
   await captured(() => runChatTurn(loopParams({ onStreamChunk: (t: string) => streamed2.push(t) }), chatDeps({ model: script(search('Main Nine goals'), written(flaggedReply)), gateFeedback: fake2.correct })));
   assert.ok(streamed2.length > 0);
   assert.ok(streamed2.every((t) => !t.includes('14 league goals')), 'the stream shows the gated text, never the unsupported figure');
-});
-
-await test('the stage path skips the round past its cutoff, on an unresearched turn and without a figure check', () => {
-  assert.equal(GATE_FEEDBACK_CUTOFF_MS, REFLECT_CUTOFF_MS);
-  assert.equal(stageFeedbackAllowed({ researched: true, figureCheck: true, writerMs: 1_000 }), true);
-  assert.equal(stageFeedbackAllowed({ researched: true, figureCheck: true, writerMs: GATE_FEEDBACK_CUTOFF_MS }), true, 'at the mark is still inside it');
-  assert.equal(stageFeedbackAllowed({ researched: true, figureCheck: true, writerMs: GATE_FEEDBACK_CUTOFF_MS + 1 }), false);
-  assert.equal(stageFeedbackAllowed({ researched: false, figureCheck: true, writerMs: 1_000 }), false);
-  assert.equal(stageFeedbackAllowed({ researched: true, figureCheck: false, writerMs: 1_000 }), false);
-  process.env.GATE_FEEDBACK = 'off';
-  try {
-    assert.equal(stageFeedbackAllowed({ researched: true, figureCheck: true, writerMs: 1_000 }), false);
-  } finally {
-    delete process.env.GATE_FEEDBACK;
-  }
 });
 
 await test('no test reached a model', () => {

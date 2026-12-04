@@ -236,7 +236,6 @@ await test('Gaffa club turns, trades, and panel turns all take the chat loop', (
   const r = { intent: 'tactical_chat' } as any;
   assert.equal(takesChatLoop({ route: r, historical: false }), true);
   assert.equal(takesChatLoop({ route: r, historical: true }), true);
-  assert.equal(takesChatLoop({ route: r, historical: false, stage: true }), false);
 });
 
 await test('a trade is read from the message, or from a trade thread a short follow-up continues', () => {
@@ -496,11 +495,6 @@ await test("Gaffa's panel (noRating) takes the loop with view tools off, tighter
   assert.ok(!pastPanel.opened!.declarations.includes('show_table'), 'view tools still off');
 });
 
-await test('the stage flag still sends a club turn to the stage pipeline', async () => {
-  const forced = await sendGaffa('Who is the weakest starter in my squad right now?', [answer('SHOULD NOT RUN')], { options: { stage: true } });
-  assert.equal(forced.opened, null);
-});
-
 // --- Fallback ------------------------------------------------------------------------------------
 
 await test('a Gaffa turn whose loop gives up falls back to a plain answer reusing the club block without re-reading Gaffa', async () => {
@@ -517,7 +511,7 @@ await test('a Gaffa turn whose loop gives up falls back to a plain answer reusin
     ],
     { fallbackModel: fallback.model },
   );
-  assert.deepEqual(t.paths, [{ path: 'chat' }, { path: 'stage', fallback: 'error' }]);
+  assert.deepEqual(t.paths, [{ path: 'chat' }, { path: 'fallback', fallback: 'error' }]);
   assert.ok(t.stages.includes(FALLBACK_STAGE_LABEL));
   assert.equal(t.stages.filter((l) => l === 'Reading your Gaffa club...').length, 1, 'reuses club block without reading Gaffa twice');
   assert.equal(availabilityReads.length - readsBefore, 1, 'squad availability read once');

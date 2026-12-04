@@ -50,6 +50,8 @@ export interface ClubCore {
   /** Results as letters, most recent first. */
   record: string;
   nextFixture: string | null;
+  /** ISO UTC kickoff timestamp of `nextFixture`, when ESPN provided one. */
+  nextFixtureKickoff?: string | null;
 }
 
 /** What reading the evidence adds to a club's core. */
@@ -223,6 +225,10 @@ function seasonStartsXI(r: LiveClubReport): { xi: XiSlot[]; formation: string | 
 const outcome = (goalsFor: number | null, goalsAgainst: number | null): string =>
   goalsFor === null || goalsAgainst === null ? '?' : goalsFor > goalsAgainst ? 'W' : goalsFor < goalsAgainst ? 'L' : 'D';
 
+/** One match formatted for `ClubCore.form` and `ClubCore.nextFixture`. */
+export const formatClubMatchLine = (m: LiveClubReport['results'][number]): string =>
+  `${m.date} ${m.competition}: ${describeMatch(m)}`;
+
 /** What the feeds settle about a club, with no model involved. */
 export function deriveClubCore(r: LiveClubReport): ClubCore {
   const { xi, formation, basis } = firstChoiceXI(r);
@@ -241,9 +247,10 @@ export function deriveClubCore(r: LiveClubReport): ClubCore {
     xiBasis: basis,
     out,
     outCovered: r.fplPlayers !== null,
-    form: results.map((m) => `${m.date} ${m.competition}: ${describeMatch(m)}`),
+    form: results.map(formatClubMatchLine),
     record: results.map((m) => outcome(m.goalsFor, m.goalsAgainst)).join(''),
-    nextFixture: r.fixtures[0] ? `${r.fixtures[0].date} ${r.fixtures[0].competition}: ${describeMatch(r.fixtures[0])}` : null,
+    nextFixture: r.fixtures[0] ? formatClubMatchLine(r.fixtures[0]) : null,
+    ...(r.fixtures[0]?.kickoff ? { nextFixtureKickoff: r.fixtures[0].kickoff } : {}),
   };
 }
 
