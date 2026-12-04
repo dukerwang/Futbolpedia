@@ -627,6 +627,7 @@ export function createTurnHandlers(deps: TurnApiDeps) {
       maxCalls: deps.limiter.config.turnMaxCalls,
       disagreementSource: visitor.disagreementSource,
       trustedServer: true,
+      isAdmin: visitor.isAdmin,
       // Enforce new_ratings (visitor + global) and prime_rerates inside `rateDossier` for typed chat ratings too!
       authorizeRating: async (info) => {
         const resSlot = await deps.limiter.consumeRatingSlot(visitor, info);
@@ -903,6 +904,7 @@ export function createTurnHandlers(deps: TurnApiDeps) {
       maxCalls: deps.limiter.config.turnMaxCalls,
       disagreementSource: visitor.disagreementSource,
       trustedServer: true,
+      isAdmin: visitor.isAdmin,
       authorizeRating: async (info) => {
         const resSlot = await deps.limiter.consumeRatingSlot(visitor, info);
         if (isLimitRefusal(resSlot)) {

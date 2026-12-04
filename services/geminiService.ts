@@ -583,7 +583,8 @@ const rateDossier = async (params: {
 
   // On a shared server, prime rerates are capped at one per player every 30 days across all visitors.
   // Only an earlier rerate (`rerateAt`) starts the cooldown; a freshly rated prime can still be rerated once.
-  if (serverPublish && !imageData && !blind && reratingPrime()) {
+  // The signed-in owner (`isAdmin`) skips it, as the limiter already lifts the owner's rating quotas.
+  if (serverPublish && !callerCtx?.isAdmin && !imageData && !blind && reratingPrime()) {
     const rawSlug = toPlayerSlug(primaryPlayer) || extractCandidateSlug(message);
     if (rawSlug) {
       const baseSlug = toBasePlayerSlug(primaryPlayer || rawSlug);
