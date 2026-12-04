@@ -606,7 +606,9 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     const position = str(args.position) || params.position;
     const nearCard = near ? shown.get(near) : null;
     if (near && !nearCard) return { status: 'refused', reason: `${near} is not a peer already shown.` };
-    const centre = nearCard ? nearCard.ratings.overall : str(args.position) ? null : params.centre;
+    // A position the model names still centres on his level: spread across a whole position, one
+    // top peer beaten would carry him past every peer he never met.
+    const centre = nearCard ? nearCard.ratings.overall : params.centre;
     const picked = selectClosestPeers(params.pool, { position, centre, exclude: params.exclude });
     const keyToLabel = new Map([...shown].map(([label, p]) => [getCardKey(p), label]));
     const lines: string[] = [];

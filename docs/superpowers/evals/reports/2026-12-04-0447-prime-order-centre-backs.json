@@ -1,0 +1,533 @@
+{
+  "model": "gemini-4-hydrogen",
+  "rows": [
+    {
+      "player": "Gaetano Scirea",
+      "published": 97,
+      "draft": {
+        "overall": 96,
+        "window": "1981-84",
+        "comparisons": [
+          {
+            "peer": "Franz Beckenbauer (1973-76)",
+            "peerKey": "franz-beckenbauer:prime:1976-05-15",
+            "judgment": "not_as_good",
+            "reason": "Beckenbauer dictated entire matches from deep with superior two-footed passing range, ball-carrying surges into the final third, and goalscoring threat, whereas Scirea was more of a pure defensive organizer and measured distributor."
+          },
+          {
+            "peer": "Thiago Silva (2011-14)",
+            "peerKey": "thiago-silva:prime:2014-05-18",
+            "judgment": "better",
+            "reason": "Scirea read danger earlier as a free sweeper and maintained total composure in the biggest knockout matches, whereas Silva was more prone to sliding-tackle errors and emotional lapses under peak pressure."
+          },
+          {
+            "peer": "Rio Ferdinand (2006-09)",
+            "peerKey": "rio-ferdinand:prime:2009-05-27",
+            "judgment": "better",
+            "reason": "Scirea combined superior anticipatory positioning and clean, foul-free ball-winning with sharper progressive distribution out of the backline, whereas Ferdinand relied more on recovery pace and a physical partner."
+          },
+          {
+            "peer": "Laurent Blanc (1997-99)",
+            "peerKey": "laurent-blanc:prime:1999-05-29",
+            "judgment": "better",
+            "reason": "Scirea was far more mobile, agile, and complete in covering space behind the defensive line and stepping into midfield, whereas Blanc lacked recovery speed and struggled when isolated in wide channels."
+          },
+          {
+            "peer": "Pepe (2013-16)",
+            "peerKey": "pepe:prime:2016-07-10",
+            "judgment": "better",
+            "reason": "Scirea matched Pepe's big-game reliability while offering vastly superior composure, press-resistant distribution, and positional reading, never needing rash challenges or risking cards."
+          },
+          {
+            "peer": "Gary Cahill (2014-17)",
+            "peerKey": "gary-cahill:prime:2017-05-21",
+            "judgment": "better",
+            "reason": "Scirea operated on a completely different plane of positional intelligence, ball-playing composure, and 1v1 timing compared to Cahill's more limited box-defending profile."
+          }
+        ],
+        "verdict": "Extensive video, match-record, and historical consensus across Serie A and the 1982 World Cup establish his level with high certainty, even without modern tracking metrics.",
+        "placement": {
+          "betterThan": [
+            "Thiago Silva (2011-14)",
+            "Rio Ferdinand (2006-09)",
+            "Laurent Blanc (1997-99)",
+            "Pepe (2013-16)",
+            "Gary Cahill (2014-17)"
+          ],
+          "levelWith": [],
+          "notAsGoodAs": [
+            "Franz Beckenbauer (1973-76)"
+          ]
+        }
+      }
+    },
+    {
+      "player": "Franz Beckenbauer",
+      "published": 97,
+      "draft": {
+        "overall": 98,
+        "window": "1973-76",
+        "comparisons": [
+          {
+            "peer": "Gaetano Scirea (1981-84)",
+            "peerKey": "gaetano-scirea:prime:1984-06-30",
+            "judgment": "better",
+            "reason": "Beckenbauer combined defensive sweeping with superior ball-carrying thrust through midfield and playmaking vision, deciding matches in both halves more completely than Scirea."
+          },
+          {
+            "peer": "Virgil van Dijk (2018-20)",
+            "peerKey": "virgil-van-dijk:prime:2020-07-26",
+            "judgment": "better",
+            "reason": "Beckenbauer's press-breaking dribbling, midfield-level passing range, and creative control over match tempo from deep gave him a broader match-deciding impact than van Dijk."
+          },
+          {
+            "peer": "Fabio Cannavaro (2004-06)",
+            "peerKey": "fabio-cannavaro:prime:2006-07-09",
+            "judgment": "better",
+            "reason": "Beckenbauer matched elite defensive reading with the ability to carry the ball through lines and orchestrate attacks, shaping matches far more completely than Cannavaro."
+          },
+          {
+            "peer": "Alessandro Nesta (1999-02)",
+            "peerKey": "alessandro-nesta:prime:2002-05-05",
+            "judgment": "better",
+            "reason": "Beckenbauer's ability to step out of defense, drive past midfielders, and dictate attacking play gave him a wider two-way influence on matches than Nesta."
+          },
+          {
+            "peer": "Bobby Moore (1963-66)",
+            "peerKey": "bobby-moore:prime:1966-07-30",
+            "judgment": "better",
+            "reason": "Beckenbauer matched Moore's composure and passing range while adding superior ball-carrying acceleration and goal-scoring thrust from deep."
+          },
+          {
+            "peer": "Franco Baresi (1987-90)",
+            "peerKey": "franco-baresi:prime:1990-05-23",
+            "judgment": "better",
+            "reason": "Beckenbauer's unmatched ball-carrying progression, playmaking vision, and offensive authority from the libero role separated him even from Baresi's defensive mastery."
+          }
+        ],
+        "verdict": "The extensive club and international match record across European Cup triumphs and a World Cup title provides maximum confidence in this peak evaluation.",
+        "placement": {
+          "betterThan": [
+            "Gaetano Scirea (1981-84)",
+            "Virgil van Dijk (2018-20)",
+            "Fabio Cannavaro (2004-06)",
+            "Alessandro Nesta (1999-02)",
+            "Bobby Moore (1963-66)",
+            "Franco Baresi (1987-90)"
+          ],
+          "levelWith": [],
+          "notAsGoodAs": []
+        }
+      }
+    },
+    {
+      "player": "Franco Baresi",
+      "published": 96,
+      "draft": {
+        "overall": 97,
+        "window": "1988-91",
+        "comparisons": [
+          {
+            "peer": "Gaetano Scirea (1981-84)",
+            "peerKey": "gaetano-scirea:prime:1984-06-30",
+            "judgment": "better",
+            "reason": "Baresi matched Scirea's anticipation and ball-playing while surpassing him in recovery speed, 1v1 ground defending, and marshaling an aggressive high offside line."
+          },
+          {
+            "peer": "Franz Beckenbauer (1973-76)",
+            "peerKey": "franz-beckenbauer:prime:1976-05-15",
+            "judgment": "not_as_good",
+            "reason": "Beckenbauer's two-footed playmaking range and ability to dictate tempo as an auxiliary midfielder gave him greater two-way match-deciding impact."
+          },
+          {
+            "peer": "Virgil van Dijk (2018-20)",
+            "peerKey": "virgil-van-dijk:prime:2020-07-26",
+            "judgment": "better",
+            "reason": "Baresi's proactive offside-line orchestration, front-foot interception timing, and ability to step into midfield to launch attacks gave him greater overall command than van Dijk."
+          },
+          {
+            "peer": "Fabio Cannavaro (2004-06)",
+            "peerKey": "fabio-cannavaro:prime:2006-07-09",
+            "judgment": "better",
+            "reason": "Baresi combined Cannavaro's anticipatory front-foot ball-winning with far superior ball-playing, line-breaking distribution, and high-line organization."
+          },
+          {
+            "peer": "Alessandro Nesta (1999-02)",
+            "peerKey": "alessandro-nesta:prime:2002-05-05",
+            "judgment": "better",
+            "reason": "Baresi was sharper in reading patterns early, more authoritative in marshaling a high offside trap, and more decisive stepping out to initiate play."
+          },
+          {
+            "peer": "Bobby Moore (1963-66)",
+            "peerKey": "bobby-moore:prime:1966-07-30",
+            "judgment": "better",
+            "reason": "Baresi's recovery pace, aggressive front-foot pressing, and command of a high-line zonal system made him more complete defensively than Moore."
+          }
+        ],
+        "verdict": "Extensive multi-season evidence across Serie A, back-to-back European Cup triumphs, and the 1990 World Cup confirms his generational defensive peak with high certainty.",
+        "placement": {
+          "betterThan": [
+            "Gaetano Scirea (1981-84)",
+            "Virgil van Dijk (2018-20)",
+            "Fabio Cannavaro (2004-06)",
+            "Alessandro Nesta (1999-02)",
+            "Bobby Moore (1963-66)"
+          ],
+          "levelWith": [],
+          "notAsGoodAs": [
+            "Franz Beckenbauer (1973-76)"
+          ]
+        }
+      }
+    },
+    {
+      "player": "Bobby Moore",
+      "published": 96,
+      "draft": {
+        "overall": 98,
+        "window": "1963-66",
+        "comparisons": [
+          {
+            "peer": "Gaetano Scirea (1981-84)",
+            "peerKey": "gaetano-scirea:prime:1984-06-30",
+            "judgment": "better",
+            "reason": "Moore combined the same elite spatial reading and distribution from deep with superior 1v1 tackling timing and commanding defensive leadership, whereas Scirea avoided direct physical duels."
+          },
+          {
+            "peer": "Thiago Silva (2011-14)",
+            "peerKey": "thiago-silva:prime:2014-05-18",
+            "judgment": "better",
+            "reason": "Moore matched Silva's anticipation and ball-playing composure while maintaining unshakeable big-match temperament and cleaner 1v1 timing without rash penalty-box lunges."
+          },
+          {
+            "peer": "Rio Ferdinand (2006-09)",
+            "peerKey": "rio-ferdinand:prime:2009-05-27",
+            "judgment": "better",
+            "reason": "Moore was a more decisive 1v1 tackler and superior long-range distributor from deep, imposing greater command over his backline's structure than Ferdinand."
+          },
+          {
+            "peer": "Laurent Blanc (1997-99)",
+            "peerKey": "laurent-blanc:prime:1999-05-29",
+            "judgment": "better",
+            "reason": "Moore possessed sharper 1v1 ground-duel timing and tighter defensive anticipation than Blanc, allowing him to snuff out danger without relying on a pace-dominant cover partner."
+          },
+          {
+            "peer": "Pepe (2013-16)",
+            "peerKey": "pepe:prime:2016-07-10",
+            "judgment": "better",
+            "reason": "Moore dictated matches through superior spatial anticipation, press-resistant composure, and progressive passing range rather than relying on aggressive physical recovery."
+          },
+          {
+            "peer": "Gary Cahill (2014-17)",
+            "peerKey": "gary-cahill:prime:2017-05-21",
+            "judgment": "better",
+            "reason": "Moore operated on a vastly higher level of spatial reading, 1v1 tackling precision, and line-breaking distribution than Cahill's more limited box-defending game."
+          }
+        ],
+        "verdict": "Extensive historical match records, tournament footage, and contemporary honours confirm Moore's standing at the absolute summit of central defending.",
+        "placement": {
+          "betterThan": [
+            "Gaetano Scirea (1981-84)",
+            "Thiago Silva (2011-14)",
+            "Rio Ferdinand (2006-09)",
+            "Laurent Blanc (1997-99)",
+            "Pepe (2013-16)",
+            "Gary Cahill (2014-17)"
+          ],
+          "levelWith": [],
+          "notAsGoodAs": []
+        }
+      }
+    },
+    {
+      "player": "Virgil van Dijk",
+      "published": 96,
+      "draft": {
+        "overall": 98,
+        "window": "2018-20",
+        "comparisons": [
+          {
+            "peer": "Gaetano Scirea (1981-84)",
+            "peerKey": "gaetano-scirea:prime:1984-06-30",
+            "judgment": "better",
+            "reason": "Van Dijk combined elite spatial reading and diagonal distribution with dominant 1v1 physicality and aerial supremacy, whereas Scirea avoided physical 1v1 duels and relied on a marking partner."
+          },
+          {
+            "peer": "Thiago Silva (2011-14)",
+            "peerKey": "thiago-silva:prime:2014-05-18",
+            "judgment": "better",
+            "reason": "Van Dijk paired superior aerial authority and physical presence with calmer penalty-box decision-making and composure in decisive Champions League knockouts."
+          },
+          {
+            "peer": "Rio Ferdinand (2006-09)",
+            "peerKey": "rio-ferdinand:prime:2009-05-27",
+            "judgment": "better",
+            "reason": "Van Dijk matched Ferdinand's recovery pace and upright composure while adding greater aerial dominance and sharper long-range diagonal passing without needing a physical stopper beside him."
+          },
+          {
+            "peer": "Laurent Blanc (1997-99)",
+            "peerKey": "laurent-blanc:prime:1999-05-29",
+            "judgment": "better",
+            "reason": "Van Dijk possessed vastly superior recovery speed and 1v1 agility in wide channels, allowing his side to hold a much higher defensive line than Blanc could sustain."
+          },
+          {
+            "peer": "Pepe (2013-16)",
+            "peerKey": "pepe:prime:2016-07-10",
+            "judgment": "better",
+            "reason": "Van Dijk offered comparable recovery speed and aerial command with far calmer positional discipline and superior press-resistant distribution from the back."
+          },
+          {
+            "peer": "Gary Cahill (2014-17)",
+            "peerKey": "gary-cahill:prime:2017-05-21",
+            "judgment": "better",
+            "reason": "Van Dijk operated at a far higher level in recovery pace, 1v1 defending in open space, and progressive distribution than Cahill."
+          }
+        ],
+        "verdict": "High confidence grounded in two full, uninterrupted elite seasons at the highest domestic and European level.",
+        "placement": {
+          "betterThan": [
+            "Gaetano Scirea (1981-84)",
+            "Thiago Silva (2011-14)",
+            "Rio Ferdinand (2006-09)",
+            "Laurent Blanc (1997-99)",
+            "Pepe (2013-16)",
+            "Gary Cahill (2014-17)"
+          ],
+          "levelWith": [],
+          "notAsGoodAs": []
+        }
+      }
+    },
+    {
+      "player": "Alessandro Nesta",
+      "published": 96,
+      "draft": {
+        "overall": 96,
+        "window": "2002-05",
+        "comparisons": [
+          {
+            "peer": "Gaetano Scirea (1981-84)",
+            "peerKey": "gaetano-scirea:prime:1984-06-30",
+            "judgment": "not_as_good",
+            "reason": "Scirea matched Nesta's defensive anticipation while adding true midfield-level playmaking and forward orchestration from deep that Nesta's game did not possess."
+          },
+          {
+            "peer": "Thiago Silva (2011-14)",
+            "peerKey": "thiago-silva:prime:2014-05-18",
+            "judgment": "better",
+            "reason": "Nesta was more authoritative in 1v1 ground duels and maintained ice-cold composure in high-stakes knockout ties where Silva occasionally erred."
+          },
+          {
+            "peer": "Rio Ferdinand (2006-09)",
+            "peerKey": "rio-ferdinand:prime:2009-05-27",
+            "judgment": "better",
+            "reason": "Nesta combined Ferdinand's reading and recovery pace with far sharper 1v1 tackling mechanics and physical duel dominance."
+          },
+          {
+            "peer": "Laurent Blanc (1997-99)",
+            "peerKey": "laurent-blanc:prime:1999-05-29",
+            "judgment": "better",
+            "reason": "Nesta possessed vastly superior recovery speed, agility, and open-space 1v1 defending while still offering composed distribution from the back."
+          },
+          {
+            "peer": "Pepe (2013-16)",
+            "peerKey": "pepe:prime:2016-07-10",
+            "judgment": "better",
+            "reason": "Nesta matched Pepe's recovery speed and 1v1 intensity while offering far cleaner tackling discipline, composure, and ball-playing quality."
+          },
+          {
+            "peer": "Gary Cahill (2014-17)",
+            "peerKey": "gary-cahill:prime:2017-05-21",
+            "judgment": "better",
+            "reason": "Nesta operated on a completely different level in 1v1 defending, recovery athleticism, anticipation, and composure on the ball."
+          }
+        ],
+        "verdict": "High-confidence evaluation backed by multi-season dominance at the highest club level in Europe.",
+        "placement": {
+          "betterThan": [
+            "Thiago Silva (2011-14)",
+            "Rio Ferdinand (2006-09)",
+            "Laurent Blanc (1997-99)",
+            "Pepe (2013-16)",
+            "Gary Cahill (2014-17)"
+          ],
+          "levelWith": [],
+          "notAsGoodAs": [
+            "Gaetano Scirea (1981-84)"
+          ]
+        }
+      }
+    },
+    {
+      "player": "Fabio Cannavaro",
+      "published": 96,
+      "draft": {
+        "overall": 96,
+        "window": "2004-06",
+        "comparisons": [
+          {
+            "peer": "Gaetano Scirea (1981-84)",
+            "peerKey": "gaetano-scirea:prime:1984-06-30",
+            "judgment": "not_as_good",
+            "reason": "Scirea's complete command of both phases—sweeping behind the line with zero wasted movement and stepping into midfield to orchestrate attacks—gives him the edge over Cannavaro's narrower ball-playing game."
+          },
+          {
+            "peer": "Thiago Silva (2011-14)",
+            "peerKey": "thiago-silva:prime:2014-05-18",
+            "judgment": "better",
+            "reason": "Cannavaro's 1v1 duel timing, explosive aerial leap, and unshakeable composure in high-stakes knockout matches surpassed Silva's peak."
+          },
+          {
+            "peer": "Rio Ferdinand (2006-09)",
+            "peerKey": "rio-ferdinand:prime:2009-05-27",
+            "judgment": "better",
+            "reason": "Cannavaro's front-foot anticipation, 1v1 tenacity, and decisive command of Italy's 2006 backline outweighed Ferdinand's superior ball-playing range."
+          },
+          {
+            "peer": "Laurent Blanc (1997-99)",
+            "peerKey": "laurent-blanc:prime:1999-05-29",
+            "judgment": "better",
+            "reason": "Cannavaro's explosive recovery pace and 1v1 suffocation meant he could not be isolated in open space the way Blanc could."
+          },
+          {
+            "peer": "Pepe (2013-16)",
+            "peerKey": "pepe:prime:2016-07-10",
+            "judgment": "better",
+            "reason": "Cannavaro read danger earlier and timed his tackles more cleanly than Pepe, giving his backline greater structural calm without sacrificing aggression."
+          },
+          {
+            "peer": "Gary Cahill (2014-17)",
+            "peerKey": "gary-cahill:prime:2017-05-21",
+            "judgment": "better",
+            "reason": "Cannavaro's elite anticipation, recovery speed, and 1v1 dominance operated on a far higher level than Cahill's compact box defending."
+          }
+        ],
+        "verdict": "High-confidence evaluation backed by two full elite club seasons and a historic World Cup knockout run at the centre of Italy's defence.",
+        "placement": {
+          "betterThan": [
+            "Thiago Silva (2011-14)",
+            "Rio Ferdinand (2006-09)",
+            "Laurent Blanc (1997-99)",
+            "Pepe (2013-16)",
+            "Gary Cahill (2014-17)"
+          ],
+          "levelWith": [],
+          "notAsGoodAs": [
+            "Gaetano Scirea (1981-84)"
+          ]
+        }
+      }
+    },
+    {
+      "player": "Paolo Maldini",
+      "published": 96,
+      "draft": {
+        "overall": 96,
+        "window": "1991-94",
+        "comparisons": [
+          {
+            "peer": "Roberto Carlos (1999-02)",
+            "peerKey": "roberto-carlos:prime:2002-06-30",
+            "judgment": "better",
+            "reason": "Maldini matched Roberto Carlos's athleticism in recovery while offering vastly superior 1v1 defending, aerial authority, positional discipline, and two-footed composure on the ball."
+          },
+          {
+            "peer": "Cafu (1999-02)",
+            "peerKey": "cafu:prime:2002-06-30",
+            "judgment": "better",
+            "reason": "Maldini combined Cafu's two-way flank reliability with far greater 1v1 defensive lockdown, aerial dominance, and the ability to command central spaces as well as the touchline."
+          },
+          {
+            "peer": "Trent Alexander-Arnold (2018-20)",
+            "peerKey": "trent-alexander-arnold:prime:2020-07-26",
+            "judgment": "better",
+            "reason": "While Alexander-Arnold's passing range is exceptional, Maldini's complete defensive mastery, 1v1 isolation strength, and two-way reliability decided matches at a higher level."
+          },
+          {
+            "peer": "Javier Zanetti (1997-00)",
+            "peerKey": "javier-zanetti:prime:2000-05-14",
+            "judgment": "better",
+            "reason": "Maldini surpassed Zanetti in defensive anticipation, aerial authority, and two-footed distribution while matching his tireless flank-to-flank discipline."
+          },
+          {
+            "peer": "Leighton Baines (2010-13)",
+            "peerKey": "leighton-baines:prime:2013-05-19",
+            "judgment": "better",
+            "reason": "Maldini operated on an entirely higher plane of defensive mastery, athleticism, and big-match authority than Baines."
+          },
+          {
+            "peer": "Micah Richards (2010-12)",
+            "peerKey": "micah-richards:prime:2012-05-13",
+            "judgment": "better",
+            "reason": "Maldini's spatial reading, 1v1 technique, and two-footed composure far outstripped Richards's physical-first game."
+          },
+          {
+            "peer": "Gaetano Scirea (1981-84)",
+            "peerKey": "gaetano-scirea:prime:1984-06-30",
+            "judgment": "better",
+            "reason": "Maldini matched Scirea's spatial anticipation and composure while adding superior 1v1 physicality, recovery pace, and two-way versatility across left-back and centre-back.",
+            "kept": false
+          },
+          {
+            "peer": "Franco Baresi (1987-90)",
+            "peerKey": "franco-baresi:prime:1990-05-23",
+            "judgment": "level",
+            "reason": "Maldini and Baresi stand together at the summit of defending, with Maldini's 1v1 physicality, aerial authority, and two-footedness balancing Baresi's supreme zonal line-command and ball-playing orchestration."
+          },
+          {
+            "peer": "Rio Ferdinand (2006-09)",
+            "peerKey": "rio-ferdinand:prime:2009-05-27",
+            "judgment": "better",
+            "reason": "Maldini combined Ferdinand's recovery pace and composure with sharper 1v1 tackling, greater aerial authority, and two-way mastery at left-back as well as centre-back."
+          },
+          {
+            "peer": "Ricardo Carvalho (2003-06)",
+            "peerKey": "ricardo-carvalho:prime:2006-05-14",
+            "judgment": "better",
+            "reason": "Maldini matched Carvalho's anticipation and timing while possessing superior physicality, aerial dominance, and two-footed versatility."
+          },
+          {
+            "peer": "Pepe (2013-16)",
+            "peerKey": "pepe:prime:2016-07-10",
+            "judgment": "better",
+            "reason": "Maldini's positional discipline, clean 1v1 tackling, and composure on the ball outclassed Pepe's more aggressive, error-prone style."
+          },
+          {
+            "peer": "Gary Cahill (2014-17)",
+            "peerKey": "gary-cahill:prime:2017-05-21",
+            "judgment": "better",
+            "reason": "Maldini was vastly superior to Cahill in every phase of defending, athleticism, and ball progression."
+          }
+        ],
+        "verdict": "High-confidence evaluation backed by three consecutive elite domestic and European campaigns and indisputable film-era consensus. His head-to-head comparisons with the closest peers were mixed: this Overall doesn't honour 1 of the 12, the one with Gaetano Scirea (1981-84).",
+        "placement": {
+          "betterThan": [
+            "Roberto Carlos (1999-02)",
+            "Cafu (1999-02)",
+            "Trent Alexander-Arnold (2018-20)",
+            "Javier Zanetti (1997-00)",
+            "Leighton Baines (2010-13)",
+            "Micah Richards (2010-12)",
+            "Rio Ferdinand (2006-09)",
+            "Ricardo Carvalho (2003-06)",
+            "Pepe (2013-16)",
+            "Gary Cahill (2014-17)"
+          ],
+          "levelWith": [
+            "Franco Baresi (1987-90)"
+          ],
+          "notAsGoodAs": []
+        }
+      }
+    }
+  ],
+  "usage": {
+    "calls": 45,
+    "inputTokens": 1130207,
+    "outputTokens": 45540,
+    "thinkingTokens": 32684,
+    "cachedTokens": 381138,
+    "searches": 12,
+    "cacheHits": 0
+  }
+}

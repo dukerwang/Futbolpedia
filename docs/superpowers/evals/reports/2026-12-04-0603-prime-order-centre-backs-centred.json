@@ -1,0 +1,532 @@
+{
+  "model": "gemini-4-hydrogen",
+  "rows": [
+    {
+      "player": "Gaetano Scirea",
+      "published": 97,
+      "draft": {
+        "overall": 96,
+        "window": "1981-84",
+        "comparisons": [
+          {
+            "peer": "Franz Beckenbauer (1973-76)",
+            "peerKey": "franz-beckenbauer:prime:1976-05-15",
+            "judgment": "not_as_good",
+            "reason": "Beckenbauer had greater creative range, goal-scoring threat and match-dictating authority from deep midfield than Scirea, who operated primarily as a covering sweeper and clean distributor."
+          },
+          {
+            "peer": "Virgil van Dijk (2018-20)",
+            "peerKey": "virgil-van-dijk:prime:2020-07-26",
+            "judgment": "better",
+            "reason": "Scirea read space and transitional danger with superior anticipation and was far more progressive carrying and passing out from the back than van Dijk, who relies more on physical recovery and long diagonals."
+          },
+          {
+            "peer": "Fabio Cannavaro (2004-06)",
+            "peerKey": "fabio-cannavaro:prime:2006-07-09",
+            "judgment": "better",
+            "reason": "Scirea matched Cannavaro's positional intelligence while offering vastly superior composure on the ball, line-breaking passing and forward surges out of defense."
+          },
+          {
+            "peer": "Alessandro Nesta (1999-02)",
+            "peerKey": "alessandro-nesta:prime:2002-05-05",
+            "judgment": "better",
+            "reason": "Scirea combined Nesta's clean tackling and covering awareness with superior playmaking vision and ball-carrying progression from the libero role."
+          },
+          {
+            "peer": "Bobby Moore (1963-66)",
+            "peerKey": "bobby-moore:prime:1966-07-30",
+            "judgment": "better",
+            "reason": "Scirea possessed greater recovery speed, athleticism and defensive coverage across wide spaces than Moore while matching his composure and distribution under pressure."
+          },
+          {
+            "peer": "Franco Baresi (1987-90)",
+            "peerKey": "franco-baresi:prime:1990-05-23",
+            "judgment": "not_as_good",
+            "reason": "Baresi commanded a higher, more aggressive zonal offside line and possessed sharper front-foot interception timing than Scirea, who operated in a deeper traditional libero role."
+          }
+        ],
+        "verdict": "Extensive video, match records, and major tournament evidence across club and international football make this rating highly secure.",
+        "placement": {
+          "betterThan": [
+            "Virgil van Dijk (2018-20)",
+            "Fabio Cannavaro (2004-06)",
+            "Alessandro Nesta (1999-02)",
+            "Bobby Moore (1963-66)"
+          ],
+          "levelWith": [],
+          "notAsGoodAs": [
+            "Franz Beckenbauer (1973-76)",
+            "Franco Baresi (1987-90)"
+          ]
+        }
+      }
+    },
+    {
+      "player": "Franz Beckenbauer",
+      "published": 97,
+      "draft": {
+        "overall": 98,
+        "window": "1973-76",
+        "comparisons": [
+          {
+            "peer": "Gaetano Scirea (1981-84)",
+            "peerKey": "gaetano-scirea:prime:1984-06-30",
+            "judgment": "better",
+            "reason": "Beckenbauer combined Scirea's spatial reading and sweeping with superior ball-carrying drive through midfield, greater physical authority, and a more decisive playmaking influence on the tempo of matches."
+          },
+          {
+            "peer": "Virgil van Dijk (2018-20)",
+            "peerKey": "virgil-van-dijk:prime:2020-07-26",
+            "judgment": "better",
+            "reason": "While van Dijk is more dominant aerially, Beckenbauer was far more decisive on the ball, dictating build-up like an elite central midfielder and carrying the ball past lines with unmatched elegance and vision."
+          },
+          {
+            "peer": "Fabio Cannavaro (2004-06)",
+            "peerKey": "fabio-cannavaro:prime:2006-07-09",
+            "judgment": "better",
+            "reason": "Cannavaro was a fiercer 1v1 stopper, but Beckenbauer's complete command of space, sweeping behind the line, and transformative playmaking from deep shaped matches in ways Cannavaro could not match."
+          },
+          {
+            "peer": "Alessandro Nesta (1999-02)",
+            "peerKey": "alessandro-nesta:prime:2002-05-05",
+            "judgment": "better",
+            "reason": "Nesta's recovery tackling and 1v1 timing were immaculate, yet Beckenbauer's ability to step into midfield, break lines with dribbling and outside-of-the-boot passes, and orchestrate the entire team's rhythm gave him a broader impact."
+          },
+          {
+            "peer": "Bobby Moore (1963-66)",
+            "peerKey": "bobby-moore:prime:1966-07-30",
+            "judgment": "better",
+            "reason": "Beckenbauer matched Moore's composure and anticipation while adding far greater athletic mobility, ball-carrying thrust into the final third, and goal-scoring threat from deep."
+          },
+          {
+            "peer": "Franco Baresi (1987-90)",
+            "peerKey": "franco-baresi:prime:1990-05-23",
+            "judgment": "better",
+            "reason": "Baresi's zonal organization and tackling were extraordinary, but Beckenbauer's unmatched technical mastery on the ball, driving runs through midfield, and creative playmaking from the libero role gave him a decisive edge in shaping matches."
+          }
+        ],
+        "verdict": "High-confidence evaluation grounded in complete appearance records, Ballon d'Or voting, and extensive historical match evidence across club and international football.",
+        "placement": {
+          "betterThan": [
+            "Gaetano Scirea (1981-84)",
+            "Virgil van Dijk (2018-20)",
+            "Fabio Cannavaro (2004-06)",
+            "Alessandro Nesta (1999-02)",
+            "Bobby Moore (1963-66)",
+            "Franco Baresi (1987-90)"
+          ],
+          "levelWith": [],
+          "notAsGoodAs": []
+        }
+      }
+    },
+    {
+      "player": "Franco Baresi",
+      "published": 96,
+      "draft": {
+        "overall": 97,
+        "window": "1988-91",
+        "comparisons": [
+          {
+            "peer": "Gaetano Scirea (1981-84)",
+            "peerKey": "gaetano-scirea:prime:1984-06-30",
+            "judgment": "better",
+            "reason": "Baresi combined Scirea's spatial anticipation and ball-playing composure with superior 1v1 tackling bite, recovery pace, and aggressive command of a high offside line."
+          },
+          {
+            "peer": "Franz Beckenbauer (1973-76)",
+            "peerKey": "franz-beckenbauer:prime:1976-05-15",
+            "judgment": "not_as_good",
+            "reason": "Beckenbauer's midfield-level playmaking range, two-footed vertical progression, and ability to dictate tempo across the entire pitch gave him a broader two-way impact than Baresi's defensive-line mastery."
+          },
+          {
+            "peer": "Virgil van Dijk (2018-20)",
+            "peerKey": "virgil-van-dijk:prime:2020-07-26",
+            "judgment": "better",
+            "reason": "Baresi's ability to orchestrate a high offside trap, step into midfield to break lines, and execute rapid recovery interventions in tight spaces surpassed van Dijk's more static, physically dominant style."
+          },
+          {
+            "peer": "Fabio Cannavaro (2004-06)",
+            "peerKey": "fabio-cannavaro:prime:2006-07-09",
+            "judgment": "better",
+            "reason": "While Cannavaro matched him in front-foot anticipation, Baresi was a far more complete footballer with elite ball-playing vision, progressive passing, and collective line organization."
+          },
+          {
+            "peer": "Alessandro Nesta (1999-02)",
+            "peerKey": "alessandro-nesta:prime:2002-05-05",
+            "judgment": "better",
+            "reason": "Baresi's supreme command of the offside line, vocal leadership, and superior playmaking progression from deep gave him a wider impact on matches than Nesta's pure covering brilliance."
+          },
+          {
+            "peer": "Bobby Moore (1963-66)",
+            "peerKey": "bobby-moore:prime:1966-07-30",
+            "judgment": "better",
+            "reason": "Baresi possessed greater recovery speed, 1v1 defensive aggression, and the athleticism to marshal a high defensive line that Moore's deeper-lying style never demanded."
+          }
+        ],
+        "verdict": "High confidence in the 97 rating given his sustained dominance across three consecutive top-flight and European campaigns.",
+        "placement": {
+          "betterThan": [
+            "Gaetano Scirea (1981-84)",
+            "Virgil van Dijk (2018-20)",
+            "Fabio Cannavaro (2004-06)",
+            "Alessandro Nesta (1999-02)",
+            "Bobby Moore (1963-66)"
+          ],
+          "levelWith": [],
+          "notAsGoodAs": [
+            "Franz Beckenbauer (1973-76)"
+          ]
+        }
+      }
+    },
+    {
+      "player": "Bobby Moore",
+      "published": 96,
+      "draft": {
+        "overall": 98,
+        "window": "1963-66",
+        "comparisons": [
+          {
+            "peer": "Gaetano Scirea (1981-84)",
+            "peerKey": "gaetano-scirea:prime:1984-06-30",
+            "judgment": "better",
+            "reason": "Moore combined Scirea's spatial anticipation and clean build-up with sharper 1v1 ground tackling and more authoritative vocal command of the backline."
+          },
+          {
+            "peer": "Franz Beckenbauer (1973-76)",
+            "peerKey": "franz-beckenbauer:prime:1976-05-15",
+            "judgment": "not_as_good",
+            "reason": "Beckenbauer's ball-carrying surges and playmaking range from deep midfield zones gave him greater creative control over matches than Moore possessed.",
+            "kept": false
+          },
+          {
+            "peer": "Virgil van Dijk (2018-20)",
+            "peerKey": "virgil-van-dijk:prime:2020-07-26",
+            "judgment": "better",
+            "reason": "While van Dijk held a clear physical and aerial edge, Moore's pre-emptive reading of danger, ground-tackling timing, and composure under pressure in tight spaces made him the more complete defender."
+          },
+          {
+            "peer": "Fabio Cannavaro (2004-06)",
+            "peerKey": "fabio-cannavaro:prime:2006-07-09",
+            "judgment": "better",
+            "reason": "Moore matched Cannavaro's anticipation and timing in the tackle while offering far superior composure and passing range to initiate attacks from the back."
+          },
+          {
+            "peer": "Alessandro Nesta (1999-02)",
+            "peerKey": "alessandro-nesta:prime:2002-05-05",
+            "judgment": "better",
+            "reason": "Moore's superior passing range, calm distribution under pressure, and leadership in organizing the defensive line give him the edge over Nesta's pure covering game."
+          },
+          {
+            "peer": "Franco Baresi (1987-90)",
+            "peerKey": "franco-baresi:prime:1990-05-23",
+            "judgment": "level",
+            "reason": "Both Moore and Baresi reached the same summit of defensive mastery, balancing Baresi's zonal coordination and recovery pace against Moore's unmatched tackling timing and composure on the ball.",
+            "kept": false
+          }
+        ],
+        "verdict": "Extensive appearance records, major tournament footage, and contemporary honours confirm Moore's sustained elite level across this three-season window. His head-to-head comparisons with the closest peers were mixed: this Overall doesn't honour 2 of the 6, those with Franz Beckenbauer (1973-76) and Franco Baresi (1987-90).",
+        "placement": {
+          "betterThan": [
+            "Gaetano Scirea (1981-84)",
+            "Virgil van Dijk (2018-20)",
+            "Fabio Cannavaro (2004-06)",
+            "Alessandro Nesta (1999-02)"
+          ],
+          "levelWith": [],
+          "notAsGoodAs": []
+        }
+      }
+    },
+    {
+      "player": "Virgil van Dijk",
+      "published": 96,
+      "draft": {
+        "overall": 96,
+        "window": "2018-20",
+        "comparisons": [
+          {
+            "peer": "Gaetano Scirea (1981-84)",
+            "peerKey": "gaetano-scirea:prime:1984-06-30",
+            "judgment": "not_as_good",
+            "reason": "Scirea's spatial anticipation, press-resistant ball-playing into midfield, and ability to orchestrate play from deep gave him greater two-phase control than Van Dijk's more direct defensive and long-passing profile."
+          },
+          {
+            "peer": "Franz Beckenbauer (1973-76)",
+            "peerKey": "franz-beckenbauer:prime:1976-05-15",
+            "judgment": "not_as_good",
+            "reason": "Beckenbauer's complete command of tempo, two-footed vertical progression, and playmaking authority from deep shaped matches in a way no pure centre-back can match."
+          },
+          {
+            "peer": "Fabio Cannavaro (2004-06)",
+            "peerKey": "fabio-cannavaro:prime:2006-07-09",
+            "judgment": "better",
+            "reason": "Van Dijk combined comparable 1v1 and aerial dominance with far superior physical reach, high-line recovery speed, and raking diagonal distribution to dictate build-up as well as defend."
+          },
+          {
+            "peer": "Alessandro Nesta (1999-02)",
+            "peerKey": "alessandro-nesta:prime:2002-05-05",
+            "judgment": "not_as_good",
+            "reason": "Nesta's surgical 1v1 timing, recovery slide tackling, and reading of elite movement in tight central spaces give him a slight edge over Van Dijk in pure defensive execution."
+          },
+          {
+            "peer": "Bobby Moore (1963-66)",
+            "peerKey": "bobby-moore:prime:1966-07-30",
+            "judgment": "not_as_good",
+            "reason": "Moore's unmatched anticipation, press-defying composure in crowded areas, and midfield-calibre passing range edge Van Dijk's physical and aerial dominance."
+          },
+          {
+            "peer": "Franco Baresi (1987-90)",
+            "peerKey": "franco-baresi:prime:1990-05-23",
+            "judgment": "not_as_good",
+            "reason": "Baresi's precognitive offside-line orchestration, surgical tackling, and ability to step into midfield to ignite transitions set the standard for zonal defending."
+          }
+        ],
+        "verdict": "High confidence based on two full, uninterrupted seasons at the summit of domestic and European football.",
+        "placement": {
+          "betterThan": [
+            "Fabio Cannavaro (2004-06)"
+          ],
+          "levelWith": [],
+          "notAsGoodAs": [
+            "Gaetano Scirea (1981-84)",
+            "Franz Beckenbauer (1973-76)",
+            "Alessandro Nesta (1999-02)",
+            "Bobby Moore (1963-66)",
+            "Franco Baresi (1987-90)"
+          ]
+        }
+      }
+    },
+    {
+      "player": "Alessandro Nesta",
+      "published": 96,
+      "draft": {
+        "overall": 96,
+        "window": "2002-05",
+        "comparisons": [
+          {
+            "peer": "Gaetano Scirea (1981-84)",
+            "peerKey": "gaetano-scirea:prime:1984-06-30",
+            "judgment": "not_as_good",
+            "reason": "Scirea combined elite defensive anticipation with deep-lying playmaking and third-man runs that dictated entire matches, whereas Nesta's influence was more concentrated in pure defensive stops and simple distribution."
+          },
+          {
+            "peer": "Franz Beckenbauer (1973-76)",
+            "peerKey": "franz-beckenbauer:prime:1976-05-15",
+            "judgment": "not_as_good",
+            "reason": "Beckenbauer's match-shaping control of tempo, two-footed vertical passing, and midfield orchestration from libero gave him a broader impact on matches than Nesta's pure defensive mastery."
+          },
+          {
+            "peer": "Virgil van Dijk (2018-20)",
+            "peerKey": "virgil-van-dijk:prime:2020-07-26",
+            "judgment": "not_as_good",
+            "reason": "Van Dijk's aerial dominance and 50-yard diagonal distribution gave him a slight edge in controlling both penalty boxes and launching attacks over Nesta's superior ground-duel agility and slide tackling."
+          },
+          {
+            "peer": "Fabio Cannavaro (2004-06)",
+            "peerKey": "fabio-cannavaro:prime:2006-07-09",
+            "judgment": "better",
+            "reason": "Nesta possessed superior recovery pace, height, composure on the ball, and clean passing out from the back compared to Cannavaro's more limited distribution and reliance on front-foot lunges."
+          },
+          {
+            "peer": "Bobby Moore (1963-66)",
+            "peerKey": "bobby-moore:prime:1966-07-30",
+            "judgment": "better",
+            "reason": "While Moore had superior long-range passing vision, Nesta's elite recovery speed, aerial authority, and ability to defend vast spaces 1v1 made him the more complete modern defender."
+          },
+          {
+            "peer": "Franco Baresi (1987-90)",
+            "peerKey": "franco-baresi:prime:1990-05-23",
+            "judgment": "not_as_good",
+            "reason": "Baresi's precognitive offside-trap orchestration, defensive line command, and vertical ball-carrying ignition set a higher standard of collective and individual defensive mastery than Nesta."
+          }
+        ],
+        "verdict": "Three full, high-stakes seasons at AC Milan provide an exhaustive sample of Nesta's defensive mastery at his absolute physical and tactical peak.",
+        "placement": {
+          "betterThan": [
+            "Fabio Cannavaro (2004-06)",
+            "Bobby Moore (1963-66)"
+          ],
+          "levelWith": [],
+          "notAsGoodAs": [
+            "Gaetano Scirea (1981-84)",
+            "Franz Beckenbauer (1973-76)",
+            "Virgil van Dijk (2018-20)",
+            "Franco Baresi (1987-90)"
+          ]
+        }
+      }
+    },
+    {
+      "player": "Fabio Cannavaro",
+      "published": 96,
+      "draft": {
+        "overall": 95,
+        "window": "2004-06",
+        "comparisons": [
+          {
+            "peer": "Gaetano Scirea (1981-84)",
+            "peerKey": "gaetano-scirea:prime:1984-06-30",
+            "judgment": "not_as_good",
+            "reason": "Scirea combined deep defensive security with elite line-breaking distribution and third-man midfield runs, whereas Cannavaro's impact was concentrated in pure duel-winning and box protection."
+          },
+          {
+            "peer": "Franz Beckenbauer (1973-76)",
+            "peerKey": "franz-beckenbauer:prime:1976-05-15",
+            "judgment": "not_as_good",
+            "reason": "Beckenbauer dictated matches across both phases with playmaking range and spatial orchestration from deep, while Cannavaro offered far less in build-up progression."
+          },
+          {
+            "peer": "Virgil van Dijk (2018-20)",
+            "peerKey": "virgil-van-dijk:prime:2020-07-26",
+            "judgment": "not_as_good",
+            "reason": "Van Dijk matched Cannavaro's 1v1 and aerial security while adding superior physical reach and elite long-range diagonal distribution to launch attacks."
+          },
+          {
+            "peer": "Alessandro Nesta (1999-02)",
+            "peerKey": "alessandro-nesta:prime:2002-05-05",
+            "judgment": "not_as_good",
+            "reason": "Nesta possessed cleaner positional covering, recovery timing, and composed first-phase distribution under pressure than Cannavaro's more duel-reliant game."
+          },
+          {
+            "peer": "Bobby Moore (1963-66)",
+            "peerKey": "bobby-moore:prime:1966-07-30",
+            "judgment": "not_as_good",
+            "reason": "Moore's pre-emptive spatial reading, cushioned escapes in tight spaces, and playmaking range gave him greater control over both phases of play."
+          },
+          {
+            "peer": "Franco Baresi (1987-90)",
+            "peerKey": "franco-baresi:prime:1990-05-23",
+            "judgment": "not_as_good",
+            "reason": "Baresi's offside-trap orchestration, anticipation, and vertical build-up ignition elevated his command of the game beyond Cannavaro's reactive stopper profile."
+          }
+        ],
+        "verdict": "High-confidence evaluation backed by two full elite Serie A campaigns and a historic World Cup tournament.",
+        "placement": {
+          "betterThan": [],
+          "levelWith": [],
+          "notAsGoodAs": [
+            "Gaetano Scirea (1981-84)",
+            "Franz Beckenbauer (1973-76)",
+            "Virgil van Dijk (2018-20)",
+            "Alessandro Nesta (1999-02)",
+            "Bobby Moore (1963-66)",
+            "Franco Baresi (1987-90)"
+          ]
+        }
+      }
+    },
+    {
+      "player": "Paolo Maldini",
+      "published": 96,
+      "draft": {
+        "overall": 98,
+        "window": "1992-95",
+        "comparisons": [
+          {
+            "peer": "Roberto Carlos (1999-02)",
+            "peerKey": "roberto-carlos:prime:2002-06-30",
+            "judgment": "better",
+            "reason": "Maldini possessed far superior 1v1 defensive lockdown, aerial dominance, and positional discipline without vacating his flank on turnovers."
+          },
+          {
+            "peer": "Carlos Alberto (1968-1970)",
+            "peerKey": "carlos-alberto:prime:1970-06-21",
+            "judgment": "better",
+            "reason": "Maldini combined comparable ball-playing composure with superior 1v1 defensive authority, aerial command, and recovery speed across the backline."
+          },
+          {
+            "peer": "Philipp Lahm (2011-14)",
+            "peerKey": "philipp-lahm:prime:2014-07-13",
+            "judgment": "better",
+            "reason": "Maldini matched Lahm's tactical intelligence and clean tackling while adding far greater physicality, aerial prowess, and recovery pace."
+          },
+          {
+            "peer": "Dani Alves (2009-12)",
+            "peerKey": "dani-alves:prime:2012-05-25",
+            "judgment": "better",
+            "reason": "Maldini was vastly superior in 1v1 defending, aerial duels, and positional security, never leaving his flank exposed in transition."
+          },
+          {
+            "peer": "Cafu (1999-02)",
+            "peerKey": "cafu:prime:2002-06-30",
+            "judgment": "better",
+            "reason": "Maldini offered far greater defensive positioning, 1v1 containment, and aerial authority while still progressing play cleanly from deep."
+          },
+          {
+            "peer": "Ashley Cole (2003-06)",
+            "peerKey": "ashley-cole:prime:2006-05-17",
+            "judgment": "better",
+            "reason": "Maldini surpassed Cole in aerial dominance, physicality, and overall defensive command while matching his 1v1 flank lockdown."
+          },
+          {
+            "peer": "Gaetano Scirea (1981-84)",
+            "peerKey": "gaetano-scirea:prime:1984-06-30",
+            "judgment": "better",
+            "reason": "Maldini matched Scirea's anticipation and composure while possessing far greater athleticism, recovery speed, and 1v1 physicality."
+          },
+          {
+            "peer": "Virgil van Dijk (2018-20)",
+            "peerKey": "virgil-van-dijk:prime:2020-07-26",
+            "judgment": "better",
+            "reason": "Maldini was more agile in tight spaces, cleaner in 1v1 ground duels, and more versatile across both full-back and central roles."
+          },
+          {
+            "peer": "Fabio Cannavaro (2004-06)",
+            "peerKey": "fabio-cannavaro:prime:2006-07-09",
+            "judgment": "better",
+            "reason": "Maldini had superior size, two-footed composure in possession, and wide-channel versatility alongside equal 1v1 anticipation."
+          },
+          {
+            "peer": "Alessandro Nesta (1999-02)",
+            "peerKey": "alessandro-nesta:prime:2002-05-05",
+            "judgment": "better",
+            "reason": "Maldini was more physically complete, stronger in the air, and more versatile across the backline while matching Nesta's surgical tackling."
+          },
+          {
+            "peer": "Bobby Moore (1963-66)",
+            "peerKey": "bobby-moore:prime:1966-07-30",
+            "judgment": "better",
+            "reason": "Maldini possessed far greater athleticism, recovery speed, and aerial dominance to pair with elite positional reading."
+          },
+          {
+            "peer": "Franco Baresi (1987-90)",
+            "peerKey": "franco-baresi:prime:1990-05-23",
+            "judgment": "better",
+            "reason": "Maldini was more physically complete with superior aerial prowess, recovery pace, and 1v1 lockdown across both wide and central zones."
+          }
+        ],
+        "verdict": "High confidence backed by three consecutive seasons of elite domestic, European, and international dominance at the highest level.",
+        "placement": {
+          "betterThan": [
+            "Roberto Carlos (1999-02)",
+            "Carlos Alberto (1968-1970)",
+            "Philipp Lahm (2011-14)",
+            "Dani Alves (2009-12)",
+            "Cafu (1999-02)",
+            "Ashley Cole (2003-06)",
+            "Gaetano Scirea (1981-84)",
+            "Virgil van Dijk (2018-20)",
+            "Fabio Cannavaro (2004-06)",
+            "Alessandro Nesta (1999-02)",
+            "Bobby Moore (1963-66)",
+            "Franco Baresi (1987-90)"
+          ],
+          "levelWith": [],
+          "notAsGoodAs": []
+        }
+      }
+    }
+  ],
+  "usage": {
+    "calls": 44,
+    "inputTokens": 1108731,
+    "outputTokens": 41235,
+    "thinkingTokens": 35580,
+    "cachedTokens": 358215,
+    "searches": 5,
+    "cacheHits": 0
+  }
+}
