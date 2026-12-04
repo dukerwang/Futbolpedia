@@ -225,6 +225,44 @@ test('when a labelled item goes whole, its name moves to the next item that open
   );
 });
 
+// Question 11 of the 2026-12-03 Stage 3 baseline: a comparison's bullet lost its labelled first
+// sentence, and what was left opened on "While his ...", a pronoun inside a leading clause, so the
+// item no longer said whom it was about.
+test('a removed labelled first sentence leaves its name on the rest even when the rest opens on a clause', () => {
+  const reply = `### 2. Final-Third Creation
+* **Ada Eight** has 7 assists in the league and leads the side in chances created.
+* **Bo Anchor** has scored 13 goals from midfield this season. While his assist numbers are still catching up, his reverse passes into the box give the side another way through a low block.
+
+**The Separator:** Ada Eight's delivery gives her the edge, while Bo Anchor carries more threat in the box.`;
+  const out = gateUnsupportedFigures(reply, EVIDENCE);
+  assert.equal(
+    out.text,
+    `### 2. Final-Third Creation
+* **Bo Anchor:** While his assist numbers are still catching up, his reverse passes into the box give the side another way through a low block.
+
+**The Separator:** Ada Eight's delivery gives her the edge, while Bo Anchor carries more threat in the box.`,
+  );
+});
+
+test('a removed labelled first sentence leaves its name on any rest that never names him', () => {
+  const reply = `* **Bo Anchor** has scored 13 goals from midfield this season. Reverse passes into the box are his best weapon.
+* **Ada Eight** has 7 assists. Ada Eight also takes the corners.`;
+  assert.equal(
+    gateUnsupportedFigures(reply, EVIDENCE).text,
+    `* **Bo Anchor:** Reverse passes into the box are his best weapon.
+* Ada Eight also takes the corners.`,
+  );
+});
+
+test('a labelled item that goes whole carries its name to a next item opening on a pronoun clause', () => {
+  const reply = `* **Bo Anchor** has scored 13 goals from midfield this season.
+* While his assist numbers are still catching up, his reverse passes give the side another way through.`;
+  assert.equal(
+    gateUnsupportedFigures(reply, EVIDENCE).text,
+    `* **Bo Anchor:** While his assist numbers are still catching up, his reverse passes give the side another way through.`,
+  );
+});
+
 test('a list item left with only its marker or its label goes', () => {
   const reply = `* **Wide Man.** He has 9 goals.
 * Signed for £34m.

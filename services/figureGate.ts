@@ -530,6 +530,19 @@ export function nearestEvidence(claim: FigureClaim, sentence: string, evidence: 
 /** A sentence that opens on a word pointing back at a subject named before it ("He", "Their", "The 26-year-old"). */
 const LEANS_BACK = /^(?:\*\*|\*|_)?(?:he|she|they|it|his|her|their|its|him|them|this|that|these|those|the \d{2}-year-old)\b/i;
 
+/** A sentence whose leading clause points back at someone ("While his numbers lag, ...", "Although he ..."). */
+const CLAUSE_LEANS_BACK =
+  /^(?:\*\*|\*|_)?(?:while|whilst|although|though|even though|even if|when|whenever|as|since|because|if|unless|until|once|after|before|despite|for all|with|without|whereas)\s+(?:he|she|they|his|her|their|him|them)\b/i;
+
+const pointsBack = (sentence: string) => LEANS_BACK.test(sentence) || CLAUSE_LEANS_BACK.test(sentence);
+
+/** Whether text names the subject of a label: one of the label name's words of three letters or more. */
+const namesSubject = (text: string, label: string): boolean => {
+  const words = fold(label.replace(/[*:]/g, ' ')).split(/[^a-z']+/).filter((w) => w.length >= 3);
+  const said = new Set(fold(text).split(/[^a-z']+/));
+  return words.some((w) => said.has(w) || said.has(`${w}'s`));
+};
+
 /**
  * The name in a sentence's bold lead label ("**Name (details):** ..." gives "**Name:**"), or null
  * when the sentence has no label or the name itself holds a figure.
@@ -692,10 +705,11 @@ function runGate(text: string, evidence: string, grounded: string[], options: Fi
   }
 
   // A list item's first sentence often carries its bold label ("**Name (fee, from Club):** ..."),
-  // so removing that sentence would leave the rest of the item opening on "He" with nobody named.
-  // The label's name moves to what's left of the item, or, when the whole item went, to the next
-  // item in the block that opens on a pronoun. The label's bracketed details (where a fee or a count
-  // sits) never move with it, and a name with a figure of its own isn't kept.
+  // so removing that sentence would leave the rest of the item about nobody: opening on "He", on
+  // "While his ...", or never naming him at all. The label's name moves to what's left of the item
+  // unless what's left names him itself, or, when the whole item went, to the next item in the block
+  // that opens on a pronoun or a clause about one. The label's bracketed details (where a fee or a
+  // count sits) never move with it, and a name with a figure of its own isn't kept.
   let carried: string | null = null;
   for (const shape of shapes) {
     if (shape.kind !== 'prose') {
@@ -703,16 +717,18 @@ function runGate(text: string, evidence: string, grounded: string[], options: Fi
       continue;
     }
     const first = shape.parts.find((p) => !p.gone);
-    if (carried && first && shape.marker && LEANS_BACK.test(first.text)) {
+    const lead = shape.parts[0];
+    // An item's own label names its subject before one carried from an item above it.
+    const name = shape.marker && lead?.gone ? labelName(lead.text) : null;
+    if (carried && !name && first && shape.marker && pointsBack(first.text)) {
       first.text = `${carried} ${first.text}`;
       carried = null;
       continue;
     }
     carried = null;
-    const lead = shape.parts[0];
-    const name = shape.marker && lead?.gone ? labelName(lead.text) : null;
     if (!name) continue;
-    if (first && LEANS_BACK.test(first.text)) first.text = `${name} ${first.text}`;
+    const rest = shape.parts.filter((p) => !p.gone).map((p) => p.text).join(' ');
+    if (first && (pointsBack(first.text) || !namesSubject(rest, name))) first.text = `${name} ${first.text}`;
     else if (!first) carried = name;
   }
 
