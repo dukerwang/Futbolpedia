@@ -37,7 +37,7 @@ export const CLUB_NAME_ALTERNATION = [
   'leverkusen',
   'paris\\s+saint[- ]germain',
   'psg',
-  'inter\\s+milan',
+  'inter(?!\\s+miami)(?:\\s+milan)?',
   'ac\\s+milan',
   'juventus',
   'napoli',
@@ -145,6 +145,8 @@ export const stripClubAndDossierQualifiers = (message: string): string =>
     // Timeframes ("Henry 2006", "Kaká in the 2006-07 season") are read separately.
     .replace(/\b(?:19|20)\d{2}(?:\s*[-/–]\s*(?:19|20)?\d{2})?\b/g, '')
     .replace(wholeWords('in|during|season|campaign|version'), '')
+    // Strip trailing "'s" left behind once a trailing year or season was removed ("Messi's 2011-12" -> "Messi").
+    .replace(/['\u2019]s(?=\s*$)/gi, '')
     .replace(/[?!.,]/g, '')
     .replace(/\s+/g, ' ')
     .trim();

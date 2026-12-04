@@ -83,6 +83,7 @@ export const rankingEntry: BlockEntry<'ranking'> = {
     // Where the claim is who was better, the cards' ratings order the carded players.
     let moves: string[] = [];
     let ordered = entries;
+    let swaps: ReturnType<typeof checkOrderAgainstCards>['swaps'] = [];
     if (cardsSettle(kind)) {
       const cards = looked.flatMap((f) => (f.status === 'found' ? [f.card] : []));
       if (cards.length >= 2) {
@@ -91,10 +92,26 @@ export const rankingEntry: BlockEntry<'ranking'> = {
         const byName = new Map(entries.map((e) => [e.name, e] as const));
         ordered = check.order.map((n) => byName.get(n)!).filter(Boolean);
         moves = check.moves;
-        // Each pair the cards turned round is recorded for card review; the answer follows the cards.
-        reportCardDisagreements(disagreementsFromSwaps(check.swaps, 'ranking'));
+        swaps = check.swaps;
       }
     }
+    const normTitle = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const orderKey = (list: RankingEntry[]) => list.map((e) => (isCardedEntry(e) ? e.cardKey : toBasePlayerSlug(e.name))).join(',');
+    const targetTitle = normTitle(title.trim());
+    const targetOrder = orderKey(ordered);
+    const existing = ctx
+      .blocks()
+      .find(
+        (b): b is ReadyBlock<'ranking'> =>
+          b.kind === 'ranking' &&
+          b.status === 'ready' &&
+          normTitle(b.data.title) === targetTitle &&
+          b.data.criterion === kind &&
+          orderKey(b.data.entries) === targetOrder,
+      );
+    if (existing) return { unchanged: { ...rankingEntry.toolResult(existing), alreadyShown: true } };
+    // Each pair the cards turned round is recorded for card review; the answer follows the cards.
+    if (swaps.length) reportCardDisagreements(disagreementsFromSwaps(swaps, 'ranking'));
     return { block: rankingBlock(ctx.newId(), { title: title.trim(), criterion: kind, entries: ordered, moves }) };
   },
 

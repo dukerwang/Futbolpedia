@@ -343,6 +343,8 @@ export interface PastContext {
    * model call, and the first eval showed answers argued from style when the model skipped them.
    */
   records: { call: ResearchCall; outcome: ToolOutcome }[];
+  /** Prefetched records still in flight when `waitMs` elapsed, so the loop can reuse them without re-fetching. */
+  pendingRecords: { call: ResearchCall; outcome: Promise<ToolOutcome> }[];
   snapshots: EraSnapshot[];
   /** When each era snapshot read was built, by key: for settled verdicts' staleness. */
   eraBuiltAt: Map<string, string>;
@@ -400,6 +402,7 @@ export async function loadPastContext(args: {
   ]);
   const snapshots = snapshotsRead.filter((s): s is EraSnapshot => Boolean(s));
   const records = fetched.flatMap((f, i) => (outcomes[i]?.result ? [{ call: f.call, outcome: outcomes[i]! }] : []));
+  const pendingRecords = fetched.flatMap((f, i) => (outcomes[i] === null ? [{ call: f.call, outcome: f.outcome }] : []));
   const eraBuiltAt = new Map(snapshots.map((s) => [s.key, s.builtAt] as [string, string]));
   const db = args.verdicts === undefined ? defaultVerdictDb() : args.verdicts;
   const settled = db
@@ -411,7 +414,7 @@ export async function loadPastContext(args: {
         [] as SettledVerdict[],
       )
     : [];
-  return { records, snapshots, eraBuiltAt, settled };
+  return { records, pendingRecords, snapshots, eraBuiltAt, settled };
 }
 
 /** The browser's read of the settled-verdict table; nothing without a Supabase client. */
