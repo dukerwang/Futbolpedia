@@ -1929,6 +1929,56 @@ await test('S3-4: in-turn ledger dedup, in-flight coalescing, live card pool, an
     3,
     'exactly 3 distinct card ledger entries (Alpha current, Beta current, Alpha prime), no duplicate for repeat Alpha current',
   );
+
+  // 5) show_pitch -> get_club_recent_team returns full report text (model never saw results/subs/bench/FPL
+  //    from show_pitch), at 0 lookups and 1 ledger entry; a 3rd call then returns the short reference.
+  //    show_table -> get_league_table returns the short reference directly because show_table already returned the table.
+  clubFetches = [];
+  tableFetches = [];
+  let stats5: TurnStats | null = null;
+  let capturedState5: FallbackState | null = null;
+  const composer5 = new ReplyComposer();
+  const fake5 = fakeModel([
+    callsReply(
+      call('show_pitch', { club: 'Southside' }),
+      call('show_table', { league: 'Premier League', highlight: ['Southside'] }),
+    ),
+    callsReply(
+      call('get_club_recent_team', { team: 'Southside' }),
+      call('get_league_table', { league: 'Premier League' }),
+    ),
+    callsReply(call('get_club_recent_team', { team: 'Southside' })),
+    answer('Southside have won 7 of their last 10 under Coach Example and lead with 29 points.'),
+  ]);
+  const reply5 = await quietly(() =>
+    runChatTurn(baseParams('How do Southside look?', composer5), {
+      model: fake5.model,
+      tools: dedupTools,
+      snapshots: null,
+      managers: async () => [{ club: 'Southside', coach: 'Coach Example', source: 'test' }],
+      scoutNotes: null,
+      cardReviews: null,
+      onStats: (s) => (stats5 = s),
+      onFallbackState: (s) => (capturedState5 = s),
+    }),
+  );
+  assert.deepEqual(clubFetches, ['Southside'], 'club fetched once (by show_pitch), reused by get_club_recent_team');
+  assert.deepEqual(tableFetches, ['Premier League'], 'table fetched once (by show_table), reused by get_league_table');
+  assert.equal(stats5!.calls, 0, 'neither ledger hit after show_pitch / show_table spends lookup budget');
+  assert.equal(capturedState5!.getLedger().entries.filter((e) => e.kind === 'club_context').length, 1, 'one club ledger entry');
+  assert.equal(capturedState5!.getLedger().entries.filter((e) => e.kind === 'league_table').length, 1, 'one table ledger entry');
+  const afterViews = responsesOf(fake5.sent[2]);
+  assert.equal(afterViews[0].response.status, 'found');
+  assert.equal(afterViews[0].response.alreadyInEvidence, undefined, 'first get_club_recent_team after show_pitch returns full report, not a stub');
+  assert.match(String(afterViews[0].response.data), /Southside have won 7 of their last 10/, 'full club report content returned to the model');
+  assert.match(String(afterViews[0].response.verifiedCoach), /Coach Example/, 'verifiedCoach attached just like a fresh club lookup');
+  assert.equal(afterViews[1].response.alreadyInEvidence, true, 'get_league_table after show_table returns short reference because show_table already returned formatLeagueTable');
+  assert.equal(afterViews[1].response.data, undefined);
+  const thirdClubCall = responsesOf(fake5.sent[3])[0].response;
+  assert.equal(thirdClubCall.alreadyInEvidence, true, 'subsequent get_club_recent_team returns short reference once full report was shown');
+  assert.equal(thirdClubCall.data, undefined);
+  assert.match(reply5, /Coach Example/, 'verified coach passes manager scrub');
+  assert.match(reply5, /7 of their last 10/, 'figure gate accepts club evidence');
 });
 
 console.log(`${passes} passed, ${failures} failed`);

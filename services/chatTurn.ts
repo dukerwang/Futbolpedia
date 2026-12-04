@@ -1047,8 +1047,13 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
 
   let ledger: EvidenceLedger = emptyLedger();
   // Deterministic in-turn index: maps a normalized tool+subject key to the existing ledger entry id
-  // so repeats of pre-loaded or earlier-round lookups return a short reference at zero budget cost.
+  // so repeats of pre-loaded or earlier-round lookups cost zero fetches and zero budget.
   const filedKeys = new Map<string, string>();
+  // Entry ids whose full content the model has already seen (untruncated in `<factual_foundation>`
+  // or returned in full by a tool result). A ledger hit for an id not in this set (such as a club
+  // report filed by `show_pitch`, whose tool result omits results/subs/bench/FPL lines) returns
+  // the full entry text once at zero fetch/budget cost before switching to the short reference.
+  const shownInFull = new Set<string>();
   const findLedgerEntry = (
     call: ResearchCall | null,
     whoIs: { name: string; hint?: string } | null = null,
@@ -1087,7 +1092,7 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
       if (canon) filedKeys.set(`player_season:${canon}`, entry.id);
     }
   };
-  const fileResearchOutcomes = (callsList: ResearchCall[], outcomesList: ToolOutcome[]) => {
+  const fileResearchOutcomes = (callsList: ResearchCall[], outcomesList: ToolOutcome[], markShown = false) => {
     for (let i = 0; i < callsList.length; i++) {
       const call = callsList[i];
       const outcome = outcomesList[i];
@@ -1095,13 +1100,16 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
         const existing = findLedgerEntry(call);
         if (existing) {
           indexOutcomeEntry(call, existing);
+          if (markShown) shownInFull.add(existing.id);
           continue;
         }
       }
       const before = ledger.entries.length;
       ledger = fileOutcomes(ledger, [call], [outcome]);
       if (outcome.status === 'found' && outcome.result && ledger.entries.length > before) {
-        indexOutcomeEntry(call, ledger.entries[ledger.entries.length - 1]);
+        const added = ledger.entries[ledger.entries.length - 1];
+        indexOutcomeEntry(call, added);
+        if (markShown) shownInFull.add(added.id);
       }
     }
   };
@@ -1138,6 +1146,9 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   const priorFoundation = hasEvidence(ledger)
     ? `<factual_foundation>\n${formatLedger(ledger, past ? {} : { seasonStart: seasonStartDate(seasonStartYear) })}\n</factual_foundation>`
     : '';
+  // `formatLedger` prints every pre-loaded entry's content untruncated into `<factual_foundation>`,
+  // so the model has already seen all of them in full in the first message.
+  for (const e of ledger.entries) shownInFull.add(e.id);
 
   const analyticalMode =
     route.analyticalMode ??
@@ -1379,26 +1390,39 @@ ${
       const whoIsArgs = call.name === 'who_is' && str(args.name) ? { name: str(args.name), hint: str(args.hint) || undefined } : null;
       const dedupKey = researchCall ? deterministicKey(researchCall) : whoIsArgs ? whoIsKey(whoIsArgs.name, whoIsArgs.hint) : null;
 
-      // In-turn ledger hit for deterministic lookups: return a short reference at zero budget cost.
+      // In-turn ledger hit for deterministic lookups: zero fetch and zero budget cost.
+      // Return the short reference only when the model has already seen this entry's full content;
+      // otherwise return the full entry in the same shape as a fresh lookup and mark it shown.
       if (dedupKey) {
         const existing = findLedgerEntry(researchCall, whoIsArgs);
         if (existing) {
-          if (researchCall?.tool === 'club_recent_team' && !past && !verified.some((m) => sameClubName(m.club, researchCall.subject))) {
-            void startManagers([researchCall.subject]);
-          }
           const eraTrigger =
             past && researchCall && (researchCall.tool === 'player_career' || researchCall.tool === 'club_season')
               ? { call: researchCall, outcome: { status: 'found' as const, result: existing, missing: [] } }
               : undefined;
-          return {
-            response: {
-              status: 'found',
-              alreadyInEvidence: true,
-              entryId: existing.id,
-              source: existing.label,
-            },
-            ...(eraTrigger ? { eraTrigger } : {}),
-          };
+          if (shownInFull.has(existing.id)) {
+            if (researchCall?.tool === 'club_recent_team' && !past && !verified.some((m) => sameClubName(m.club, researchCall.subject))) {
+              void startManagers([researchCall.subject]);
+            }
+            return {
+              response: {
+                status: 'found',
+                alreadyInEvidence: true,
+                entryId: existing.id,
+                source: existing.label,
+              },
+              ...(eraTrigger ? { eraTrigger } : {}),
+            };
+          }
+          shownInFull.add(existing.id);
+          const response = describe({ status: 'found', result: existing, missing: [] });
+          if (researchCall?.tool === 'club_recent_team') {
+            const timeLeft = Math.max(1_000, left().ms);
+            const found = (await within(startManagers([researchCall.subject]), Math.min(timeLeft, 10_000))) ?? [];
+            const block = formatVerifiedManagersBlock(found);
+            response.verifiedCoach = block || 'No current coach could be verified for this club; name none.';
+          }
+          return { response, ...(eraTrigger ? { eraTrigger } : {}) };
         }
         const prevIndex = firstInRound.get(dedupKey);
         if (prevIndex !== undefined) {
@@ -1451,7 +1475,17 @@ ${
         }
         if (viewTools.handles(call.name)) {
           if (!viewsEnabled) return { response: { error: `Unknown tool: ${call.name}` } };
-          return { response: await viewTools.run(call.name, args) };
+          const viewResult = await viewTools.run(call.name, args);
+          // `show_table`'s tool result carries the full formatted table (`formatLeagueTable`), so a
+          // later `get_league_table` for the same league can safely return the short reference.
+          // `show_pitch` only returns formation, XI and absences, so its club entry stays out of `shownInFull`.
+          if (call.name === 'show_table' && viewResult.shown === true && str(args.league)) {
+            const tableEntry = ledger.entries.find(
+              (e) => e.table && sameLeagueName(e.table.league, str(args.league), str(args.country) || undefined),
+            );
+            if (tableEntry) shownInFull.add(tableEntry.id);
+          }
+          return { response: viewResult };
         }
         switch (call.name) {
           case 'look_up_dossier': {
@@ -1507,7 +1541,7 @@ ${
     const done = await Promise.all(jobs);
     // Filed in call order, so ledger ids follow the round.
     const filed = done.flatMap((d) => (d.filed ? [d.filed] : []));
-    fileResearchOutcomes(filed.map((f) => f.call), filed.map((f) => f.outcome));
+    fileResearchOutcomes(filed.map((f) => f.call), filed.map((f) => f.outcome), true);
     if (past) startEraBuild(done.flatMap((d) => (d.filed ? [d.filed] : d.eraTrigger ? [d.eraTrigger] : [])));
     // Attach code-level freshness notes to present-turn web_search results after the round's live
     // club reports are filed, so a parallel get_club_recent_team + web_search sees the latest match.
@@ -1544,7 +1578,9 @@ ${
         const before = ledger.entries.length;
         ledger = addEvidence(ledger, identity.result);
         if (identity.status === 'found' && key && ledger.entries.length > before) {
-          filedKeys.set(key, ledger.entries[ledger.entries.length - 1].id);
+          const added = ledger.entries[ledger.entries.length - 1];
+          filedKeys.set(key, added.id);
+          shownInFull.add(added.id);
         }
       } else {
         ledger = addGap(ledger, `Identity of ${subject} (Wikidata)${identity.note ? `: ${identity.note}` : ''}`, identity.slow ? 'slow' : identity.status === 'found' ? 'empty' : identity.status);
@@ -1560,7 +1596,9 @@ ${
       if (call.name === 'look_up_dossier' && typeof card === 'string') {
         const key = done[i].cardKey;
         if (!key || !ledger.entries.some((e) => e.kind === 'card' && e.cardKey === key)) {
+          const before = ledger.entries.length;
           ledger = addEvidence(ledger, { kind: 'card', label: `${str(call.args?.name)} (stored card)`, content: card, ...(key ? { cardKey: key } : {}) });
+          if (ledger.entries.length > before) shownInFull.add(ledger.entries[ledger.entries.length - 1].id);
         }
       }
     });
