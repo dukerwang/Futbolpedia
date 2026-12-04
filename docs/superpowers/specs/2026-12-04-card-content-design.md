@@ -204,7 +204,9 @@ Rewriting a stored card from its own prose (the reorganizing backfill in Item 2)
 
 Current cards are re-rated every 30 days anyway, so they could wait for their next rating instead; the pass is priced with them included so the library changes at once.
 
-A cheaper choice is the reorganizing backfill alone (Item 2's cost), which gives every card the new layout with the detail it already has, and lets new ratings carry the full detail. The costs of both are below.
+Duke chose the enrich pass, sample first (2026-12-04). The reorganizing backfill alone (Item 2's cost) was the cheaper choice: every card in the new layout with only the detail it already had. The costs of both are below.
+
+**The sample.** Ten served cards, chosen by code so the sample covers the cases the pass has to handle: four primes from before 2003-04 (no ESPN match records, career record and search only), three primes from 2003-04 on, one goalkeeper, one current card and the era or season card. They're also picked to include at least one full-back, one centre-back, one midfielder and one forward. The report shows each card's old and new sections side by side, what the figure gate cut, the signature matches code dropped, and the same-card topic recurrence measured in Library Evidence, against the 54% baseline. The rest of the library runs only after Duke reads that report.
 
 ### Observation Excerpts
 
@@ -249,11 +251,11 @@ Ongoing, a rating writes about 400 fewer output tokens for what the trim removes
 1. **Item 1** (small, no data change, no cost): schema, sanitizer, chat serializer, the Latest Update check, Outlook on current cards.
 2. **Items 2 and 3** together (one schema change, one prompt rewrite, one backfill): new ratings first, then the backfill's proposal run, the audit, and the apply after Duke reads the report.
 3. **Player Detail** for new ratings: the phases, role, attribute notes and signature matches in the schema and prompt (one prompt rewrite with Item 2), the record and career path, and the card page's new order.
-4. **Stored cards**: the reorganize or enrich pass, sample first, after Duke picks one and approves its estimate.
+4. **Stored cards**: the enrich pass on the ten-card sample (about $0.35), then, after Duke reads its report and approves the estimate again, the rest of the library.
 
 Each step lands as the default with the old path removed in the same PR, except `portraitOf`'s fallback for local revisions. `PlayerProfileDisplay.tsx` is deleted in step 1. `CLAUDE.md` says the peer placement is "shown under the benchmark"; that was the unused component, and step 1 corrects it.
 
 ## Open Decisions
 
-- Reorganize or enrich the stored cards, and whether current cards wait for their next rating.
+- Whether the 29 current cards join the enrich pass or wait for their next monthly rating (about $0.90 less).
 - The blend limits (6 in the library, 3 at a position) are a starting point; the backfill report will show how many blends each setting rewrites.
