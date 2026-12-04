@@ -20,7 +20,7 @@ import { buildOngoingThreadBlock, CONTINUITY_REMINDER } from './chatContinuity';
 import { extractDeclarationTexts, registerLeakCorpusSources } from './promptLeakGate';
 import { getTurnContext, TurnAbortedError, TurnBudgetError } from './turnContext';
 import { formatVerifiedManagersBlock, getVerifiedClubManagers } from './clubManagers';
-import { liveClubSnapshots, type SnapshotSource } from './clubSnapshots';
+import { isSnapshotPreMatch, liveClubSnapshots, storyForReport, type SnapshotSource } from './clubSnapshots';
 import { fileCardReviews, liveCardReviews, type CardReviewSource } from './cardReviewNotes';
 import { fileScoutNotes, liveScoutNotes, type ScoutNoteSource } from './scoutNotes';
 import {
@@ -40,6 +40,9 @@ import {
   type FigureCheck,
 } from './conversationalScout';
 import { buildHistoryContents, getCardKey, grepDossiers, mergeAllCalibratedDossiers, serializeProfileForHistory, type DossierGrepParams } from './dossierStore';
+import { toBasePlayerSlug } from './dossierCards';
+import type { DossierLookup } from './dossierLookup';
+import { leagueKey, nameTokens, sameLeagueName } from './liveFootball';
 import {
   addEvidence,
   addGap,
@@ -48,6 +51,7 @@ import {
   hasEvidence,
   logLookup,
   seasonStartDate,
+  webFreshnessWarning,
   type EvidenceEntry,
   type EvidenceLedger,
 } from './evidenceLedger';
@@ -456,6 +460,46 @@ const RESEARCH_FUNCTIONS: Record<string, (args: Record<string, unknown>) => Rese
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
+const normDedupText = (s: string | undefined): string =>
+  (s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+const normDedupSeason = (s: string | undefined): string =>
+  normDedupText(s).replace(/[–—/]/g, '-').replace(/\s*-\s*/g, '-');
+
+/** Normalized key for deterministic in-turn research tools (excludes `web_search` and `card`). */
+const deterministicKey = (call: ResearchCall): string | null => {
+  switch (call.tool) {
+    case 'club_recent_team': {
+      const k = nameTokens(call.subject).join(' ');
+      return k ? `club_recent_team:${k}` : null;
+    }
+    case 'player_season': {
+      const k = toBasePlayerSlug(call.subject);
+      return k ? `player_season:${k}` : null;
+    }
+    case 'league_table': {
+      const k = leagueKey(call.subject, call.country);
+      return k ? `league_table:${k}` : null;
+    }
+    case 'club_season': {
+      const club = nameTokens(call.subject).join(' ');
+      const season = normDedupSeason(call.season);
+      return club && season ? `club_season:${club}:${season}` : null;
+    }
+    case 'player_career': {
+      const k = toBasePlayerSlug(call.subject);
+      return k ? `player_career:${k}` : null;
+    }
+    default:
+      return null;
+  }
+};
+
+const whoIsKey = (name: string, hint?: string): string | null => {
+  const slug = toBasePlayerSlug(name);
+  return slug ? `who_is:${slug}:${normDedupText(hint)}` : null;
+};
+
 /** View tools offered when views are enabled (Gaffa's panel and trade scorecards turn them off). */
 const VIEW_TOOL_NAMES = new Set(viewToolDeclarations().map((d) => String(d.name)));
 
@@ -602,14 +646,34 @@ const COMMIT_STILL_OPEN = 'If the answer is a judgment you have not yet recorded
 const formatBudget = (left: ResearchBudget): string =>
   `Budget left: ${Math.max(0, Math.round(left.ms / 1000))} s, ${Math.max(0, left.calls)} lookups, ${Math.max(0, left.searches)} web searches, ${Math.max(0, left.rounds)} rounds.`;
 
+interface LoadedSnapshot {
+  snapshot: ClubSnapshot;
+  /** True when `isSnapshotPreMatch` fired and the core was refreshed live before round 1. */
+  refreshedLive?: { club: string; outcome: ToolOutcome };
+  /** True when `isSnapshotPreMatch` fired and the live refresh failed or timed out. */
+  preMatchFallback?: boolean;
+}
+
 /** A stored club snapshot as the loop's first round reads it. */
-const formatStoredSnapshots = (snapshots: ClubSnapshot[]): string =>
-  snapshots.length
-    ? `<stored_snapshots>
-Each club's stored snapshot, built at the time shown from its live data and a research pass. Its first-choice XI and absences are as of then; call get_club_recent_team for today's.
-${snapshots.map((s) => `${formatClubSituation(applyStory(s.core, s.story))}\n(built ${s.builtAt.slice(0, 16).replace('T', ' ')})`).join('\n\n')}
-</stored_snapshots>`
-    : '';
+const formatStoredSnapshots = (items: LoadedSnapshot[]): string => {
+  if (!items.length) return '';
+  const anyRefreshed = items.some((s) => Boolean(s.refreshedLive));
+  const header = anyRefreshed
+    ? "Each club's stored snapshot, built at the time shown from its live data and a research pass. Where marked live, its first-choice XI, form, record and absences are already refreshed from today's live feed; otherwise they are as of the build time."
+    : "Each club's stored snapshot, built at the time shown from its live data and a research pass. Its first-choice XI and absences are as of then; call get_club_recent_team for today's.";
+  const body = items
+    .map(({ snapshot: s, refreshedLive, preMatchFallback }) => {
+      const built = s.builtAt.slice(0, 16).replace('T', ' ');
+      const tag = refreshedLive
+        ? `(live core as of ${s.core.asOf}; story built ${built})`
+        : preMatchFallback
+          ? `(built ${built}; a match was scheduled since then and live refresh did not finish, so XI, form and absences here may predate it)`
+          : `(built ${built})`;
+      return `${formatClubSituation(applyStory(s.core, s.story))}\n${tag}`;
+    })
+    .join('\n\n');
+  return `<stored_snapshots>\n${header}\n${body}\n</stored_snapshots>`;
+};
 
 // ---------------------------------------------------------------------------------------------
 // Coverage
@@ -640,9 +704,11 @@ export function uncheckedFor(
   subjects: { clubs: string[]; players: string[] },
   ledger: EvidenceLedger,
   stored: ClubSnapshot[] = [],
+  options: { message?: string; plNewsNoted?: Set<string> } = {},
 ): string[] {
   const looked = (tool: string, name: string) => ledger.lookups.some((l) => l.tool === tool && (sameClubName(l.subject, name) || queryNames(l.subject, name)));
   const searched = (name: string, cues: RegExp) => ledger.lookups.some((l) => l.tool === 'web_search' && queryNames(l.subject, name) && cues.test(l.subject));
+  const asksNews = Boolean(options.message && NEWS_CUES.test(options.message));
   const items: string[] = [];
   for (const club of subjects.clubs) {
     const entry = ledger.entries.find((e) => e.club && sameClubName(e.club.team, club));
@@ -650,6 +716,14 @@ export function uncheckedFor(
     if (!read) items.push(`${club}'s recent lineups and injury list (get_club_recent_team)`);
     // Only Premier League clubs have an injury list; elsewhere, news is the only source.
     else if (entry?.club && entry.club.fplPlayers === null && !searched(club, NEWS_CUES)) items.push(`team news on ${club}'s absences (no injury list covers it)`);
+    // For Premier League clubs, injury lists lag recent knocks when the question asks about absences.
+    else if (entry?.club && entry.club.fplPlayers !== null && asksNews && !searched(club, NEWS_CUES)) {
+      const key = entry.club.team.toLowerCase();
+      if (!options.plNewsNoted?.has(key)) {
+        options.plNewsNoted?.add(key);
+        items.push(`latest team news on ${club}'s absences (injury lists lag recent knocks)`);
+      }
+    }
     const snapshot = stored.some((s) => sameClubName(s.club, club) && s.story.changes.length > 0);
     if (!snapshot && !searched(club, CHANGE_CUES)) items.push(`a dated search on what changed at ${club} this season`);
   }
@@ -748,6 +822,8 @@ export interface ChatTurnDeps {
   gaffaScorecard?: (args: { message: string; factualFoundation: string; bag: GaffaContextBag; ongoingThread: string }) => Promise<GaffaTradeScorecard>;
   /** Called with the Gaffa turn the loop built, for tests. */
   onGaffaTurn?: (turn: GaffaTurn) => void;
+  /** Optional card lookup resolver override (defaults to `lookUpDossier`), for tests. */
+  lookUpDossier?: (name: string, pool: PlayerProfile[], historical: boolean) => Promise<DossierLookup>;
   /** Past mode: stored era snapshots, the settled-verdict table, and where proposals, departures and card pairs go. */
   eras?: EraSnapshotSource | null;
   verdicts?: VerdictDb | null;
@@ -757,6 +833,8 @@ export interface ChatTurnDeps {
   scoutNotes?: ScoutNoteSource | null;
   /** Published card reviews for cards in play and named players, for tests. */
   cardReviews?: CardReviewSource | null;
+  /** Overrides `CHAT_CONTEXT_WAIT_MS` for pre-round context reads, for tests. */
+  contextWaitMs?: number;
 }
 
 export interface TurnStats {
@@ -903,8 +981,25 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
     return job;
   };
   // A past or archive turn needs no current coach lookups or daily club snapshots.
+  const contextWaitMs = deps.contextWaitMs ?? CHAT_CONTEXT_WAIT_MS;
+  const contextWallStart = Date.now();
+  const remainingContextMs = () => Math.max(0, contextWaitMs - (Date.now() - contextWallStart));
   const firstManagers = startManagers(past || isArchive ? [] : [...spottedClubs, ...lockedCards.map((c) => c.basicInfo.club)]);
-  const storedJobs = snapshots && !past && !isArchive ? spottedClubs.map((c) => snapshots.stored(c, noLive).catch(() => null)) : [];
+  const loadStoredSnapshot = async (club: string): Promise<LoadedSnapshot | null> => {
+    if (!snapshots) return null;
+    const row = await within(snapshots.stored(club, noLive).catch(() => null), remainingContextMs());
+    if (!row) return null;
+    if (!isSnapshotPreMatch(row, now())) return { snapshot: row };
+    const waitMs = remainingContextMs();
+    const outcome = waitMs > 0 ? await within(tools.clubRecentTeam(row.club).catch(() => null), waitMs) : null;
+    const report = outcome?.result?.club;
+    if (!outcome || !report) return { snapshot: row, preMatchFallback: true };
+    return {
+      snapshot: { ...row, core: deriveClubCore(report), story: storyForReport(row, report) },
+      refreshedLive: { club: row.club, outcome },
+    };
+  };
+  const storedJobs = snapshots && !past && !isArchive ? spottedClubs.map(loadStoredSnapshot) : [];
   const analyticalModeEarly = route.analyticalMode ?? '';
   const eras = deps.eras === undefined ? liveEraSnapshots : deps.eras;
   const pastJob: Promise<PastContext | null> = anchored
@@ -918,7 +1013,7 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
         tools,
         eras,
         verdicts: deps.verdicts,
-        waitMs: CHAT_CONTEXT_WAIT_MS,
+        waitMs: contextWaitMs,
       }).catch(() => null)
     : Promise.resolve(null);
   const scoutNotesSource = deps.scoutNotes === undefined ? (deps.now ? liveScoutNotes(now) : defaultScoutNotes) : deps.scoutNotes;
@@ -934,35 +1029,135 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
       ? fileCardReviews(emptyLedger(), { cardKeys: lockedCards.map(getCardKey), players: turnPlayers }, cardReviewsSource, now()).catch(() => emptyLedger())
       : Promise.resolve(emptyLedger());
   const [storedRaw, managersAtStart, pastContext, scoutNotesLedger, cardReviewsLedger] = await Promise.all([
-    Promise.all(storedJobs.map((j) => within(j, CHAT_CONTEXT_WAIT_MS))),
-    within(firstManagers, CHAT_CONTEXT_WAIT_MS),
+    Promise.all(storedJobs),
+    within(firstManagers, contextWaitMs),
     pastJob,
     scoutNotesJob,
     cardReviewsJob,
   ]);
-  const stored = storedRaw.filter((s): s is ClubSnapshot => Boolean(s));
-  const storedBlock = formatStoredSnapshots(stored);
+  const loadedSnapshots = storedRaw.filter((s): s is LoadedSnapshot => Boolean(s));
+  const stored = loadedSnapshots.map((s) => s.snapshot);
+  const refreshedClubs = loadedSnapshots.flatMap((s) => (s.refreshedLive ? [s.refreshedLive] : []));
+  const storedBlock = formatStoredSnapshots(loadedSnapshots);
   perf?.(
-    `chat context (${stored.length} stored snapshots, ${managersAtStart?.length ?? 0} coaches${
+    `chat context (${stored.length} stored snapshots${refreshedClubs.length ? ` (${refreshedClubs.length} refreshed live)` : ''}, ${managersAtStart?.length ?? 0} coaches${
       scoutNotesLedger.entries.length ? `, ${scoutNotesLedger.entries.length} scout notes` : ''
     }${cardReviewsLedger.entries.length ? `, ${cardReviewsLedger.entries.length} card reviews` : ''})`,
   );
 
   let ledger: EvidenceLedger = emptyLedger();
+  // Deterministic in-turn index: maps a normalized tool+subject key to the existing ledger entry id
+  // so repeats of pre-loaded or earlier-round lookups cost zero fetches and zero budget.
+  const filedKeys = new Map<string, string>();
+  // Entry ids whose full content the model has already seen (untruncated in `<factual_foundation>`
+  // or returned in full by a tool result). A ledger hit for an id not in this set (such as a club
+  // report filed by `show_pitch`, whose tool result omits results/subs/bench/FPL lines) returns
+  // the full entry text once at zero fetch/budget cost before switching to the short reference.
+  const shownInFull = new Set<string>();
+  const findLedgerEntry = (
+    call: ResearchCall | null,
+    whoIs: { name: string; hint?: string } | null = null,
+  ): EvidenceEntry | null => {
+    const key = call ? deterministicKey(call) : whoIs ? whoIsKey(whoIs.name, whoIs.hint) : null;
+    if (key) {
+      const id = filedKeys.get(key);
+      if (id) {
+        const hit = ledger.entries.find((e) => e.id === id);
+        if (hit) return hit;
+      }
+    }
+    if (call?.tool === 'club_recent_team') {
+      return ledger.entries.find((e) => e.club && sameClubName(e.club.team, call.subject)) ?? null;
+    }
+    if (call?.tool === 'league_table') {
+      return ledger.entries.find((e) => e.table && sameLeagueName(e.table.league, call.subject, call.country)) ?? null;
+    }
+    return null;
+  };
+  const indexOutcomeEntry = (call: ResearchCall, entry: EvidenceEntry | undefined) => {
+    if (!entry) return;
+    const key = deterministicKey(call);
+    if (key) filedKeys.set(key, entry.id);
+    if (call.tool === 'club_recent_team' && entry.club?.team) {
+      const canon = nameTokens(entry.club.team).join(' ');
+      if (canon) filedKeys.set(`club_recent_team:${canon}`, entry.id);
+    }
+    if (call.tool === 'league_table' && entry.table?.league) {
+      const canon = leagueKey(entry.table.league);
+      if (canon) filedKeys.set(`league_table:${canon}`, entry.id);
+    }
+    if (call.tool === 'player_season' && entry.label) {
+      const labelPlayer = entry.label.replace(/\s*\([^)]*\)\s*$/, '').trim();
+      const canon = toBasePlayerSlug(labelPlayer);
+      if (canon) filedKeys.set(`player_season:${canon}`, entry.id);
+    }
+  };
+  const fileResearchOutcomes = (callsList: ResearchCall[], outcomesList: ToolOutcome[], markShown = false) => {
+    for (let i = 0; i < callsList.length; i++) {
+      const call = callsList[i];
+      const outcome = outcomesList[i];
+      if (outcome.status === 'found' && outcome.result) {
+        const existing = findLedgerEntry(call);
+        if (existing) {
+          indexOutcomeEntry(call, existing);
+          if (markShown) shownInFull.add(existing.id);
+          continue;
+        }
+      }
+      const before = ledger.entries.length;
+      ledger = fileOutcomes(ledger, [call], [outcome]);
+      if (outcome.status === 'found' && outcome.result && ledger.entries.length > before) {
+        const added = ledger.entries[ledger.entries.length - 1];
+        indexOutcomeEntry(call, added);
+        if (markShown) shownInFull.add(added.id);
+      }
+    }
+  };
   if (priorGrounding) {
     ledger = addEvidence(ledger, { kind: 'prior_turn', label: 'Research from the previous turn', content: priorGrounding.slice(0, 1400) });
   }
   // The trade scorecard's season records: the loop reads them rather than asking again.
-  if (tradeCalls.length) ledger = fileOutcomes(ledger, tradeCalls, tradeOutcomes);
+  if (tradeCalls.length) fileResearchOutcomes(tradeCalls, tradeOutcomes);
+  // Pre-match stored snapshots refreshed live: file their live club report so pitch views,
+  // unchecked items and the figure gate all share one post-match core.
+  if (refreshedClubs.length) {
+    fileResearchOutcomes(
+      refreshedClubs.map((r) => ({ tool: 'club_recent_team' as const, subject: r.club, stage: 'facts' as const })),
+      refreshedClubs.map((r) => r.outcome),
+    );
+  }
   // The records fetched before the first round, and the stored era snapshots, are evidence like any
   // lookup: the model reads them and the figure gate counts them. A past turn's records only: on a
   // present turn comparing versions the model reads what it needs.
-  if (past) for (const r of pastContext?.records ?? []) if (r.outcome.result) ledger = addEvidence(ledger, r.outcome.result);
+  if (past) {
+    for (const r of pastContext?.records ?? []) {
+      if (!r.outcome.result) continue;
+      const before = ledger.entries.length;
+      ledger = addEvidence(ledger, r.outcome.result);
+      if (r.outcome.status === 'found' && ledger.entries.length > before) {
+        indexOutcomeEntry(r.call, ledger.entries[ledger.entries.length - 1]);
+      }
+    }
+  }
   for (const s of pastContext?.snapshots ?? []) ledger = addEvidence(ledger, eraEvidence(s));
   for (const { id: _id, ...entry } of scoutNotesLedger.entries) ledger = addEvidence(ledger, entry);
   for (const { id: _id, ...entry } of cardReviewsLedger.entries) ledger = addEvidence(ledger, entry);
   if (pastContext) perf?.(`past context (${past ? pastContext.records.length : 0} records, ${pastContext.snapshots.length} era snapshots, ${pastContext.settled.length} settled verdicts)`);
-  const priorFoundation = hasEvidence(ledger) ? `<factual_foundation>\n${formatLedger(ledger)}\n</factual_foundation>` : '';
+  const priorFoundation = hasEvidence(ledger)
+    ? `<factual_foundation>\n${formatLedger(ledger, past ? {} : { seasonStart: seasonStartDate(seasonStartYear) })}\n</factual_foundation>`
+    : '';
+  // `formatLedger` prints every pre-loaded entry's content untruncated into `<factual_foundation>`,
+  // so the model has already seen all of them in full in the first message.
+  for (const e of ledger.entries) shownInFull.add(e.id);
+  // Prefetches that missed `contextWaitMs` stay in flight; if a round asks for one, reuse that
+  // promise at zero fetch and zero lookup cost and return the full record since it missed `<factual_foundation>`.
+  const latePrefetches = new Map<string, Promise<ToolOutcome>>();
+  if (past) {
+    for (const p of pastContext?.pendingRecords ?? []) {
+      const key = deterministicKey(p.call);
+      if (key) latePrefetches.set(key, p.outcome);
+    }
+  }
 
   const analyticalMode =
     route.analyticalMode ??
@@ -1100,22 +1295,62 @@ ${
   };
   composer.setGate((segments) => gateSegments(segments, clean).map((t) => finishGaffa(unquoted(t))));
 
+  // Share one in-flight map across parallel tool calls in a round (including pitch/table view
+  // builds) so `get_club_recent_team` + `show_pitch` or `get_league_table` + `show_table` perform
+  // one underlying fetch instead of two.
+  const inFlight = new Map<string, Promise<ToolOutcome>>();
+  const coalesce = (key: string | null, run: () => Promise<ToolOutcome>): Promise<ToolOutcome> => {
+    if (!key) return run();
+    const existing = inFlight.get(key);
+    if (existing) return existing;
+    const pending = run().finally(() => {
+      if (inFlight.get(key) === pending) inFlight.delete(key);
+    });
+    inFlight.set(key, pending);
+    return pending;
+  };
+  const roundTools: ResearchToolset = {
+    clubRecentTeam: (club) => coalesce(deterministicKey({ tool: 'club_recent_team', subject: club }), () => tools.clubRecentTeam(club)),
+    playerSeason: (name) => coalesce(deterministicKey({ tool: 'player_season', subject: name }), () => tools.playerSeason(name)),
+    leagueTable: (league, country) => coalesce(deterministicKey({ tool: 'league_table', subject: league, country }), () => tools.leagueTable(league, country)),
+    webSearch: (query, options) => tools.webSearch(query, options),
+    card: (name, edition) => tools.card(name, edition),
+    clubSeason: (club, season) => coalesce(deterministicKey({ tool: 'club_season', subject: club, season }), () => tools.clubSeason(club, season)),
+    playerCareer: (name) => coalesce(deterministicKey({ tool: 'player_career', subject: name }), () => tools.playerCareer(name)),
+    ...(tools.whoIs ? { whoIs: (name, hint) => coalesce(whoIsKey(name, hint), () => tools.whoIs!(name, hint)) } : {}),
+  };
+
   // The loop's text always streams from the model, so views and cards sit inside the reply.
-  const dossierTools = createDossierTools({ cardsInPlay, localCards: allCalibrated, historical: past, composer, inline: true });
+  const cardCache = new Map<string, Promise<DossierLookup>>();
+  const alreadyProvidedCardKeys = new Set<string>(params.lockedDossiersBlock.trim() ? lockedCards.map(getCardKey) : []);
+  const dossierTools = createDossierTools({
+    cardsInPlay,
+    localCards: allCalibrated,
+    historical: past,
+    composer,
+    inline: true,
+    now,
+    alreadyProvidedKeys: alreadyProvidedCardKeys,
+    cache: cardCache,
+    resolve: deps.lookUpDossier,
+  });
   const dossiersPool = [...params.savedDossiers, ...params.conversationDossiers];
-  // The turn's card lookup: your dossiers, then the shared cards. A card it finds joins the cards in play.
+  // The turn's card lookup: live getter over cardsInPlay + your dossiers, then shared cards, memoized per turn.
   const cardLookup = makeCardLookup({
-    pool: [...cardsInPlay, ...allCalibrated],
+    pool: () => [...cardsInPlay, ...allCalibrated],
+    inPlay: () => cardsInPlay,
     preferPrime: (name) => wantsPrimeOf(message, name, past),
     onCard: (card) => {
       if (!cardsInPlay.some((c) => getCardKey(c) === getCardKey(card))) cardsInPlay.push(card);
     },
+    cache: cardCache,
+    resolve: deps.lookUpDossier,
   });
   const viewTools = createViewTools({
     composer,
     inline: true,
     context: {
-      tools,
+      tools: roundTools,
       ledger: { read: () => ledger, write: (next) => { ledger = next; } },
       stored,
       cards: cardLookup,
@@ -1147,9 +1382,77 @@ ${
 
   /** Runs one round: refuses what the budget can't cover, runs the rest in parallel, files the results. */
   const runRound = async (round: ChatFunctionCall[]): Promise<ChatToolResponse[]> => {
-    const jobs = round.map(async (call): Promise<{ response: Record<string, unknown>; filed?: { call: ResearchCall; outcome: ToolOutcome }; identity?: ToolOutcome; evidence?: Omit<EvidenceEntry, 'id'> | null; observed?: Omit<EvidenceEntry, 'id'>[] }> => {
+    const firstInRound = new Map<string, number>();
+    const jobs = round.map(async (call, index): Promise<{
+      response: Record<string, unknown>;
+      filed?: { call: ResearchCall; outcome: ToolOutcome };
+      eraTrigger?: { call: ResearchCall; outcome: ToolOutcome };
+      identity?: { outcome: ToolOutcome; key: string | null };
+      evidence?: Omit<EvidenceEntry, 'id'> | null;
+      observed?: Omit<EvidenceEntry, 'id'>[];
+      cardKey?: string;
+      dedupOf?: { index: number; call: ResearchCall | null; whoIs: { name: string; hint?: string } | null };
+    }> => {
       const args = call.args ?? {};
       const research = RESEARCH_FUNCTIONS[call.name];
+      const researchCall = research ? research(args) : null;
+      const whoIsArgs = call.name === 'who_is' && str(args.name) ? { name: str(args.name), hint: str(args.hint) || undefined } : null;
+      const dedupKey = researchCall ? deterministicKey(researchCall) : whoIsArgs ? whoIsKey(whoIsArgs.name, whoIsArgs.hint) : null;
+
+      // In-turn ledger hit for deterministic lookups: zero fetch and zero budget cost.
+      // Return the short reference only when the model has already seen this entry's full content;
+      // otherwise return the full entry in the same shape as a fresh lookup and mark it shown.
+      if (dedupKey) {
+        const existing = findLedgerEntry(researchCall, whoIsArgs);
+        if (existing) {
+          const eraTrigger =
+            past && researchCall && (researchCall.tool === 'player_career' || researchCall.tool === 'club_season')
+              ? { call: researchCall, outcome: { status: 'found' as const, result: existing, missing: [] } }
+              : undefined;
+          if (shownInFull.has(existing.id)) {
+            if (researchCall?.tool === 'club_recent_team' && !past && !verified.some((m) => sameClubName(m.club, researchCall.subject))) {
+              void startManagers([researchCall.subject]);
+            }
+            return {
+              response: {
+                status: 'found',
+                alreadyInEvidence: true,
+                entryId: existing.id,
+                source: existing.label,
+              },
+              ...(eraTrigger ? { eraTrigger } : {}),
+            };
+          }
+          shownInFull.add(existing.id);
+          const response = describe({ status: 'found', result: existing, missing: [] });
+          if (researchCall?.tool === 'club_recent_team') {
+            const timeLeft = Math.max(1_000, left().ms);
+            const found = (await within(startManagers([researchCall.subject]), Math.min(timeLeft, 10_000))) ?? [];
+            const block = formatVerifiedManagersBlock(found);
+            response.verifiedCoach = block || 'No current coach could be verified for this club; name none.';
+          }
+          return { response, ...(eraTrigger ? { eraTrigger } : {}) };
+        }
+        const prevIndex = firstInRound.get(dedupKey);
+        if (prevIndex !== undefined) {
+          return { response: {}, dedupOf: { index: prevIndex, call: researchCall, whoIs: whoIsArgs } };
+        }
+        firstInRound.set(dedupKey, index);
+        const late = researchCall ? latePrefetches.get(dedupKey) : undefined;
+        if (late && researchCall) {
+          latePrefetches.delete(dedupKey);
+          const timeLeft = Math.max(1_000, left().ms);
+          const outcome = await within(late, timeLeft);
+          if (!outcome) {
+            const slow: ToolOutcome = { status: 'failed', result: null, missing: [], note: 'too slow: the time budget ran out', slow: true };
+            return { response: describe(slow), filed: { call: researchCall, outcome: slow } };
+          }
+          if (outcome.status !== 'failed') {
+            return { response: describe(outcome), filed: { call: researchCall, outcome } };
+          }
+        }
+      }
+
       if (call.name === 'look_up_dossier' && ++cardReads > MAX_CARD_READS) {
         return { response: { status: 'not_run', reason: `The card-read ceiling (${MAX_CARD_READS} a turn) is reached.` } };
       }
@@ -1169,7 +1472,6 @@ ${
         if (calls >= budget.calls) return { response: { status: 'not_run', reason: 'The lookup budget is spent.' } };
         if (call.name === 'web_search' && searches >= budget.searches) return { response: { status: 'not_run', reason: 'The web search budget is spent.' } };
       }
-      const researchCall = research ? research(args) : null;
       if (research && !researchCall) return { response: { status: 'not_run', reason: 'Missing argument.' } };
       if (COUNTED.has(call.name)) {
         calls++;
@@ -1183,7 +1485,7 @@ ${
           const context = researchCall.stage === 'analysis' ? formatFactContext(coresFromLedger(ledger)) : undefined;
           const coach = researchCall.tool === 'club_recent_team' ? startManagers([researchCall.subject]) : null;
           const outcome =
-            (await within(executeCall(researchCall, tools, context || undefined), timeLeft)) ??
+            (await within(executeCall(researchCall, roundTools, context || undefined), timeLeft)) ??
             ({ status: 'failed', result: null, missing: [], note: 'too slow: the time budget ran out', slow: true } as ToolOutcome);
           const response = describe(outcome);
           if (coach) {
@@ -1195,12 +1497,22 @@ ${
         }
         if (viewTools.handles(call.name)) {
           if (!viewsEnabled) return { response: { error: `Unknown tool: ${call.name}` } };
-          return { response: await viewTools.run(call.name, args) };
+          const viewResult = await viewTools.run(call.name, args);
+          // `show_table`'s tool result carries the full formatted table (`formatLeagueTable`), so a
+          // later `get_league_table` for the same league can safely return the short reference.
+          // `show_pitch` only returns formation, XI and absences, so its club entry stays out of `shownInFull`.
+          if (call.name === 'show_table' && viewResult.shown === true && str(args.league)) {
+            const tableEntry = ledger.entries.find(
+              (e) => e.table && sameLeagueName(e.table.league, str(args.league), str(args.country) || undefined),
+            );
+            if (tableEntry) shownInFull.add(tableEntry.id);
+          }
+          return { response: viewResult };
         }
         switch (call.name) {
           case 'look_up_dossier': {
-            const result = (await dossierTools.lookUp(args as { name?: string; edition?: string })) as Record<string, unknown>;
-            return { response: result };
+            const { cardKey, ...result } = (await dossierTools.lookUp(args as { name?: string; edition?: string })) as Record<string, unknown>;
+            return { response: result, ...(typeof cardKey === 'string' ? { cardKey } : {}) };
           }
           case 'show_dossier':
             return { response: (await dossierTools.show(args as { name?: string })) as Record<string, unknown> };
@@ -1208,11 +1520,11 @@ ${
             return { response: grepDossiers(dossiersPool, args as DossierGrepParams) as unknown as Record<string, unknown> };
           case 'who_is': {
             if (!str(args.name)) return { response: { status: 'not_run', reason: 'Missing argument.' } };
-            if (!tools.whoIs) return { response: { status: 'failed', error: 'Name lookups are not available here.' } };
+            if (!roundTools.whoIs) return { response: { status: 'failed', error: 'Name lookups are not available here.' } };
             const outcome =
-              (await within(tools.whoIs(str(args.name), str(args.hint)), timeLeft)) ??
+              (await within(roundTools.whoIs(str(args.name), str(args.hint)), timeLeft)) ??
               ({ status: 'failed', result: null, missing: [], note: 'too slow: the time budget ran out', slow: true } as ToolOutcome);
-            return { response: describe(outcome), identity: outcome };
+            return { response: describe(outcome), identity: { outcome, key: whoIsKey(str(args.name), str(args.hint)) } };
           }
           case 'grep_gaffa_market':
             if (!gaffaBag) return { response: { error: 'No Gaffa club is attached to this conversation.' } };
@@ -1251,27 +1563,75 @@ ${
     const done = await Promise.all(jobs);
     // Filed in call order, so ledger ids follow the round.
     const filed = done.flatMap((d) => (d.filed ? [d.filed] : []));
-    ledger = fileOutcomes(ledger, filed.map((f) => f.call), filed.map((f) => f.outcome));
-    if (past) startEraBuild(filed);
+    fileResearchOutcomes(filed.map((f) => f.call), filed.map((f) => f.outcome), true);
+    if (past) startEraBuild(done.flatMap((d) => (d.filed ? [d.filed] : d.eraTrigger ? [d.eraTrigger] : [])));
+    // Attach code-level freshness notes to present-turn web_search results after the round's live
+    // club reports are filed, so a parallel get_club_recent_team + web_search sees the latest match.
+    if (!past) {
+      const today = new Date(now()).toISOString().slice(0, 10);
+      const seasonStart = seasonStartDate(seasonStartYear);
+      const lastMatchFor = (query: string): { club: string; date: string } | null => {
+        const fromLedger = ledger.entries.find((e) => e.club && queryNames(query, e.club.team) && e.club.results[0]?.date);
+        if (fromLedger?.club?.results[0]?.date) return { club: fromLedger.club.team, date: fromLedger.club.results[0].date };
+        const fromStored = stored.find((s) => queryNames(query, s.club));
+        const matchDate = fromStored?.core?.form?.[0]?.match(/^(\d{4}-\d{2}-\d{2})\b/)?.[1];
+        return fromStored && matchDate ? { club: fromStored.club, date: matchDate } : null;
+      };
+      round.forEach((call, i) => {
+        const result = done[i].filed?.outcome.result;
+        if (call.name !== 'web_search' || !result) return;
+        const query = str(call.args?.query);
+        const warning = webFreshnessWarning(result, {
+          today,
+          seasonStart,
+          isNewsQuery: NEWS_CUES.test(query),
+          lastClubMatch: lastMatchFor(query),
+        });
+        if (warning) done[i].response.freshnessWarning = warning;
+      });
+    }
     // A name's identity is evidence, so the figures gate counts its dates and years.
     round.forEach((call, i) => {
-      const identity = done[i].identity;
-      if (!identity) return;
+      const idWrap = done[i].identity;
+      if (!idWrap) return;
+      const { outcome: identity, key } = idWrap;
       const subject = str(call.args?.name);
-      if (identity.result) ledger = addEvidence(ledger, identity.result);
-      else ledger = addGap(ledger, `Identity of ${subject} (Wikidata)${identity.note ? `: ${identity.note}` : ''}`, identity.slow ? 'slow' : identity.status === 'found' ? 'empty' : identity.status);
+      if (identity.result) {
+        const before = ledger.entries.length;
+        ledger = addEvidence(ledger, identity.result);
+        if (identity.status === 'found' && key && ledger.entries.length > before) {
+          const added = ledger.entries[ledger.entries.length - 1];
+          filedKeys.set(key, added.id);
+          shownInFull.add(added.id);
+        }
+      } else {
+        ledger = addGap(ledger, `Identity of ${subject} (Wikidata)${identity.note ? `: ${identity.note}` : ''}`, identity.slow ? 'slow' : identity.status === 'found' ? 'empty' : identity.status);
+      }
       ledger = logLookup(ledger, { tool: 'who_is', subject, status: identity.status, ...(identity.note ? { note: identity.note } : {}) });
     });
     for (const d of done) if (d.evidence) ledger = addEvidence(ledger, d.evidence);
     // Each excerpt is its own dated entry, with its own link.
     for (const d of done) for (const e of d.observed ?? []) ledger = addEvidence(ledger, e);
-    // A card the model read is evidence too.
+    // A card the model read is evidence too (filed once per cardKey).
     round.forEach((call, i) => {
       const card = done[i].response.card;
       if (call.name === 'look_up_dossier' && typeof card === 'string') {
-        ledger = addEvidence(ledger, { kind: 'card', label: `${str(call.args?.name)} (stored card)`, content: card });
+        const key = done[i].cardKey;
+        if (!key || !ledger.entries.some((e) => e.kind === 'card' && e.cardKey === key)) {
+          const before = ledger.entries.length;
+          ledger = addEvidence(ledger, { kind: 'card', label: `${str(call.args?.name)} (stored card)`, content: card, ...(key ? { cardKey: key } : {}) });
+          if (ledger.entries.length > before) shownInFull.add(ledger.entries[ledger.entries.length - 1].id);
+        }
       }
     });
+    // Populate responses for duplicate deterministic calls made in the same round.
+    for (const d of done) {
+      if (!d.dedupOf) continue;
+      const hit = findLedgerEntry(d.dedupOf.call, d.dedupOf.whoIs);
+      d.response = hit
+        ? { status: 'found', alreadyInEvidence: true, entryId: hit.id, source: hit.label }
+        : { ...done[d.dedupOf.index].response };
+    }
     return round.map((call, i) => ({ name: call.name, response: done[i].response }));
   };
 
@@ -1321,6 +1681,7 @@ ${
   let stop: TurnStats['stop'] = 'answered';
   let viewRounds = 0;
   let commitRounds = 0;
+  const plNewsNoted = new Set<string>();
   const isPresentation = (name: string) => name === 'show_dossier' || (viewsEnabled && VIEW_TOOL_NAMES.has(name));
   // Share live accessors for everything gathered so far (and during any rounds before a failure)
   // so `runPlainAnswerFallback` reuses it without repeating lookups or losing cards/commitments.
@@ -1372,7 +1733,7 @@ ${
     const uncheckedLine = formatUnchecked(
       past
         ? pastUncheckedFor({ cards: lockedCards, clubs: routeClubs, season: route.requestedSeason ?? null }, ledger)
-        : uncheckedFor({ clubs: spottedClubs, players: route.targetPlayers }, ledger, stored),
+        : uncheckedFor({ clubs: spottedClubs, players: route.targetPlayers }, ledger, stored, { message, plNewsNoted }),
     );
     // A past turn whose budget ran out before it committed may still commit: that round allows
     // `commit_verdict` and nothing else, and the model may write instead.
