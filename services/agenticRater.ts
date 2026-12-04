@@ -667,6 +667,7 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
   };
 
   const result: { card: PlayerProfile | null } = { card: null };
+  let figuresReturned = false;
   const submitCard = (args: Record<string, unknown>): Record<string, unknown> => {
     const refuse = (issues: string[], extra: Record<string, unknown> = {}): Record<string, unknown> => {
       if (stats.returned >= MAX_SUBMIT_RETURNS) {
@@ -700,7 +701,13 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     });
     const issues = [...finished.issues];
     if (!(finished.profile.ratings.overall > 0)) issues.push('ratings.overall is missing: set a whole number from 1 to 99.');
-    if (issues.length) return refuse(issues);
+    if (issues.length) return refuse([...issues, ...finished.figureIssues]);
+    // Unsupported figures alone send the card back once, while a return and a round are left;
+    // otherwise the card stands with those sentences removed.
+    if (finished.figureIssues.length && !figuresReturned && stats.returned < MAX_SUBMIT_RETURNS && left().rounds >= 1) {
+      figuresReturned = true;
+      return refuse(finished.figureIssues);
+    }
     result.card = finished.profile;
     return { status: 'accepted' };
   };

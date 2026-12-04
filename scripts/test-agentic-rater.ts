@@ -322,6 +322,22 @@ async function main() {
     assert.equal(result.stats.returned, 1);
   });
 
+  await test('a card with a figure nothing read holds goes back once, then stands without that sentence', async () => {
+    const bio = 'He scored 47 league goals in the window. He ran the midfield from deep.';
+    const m = scriptedModel((round) => {
+      if (round === 1) return { calls: [call('peer_cards')] };
+      if (round === 2) return { calls: [call('compare_peers', goodComparisons)] };
+      return { calls: [call('submit_card', { card: rawCard('prime', { shortBio: bio }) })] };
+    });
+    quiet();
+    const result = await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
+    const first = responseOf(m.sent[3], 'submit_card')!;
+    assert.equal(first.status, 'refused');
+    assert.match(first.issues.join(' '), /shortBio: "He scored 47 league goals in the window\." states "47 league goals"/);
+    assert.equal(result.stats.returned, 1);
+    assert.equal(result.profile.shortBio, 'He ran the midfield from deep.');
+  });
+
   await test('a card submitted beside lookups is judged after their evidence is in', async () => {
     const m = scriptedModel(() => ({ calls: [call('submit_card', { card: rawCard('prime') }), call('player_career', { name: 'Test Player' })] }));
     quiet();

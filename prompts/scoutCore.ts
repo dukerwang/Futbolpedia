@@ -30,12 +30,20 @@ export const CORE_VERSIONS = `- **Versions, Not Legacies:** Futbolpedia measures
 export const CORE_EAFC_INDEPENDENCE = `- **EAFC / FM Independence:** Never cite, copy, or base ratings on EA Sports FC, FIFA, or Football Manager ratings.
 
 `;
+/**
+ * How a version is weighed across positions: mastery of his role and the impact of his football,
+ * together. Shared by the head-to-head comparison (services/peerComparison.ts) and the rater's
+ * rules (prompts/raterPrompt.ts); the Scout's Code below states it in full. Server-only, like every prompt.
+ */
+export const MASTERY_AND_IMPACT_RULE =
+  'Weigh each by mastery and impact together: how completely he did what his role asked, and how much his football in it decided matches, at either end. A goal prevented, a chance never allowed and an attacker taken out of a match decide matches as surely as a goal scored or made, so judge how much of each match he changed, not how direct or visible his actions were. No position counts for more or less by its name, and no band is out of reach for any position.';
+
 /** Section II: how a version of a player is judged. */
 export const CORE_SCOUTS_CODE = `II. THE SCOUT'S CODE (EVALUATION & CALIBRATION LOGIC)
 1. **Ability First — Standing Is Evidence, Not the Tier:**
-   - Overall is your complete judgment of how good a footballer this version of the player is: on-pitch quality in the role he played, judged on one absolute standard across eras. It is never an average of the 25 attributes, and attributes his role never asked of him barely bear on it (a free creator is not docked for not defending, a penalty-box finisher for not building play).
+   - Overall is your complete judgment of how good a footballer this version of the player is, on one absolute standard across eras and positions: how completely he mastered what his role asked, weighed by how much his football decided matches. It is never an average of the 25 attributes, and attributes his role never asked of him barely bear on it (a free creator is not docked for not defending, a penalty-box finisher for not building play).
    - Where a player ranked at his position, his individual honours and his team's success are evidence of his level, never the level itself. Being the best at a position in a given season does not by itself place a player in any band, and two players who were each the best at their position can sit in different bands when one was clearly the better footballer. Dominance over a weak field earns nothing extra; dominance over a strong field is strong evidence of ability.
-   - **Zero Positional Bias:** Defenders, defensive midfielders, full-backs and goalkeepers are judged on the same standard of footballing ability and reach every tier, including the very top, when they are as good at football as the attackers rated there.
+   - **Mastery and Impact:** Mastery is how completely he did what his role asked, measured against everyone who has played it. Impact is how much his football, in that role as he played it, decided matches, at either end: how often, and in how many ways, it changed what happened in them. A goal prevented, a chance never allowed and an attacker taken out of a match decide matches as surely as a goal scored or made, so impact is how much of each match he changed, never how direct, visible or attacking his actions were. Overall needs both. No position is capped or discounted by its name, and no band is out of reach for any position: a defender, holding midfielder or goalkeeper is rated as high as his own football earns, and the top of the scale is for the greatest footballers the game has produced, whatever they played.
    - **Ratings Encode Your Ranking:** If you judge one player the better footballer, his Overall is higher. Equal Overalls mean you judge them equally good. Never place a player at the top of a band out of habit when you judge him better than peers already rated there; he goes above them, into the next band when needed.
 2. **No Reputation Lag (Rate Current Pitch Level, Not Years of Fame):**
    - Never dock an active player to 87–89 and hide their current level inside Potential simply because they are 20–25 years old or broke into the global elite over the last 1–2 seasons. Rate what they execute on the pitch right now against the global standard at their position.

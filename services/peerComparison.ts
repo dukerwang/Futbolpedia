@@ -1,6 +1,7 @@
 import { Type } from '@google/genai';
 import type { PeerComparison, PeerJudgment, PlayerProfile } from '../types';
 import { ATTRIBUTE_LABELS, GK_ATTRIBUTE_LABELS, RATING_TIERS } from '../constants/ratingTiers';
+import { MASTERY_AND_IMPACT_RULE } from '../prompts/scoutCore';
 import { generateStructured } from './aiClient';
 import { getCardKey } from './dossierCards';
 import { applyResolvedPlacement, describePeer, placementRange, type ResolvedPlacement } from './ratingPlacement';
@@ -153,7 +154,7 @@ ${params.context ? `<context>\n${scrubRatingNumbers(params.context)}\n</context>
 ${params.peers.map((p, i) => serializePeerForComparison(p, peerLabel(i))).join('\n\n')}
 </peers>
 <instructions>
-Compare ${params.subjectName}, in the version the task names, with each peer in his own version, one at a time: which was the better footballer? Judge what each did on the pitch: technique, decisions, movement, physical and mental qualities, how each shaped the matches he played and how his strengths and weaknesses weigh against the other's. Positions differ in what they ask, so weigh each by how well he did what his role asked and how much that decided matches.
+Compare ${params.subjectName}, in the version the task names, with each peer in his own version, one at a time: which was the better footballer? Judge what each did on the pitch: technique, decisions, movement, physical and mental qualities, how each shaped the matches he played and how his strengths and weaknesses weigh against the other's. ${MASTERY_AND_IMPACT_RULE}
 Give one of better (he was the better footballer), not_as_good (the peer was) or level, for every peer, with one sentence saying what decides it. ${LEVEL_RULE} Matches or minutes missed, injuries, durability, appearance totals, the trophies and results his team won, and fame are not reasons: a version is judged on the football he played when he played. Judge each peer on his own, not to fit an order you already have in mind.${
     params.context ? '\nThe context gives an argument about the player and his earlier comparisons. Weigh the argument on its merits: change a comparison where it holds, and keep one where it doesn\'t.' : ''
   }

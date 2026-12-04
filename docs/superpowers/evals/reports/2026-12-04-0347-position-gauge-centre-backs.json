@@ -1,0 +1,111 @@
+{
+  "model": "gemini-4-hydrogen",
+  "label": "centre-backs",
+  "rows": [
+    {
+      "subject": "Gaetano Scirea",
+      "position": "Libero/Centre-Back",
+      "window": "1981-84",
+      "published": 97,
+      "judgments": [
+        {
+          "peer": "Franco Baresi (1987-90)",
+          "position": "Libero/Centre-Back",
+          "overall": 96,
+          "judgment": "not_as_good",
+          "reason": "Baresi's proactive command of a high zonal line, offside-trap orchestration, and surgical 1v1 recovery tackling gave him greater defensive control than Scirea, who operated behind a dedicated man-marker and avoided physical duels."
+        },
+        {
+          "peer": "Alessandro Nesta (1999-02)",
+          "position": "Centre-Back",
+          "overall": 96,
+          "judgment": "better",
+          "reason": "While Nesta was superior in 1v1 recovery duels and front-foot interceptions, Scirea's elite deep-lying playmaking, line-breaking progression, and timed third-man runs gave him greater overall influence on matches."
+        },
+        {
+          "peer": "Franz Beckenbauer (1973-76)",
+          "position": "Libero/Defensive Midfielder",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Beckenbauer possessed superior two-footed vertical progression, pressure resistance, and match-dictating authority from the libero role, shaping both phases of play more decisively than Scirea."
+        },
+        {
+          "peer": "Paolo Maldini (1993-96)",
+          "position": "Left Back/Centre-Back",
+          "overall": 96,
+          "judgment": "not_as_good",
+          "reason": "Maldini combined Scirea's elite anticipation and composure with unmatched 1v1 lockdown defending, ambidextrous tackling, and aerial authority, making him the more complete defender."
+        },
+        {
+          "peer": "Virgil van Dijk (2018-20)",
+          "position": "Centre-Back",
+          "overall": 96,
+          "judgment": "not_as_good",
+          "reason": "Van Dijk's unmatched aerial and physical dominance in 1v1 isolation defending, paired with his laser-precise long-range distribution, gave him fewer defensive vulnerabilities than Scirea."
+        }
+      ],
+      "fit": {
+        "min": 96,
+        "max": 96
+      }
+    },
+    {
+      "subject": "Virgil van Dijk",
+      "position": "Centre-Back",
+      "window": "2018-20",
+      "published": 96,
+      "judgments": [
+        {
+          "peer": "Franco Baresi (1987-90)",
+          "position": "Libero/Centre-Back",
+          "overall": 96,
+          "judgment": "not_as_good",
+          "reason": "Baresi's unmatched defensive command, millimetric offside-line orchestration, and surgical front-foot interceptions dictated entire matches defensively in a way that edges van Dijk's superior aerial and physical dominance."
+        },
+        {
+          "peer": "Alessandro Nesta (1999-02)",
+          "position": "Centre-Back",
+          "overall": 96,
+          "judgment": "better",
+          "reason": "While Nesta's recovery sliding and front-foot anticipation were immaculate, van Dijk's unmatched aerial authority, 1v1 containment without going to ground, and elite long-range diagonal distribution gave him greater two-way control.",
+          "broken": true
+        },
+        {
+          "peer": "Franz Beckenbauer (1973-76)",
+          "position": "Libero/Defensive Midfielder",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Beckenbauer's generational playmaking from deep, line-breaking progression with both feet, and total match orchestration outweigh van Dijk's superior physical and 1v1 defensive dominance."
+        },
+        {
+          "peer": "Paolo Maldini (1993-96)",
+          "position": "Left Back/Centre-Back",
+          "overall": 96,
+          "judgment": "not_as_good",
+          "reason": "Maldini's ambidextrous composure, surgical tackling with either foot, and flawless positional geometry across both flank and central spaces give him a narrow edge over van Dijk's aerial and diagonal passing supremacy."
+        },
+        {
+          "peer": "Gaetano Scirea (1981-84)",
+          "position": "Libero/Centre-Back",
+          "overall": 97,
+          "judgment": "better",
+          "reason": "Although Scirea's spatial reading and late forward surges from deep were sublime, van Dijk's overwhelming aerial power, 1v1 isolation defending, and self-sufficient physical authority make him the more complete defender.",
+          "broken": true
+        }
+      ],
+      "fit": {
+        "min": 95,
+        "max": 95
+      }
+    }
+  ],
+  "usage": {
+    "calls": 3,
+    "inputTokens": 7803,
+    "outputTokens": 788,
+    "thinkingTokens": 2106,
+    "cachedTokens": 0,
+    "searches": 0,
+    "cacheHits": 0
+  }
+}
