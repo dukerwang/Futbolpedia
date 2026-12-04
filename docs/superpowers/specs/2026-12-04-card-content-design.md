@@ -1,16 +1,17 @@
-# Card Content: Trim and Additions
+# Card Content: Trim and Player Detail
 
-Status: design, not built. Covers items 9 to 11 of the card library review (dead sections on historical cards, overlapping prose, text repeated across cards) and, at Duke's request, what a card should add in the room the trim frees.
+Status: design, not built. Covers items 9 to 11 of the card library review (dead sections on historical cards, overlapping prose, text repeated across cards) and, at Duke's request, more detail on the player being rated.
 
 ## Summary
 
-Most of what this review set out to cut isn't on any screen. The card page (`components/CardPage.tsx`) and the side panel (`components/SidePanel.tsx`) show the peak context, the bio, the strengths and weaknesses, the playstyle description with its roles, the attributes and the Latest Update. Everything in `archetypeAnalysis` (the "plays like" blend, the holistic projection, the tags, the tactical synergy and kryptonite) and `ageCurve` is drawn only by `components/PlayerProfileDisplay.tsx`, which nothing has imported since January 2026 (commit `50ffbf3`). The case for higher and lower, the defining moments, the evidence grade and the head-to-head comparisons are hidden the same way. The model still writes all of it on every rating, the figure gate still checks it, and `toPublicCard` still ships it to browsers.
+Most of what this review set out to cut isn't on any screen. The card page (`components/CardPage.tsx`) and the side panel (`components/SidePanel.tsx`) show the peak context, the bio, the strengths and weaknesses, the playstyle description with its roles, the attributes and the Latest Update. Everything in `archetypeAnalysis` (the "plays like" blend, the holistic projection, the tags, the tactical synergy and kryptonite) and `ageCurve` is drawn only by `components/PlayerProfileDisplay.tsx`, which nothing has imported since January 2026 (commit `50ffbf3`). The case for higher and lower, the defining moments, the evidence grade and the head-to-head comparisons are hidden the same way; the case, the grade and the comparisons are about the rating rather than the player, and stay internal. The model still writes all of it on every rating, the figure gate still checks it, and `toPublicCard` still ships it to browsers.
 
-So the design does three things:
+So the design does four things:
 
 1. Stops writing what has no use: `ageCurve` and `latestUpdate` on historical cards, the holistic projection, the tags, the kryptonite.
 2. Merges the two visible paragraphs that make the same points (bio and playstyle description) into one portrait, and keeps one line of tactical fit.
-3. Brings the parts worth reading onto the card page: the "plays like" blend (with a code-enforced limit on repeated names), the defining moments, the case for higher and lower, and, as a later step, a record section that code writes from the knowledge base.
+3. Shows the "plays like" blend on the card page, with a code-enforced limit on repeated names.
+4. Gives each card more detail on the player himself, each section with one job so nothing is said twice: how he plays in each phase, his role and how his team used him, what his standout attributes looked like on the pitch, his signature matches, his record and his career path. The record and career path are written by code from the knowledge base.
 
 ## Library Evidence
 
@@ -97,7 +98,7 @@ Left as they are. Code hides a historical card's Latest Update on the page and t
 A card's prose becomes:
 
 1. **Peak context** (historical cards, unchanged): why this window was him at his best.
-2. **Portrait**, stored in `shortBio` so every reader keeps working: one paragraph of 120 to 170 words on who he is as a footballer in this version, how he plays with and without the ball, and where that leaves him. It takes over the bio and the playstyle description. On a current card it may say where he stands now; the Latest Update keeps the recent facts.
+2. **Portrait**, stored in `shortBio` so every reader keeps working: one paragraph of 80 to 120 words on who he is as a footballer in this version and where that leaves him. It takes over the bio and the playstyle description; the detail of how he plays moves to Phases of Play (see Player Detail). On a current card it may say where he stands now; the Latest Update keeps the recent facts.
 3. **Strengths and weaknesses**, unchanged, with `reviseCardTraits` as it is.
 4. **Tactical fit** (`archetypeAnalysis.tacticalFit`, new): one or two sentences on the system, role and partners that suit him. It replaces `tacticalSynergy`, and `tacticalKryptonite` goes, since a setup that exposes him is what his weaknesses already say.
 5. **Plays like** (see Item 3).
@@ -106,7 +107,7 @@ A card's prose becomes:
 
 - **Prompt.** Step 4 and Step 7 of `prompts/dossierPrompt.ts` are rewritten around the portrait, the fit line and the rule that each point is made once on the card: a strength is argued in its line, and the portrait names it only in passing. The rewrite also removes the quoted sample phrases those steps carry today (the bio's cliché mould, the tag examples, a role name), since prompts must stay descriptive.
 - **Code.** `portraitOf(card)` gives the text to show: `shortBio`, or, on a stored card that still has a description, the bio and description as two paragraphs. The card page, the side panel and Explore's excerpt (`bioExcerpt` in `publicCard.ts`) call it; the share pages read `shareLine` and the archetype, so they don't change. `serializeCard`, `serializePeerForComparison`, card review's card block, `dossierLedger.ts`'s grep and `cardTraits.ts` stop reading the description on their own and read `portraitOf`.
-- **UI.** The card page's sections become Peak Context, Portrait, Strengths and Weaknesses, Tactical Fit (the fit line and the roles), Technical Profile, Latest Intelligence. The Tactical Brief section goes.
+- **UI.** The Tactical Brief section goes. The card page's full order, with the new sections, is under Player Detail.
 - **Figure gate.** `cardFigures.ts` gates `tacticalFit` and stops listing the fields that left.
 
 ### Existing Cards
@@ -143,27 +144,67 @@ At these limits, 111 of today's 247 blends name someone over the library limit. 
 
 The portrait backfill's proposal run also rewrites each over-limit blend, in the same call, processed oldest card first so the earliest blends keep their names. No separate run.
 
-## Additions
+## Player Detail
 
-Duke asked for more on each card. The trim frees about 1.3 KB of prose per card (the description, projection, kryptonite and tags, and a historical card's Latest Update and age curve, less a longer portrait). The additions favour facts code can stand behind over more model prose, since more prose of the same kind would bring back the overlap this spec removes. In order of cost:
+Duke asked for more detail on the player being rated. The rating's internals (the head-to-head comparisons, the case for higher and lower, the evidence grade) stay internal: they describe how the card was reached, not the player.
 
-### Stored Sections
+The trim frees about 1.3 KB of prose per card, and the overlap measured above shows why more prose of the same kind wouldn't help: four fields already describe how he plays in different words. So each new section has one job, the prompt says which, and each point is made in one place. Some sections are written by code from the knowledge base, which adds facts without adding repetition.
 
-These cost no model call: every card already carries them.
+### Sections
 
-- **Defining Moments** (246 cards): up to three dated moments, already through the figure gate. Shown as a short timeline after the portrait.
-- **The Case for Higher and Lower** (247 cards): the two strongest arguments that the rating is wrong, already checked for availability and team-success reasoning. Shown as a pair after the strengths and weaknesses, without the "±2 OVR" framing the unused component had.
-- **Evidence** (247 cards): the confidence grade in words (`describeConfidence`), the sample and the data gaps, as a quiet line under the rating.
-- **Head-to-Head Comparisons** (46 cards, every new rating): the head-to-head comparisons with their reasons. This shows how ratings are made, and Duke wants the method hard to copy (`hard-to-copy`), so it's listed for his decision rather than proposed.
+| Section | Field | Written by | Job | Not its job |
+| --- | --- | --- | --- | --- |
+| Peak Context | `version.peakContext` | Model (historical) | Why this window was him at his best | How he played |
+| Portrait | `shortBio` | Model | Who he is and his standing in this version | The detail of his game |
+| Phases of Play | `phases` (new) | Model | How he plays in possession, out of possession, and at set pieces when he had a role; for a goalkeeper, shot-stopping, his box and his play with the ball | What lifts him above peers or limits him |
+| Role | `role` (new) | Model, with code's figures | Where he played, in what shape, how his team used him and how that changed across the window | How well he did it |
+| Strengths and Weaknesses | `strengths`, `weaknesses` | Model, `reviseCardTraits` | What lifts him and what cost him, unchanged | Restating a phase |
+| Attribute Notes | `attributeNotes` (new) | Model | One line for each signature spike and genuine flaw: what that number looked like on the pitch | Attributes that aren't his spikes or flaws |
+| Tactical Fit and Plays Like | `archetypeAnalysis.tacticalFit`, `playsLikeBlend` | Model | The system and partners that suit him; the blend | — |
+| Signature Matches | `signatureMatches` (new) | Model, from dated evidence | Two or three dated matches inside the window that show his football at its best | Trophies won without his football deciding them |
+| Record | `record` (new) | Code | His numbers for the window | Any judgment |
+| Career Path | from `player_timeline` | Code | His moves, loans and awards around the window, dated | Any judgment |
+| Latest Intelligence | `latestUpdate` | Model (current) | The latest facts: form, fitness, moves | — |
 
-### Record
+### Model-Written Sections
 
-No model call. A section that code writes from the knowledge base at rating time and stores as `record`, so the figures match what the rating read:
+- **Phases of Play.** An object with `inPossession`, `outOfPossession` and an optional `setPieces` (left out when set pieces weren't his job), two to four sentences each; a goalkeeper's card uses `shotStopping`, `commandOfArea` and `withTheBall` instead. This is where the detail of his game goes, which is why the portrait shortens.
+- **Role.** Two to four sentences: his position and the zones he worked in, the shape around him, what the team asked of him and how it changed across the window. On a current card, code adds the share of his starts at each position from his stored match records (`kb_appearances` slots) as a line beneath, so the figures come from code.
+- **Attribute Notes.** One line for each key in `calibration.signatureSpikes` and `genuineFlaws`. Code keeps only notes whose key is one of the card's spikes or flaws, and the card page shows each note under its attribute's bar in Technical Profile, not as a separate list.
+- **Signature Matches.** Two or three items with a date (YYYY-MM-DD), the opponent and competition, and one or two sentences on what he did. Code drops a match dated outside the card's window (a current card's `formWindow`, a historical card's seasons), so a prime's signature match always belongs to the prime. On a current card the rater is offered, as evidence, his best stored matches by box score from `kb_appearances`. On a historical card the dates come from the career record and the search. They replace `definingMoments` on new cards, which mixed matches with honours and career milestones; stored defining moments are shown under the same heading until the card is enriched (see Existing Cards below).
 
-- A current card: the window's appearances, starts, minutes, goals and assists (`player_record`), and where his per-90 box-score figures sit among his position in his league (`position_percentiles`), as a short data readout.
-- A historical card: his club seasons in the window from Wikipedia's career table, and the honours and moves `player_timeline` dates inside it.
+The prompt for each describes the job in plain words, names no player and quotes no sample phrase. The figure gate (`cardFigures.ts`) checks every new field against the rating's evidence, and `holdToComparisons` and the ratings are untouched by any of it.
 
-The model never writes it. Existing cards get it from a code-only backfill (paced KB reads, no Gemini), which needs the same trigger clause to allow `record`. This is the largest piece and can follow the trim.
+### Code-Written Sections
+
+These cost no model call. Code writes them at rating time and stores them on the card, so the numbers match what the rating read.
+
+- **Record.** A current card: the window's league and all-competition appearances, starts, minutes, goals and assists (`player_record`), and where his per-90 box-score figures sit among his position in his league (`position_percentiles`). A historical card: his club seasons inside the window from Wikipedia's career table, with each figure's source. Shown as a short typographic table, not chips. A season with a recorded conflict shows both values.
+- **Career Path.** His transfers, loans, loan returns and awards from `player_timeline`, the window shaded. Read when the page opens through `/api/kb/timeline`, which already serves it, so nothing is stored on the card and a move after the rating still shows.
+
+Coverage is uneven, and the sections show only what's there: match records hold 83,208 appearances for recent seasons of the covered leagues, Wikipedia's tables cover most historical players, and the timeline (238 events so far) fills on demand. Era snapshots, which hold a player window's role, coaches and teammates, exist for only 7 windows, so the model-written Role on a historical card comes from the rating's own research.
+
+### Card Page
+
+The order becomes Peak Context, Portrait, Phases of Play, Role, Strengths and Weaknesses, Tactical Fit (with Plays Like and the roles), Signature Matches, Technical Profile (with Attribute Notes), Record, Career Path, Latest Intelligence (current cards). Titles name the section; no section is a row of pills.
+
+### Chat and Peers
+
+`serializeCard` adds the phases, role and signature matches to chat's card block (not in the compact peer form), about 400 more tokens per card in play. `serializePeerForComparison` adds the phases, so a comparison judges two footballers on more than their strengths. The record isn't serialized: chat reads the same facts through `player_record`.
+
+### Existing Cards
+
+Rewriting a stored card from its own prose (the reorganizing backfill in Item 2) can move its points into the new sections but can't add detail it never had. So the Item 2 backfill becomes an enrich pass, one card at a time:
+
+1. Read the evidence again, free where it can be: his career record (`/api/history/player`), his stored match records and timeline, any stored era snapshot, and, for a current card, his live season record. Then one grounded web search for his role, matches and how he played in the window.
+2. One call on the synthesis model writes the portrait, phases, role, attribute notes, signature matches, tactical fit and the blend under the new rules, with the card's existing prose and the new evidence in view. The rating, attributes, placement, strengths and weaknesses aren't touched, and the call isn't shown them as numbers to revise.
+3. The figure gate runs against that evidence and the card's old prose; code drops out-of-window matches and notes for other attributes.
+4. Code writes the record.
+5. The report, the audit for drift, and the apply work as described in Item 2. The trigger clause also lets `phases`, `role`, `attributeNotes`, `signatureMatches` and `record` change.
+
+Current cards are re-rated every 30 days anyway, so they could wait for their next rating instead; the pass is priced with them included so the library changes at once.
+
+A cheaper choice is the reorganizing backfill alone (Item 2's cost), which gives every card the new layout with the detail it already has, and lets new ratings carry the full detail. The costs of both are below.
 
 ### Observation Excerpts
 
@@ -175,11 +216,13 @@ Added to `npm test`:
 
 - **`scripts/test-dossier-cards.ts`**: the prime, era and season schemas have no `latestUpdate` or `ageCurve` and the current schema has both; a historical draft keeps an empty `latestUpdate` (no placeholder) and loses `ageCurve`; no schema has `playstyle.description`, `holisticProjection`, `tacticalSynergy`, `tacticalKryptonite` or `playstyleTags`, and every schema has `tacticalFit`. The existing "optional sections unset" test drops `ageCurve` for historical cards.
 - **`scripts/test-chat-prompt.ts`**: the synthesis prompt's pinned hash moves once, and a check that Steps 4 and 7 carry no quoted sample phrases.
-- **`scripts/test-chat-dossiers.ts`**: a historical card serializes its peak context and no Latest Update; a current card serializes both; a stored card with a description serializes the two-paragraph portrait.
-- **`scripts/test-card-figures.ts`**: `tacticalFit` is gated; removed fields aren't listed.
+- **`scripts/test-chat-dossiers.ts`**: a historical card serializes its peak context and no Latest Update; a current card serializes both; a stored card with a description serializes the two-paragraph portrait; the phases, role and signature matches are serialized, and not in the compact peer form.
+- **`scripts/test-card-figures.ts`**: `tacticalFit`, each phase, the role, each attribute note and each signature match are gated; removed fields aren't listed.
 - **`scripts/test-card-blends.ts`** (new): `blendNames` on two-name and three-name blends and accented names; `takenBlendNames` at both limits, the player's own other cards not counting; the `BLEND` item in the trait call, a rewrite kept, a rewrite still naming a taken name dropped; the rater's one return.
 - **`scripts/test-card-traits.ts`**: the trait call with only a blend to fix, and with traits and a blend in one call.
-- **`scripts/test-card-portrait-backfill.ts`** (new): the proposal run writes a report and touches no store; the figure gate cuts a figure absent from the card's old prose; `--apply` writes only rows still holding the proposal's source text and removes exactly the listed keys.
+- **`scripts/test-card-detail.ts`** (new): the phases schema for an outfield player and a goalkeeper, set pieces optional; attribute notes kept only for the card's spikes and flaws; a signature match dated outside the window dropped, for a current card's `formWindow` and a prime's seasons; the role's start shares added by code from seeded appearances; the record built from fixture match records, Wikipedia season rows and a recorded conflict; a card with no stored records getting no record section.
+- **`scripts/test-agentic-rater.ts`**: the rater is offered his best stored matches on a current card, and a submitted card's out-of-window match is dropped.
+- **`scripts/test-card-enrich.ts`** (new, in place of `test-card-portrait-backfill.ts`): the proposal run reads the free sources, makes one search and one call per card with the model and tools faked, writes a report and touches no store; the figure gate cuts a figure in neither the evidence nor the old prose; `--apply` writes only rows still holding the proposal's source text and changes exactly the listed keys; the ratings, attributes and traits are byte-identical before and after.
 - **`scripts/test-phase5-lockdown.ts`**: the new migration's `service_role` clause lets exactly the listed keys change.
 - **A pure helper test** for `portraitOf` and the Latest Update check, which `CardPage.tsx` and `SidePanel.tsx` share.
 
@@ -187,27 +230,30 @@ Added to `npm test`:
 
 Estimated, nothing spent. Prices are the placeholders in `scripts/eval-consistency.ts` (`ASSUMED_PRICES`: $0.50 per million input tokens, $3 per million output), so check them against billing first. Hydrogen's thinking counts against output, so the ceiling assumes the profile's full headroom.
 
+Two ways to bring the stored cards to the new layout. Either way, new ratings carry the full detail from the day the schema changes.
+
 | Run | Calls | Input | Output | Expected | Ceiling |
 | --- | --- | --- | --- | --- | --- |
 | Item 1 | 0 | — | — | $0 | $0 |
-| Portrait and blend backfill, proposal | 247 | ~3,500 each | ~600 to ~2,300 each | $0.85 | $2.15 |
-| Audit revisit (the trait backfill needed about a quarter of its calls again) | up to 60 | ~4,000 each | same | $0.25 | $0.55 |
-| Additions | 0 | — | — | $0 | $0 |
-| **One-off total** | | | | **about $1.10** | **about $2.70** |
+| **Reorganize** (Item 2's backfill: the card's own prose into the new sections) | 247 | ~3,500 each | ~900 to ~2,600 each | $1.10 | $2.50 |
+| **Enrich** (one grounded search and one write call per card) | 247 searches, 247 writes | search ~3,000, write ~11,000 | search ~1,800, write ~1,800 to ~4,000 | $7.90 | $9.50 |
+| Audit revisit (the trait backfill needed about a quarter of its calls again) | up to 60 | ~4,000 to ~11,000 | same | $0.30 | $0.80 |
+| Record and Career Path | 0 | — | — | $0 | $0 |
 
-Ongoing, a rating writes about 350 to 450 fewer output tokens (less on a current card), and a blend over the limit adds at most one call when the traits don't already need one (about 3,000 tokens in, 300 out). The backfill runs on `EVAL_GEMINI_API_KEY` through `scripts/eval-guard.ts` (the cap check, stop at the first 429), so the live app's budget is never at risk, and it runs only after Duke approves the estimate.
+The enrich search is priced at $0.014 per grounded search plus its tokens. Run the enrich pass on a sample of ten cards first (about $0.35), read the results, then the rest. Leaving the 29 current cards to their next monthly rating takes about $0.90 off it.
+
+Ongoing, a rating writes about 400 fewer output tokens for what the trim removes and about 700 more for the new sections, so roughly 300 more (about $0.001 at the placeholder price), and a blend over the limit adds at most one call when the traits don't already need one (about 3,000 tokens in, 300 out). Chat reads about 400 more input tokens per card in play. Every backfill run uses `EVAL_GEMINI_API_KEY` through `scripts/eval-guard.ts` (the cap check, stop at the first 429), so the live app's budget is never at risk, and none runs before Duke approves its estimate.
 
 ## Build Order
 
 1. **Item 1** (small, no data change, no cost): schema, sanitizer, chat serializer, the Latest Update check, Outlook on current cards.
 2. **Items 2 and 3** together (one schema change, one prompt rewrite, one backfill): new ratings first, then the backfill's proposal run, the audit, and the apply after Duke reads the report.
-3. **Additions already stored**: defining moments, the case for higher and lower, evidence; a UI change only.
-4. **Record**: its own build after the trim lands.
+3. **Player Detail** for new ratings: the phases, role, attribute notes and signature matches in the schema and prompt (one prompt rewrite with Item 2), the record and career path, and the card page's new order.
+4. **Stored cards**: the reorganize or enrich pass, sample first, after Duke picks one and approves its estimate.
 
-Each step lands as the default with the old path removed in the same PR, except `portraitOf`'s fallback for local revisions. `PlayerProfileDisplay.tsx` is deleted in step 1. `CLAUDE.md` says the peer placement is "shown under the benchmark"; that was the unused component, and step 3 corrects it.
+Each step lands as the default with the old path removed in the same PR, except `portraitOf`'s fallback for local revisions. `PlayerProfileDisplay.tsx` is deleted in step 1. `CLAUDE.md` says the peer placement is "shown under the benchmark"; that was the unused component, and step 1 corrects it.
 
 ## Open Decisions
 
-- Show the head-to-head comparisons on the card page, given the method stays private?
-- Include the Record section in this round, or after?
+- Reorganize or enrich the stored cards, and whether current cards wait for their next rating.
 - The blend limits (6 in the library, 3 at a position) are a starting point; the backfill report will show how many blends each setting rewrites.
