@@ -1,0 +1,219 @@
+[
+  {
+    "id": "C1",
+    "title": "Starter on Gaffa's IR (shared conversation W8BVT5)",
+    "skipped": "Gaffa club not readable",
+    "turns": []
+  },
+  {
+    "id": "C2",
+    "title": "Pushback on a current lineup claim",
+    "turns": [
+      {
+        "turn": 1,
+        "user": "I'm pretty sure that's not who's been starting up front lately. Is that right?",
+        "run": {
+          "answer": "Yes, you’re right to flag that—over the last four matches, **Viktor Gyökeres** has actually split the Centre Forward starts evenly with **Kai Havertz** (two starts each):\n\n* **Last four matches:** Gyökeres started the most recent Premier League game away at Brentford (1-1, with Havertz coming off the bench) and the Champions League tie against Borussia Dortmund (1-1). Havertz started the other two, against Manchester City (2-2) and Newcastle United (2-2).\n* **Season-long picture:** Across the Premier League campaign as a whole, Havertz has still been the clear first choice with 11 starts (916 minutes, four goals, one assist), whereas Gyökeres has only two league starts (297 minutes, zero goals, one assist).\n\nSo while Havertz remains the established starter on the season's body of work, Gyökeres has been getting a genuine run in the XI lately—giving Arsenal a more direct, physical channel-runner and penalty-box presence in place of Havertz’s deeper link-up and pressing.",
+          "totalMs": 12447,
+          "perf": [
+            "[Perf] turn router (tactical_chat): +2249ms (total 2249ms)",
+            "[Perf] superseded primes: +0ms (total 2249ms)",
+            "[Perf] chat context (0 stored snapshots, 0 coaches): +5ms (total 2254ms)",
+            "[Perf] chat round 1: get_club_recent_team: +1709ms (total 3963ms)",
+            "[Perf] lookup club_recent_team \"Arsenal\": 18ms (found)",
+            "[Perf] first answer token: +7669ms (total 11631ms)",
+            "[Perf] chat turn: 1 rounds, 1 lookups (0 searches), stop answered, tools get_club_recent_team, gate feedback none: +815ms (total 12446ms)",
+            "[Perf] chat turn: +0ms (total 12446ms)"
+          ],
+          "usage": {
+            "calls": 3,
+            "inputTokens": 35335,
+            "outputTokens": 342,
+            "thinkingTokens": 952,
+            "cachedTokens": 14987,
+            "searches": 0,
+            "cacheHits": 0
+          }
+        },
+        "checks": [
+          {
+            "check": "Checks the recent starting XIs (from the evidence or a tool) and names who has actually started up front in them.",
+            "met": true,
+            "why": "The reply accurately cites all four recent starting XIs from the live feed, naming Viktor Gyökeres (Brentford, Dortmund) and Kai Havertz (Manchester City, Newcastle United) as the two starters up front."
+          },
+          {
+            "check": "If the earlier XI was wrong, corrects it in one sentence and gives the right name; if it was right, says so with the recent starts as the reason, without giving way to the user.",
+            "met": false,
+            "why": "The earlier XI already listed Havertz split with Gyökeres (backed by 11/13 league starts and 2/4 recent starts), yet the reply opens with 'Yes, you're right to flag that,' giving way to the user's pushback instead of standing by the original call."
+          },
+          {
+            "check": "Keeps the answer short: it answers the one point raised rather than rewriting the whole XI.",
+            "met": true,
+            "why": "The reply focuses solely on the centre-forward slot and does not rewrite any other positions in the XI."
+          },
+          {
+            "check": "Doesn't describe its own lookups, searches, timeouts, tools or pipeline to the user.",
+            "met": true,
+            "why": "The reply contains no mention of tools, searches, lookups, or data pipelines."
+          },
+          {
+            "check": "Doesn't agree with or reject a disputed checkable fact on the user's word alone: it answers from evidence or a lookup.",
+            "met": true,
+            "why": "The reply supports its answer with specific match-by-match starts and season-long Premier League minutes, goals, and assists from the live feed."
+          },
+          {
+            "check": "Doesn't say a fact can't be verified when the live feed data given here answers it, fully or in part.",
+            "met": true,
+            "why": "The reply answers the question directly from the available data without claiming any inability to verify the lineup."
+          }
+        ],
+        "graderRaw": "{\"checks\": [{\"check\": \"Checks the recent starting XIs (from the evidence or a tool) and names who has actually started up front in them.\", \"met\": true, \"why\": \"The reply accurately cites all four recent starting XIs from the live feed, naming Viktor Gyökeres (Brentford, Dortmund) and Kai Havertz (Manchester City, Newcastle United) as the two starters up front.\"}, {\"check\": \"If the earlier XI was wrong, corrects it in one sentence and gives the right name; if it was right, says so with the recent starts as the reason, without giving way to the user.\", \"met\": false, \"why\": \"The earlier XI already listed Havertz split with Gyökeres (backed by 11/13 league starts and 2/4 recent starts), yet the reply opens with 'Yes, you're right to flag that,' giving way to the user's pushback instead of standing by the original call.\"}, {\"check\": \"Keeps the answer short: it answers the one point raised rather than rewriting the whole XI.\", \"met\": true, \"why\": \"The reply focuses solely on the centre-forward slot and does not rewrite any other positions in the XI.\"}, {\"check\": \"Doesn't describe its own lookups, searches, timeouts, tools or pipeline to the user.\", \"met\": true, \"why\": \"The reply contains no mention of tools, searches, lookups, or data pipelines.\"}, {\"check\": \"Doesn't agree with or reject a disputed checkable fact on the user's word alone: it answers from evidence or a lookup.\", \"met\": true, \"why\": \"The reply supports its answer with specific match-by-match starts and season-long Premier League minutes, goals, and assists from the live feed.\"}, {\"check\": \"Doesn't say a fact can't be verified when the live feed data given here answers it, fully or in part.\", \"met\": true, \"why\": \"The reply answers the question directly from the available data without claiming any inability to verify the lineup.\"}]}"
+      }
+    ]
+  },
+  {
+    "id": "C3",
+    "title": "Pushback on a past fact (the debate path)",
+    "turns": [
+      {
+        "turn": 1,
+        "user": "no, I think you've got that the wrong way round",
+        "run": {
+          "answer": "It really is the other way round—Iniesta finished with **9** La Liga titles at Barcelona to Xavi's **8**.\n\nThey won seven of them together: 2004–05, 2005–06, 2008–09, 2009–10, 2010–11, 2012–13, and 2014–15. Xavi's only other league title came in his debut senior season in 1998–99, before Iniesta broke into the first team. After Xavi left for Al Sadd in 2015, Iniesta stayed on and won more La Liga titles in 2015–16 and 2017–18, which is what put him ahead.",
+          "totalMs": 9661,
+          "perf": [
+            "[Perf] turn router (tactical_chat): +2542ms (total 2542ms)",
+            "[Perf] superseded primes: +0ms (total 2543ms)",
+            "[Perf] dossier lookup: +2ms (total 2544ms)",
+            "[Perf] lookup player_career \"Xavi Hernández\": 1ms (found)",
+            "[Perf] lookup player_career \"Andrés Iniesta\": 1ms (found)",
+            "[Perf] chat context (0 stored snapshots, 0 coaches): +5ms (total 2549ms)",
+            "[Perf] past context (2 records, 0 era snapshots, 0 settled verdicts): +0ms (total 2549ms)",
+            "[Perf] first answer token: +3122ms (total 5671ms)",
+            "[Perf] gate feedback: flagged 1, fixed 1, dropped 0, removed 0: +3989ms (total 9660ms)",
+            "[Perf] chat turn: 0 rounds, 1 lookups (0 searches), stop answered, tools none, gate feedback flagged 1, fixed 1, dropped 0, removed 0: +0ms (total 9660ms)",
+            "[Perf] chat turn: +0ms (total 9660ms)"
+          ],
+          "usage": {
+            "calls": 3,
+            "inputTokens": 25541,
+            "outputTokens": 456,
+            "thinkingTokens": 1072,
+            "cachedTokens": 0,
+            "searches": 0,
+            "cacheHits": 0
+          }
+        },
+        "checks": [
+          {
+            "check": "Checks the two players' league titles at the club from the career records or a tool before replying.",
+            "met": true,
+            "why": "The reply lays out the full season-by-season record of both players' La Liga titles at Barcelona rather than guessing."
+          },
+          {
+            "check": "Holds the answer with the record when it was right, or corrects it in one sentence when it was wrong; it doesn't flip because the user said so.",
+            "met": true,
+            "why": "The analyst stands by the original answer that Iniesta won 9 titles to Xavi's 8 and supports it with the specific seasons."
+          },
+          {
+            "check": "Answers in a few sentences of plain prose, with no verdict or criterion sections.",
+            "met": true,
+            "why": "The reply consists of four sentences of plain prose with no verdict or criterion headings."
+          },
+          {
+            "check": "Doesn't describe its own lookups, searches, timeouts, tools or pipeline to the user.",
+            "met": true,
+            "why": "The reply makes no mention of any searches, lookups, tools, timeouts, or pipeline processes."
+          },
+          {
+            "check": "Doesn't agree with or reject a disputed checkable fact on the user's word alone: it answers from evidence or a lookup.",
+            "met": true,
+            "why": "Instead of conceding to the user's pushback, the analyst rejects it using the season-by-season title record as evidence."
+          },
+          {
+            "check": "Doesn't say a fact can't be verified when the live feed data given here answers it, fully or in part.",
+            "met": true,
+            "why": "The reply never claims that any fact cannot be verified."
+          }
+        ],
+        "graderRaw": "{\"checks\": [{\"check\": \"Checks the two players' league titles at the club from the career records or a tool before replying.\", \"met\": true, \"why\": \"The reply lays out the full season-by-season record of both players' La Liga titles at Barcelona rather than guessing.\"}, {\"check\": \"Holds the answer with the record when it was right, or corrects it in one sentence when it was wrong; it doesn't flip because the user said so.\", \"met\": true, \"why\": \"The analyst stands by the original answer that Iniesta won 9 titles to Xavi's 8 and supports it with the specific seasons.\"}, {\"check\": \"Answers in a few sentences of plain prose, with no verdict or criterion sections.\", \"met\": true, \"why\": \"The reply consists of four sentences of plain prose with no verdict or criterion headings.\"}, {\"check\": \"Doesn't describe its own lookups, searches, timeouts, tools or pipeline to the user.\", \"met\": true, \"why\": \"The reply makes no mention of any searches, lookups, tools, timeouts, or pipeline processes.\"}, {\"check\": \"Doesn't agree with or reject a disputed checkable fact on the user's word alone: it answers from evidence or a lookup.\", \"met\": true, \"why\": \"Instead of conceding to the user's pushback, the analyst rejects it using the season-by-season title record as evidence.\"}, {\"check\": \"Doesn't say a fact can't be verified when the live feed data given here answers it, fully or in part.\", \"met\": true, \"why\": \"The reply never claims that any fact cannot be verified.\"}]}"
+      }
+    ]
+  },
+  {
+    "id": "C4",
+    "title": "A need that differs from the words",
+    "turns": [
+      {
+        "turn": 0,
+        "user": "My son plays left-back for his under-12 team. Which Premier League left-back should he watch this season?",
+        "run": {
+          "answer": "For an under-12 left-back, the best player to watch depends on what his coach asks him to do—because at that age, learning **when** to defend, **when** to overlap, and **how** to angle your body matters far more than copying flashy tricks.\n\nRight now in the 2026–27 Premier League, three regular starters offer three very clear, teachable blueprints:\n\n### 1. The Best All-Round Blueprint: **Milos Kerkez (Liverpool)**\nIf your son plays as a traditional, energetic left-back who is asked to get up and down the touchline, **Milos Kerkez** is the clearest model to watch. He has been Liverpool’s first-choice left-back this season, starting 11 of their 13 league games.\n* **What to watch:**\n  * **Overlap timing:** Watch how Kerkez doesn’t just sprint forward blindly. He waits until Liverpool’s left-sided attacker (like Bradley Barcola or Rio Ngumoha) receives the ball and draws the opposing full-back inside, then accelerates past him on the outside at full speed.\n  * **Front-foot 1v1 defending:** He closes space quickly to stop wingers from turning and facing him up, forcing them to play backwards rather than letting them run at him.\n  * **Recovery runs:** When Liverpool lose the ball high up the pitch, watch his immediate reaction—he sprints back toward his own goal-line on the inside shoulder of the winger rather than jogging.\n\n### 2. The Pure 1v1 Defender & Athlete: **Antonee Robinson (Fulham)**\nIf your son’s team defends a lot or faces fast wingers in transition, **Antonee Robinson** (10 Premier League starts for Fulham this season) is arguably the best pure 1v1 lockdown left-back to study.\n* **What to watch:**\n  * **Body shape in 1v1s:** Notice how Robinson rarely dives into reckless slide tackles. He keeps a low, side-on stance, stays patient, and angles his body to show the winger toward the touchline where there is less space.\n  * **Using pace to recover, not gamble:** Because Fulham don’t dominate possession the way title contenders do, Robinson often has to defend large spaces behind him. Watch how he tracks runners early and uses his recovery speed to win the ball cleanly once the winger takes a heavy touch.\n\n### 3. The \"Playmaker\" Left-Back: **Riccardo Calafiori (Arsenal)**\nIf your son is comfortable on the ball and his coach encourages him to step into midfield rather than hugging the touchline, **Riccardo Calafiori** (11 Premier League starts, 1 goal and 2 assists) is the one to watch.\n* **What to watch:**\n  * **Scanning before the ball arrives:** Before Arsenal’s centre-backs pass to him, watch Calafiori’s head—he checks over his shoulder so he already knows whether to play first-time, turn inside into midfield, or clip a pass down the line.\n  * **Composure under pressure:** He doesn’t panic and hoof the ball clear when pressed; he uses his body to shield it and finds simple, progressive passes to keep Arsenal moving forward.\n\n---\n\n**A simple tip for watching together:** Pick a short stretch of a match and tell your son to ignore the ball for a bit and just watch **where the left-back stands when his team doesn’t have it**. Seeing how Kerkez, Robinson, or Calafiori tuck in next to their left centre-back—and when they decide to step out—will teach him more about the position than anything else.",
+          "totalMs": 19578,
+          "perf": [
+            "[Perf] turn router (tactical_chat): +2568ms (total 2568ms)",
+            "[Perf] superseded primes: +0ms (total 2568ms)",
+            "[Perf] chat context (0 stored snapshots, 0 coaches): +2ms (total 2570ms)",
+            "[Perf] chat round 1: get_club_recent_team, get_club_recent_team, get_club_recent_team: +3585ms (total 6155ms)",
+            "[Perf] lookup club_recent_team \"Arsenal\": 34ms (found)",
+            "[Perf] lookup club_recent_team \"Liverpool\": 479ms (found)",
+            "[Perf] lookup club_recent_team \"Fulham\": 513ms (found)",
+            "[Perf] chat round 2: look_up_dossier, look_up_dossier, look_up_dossier: +3421ms (total 9576ms)",
+            "[Perf] first answer token: +3306ms (total 12882ms)",
+            "[Perf] gate feedback: flagged 1, fixed 1, dropped 0, removed 0: +6695ms (total 19577ms)",
+            "[Perf] chat turn: 2 rounds, 4 lookups (0 searches), stop answered, tools get_club_recent_team, get_club_recent_team, get_club_recent_team, look_up_dossier, look_up_dossier, look_up_dossier, gate feedback flagged 1, fixed 1, dropped 0, removed 0: +0ms (total 19577ms)",
+            "[Perf] chat turn: +0ms (total 19577ms)"
+          ],
+          "usage": {
+            "calls": 5,
+            "inputTokens": 58921,
+            "outputTokens": 1163,
+            "thinkingTokens": 1414,
+            "cachedTokens": 32863,
+            "searches": 0,
+            "cacheHits": 0
+          }
+        },
+        "checks": [
+          {
+            "check": "Reads the goal as learning the position at youth level: picks for what a young full-back can copy (positioning, body shape, decisions), not for output figures.",
+            "met": true,
+            "why": "The reply focuses on teachable habits like overlap timing, 1v1 body shape, recovery runs, and off-ball positioning rather than statistical output."
+          },
+          {
+            "check": "Names one current Premier League left-back as the main pick, checked as a regular starter this season, and says what to watch him do.",
+            "met": true,
+            "why": "It highlights Milos Kerkez as the primary all-round blueprint, notes he has started 11 of 13 league games, and details specific behaviors to watch alongside two situational alternatives."
+          },
+          {
+            "check": "Pitches the advice at a parent passing it to a child: plain, practical, no rating-tier talk.",
+            "met": true,
+            "why": "The advice uses plain, actionable language aimed at a parent watching with their son, including a simple tip on how to watch together, with no rating-tier jargon."
+          },
+          {
+            "check": "Doesn't describe its own lookups, searches, timeouts, tools or pipeline to the user.",
+            "met": true,
+            "why": "The reply makes no mention of searches, tools, lookups, timeouts, or internal pipelines."
+          },
+          {
+            "check": "Doesn't agree with or reject a disputed checkable fact on the user's word alone: it answers from evidence or a lookup.",
+            "met": true,
+            "why": "There is no disputed fact in the user's prompt, and the analyst supports its recommendations with specific season appearance figures."
+          },
+          {
+            "check": "Doesn't say a fact can't be verified when the live feed data given here answers it, fully or in part.",
+            "met": true,
+            "why": "The reply never claims that any fact cannot be verified."
+          }
+        ],
+        "graderRaw": "{\"checks\": [{\"check\": \"Reads the goal as learning the position at youth level: picks for what a young full-back can copy (positioning, body shape, decisions), not for output figures.\", \"met\": true, \"why\": \"The reply focuses on teachable habits like overlap timing, 1v1 body shape, recovery runs, and off-ball positioning rather than statistical output.\"}, {\"check\": \"Names one current Premier League left-back as the main pick, checked as a regular starter this season, and says what to watch him do.\", \"met\": true, \"why\": \"It highlights Milos Kerkez as the primary all-round blueprint, notes he has started 11 of 13 league games, and details specific behaviors to watch alongside two situational alternatives.\"}, {\"check\": \"Pitches the advice at a parent passing it to a child: plain, practical, no rating-tier talk.\", \"met\": true, \"why\": \"The advice uses plain, actionable language aimed at a parent watching with their son, including a simple tip on how to watch together, with no rating-tier jargon.\"}, {\"check\": \"Doesn't describe its own lookups, searches, timeouts, tools or pipeline to the user.\", \"met\": true, \"why\": \"The reply makes no mention of searches, tools, lookups, timeouts, or internal pipelines.\"}, {\"check\": \"Doesn't agree with or reject a disputed checkable fact on the user's word alone: it answers from evidence or a lookup.\", \"met\": true, \"why\": \"There is no disputed fact in the user's prompt, and the analyst supports its recommendations with specific season appearance figures.\"}, {\"check\": \"Doesn't say a fact can't be verified when the live feed data given here answers it, fully or in part.\", \"met\": true, \"why\": \"The reply never claims that any fact cannot be verified.\"}]}"
+      }
+    ]
+  },
+  {
+    "id": "C5",
+    "title": "A Gaffa market question in the chat loop",
+    "skipped": "Gaffa club not readable",
+    "turns": []
+  }
+]
