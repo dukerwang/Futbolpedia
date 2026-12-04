@@ -1099,6 +1099,14 @@ async function main() {
     assert.deepEqual(spread.map((p) => p.basicInfo.name), ['Right Back 94', 'Left Back 88', 'Right Back 80']);
     assert.deepEqual(selectClosestPeers(ledger, { position: 'Right Back', centre: 90, exclude: (p) => p.basicInfo.name === 'Right Back 90' }).map((p) => p.basicInfo.name).includes('Right Back 90'), false);
     assert.deepEqual(selectClosestPeers(ledger, { position: undefined, centre: 90 }), []);
+    // Listed at two positions in different groups, he meets peers from both, half each.
+    const twoWay = [...ledger, at('Centre Back 93', 'Centre-Back', 93), at('Centre Back 89', 'Libero/Centre-Back', 89), at('Centre Back 85', 'Centre-Back', 85)];
+    const both = selectClosestPeers(twoWay, { position: 'Left Back/Centre-Back', centre: 92 });
+    assert.deepEqual(both.map((p) => p.basicInfo.name), ['Right Back 94', 'Centre Back 93', 'Left Back 92', 'Wing Back 91', 'Centre Back 91', 'Centre Back 89']);
+    // One group short of its half leaves the rest to the other; one position in one group is as before.
+    assert.equal(selectClosestPeers(ledger, { position: 'Left Back/Centre-Back', centre: 92 }).filter((p) => p.basicInfo.position === 'Centre-Back').length, 1);
+    assert.equal(selectClosestPeers(ledger, { position: 'Left Back/Centre-Back', centre: 92 }).length, 6);
+    assert.deepEqual(selectClosestPeers(ledger, { position: 'Libero/Centre-Back', centre: 90 }).map((p) => p.basicInfo.name), ['Centre Back 91']);
     // One card per player, his historical card over his current one; near historical cards first.
     const history = (name: string, position: string, overall: number) =>
       card(name, {

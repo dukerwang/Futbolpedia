@@ -412,21 +412,41 @@ export function selectClosestPeers(
   ledger: PlayerProfile[],
   options: { position?: string | null; centre?: number | null; exclude?: (p: PlayerProfile) => boolean; limit?: number },
 ): PlayerProfile[] {
-  const groups = positionGroups(options.position);
-  if (groups.size === 0) return [];
+  // A player listed at two positions in different groups ("Left Back/Centre-Back") meets peers from
+  // both, half each: judged only against one group, his level in the other is never tested.
+  const parts = (options.position ?? '')
+    .split('/')
+    .map((part) => positionGroups(part))
+    .filter((g) => g.size > 0);
+  const groupSets = parts.filter((g, i) => parts.findIndex((o) => [...o].join() === [...g].join()) === i);
+  if (groupSets.length === 0) return [];
   const limit = options.limit ?? CLOSEST_PEER_CARDS;
   const byOverall = (a: PlayerProfile, b: PlayerProfile) => b.ratings.overall - a.ratings.overall;
   const onePerPlayer = new Map<string, PlayerProfile>();
   for (const p of ledger) {
     if (options.exclude?.(p) || isQuarantinedCurrentCard(p)) continue;
-    if (![...positionGroups(p.basicInfo?.position)].some((g) => groups.has(g))) continue;
     const key = toBasePlayerSlug(p.basicInfo.name);
     const held = onePerPlayer.get(key);
     if (!held || (isPrimeCard(p) && !isPrimeCard(held))) onePerPlayer.set(key, p);
   }
-  const atPosition = [...onePerPlayer.values()].sort(byOverall);
+  const inGroups = (groups: Set<string>) =>
+    [...onePerPlayer.values()].filter((p) => [...positionGroups(p.basicInfo?.position)].some((g) => groups.has(g))).sort(byOverall);
+  if (groupSets.length === 1) return pickPeers(inGroups(groupSets[0]), limit, options.centre);
+
+  const [first, second] = groupSets;
+  const firstPool = inGroups(first);
+  const secondPool = inGroups(second).filter((p) => !firstPool.includes(p));
+  const firstShare = Math.min(firstPool.length, Math.max(Math.ceil(limit / 2), limit - secondPool.length));
+  const firstPicked = pickPeers(firstPool, firstShare, options.centre);
+  const secondPicked = pickPeers(secondPool, limit - firstPicked.length, options.centre);
+  return [...firstPicked, ...secondPicked].sort(byOverall);
+}
+
+/** Up to `limit` of `atPosition` (best first): the nearest `centre` when there is one, else spread across its range. */
+function pickPeers(atPosition: PlayerProfile[], limit: number, centre: number | null | undefined): PlayerProfile[] {
+  if (limit <= 0) return [];
   if (atPosition.length <= limit) return atPosition;
-  const centre = options.centre;
+  const byOverall = (a: PlayerProfile, b: PlayerProfile) => b.ratings.overall - a.ratings.overall;
   if (typeof centre === 'number') {
     const distance = (p: PlayerProfile) => Math.abs(p.ratings.overall - centre);
     const rank = (p: PlayerProfile) => (distance(p) <= NEAR_PEER_RANGE ? (isPrimeCard(p) ? 0 : 1) : 2);
@@ -435,6 +455,7 @@ export function selectClosestPeers(
       .slice(0, limit)
       .sort(byOverall);
   }
+  if (limit === 1) return [atPosition[0]];
   const step = (atPosition.length - 1) / (limit - 1);
   const picked = new Set<number>();
   for (let i = 0; i < limit; i++) picked.add(Math.round(i * step));

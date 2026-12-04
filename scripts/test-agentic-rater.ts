@@ -5,8 +5,9 @@
  *
  * - The loop on its own: budgets stated in every result, lookups counted and the knowledge base
  *   free, the search cap, comparison first (peers and cards shown without ratings until the
- *   comparisons are final, reasons checked and sent back once, the range derived by code and the
- *   card held to it), the invariants returned at most twice, the closing rounds, the token count.
+ *   comparisons are final, his draft card handed to the blind comparison step with every peer shown,
+ *   dropped reasons named, the range derived by code and the card held to it), the invariants
+ *   returned at most twice, the closing rounds, the token count.
  * - Through `sendMessageToAI` with Gemini faked at fetch: the real SDK path, a rating published
  *   from the loop with no fixed searches, a prime read against historical cards only, a quarantined
  *   current card never a peer, a review's note kept from the comparisons, and the fallback to the
@@ -18,6 +19,7 @@
 import assert from 'node:assert/strict';
 import type { PlayerProfile } from '../types';
 import { ATTRIBUTE_KEYS } from '../constants/ratingTiers';
+import { blindReply, isBlindComparisonPrompt } from './fixtures/blindComparison';
 
 process.env.API_KEY = 'offline-test-key';
 
@@ -204,14 +206,30 @@ async function main() {
     savedDossiersBlock: '',
     ...over,
   });
-  const goodComparisons = {
-    comparisons: [
-      // Peers are shown best first: P1 is the 94, P2 the 92.
-      { peer: 'P1', judgment: 'not_as_good', reason: 'The peer controlled tempo against any press.' },
-      { peer: 'P2', judgment: 'better', reason: 'He found the pass between the lines a beat earlier.' },
-    ],
+  // The model drafts his card; the blind comparison step (faked here) judges it against each peer.
+  const goodComparisons = { card: rawCard('prime') };
+  const { offFootballReason } = await import('../services/reasonCheck');
+  type Planned = Record<string, { judgment: 'better' | 'level' | 'not_as_good'; reason: string }>;
+  const defaultPlan: Planned = {
+    'Peer Pivot': { judgment: 'not_as_good', reason: 'The peer controlled tempo against any press.' },
+    'Peer Maestro': { judgment: 'better', reason: 'He found the pass between the lines a beat earlier.' },
+  };
+  let comparedWith: any[] = [];
+  const plannedCompare = (plan: Planned) => async (params: any) => {
+    comparedWith.push(params);
+    const compared: any[] = [];
+    const dropped: any[] = [];
+    for (const peer of params.peers as PlayerProfile[]) {
+      const e = plan[peer.basicInfo.name];
+      if (!e) continue;
+      const kind = offFootballReason(e.reason);
+      if (kind) dropped.push({ peer, ...e, kind });
+      else compared.push({ peer, ...e });
+    }
+    return { compared, dropped, calls: 1 };
   };
   const deps = (model: any, extra: Record<string, unknown> = {}) => ({
+    compare: plannedCompare(defaultPlan),
     model,
     tools: fakeTools() as any,
     clubSnapshots: null,
@@ -224,6 +242,7 @@ async function main() {
   });
 
   await test('a rating reads its evidence, compares before any number, and code holds the card to the range', async () => {
+    comparedWith = [];
     const m = scriptedModel((round) => {
       if (round === 1) return { calls: [call('player_career', { name: 'Test Player' }), call('player_record', { player: 'Test Player' }), call('peer_cards')] };
       if (round === 2) return { calls: [call('compare_peers', goodComparisons)] };
@@ -250,6 +269,12 @@ async function main() {
     assert.match(final.ratingLedger, /92 OVR/);
     assert.match(final.earlierCards, /prior_authored_dossiers/);
     assert.match(final.closestPeers, /closest_peers/);
+    // The comparison step got his draft as a card, unplaced, and every peer shown in label order.
+    assert.equal(comparedWith.length, 1);
+    assert.equal(comparedWith[0].subjectCard.basicInfo.name, 'Test Player');
+    assert.deepEqual(comparedWith[0].subjectCard.strengths, ['**Tempo Setter:** sets the rhythm.']);
+    assert.equal(comparedWith[0].subjectCard.peerComparisons, undefined);
+    assert.deepEqual(comparedWith[0].peers.map((p: PlayerProfile) => p.basicInfo.name), ['Peer Pivot', 'Peer Maestro']);
     // Every result states the budget; the knowledge base read cost no lookup.
     for (const s of m.sent.slice(1)) for (const r of responses(s)) assert.match(String(r.response.budget), /^Budget left: \d+ s, \d+ lookups, \d+ web searches, \d+ rounds\.$/);
     assert.equal(result.stats.lookups, 1);
@@ -260,7 +285,7 @@ async function main() {
     // The log line counts rounds, calls, searches and tokens from usageMetadata.
     const line = logs.find((l) => l.startsWith('[Rater] Test Player: card accepted'));
     assert.ok(line, 'a [Rater] line');
-    assert.match(line!, /rounds 3, tool calls 5 .*lookups 1, searches 0, returned 0, tokens in 6000 \(cached 1200\), out 600, thoughts 150/);
+    assert.match(line!, /rounds 3, tool calls 5 .*lookups 1, searches 0, returned 0, comparison calls 1, tokens in 6000 \(cached 1200\), out 600, thoughts 150/);
   });
 
   await test('the prompt describes the tools and the budget, and every tool is declared', async () => {
@@ -287,6 +312,24 @@ async function main() {
     for (const near of [97, 96, 95, 94]) assert.match(shownPeers, new RegExp(`Peer ${near}\\b`));
     // Spread across the position, he would meet the 82 and 86 and only one peer above 96.
     for (const far of [82, 84, 86]) assert.doesNotMatch(shownPeers, new RegExp(`Peer ${far}\\b`));
+  });
+
+  await test('a position the model names inside his own two keeps both, so he meets peers at each', async () => {
+    const fb = await Promise.all([97, 96, 95, 94].map((o) => card(`Back ${o}`, o, { window: '2008-10', basicInfo: { name: `Back ${o}`, age: 27, nationality: 'Italy', club: 'Club', position: 'Left Back' } as any })));
+    const cb = await Promise.all([97, 96, 95].map((o) => card(`Stopper ${o}`, o, { window: '2008-10', basicInfo: { name: `Stopper ${o}`, age: 27, nationality: 'Italy', club: 'Club', position: 'Centre-Back' } as any })));
+    const m = scriptedModel((round) => (round === 1 ? { calls: [call('peer_cards', { position: 'Left Back' })] } : { text: 'Done.', calls: [] }));
+    quiet();
+    await runAgenticRater(baseParams({ pool: [...fb, ...cb], centre: 96, position: 'Left Back/Centre-Back' }), deps(m.model))
+      .catch(() => null)
+      .finally(loud);
+    const shownPeers = String(responseOf(m.sent[1], 'peer_cards')?.peers);
+    assert.match(shownPeers, /Back 9\d/);
+    assert.match(shownPeers, /Stopper 9\d/);
+    const { withinOwnPositions } = await import('../services/agenticRater');
+    assert.equal(withinOwnPositions('Left Back', 'Left Back/Centre-Back'), true);
+    assert.equal(withinOwnPositions('Centre-Back', 'Left Back/Centre-Back'), true);
+    assert.equal(withinOwnPositions('Central Midfielder', 'Left Back/Centre-Back'), false);
+    assert.equal(withinOwnPositions('Left Back', 'Left Back'), false);
   });
 
   await test('with no rated peer at his position the card needs no comparisons', async () => {
@@ -359,51 +402,52 @@ async function main() {
     assert.equal(result.stats.rounds, 1);
   });
 
-  await test('a reason resting on an injury is sent back once, and a pair still flagged is dropped', async () => {
+  await test('a comparison the step drops for resting on an injury is named, and the card stands on the rest', async () => {
     const m = scriptedModel((round) => {
       if (round === 1) return { calls: [call('peer_cards')] };
-      if (round === 2)
-        return {
-          calls: [
-            call('compare_peers', {
-              comparisons: [
-                { peer: 'P1', judgment: 'not_as_good', reason: 'The peer controlled tempo against any press.' },
-                { peer: 'P2', judgment: 'better', reason: 'The peer missed half the season through injury.' },
-              ],
-            }),
-          ],
-        };
-      if (round === 3) return { calls: [call('compare_peers', { comparisons: [{ peer: 'P2', judgment: 'better', reason: 'He was always fit while the peer was injured.' }] })] };
+      if (round === 2) return { calls: [call('compare_peers', goodComparisons)] };
       return { calls: [call('submit_card', { card: rawCard('prime') })] };
     });
+    const plan: Planned = { ...defaultPlan, 'Peer Maestro': { judgment: 'better', reason: 'He was always fit while the peer was injured.' } };
     quiet();
-    const result = await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
-    const back = responseOf(m.sent[2], 'compare_peers')!;
-    assert.equal(back.status, 'sent_back');
-    assert.match(back.flagged[0], /^P2 \(better\).*rests on/);
-    assert.doesNotMatch(JSON.stringify(back), /\b9[24]\b|OVR/);
-    const final = responseOf(m.sent[3], 'compare_peers')!;
+    const result = await runAgenticRater(baseParams(), deps(m.model, { compare: plannedCompare(plan) })).finally(loud);
+    const final = responseOf(m.sent[2], 'compare_peers')!;
     assert.equal(final.status, 'final');
-    assert.match(final.dropped[0], /^P2/);
+    assert.match(final.dropped[0], /^P2 \(rests on availability\b/);
     // Only "not as good as the 94" stands.
     assert.deepEqual(result.profile.peerComparisons?.map((c) => c.peer), ['Peer Pivot (2011-13)']);
     assert.ok(result.profile.ratings.overall < 94);
   });
 
-  await test('peers shown in a round are judged only in a later one, so no judgment is made unread', async () => {
+  await test('compare_peers before any peer is shown is refused, and a draft missing its weaknesses is asked for again', async () => {
+    comparedWith = [];
     const m = scriptedModel((round) => {
-      // P1 and P2 are predictable labels, but they can't be judged in the round that shows them.
-      if (round === 1) return { calls: [call('peer_cards'), call('compare_peers', goodComparisons), call('submit_card', { card: rawCard('prime') })] };
-      if (round === 2) return { calls: [call('compare_peers', goodComparisons)] };
+      if (round === 1) return { calls: [call('compare_peers', goodComparisons)] };
+      if (round === 2) return { calls: [call('peer_cards')] };
+      if (round === 3) return { calls: [call('compare_peers', { card: rawCard('prime', { weaknesses: [] }) })] };
+      if (round === 4) return { calls: [call('compare_peers', goodComparisons)] };
       return { calls: [call('submit_card', { card: rawCard('prime') })] };
     });
     quiet();
     const result = await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
-    const early = responseOf(m.sent[1], 'compare_peers')!;
-    assert.equal(early.status, 'refused');
-    assert.match(early.reason, /P1, P2 were shown in this round/);
-    assert.equal(responseOf(m.sent[1], 'submit_card')!.status, 'refused');
-    assert.equal(responseOf(m.sent[2], 'compare_peers')!.status, 'final');
+    assert.equal(responseOf(m.sent[1], 'compare_peers')!.status, 'refused');
+    assert.match(responseOf(m.sent[1], 'compare_peers')!.reason, /peer_cards first/);
+    assert.equal(responseOf(m.sent[3], 'compare_peers')!.status, 'incomplete');
+    assert.equal(responseOf(m.sent[4], 'compare_peers')!.status, 'final');
+    assert.equal(comparedWith.length, 1, 'only a whole draft reaches the comparison');
+    assert.equal(result.profile.ratings.overall, 93);
+  });
+
+  await test('a draft written in the round that shows the peers is compared with all of them', async () => {
+    comparedWith = [];
+    const m = scriptedModel((round) => {
+      if (round === 1) return { calls: [call('peer_cards'), call('compare_peers', goodComparisons)] };
+      return { calls: [call('submit_card', { card: rawCard('prime') })] };
+    });
+    quiet();
+    const result = await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
+    assert.equal(responseOf(m.sent[1], 'compare_peers')!.status, 'final');
+    assert.equal(comparedWith[0].peers.length, 2);
     assert.equal(result.profile.ratings.overall, 93);
   });
 
@@ -425,22 +469,20 @@ async function main() {
     assert.equal(result.profile.ratings.overall, 93);
   });
 
-  await test('every peer shown is judged; once final, no peer or comparison is added', async () => {
+  await test('once final, no peer or comparison is added', async () => {
+    comparedWith = [];
     const m = scriptedModel((round) => {
       if (round === 1) return { calls: [call('peer_cards')] };
-      if (round === 2) return { calls: [call('compare_peers', { comparisons: [goodComparisons.comparisons[0]] })] };
-      if (round === 3) return { calls: [call('compare_peers', { comparisons: [goodComparisons.comparisons[1]] })] };
-      if (round === 4) return { calls: [call('peer_cards', { near: 'P1' }), call('compare_peers', goodComparisons)] };
+      if (round === 2) return { calls: [call('compare_peers', goodComparisons)] };
+      if (round === 3) return { calls: [call('peer_cards', { near: 'P1' }), call('compare_peers', goodComparisons)] };
       return { calls: [call('submit_card', { card: rawCard('prime') })] };
     });
     quiet();
     await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
-    const partial = responseOf(m.sent[2], 'compare_peers')!;
-    assert.equal(partial.status, 'incomplete');
-    assert.match(partial.reason, /missing: P2/);
-    assert.equal(responseOf(m.sent[3], 'compare_peers')!.status, 'final');
-    assert.equal(responseOf(m.sent[4], 'peer_cards')!.status, 'refused');
-    assert.equal(responseOf(m.sent[4], 'compare_peers')!.status, 'refused');
+    assert.equal(responseOf(m.sent[2], 'compare_peers')!.status, 'final');
+    assert.equal(responseOf(m.sent[3], 'peer_cards')!.status, 'refused');
+    assert.equal(responseOf(m.sent[3], 'compare_peers')!.status, 'refused');
+    assert.equal(comparedWith.length, 1);
   });
 
   await test('read_card hides ratings until the comparisons are final, and reads only what the rating may read', async () => {
@@ -645,9 +687,8 @@ async function main() {
       if (prompt.includes('still playing professionally')) return reply([{ text: statusReply }]);
       if (prompt.includes('first-team head coach')) return reply([{ text: 'COACH: Test Coach | SINCE: UNKNOWN | PREVIOUS: UNKNOWN | SOURCE_DATE: UNKNOWN' }]);
       if (structured && prompt.includes('synthesis_instructions')) return reply([{ text: JSON.stringify(fakeProfileFor(prompt)) }]);
-      if (structured && prompt.includes('<peers>') && prompt.includes('which was the better footballer')) {
-        const labels = [...prompt.matchAll(/\[(P\d+)\] ([^|]+?) \|/g)].map((m) => [m[1], m[2].trim()] as const);
-        return reply([{ text: JSON.stringify({ comparisons: labels.flatMap(([peer, name]) => (comparisonPlan[name] ? [{ peer, ...comparisonPlan[name] }] : [])) }) }]);
+      if (structured && isBlindComparisonPrompt(prompt)) {
+        return reply([{ text: JSON.stringify(blindReply(prompt, comparisonPlan, { otherwise: { judgment: 'level', reason: 'Neither was clearly the better footballer.' } })) }]);
       }
       if (structured) return reply([{ text: '{}' }]);
       return reply([{ text: '- Summary of the player.' }]);
@@ -671,14 +712,15 @@ async function main() {
   const raterRequests = () => seen.filter((s) => s.tools);
   const otherRequests = () => seen.filter((s) => !s.tools);
   const fnResponse = (last: any, name: string) => last?.parts?.find((p: any) => p.functionResponse?.name === name)?.functionResponse?.response;
-  const labelsIn = (text: string) => [...text.matchAll(/\[(P\d+)\] ([^|]+?) \|/g)].map((m) => [m[1], m[2].trim()] as const);
+  const blindCalls = () => otherRequests().filter((s) => isBlindComparisonPrompt(JSON.stringify(s.body)));
+  const synthesisCalls = () => otherRequests().filter((s) => JSON.stringify(s.body).includes('synthesis_instructions') && JSON.stringify(s.body).includes('responseSchema'));
 
   /** A model that asks for his career and the peers, compares by plan, and submits the card. */
   const planned = () => (last: any) => {
     const peersShown = fnResponse(last, 'peer_cards');
     if (peersShown) {
       if (peersShown.status !== 'found') return [{ name: 'submit_card', args: { card: rawCard('prime') } }];
-      return [{ name: 'compare_peers', args: { comparisons: labelsIn(peersShown.peers).map(([peer, name]) => ({ peer, ...(comparisonPlan[name] ?? { judgment: 'level', reason: 'Neither was clearly the better footballer.' }) })) } }];
+      return [{ name: 'compare_peers', args: { card: rawCard('prime') } }];
     }
     if (fnResponse(last, 'compare_peers')) return [{ name: 'submit_card', args: { card: rawCard('prime') } }];
     if (fnResponse(last, 'submit_card')) return [{ name: 'submit_card', args: { card: rawCard('prime') } }];
@@ -701,10 +743,12 @@ async function main() {
     assert.equal(profile.ratings.overall, 93);
     assert.ok(profile.rerateAt, 'a rerate is stamped');
     assert.deepEqual(profile.peerComparisons?.map((c) => c.judgment), ['not_as_good', 'better']);
-    // Three rounds of the loop; no grounded search, comparison or synthesis call of the fixed pipeline.
+    // Three rounds of the loop and one blind comparison of its draft; no grounded search or
+    // synthesis call of the fixed pipeline.
     assert.equal(raterRequests().length, 3);
-    assert.ok(!otherRequests().some((s) => JSON.stringify(s.body).includes('synthesis_instructions') && JSON.stringify(s.body).includes('responseSchema')));
-    assert.ok(!otherRequests().some((s) => JSON.stringify(s.body).includes('which was the better footballer')));
+    assert.equal(synthesisCalls().length, 0);
+    assert.equal(blindCalls().length, 1);
+    assert.doesNotMatch(JSON.stringify(blindCalls()[0].body), /rerate prime|\b9[0-9]\b|OVR/);
     // His own card and every current card are kept from the peers.
     const shown = String(fnResponse(raterRequests()[1].body.contents.at(-1), 'peer_cards')?.peers);
     assert.match(shown, /Peer Maestro/);
@@ -722,7 +766,7 @@ async function main() {
     raterScript = (last: any) => {
       const peersShown = fnResponse(last, 'peer_cards');
       if (peersShown) {
-        return [{ name: 'compare_peers', args: { comparisons: labelsIn(peersShown.peers).map(([peer]) => ({ peer, judgment: 'level', reason: 'Neither was clearly the better footballer.' })) } }];
+        return [{ name: 'compare_peers', args: { card: rawCard('current') } }];
       }
       if (fnResponse(last, 'compare_peers') || fnResponse(last, 'submit_card')) return [{ name: 'submit_card', args: { card: rawCard('current') } }];
       return [{ name: 'get_player_season', args: { name: 'Pedri' } }, { name: 'peer_cards', args: { position: 'Central Midfielder' } }];
@@ -754,9 +798,12 @@ async function main() {
     const profile = await rate('rerate prime Andrés Iniesta', [await card('Andrés Iniesta', 92, { window: '2009-11' }), ...peers]);
     // Peers, compare, then three cards: two returned, the third gives up.
     assert.equal(raterRequests().length, 5);
-    // The fixed pipeline then compares once and synthesizes, and its card stands.
-    assert.equal(otherRequests().filter((s) => JSON.stringify(s.body).includes('which was the better footballer')).length, 1);
-    assert.ok(otherRequests().some((s) => JSON.stringify(s.body).includes('synthesis_instructions')));
+    // The fixed pipeline then drafts his card with no rating in view, compares it once and writes
+    // the card within the range, and its card stands.
+    assert.equal(blindCalls().length, 2);
+    assert.equal(synthesisCalls().length, 2);
+    assert.doesNotMatch(JSON.stringify(synthesisCalls()[0].body.contents), /Peer Maestro|Peer Pivot|OVR/, 'no peer and no rating in view');
+    assert.match(JSON.stringify(synthesisCalls()[1].body), /peer_comparisons/);
     assert.equal(profile.version?.type, 'prime');
     assert.equal(profile.ratings.overall, 93);
     assert.ok(logs.some((l) => /^\[Rater\] fallback \(invariants\)/.test(l)), 'the fallback is logged');

@@ -11,10 +11,17 @@ import { OFF_FOOTBALL_LABEL, offFootballReason, type OffFootballKind } from './r
 /**
  * Comparison first. Before a rating sees any number, one call judges the version being rated
  * against each of his closest peers, head to head: better, level or not as good, each with one
- * sentence of football. Peers are shown with no Overall, Potential, tier or attribute value, so the
- * judgment is of the footballers and never of where their cards sit. Code checks every reason
- * (`reasonCheck.ts`), sends the ones that rest on availability, team success or fame back once, and
- * drops any still flagged; the comparisons that stand become the placement, and
+ * sentence of football. The call is blind to which card is being rated: the player is shown as his
+ * card, a draft written before any rating was in view or the card being challenged, in the same
+ * form as his peers (name, version, position, archetype, roles, playstyle, strengths and
+ * weaknesses, with no Overall, Potential, tier or attribute value), every card gets a shuffled
+ * neutral label, and each pair is asked in either order. Shown his full evidence beside the peers'
+ * short cards and asked to rate him, the model judged the player it was rating the better of two in
+ * both directions (each of three centre-backs above the other two); shown a short portrait written
+ * for the comparison, it judged him the worse of two in both. Only a card beside cards, written the
+ * same way, reads neither warmer nor colder. Code checks
+ * every reason (`reasonCheck.ts`), sends the ones that rest on availability, team success or fame
+ * back once, and drops any still flagged; the comparisons that stand become the placement, and
  * `placementRange` turns them into the Overall range the card is written within. When they can't
  * all hold at once on the peers' published Overalls, code takes the Overall that agrees with the
  * most of them (`bestFit`), and the card records the ones it doesn't honour.
@@ -22,8 +29,6 @@ import { OFF_FOOTBALL_LABEL, offFootballReason, type OffFootballKind } from './r
 
 /** How long one comparison call may take before the rating goes on without it. */
 export const COMPARISON_TIMEOUT_MS = 45_000;
-/** How much of the subject's evidence the call reads. */
-const EVIDENCE_CHARS = 14_000;
 
 /** One peer compared, with the card the comparison is about. */
 export interface ComparedPeer {
@@ -37,11 +42,9 @@ export interface ComparisonResult {
   compared: ComparedPeer[];
   /** Pairs whose reason still rested on something other than football after the follow-up. */
   dropped: Array<ComparedPeer & { kind: OffFootballKind }>;
-  /** Model calls made: 0 with no peers, 1, or 2 when a reason was sent back. */
+  /** Model calls made: 0 with no peers; the comparison, and a follow-up when a reason was sent back. */
   calls: number;
 }
-
-const JUDGMENTS: readonly PeerJudgment[] = ['better', 'level', 'not_as_good'];
 
 /**
  * What level means, shared by every place that asks for a comparison (this file and the agentic
@@ -51,37 +54,6 @@ const JUDGMENTS: readonly PeerJudgment[] = ['better', 'level', 'not_as_good'];
  */
 export const LEVEL_RULE =
   'Level is a narrow verdict: use it only when, weighing everything each did on the pitch, you cannot say which was the better footballer, because their strengths cancel out and no difference decides it. If either edges it, even narrowly, judge that way: a small edge is better or not_as_good, never level. Different styles, roles or positions are no reason for level, and neither is uncertainty about one of them.';
-
-/** The judgment field's description, for every comparison schema and declaration. */
-export const JUDGMENT_DESCRIPTION =
-  'Whether the player being rated, in this version, was a better footballer than this peer in his (better), not as good (not_as_good), or level with him: level only when nothing separates them, and a narrow edge either way is better or not_as_good.';
-
-const COMPARISON_SCHEMA = {
-  type: Type.OBJECT,
-  properties: {
-    comparisons: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          peer: { type: Type.STRING, description: 'The peer label exactly as given (P1, P2, ...).' },
-          judgment: {
-            type: Type.STRING,
-            enum: [...JUDGMENTS],
-            description: JUDGMENT_DESCRIPTION,
-          },
-          reason: {
-            type: Type.STRING,
-            description:
-              'One sentence on what decides it on the pitch: technique, decisions, movement, physical and mental qualities, how each shaped matches. Never availability, durability, minutes, team success, trophies or fame.',
-          },
-        },
-        required: ['peer', 'judgment', 'reason'],
-      },
-    },
-  },
-  required: ['comparisons'],
-};
 
 const ATTRIBUTE_NAMES = [...Object.values(ATTRIBUTE_LABELS), ...Object.values(GK_ATTRIBUTE_LABELS)];
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -132,47 +104,110 @@ export function serializePeerForComparison(p: PlayerProfile, label: string): str
 }
 
 export interface ComparisonParams {
-  /** The player as the turn's evidence gives him: the foundation synthesis reads, or his card without numbers. */
   subjectName: string;
-  subjectEvidence: string;
-  /** What is being rated: the rating task, naming the version. */
-  task: string;
+  /** The player as a card: a rating's draft, written with no rating in view, or the card being challenged. */
+  subjectCard: PlayerProfile;
   peers: PlayerProfile[];
   /** A challenge's argument, the card's earlier comparisons and any new evidence. */
   context?: string;
 }
 
-const peerLabel = (i: number) => `P${i + 1}`;
+/** One answer per pair: the label of the better card, or level, and why. */
+const PAIR_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    pairs: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          pair: { type: Type.STRING, description: 'The pair exactly as given (Pair 1, Pair 2, ...).' },
+          better: {
+            type: Type.STRING,
+            description: 'The label of the better footballer of the two (C1, C2, ...), or level: level only when nothing separates them, and a narrow edge either way names the card.',
+          },
+          reason: {
+            type: Type.STRING,
+            description:
+              'One sentence on what decides it on the pitch, naming the players rather than their labels: technique, decisions, movement, physical and mental qualities, how each shaped matches. Never availability, durability, minutes, team success, trophies or fame.',
+          },
+        },
+        required: ['pair', 'better', 'reason'],
+      },
+    },
+  },
+  required: ['pairs'],
+};
 
-export function buildComparisonPrompt(params: ComparisonParams): string {
-  return `<task>${params.task}</task>
-<player>
-${params.subjectName}, in the version the task names. Everything known about him:
-${scrubRatingNumbers(params.subjectEvidence.slice(0, EVIDENCE_CHARS))}
-</player>
-${params.context ? `<context>\n${scrubRatingNumbers(params.context)}\n</context>\n` : ''}<peers>
-${params.peers.map((p, i) => serializePeerForComparison(p, peerLabel(i))).join('\n\n')}
-</peers>
+/** A small seeded generator, so one rating's layout is the same on every run and in tests. */
+function seededRandom(seed: string): () => number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
+  let a = h >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Where each card sits and which side of each pair the player is on. */
+export interface BlindLayout {
+  /** The cards in the order shown, labelled C1, C2, ... */
+  cards: PlayerProfile[];
+  subject: PlayerProfile;
+  /** One pair per peer, in the peers' order. */
+  pairs: Array<{ peerIndex: number; first: string; second: string; subjectFirst: boolean }>;
+  labelOf: (card: PlayerProfile) => string;
+}
+
+export function blindLayout(subject: PlayerProfile, peers: PlayerProfile[]): BlindLayout {
+  const random = seededRandom([subject.basicInfo.name, ...peers.map((p) => p.basicInfo.name)].join('|'));
+  const cards = [subject, ...peers];
+  for (let i = cards.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [cards[i], cards[j]] = [cards[j], cards[i]];
+  }
+  const labelOf = (card: PlayerProfile) => `C${cards.indexOf(card) + 1}`;
+  const pairs = peers.map((peer, peerIndex) => {
+    const subjectFirst = random() < 0.5;
+    const [first, second] = subjectFirst ? [labelOf(subject), labelOf(peer)] : [labelOf(peer), labelOf(subject)];
+    return { peerIndex, first, second, subjectFirst };
+  });
+  return { cards, subject, pairs, labelOf };
+}
+
+const pairName = (i: number) => `Pair ${i + 1}`;
+
+export function buildComparisonPrompt(layout: BlindLayout, context?: string): string {
+  return `<cards>
+${layout.cards.map((c) => serializePeerForComparison(c, layout.labelOf(c))).join('\n\n')}
+</cards>
+${context ? `<context>\nAn argument about ${layout.subject.basicInfo.name} (${layout.labelOf(layout.subject)}) and his earlier comparisons:\n${scrubRatingNumbers(context)}\n</context>\n` : ''}<pairs>
+${layout.pairs.map((p, i) => `${pairName(i)}: ${p.first} or ${p.second}`).join('\n')}
+</pairs>
 <instructions>
-Compare ${params.subjectName}, in the version the task names, with each peer in his own version, one at a time: which was the better footballer? Judge what each did on the pitch: technique, decisions, movement, physical and mental qualities, how each shaped the matches he played and how his strengths and weaknesses weigh against the other's. ${MASTERY_AND_IMPACT_RULE}
-Give one of better (he was the better footballer), not_as_good (the peer was) or level, for every peer, with one sentence saying what decides it. ${LEVEL_RULE} Matches or minutes missed, injuries, durability, appearance totals, the trophies and results his team won, and fame are not reasons: a version is judged on the football he played when he played. Judge each peer on his own, not to fit an order you already have in mind.${
-    params.context ? '\nThe context gives an argument about the player and his earlier comparisons. Weigh the argument on its merits: change a comparison where it holds, and keep one where it doesn\'t.' : ''
+For each pair, which was the better footballer, each in the version his card names? Judge what each did on the pitch: technique, decisions, movement, physical and mental qualities, how each shaped the matches he played and how his strengths and weaknesses weigh against the other's. ${MASTERY_AND_IMPACT_RULE}
+Name the better card's label, or level, for every pair, with one sentence saying what decides it. ${LEVEL_RULE} Matches or minutes missed, injuries, durability, appearance totals, the trophies and results his team won, and fame are not reasons: a version is judged on the football he played when he played. Judge each pair on its own, not to fit an order you already have in mind; the order of the cards and of each pair means nothing.${
+    context ? '\nThe context gives an argument about one of the players and his earlier comparisons. Weigh the argument on its merits: change a judgment where it holds, and keep one where it doesn\'t.' : ''
   }
 </instructions>`;
 }
 
-function followUpPrompt(base: string, flagged: Array<{ label: string; judgment: PeerJudgment; reason: string; kind: OffFootballKind }>): string {
+function followUpPrompt(base: string, flagged: Array<{ pair: string; better: string; reason: string; kind: OffFootballKind }>): string {
   return `${base}
 <reason_check>
 These reasons rest on something other than football:
-${flagged.map((f) => `- ${f.label} (${f.judgment}): "${f.reason}" rests on ${OFF_FOOTBALL_LABEL[f.kind]}.`).join('\n')}
-Compare those peers again, and only those: judge which was the better footballer from the football each played, and give a reason that rests on it. The judgment may stay the same or change.
+${flagged.map((f) => `- ${f.pair} (${f.better}): "${f.reason}" rests on ${OFF_FOOTBALL_LABEL[f.kind]}.`).join('\n')}
+Judge those pairs again, and only those: which was the better footballer, from the football each played, with a reason that rests on it. The answer may stay the same or change.
 </reason_check>`;
 }
 
-interface RawComparison {
-  peer?: string;
-  judgment?: string;
+interface RawPair {
+  pair?: string;
+  better?: string;
   reason?: string;
 }
 
@@ -186,54 +221,72 @@ const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T | null> => {
   ]);
 };
 
-/** The comparisons in a reply, keyed by peer label; unknown labels, judgments and empty reasons are ignored. */
-function readComparisons(raw: { comparisons?: RawComparison[] } | null, count: number): Map<number, { judgment: PeerJudgment; reason: string }> {
-  const out = new Map<number, { judgment: PeerJudgment; reason: string }>();
-  for (const c of raw?.comparisons ?? []) {
-    const m = /^\s*P(\d+)\s*$/i.exec(c?.peer ?? '');
-    const index = m ? Number(m[1]) - 1 : -1;
-    const judgment = JUDGMENTS.find((j) => j === c?.judgment);
-    const reason = (c?.reason ?? '').trim();
-    if (index < 0 || index >= count || !judgment || !reason || out.has(index)) continue;
-    out.set(index, { judgment, reason });
+/**
+ * The answers in a reply, turned into the player's judgments, keyed by the peer's index. An unknown
+ * pair, a label not in the pair, or an empty reason is ignored.
+ */
+function readPairs(raw: { pairs?: RawPair[] } | null, layout: BlindLayout): Map<number, { judgment: PeerJudgment; reason: string; better: string }> {
+  const out = new Map<number, { judgment: PeerJudgment; reason: string; better: string }>();
+  const subjectLabel = layout.labelOf(layout.subject);
+  for (const r of raw?.pairs ?? []) {
+    const m = /^\s*pair\s*(\d+)\s*$/i.exec(r?.pair ?? '');
+    const pair = m ? layout.pairs[Number(m[1]) - 1] : undefined;
+    const better = (r?.better ?? '').trim().toUpperCase();
+    // A reason that names a card by its label is stored with the player's name in its place.
+    const reason = (r?.reason ?? '').trim().replace(/\bC(\d+)\b/g, (label, n) => layout.cards[Number(n) - 1]?.basicInfo.name ?? label);
+    if (!pair || !reason || out.has(pair.peerIndex)) continue;
+    let judgment: PeerJudgment | null = null;
+    if (better === 'LEVEL') judgment = 'level';
+    else if (better === subjectLabel) judgment = 'better';
+    else if (better === (pair.subjectFirst ? pair.second : pair.first)) judgment = 'not_as_good';
+    if (!judgment) continue;
+    out.set(pair.peerIndex, { judgment, reason, better: better === 'LEVEL' ? 'level' : better });
   }
   return out;
 }
 
-const ask = (prompt: string) =>
+const ask = <T>(prompt: string, schema: Record<string, unknown>, what: string) =>
   withTimeout(
-    generateStructured<{ comparisons?: RawComparison[] }>({ task: 'synthesis', prompt, schema: COMPARISON_SCHEMA }).catch((err) => {
-      console.warn('[PeerComparison] Comparison call failed.', err);
+    generateStructured<T>({ task: 'synthesis', prompt, schema }).catch((err) => {
+      console.warn(`[PeerComparison] ${what} call failed.`, err);
       return null;
     }),
     COMPARISON_TIMEOUT_MS,
   );
 
 /**
- * Compares the player with each peer, checks every reason, and sends the ones that rest on
- * something other than football back once. A failed or slow call compares nobody, and the rating
- * goes on as it would have.
+ * Compares the player with each peer, blind to which card is his, checks every reason, and sends
+ * the ones that rest on something other than football back once. A failed or slow call compares
+ * nobody, and the rating goes on as it would have.
  */
 export async function comparePeers(params: ComparisonParams): Promise<ComparisonResult> {
   const { peers } = params;
   if (peers.length === 0) return { compared: [], dropped: [], calls: 0 };
   const started = Date.now();
-  const prompt = buildComparisonPrompt(params);
-  const first = readComparisons(await ask(prompt), peers.length);
-  let calls = 1;
+  let calls = 0;
+  // He is shown under the name the rating knows him by, whatever a draft called him.
+  const subject = { ...params.subjectCard, basicInfo: { ...params.subjectCard.basicInfo, name: params.subjectName } };
+  const layout = blindLayout(subject, peers);
+  const prompt = buildComparisonPrompt(layout, params.context);
+  calls++;
+  const first = readPairs(await ask<{ pairs?: RawPair[] }>(prompt, PAIR_SCHEMA, 'Comparison'), layout);
 
-  const flaggedIn = (answers: Map<number, { judgment: PeerJudgment; reason: string }>) =>
+  const flaggedIn = (answers: typeof first) =>
     [...answers]
       .map(([index, a]) => ({ index, ...a, kind: offFootballReason(a.reason) }))
-      .filter((f): f is { index: number; judgment: PeerJudgment; reason: string; kind: OffFootballKind } => f.kind !== null);
+      .filter((f): f is typeof f & { kind: OffFootballKind } => f.kind !== null);
 
   const answers = new Map(first);
   const flagged = flaggedIn(first);
   if (flagged.length > 0) {
     calls++;
-    const again = readComparisons(
-      await ask(followUpPrompt(prompt, flagged.map((f) => ({ ...f, label: peerLabel(f.index) })))),
-      peers.length,
+    const again = readPairs(
+      await ask<{ pairs?: RawPair[] }>(
+        followUpPrompt(prompt, flagged.map((f) => ({ ...f, pair: pairName(f.index) }))),
+        PAIR_SCHEMA,
+        'Comparison follow-up',
+      ),
+      layout,
     );
     for (const f of flagged) {
       const answer = again.get(f.index);
@@ -250,10 +303,10 @@ export async function comparePeers(params: ComparisonParams): Promise<Comparison
     else compared.push(entry);
   }
   console.log(
-    `[PeerComparison] ${params.subjectName}: ${compared.length} of ${peers.length} compared` +
+    `[PeerComparison] ${params.subjectName}: ${compared.length} of ${peers.length} compared blind` +
       (flagged.length ? `, ${flagged.length} sent back` : '') +
       (dropped.length ? `, ${dropped.length} dropped` : '') +
-      ` (${Date.now() - started}ms)`,
+      ` (${calls} call${calls === 1 ? '' : 's'}, ${Date.now() - started}ms)`,
   );
   return { compared, dropped, calls };
 }

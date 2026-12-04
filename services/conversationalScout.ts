@@ -55,7 +55,6 @@ import {
   fitComparisons,
   formatComparisonLines,
   holdToComparisons,
-  serializePeerForComparison,
   toStoredComparisons,
   type ComparedPeer,
   type ComparisonFit,
@@ -624,14 +623,14 @@ export function alignStatedOverall(reply: string, proposed: number, placed: numb
     .replace(new RegExp(`\\b((?:Overall|OVR|rating|rated|to|at)\\s+(?:of\\s+)?)${n}\\b`, 'gi'), `$1${placed}`);
 }
 
-/** The player a challenge is about, as the comparison sees him: his card with no number on it, and any new evidence. */
-const challengeSubject = (card: PlayerProfile, groundingNotes: string): string =>
-  [serializePeerForComparison(card, 'PLAYER'), groundingNotes ? `New evidence:\n${groundingNotes}` : ''].filter(Boolean).join('\n\n');
-
-/** The challenge's argument and the card's earlier comparisons, for the comparison step. */
-const challengeContext = (message: string, card: PlayerProfile): string =>
+/**
+ * The challenge's argument, any new evidence and the card's earlier comparisons, for the comparison
+ * step. The card itself is shown as the peers are, with no number on it.
+ */
+const challengeContext = (message: string, card: PlayerProfile, groundingNotes: string): string =>
   [
     `The user's argument: ${message}`,
+    groundingNotes ? `New evidence:\n${groundingNotes}` : '',
     card.peerComparisons?.length
       ? `His card's earlier comparisons:\n${formatComparisonLines(card.peerComparisons.map(({ kept: _kept, ...c }) => c))
           .map((l) => `- ${l}`)
@@ -770,10 +769,9 @@ ${challengeInstructions()}
       // allow, or the best fit when they contradict each other (services/peerComparison.ts).
       const comparison = await comparePeers({
         subjectName: targetDossier.basicInfo.name,
-        subjectEvidence: challengeSubject(targetDossier, groundingNotes),
-        task: `Judge ${targetDossier.basicInfo.name}, ${targetDossier.version?.label ?? 'Current Form'}.`,
+        subjectCard: targetDossier,
         peers: closestPeers,
-        context: challengeContext(message, targetDossier),
+        context: challengeContext(message, targetDossier, groundingNotes),
       });
       const fit = fitComparisons(comparison.compared);
       if (fit) {

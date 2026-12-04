@@ -1,7 +1,7 @@
 #!/usr/bin/env npx tsx
 /**
  * Offline checks for comparison-first rating (services/peerComparison.ts, services/reasonCheck.ts):
- * peers shown with no number, reasons that rest on availability, team success or fame sent back
+ * the player described as a card and compared blind under shuffled labels, peers shown with no number, reasons that rest on availability, team success or fame sent back
  * once and dropped if still flagged, and the comparisons turned into a range, or, when they
  * contradict each other, the best fit the card is held to, with the ones it doesn't honour marked
  * and named. Gemini is faked at the fetch layer.
@@ -14,15 +14,17 @@ import type { PlayerProfile } from '../types';
 
 process.env.API_KEY = 'offline-test-key';
 
-/** What each comparison call answers, in order; a call past the end fails. */
+/** What each call answers, in order (a function reads the prompt); a call past the end fails. */
 let replies: unknown[] = [];
 let prompts: string[] = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = typeof input === 'string' ? input : input?.url ?? String(input);
   if (!url.includes('generativelanguage.googleapis.com')) return realFetch(input, init);
-  prompts.push(JSON.stringify(JSON.parse(init?.body ?? '{}').contents ?? ''));
-  const reply = replies.shift();
+  const prompt = JSON.stringify(JSON.parse(init?.body ?? '{}').contents ?? '');
+  prompts.push(prompt);
+  const next = replies.shift();
+  const reply = typeof next === 'function' ? next(prompt) : next;
   if (reply === undefined) return new Response('{"error":{"message":"boom"}}', { status: 500 });
   return new Response(
     JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify(reply) }] }, finishReason: 'STOP' }], usageMetadata: {} }),
@@ -31,8 +33,10 @@ globalThis.fetch = (async (input: any, init?: any) => {
 }) as typeof fetch;
 
 const { offFootballReason } = await import('../services/reasonCheck');
+const { blindReply, readBlindPrompt } = await import('./fixtures/blindComparison');
 const {
   bestFit,
+  blindLayout,
   buildComparisonsBlock,
   comparePeers,
   comparisonRange,
@@ -130,49 +134,73 @@ await test('reasons that rest on availability, team success or fame are flagged;
   }
 });
 
-await test('the comparison prompt shows no number for anyone and asks which was the better footballer', async () => {
-  replies = [{ comparisons: [{ peer: 'P1', judgment: 'better', reason: 'He saw the pass earlier.' }] }];
-  const result = await comparePeers({
-    subjectName: 'Subject Player',
-    subjectEvidence: 'Career record: 2009-10 34 apps 5 goals. Rated 93 OVR on an old card.',
-    task: 'rate prime Subject Player',
-    peers: [A],
-  });
+const SUBJECT = prime('Subject Player', 93, '2009-11', {
+  shortBio: 'Career record: 2009-10 34 apps 5 goals. Rated 93 OVR on an old card.',
+  strengths: ['**Tempo Setter:** sets the rhythm of every match. Vision 93 in every phase.'],
+});
+
+await test('he is shown as his card beside the peers, compared blind: no number, shuffled labels, no word of who is rated', async () => {
+  replies = [(p: string) => blindReply(p, { 'Peer Alpha': { judgment: 'better', reason: 'He saw the pass earlier.' } })];
+  const result = await comparePeers({ subjectName: 'Subject Player', subjectCard: SUBJECT, peers: [A] });
   assert.equal(result.calls, 1);
-  assert.equal(prompts.length, 1);
-  assert.match(prompts[0], /which was the better footballer/);
-  assert.match(prompts[0], /Matches or minutes missed, injuries, durability, appearance totals, the trophies and results his team won, and fame are not reasons/);
-  assert.doesNotMatch(prompts[0], /\b91\b|\b93\b|OVR|Overall/);
-  assert.match(prompts[0], /34 apps 5 goals/, 'his record stays');
+  const [compare] = prompts;
+  assert.match(compare, /which was the better footballer/);
+  assert.match(compare, /Matches or minutes missed, injuries, durability, appearance totals, the trophies and results his team won, and fame are not reasons/);
+  assert.match(compare, /Tempo Setter:\*\* sets the rhythm of every match/, 'he is shown as his card');
+  assert.doesNotMatch(compare, /\b91\b|\b93\b|OVR|Overall|34 apps|being rated/);
+  // Both cards carry neutral labels, and he is not marked.
+  const { names, pairs } = readBlindPrompt(compare);
+  assert.deepEqual([...names.values()].sort(), ['Peer Alpha', 'Subject Player']);
+  assert.equal(pairs.length, 1);
   assert.equal(result.compared.length, 1);
   assert.equal(result.compared[0].peer, A);
+  assert.equal(result.compared[0].judgment, 'better');
+});
+
+await test('either answer reads from his side, and the layout is the same every run', async () => {
+  const subject = prime('Subject Player', 95, '2005-07');
+  replies = [(p: string) => blindReply(p, { 'Peer Alpha': { judgment: 'not_as_good', reason: 'The peer broke lines he only recycled.' }, 'Peer Bravo': { judgment: 'better', reason: 'He read the game a beat earlier.' } })];
+  const result = await comparePeers({ subjectName: 'Subject Player', subjectCard: subject, peers: [A, B] });
+  assert.equal(result.calls, 1);
+  assert.doesNotMatch(prompts[0], /\b95\b|\b91\b|OVR/);
+  assert.deepEqual(result.compared.map((c) => [c.peer.basicInfo.name, c.judgment]), [['Peer Alpha', 'not_as_good'], ['Peer Bravo', 'better']]);
+  // The layout is fixed by the names, so a rating reads the same layout every run.
+  const again = await comparePeers({ subjectName: 'Subject Player', subjectCard: subject, peers: [A, B] }).catch(() => null);
+  assert.ok(again);
+  assert.equal(prompts[1], prompts[0]);
+});
+
+await test('a label in a reason is stored as the player it labels', async () => {
+  const subject = prime('Subject Player', 95, '2005-07');
+  const alpha = blindLayout(subject, [A]).labelOf(A);
+  replies = [(p: string) => blindReply(p, { 'Peer Alpha': { judgment: 'better', reason: `He read the game a beat before ${alpha} did.` } })];
+  const result = await comparePeers({ subjectName: 'Subject Player', subjectCard: subject, peers: [A] });
+  assert.equal(result.compared[0].reason, 'He read the game a beat before Peer Alpha did.');
 });
 
 await test('a flagged reason is sent back once, covering only the flagged pairs; a pair still flagged is dropped', async () => {
   replies = [
-    {
-      comparisons: [
-        { peer: 'P1', judgment: 'not_as_good', reason: 'A 12-week muscle injury cost him a third of the window.' },
-        { peer: 'P2', judgment: 'level', reason: 'Neither controlled games better from deep.' },
-        { peer: 'P3', judgment: 'better', reason: 'He won three league titles in the window.' },
-      ],
-    },
-    {
-      comparisons: [
-        { peer: 'P1', judgment: 'better', reason: 'His passing broke lines the peer only recycled.' },
-        { peer: 'P3', judgment: 'better', reason: 'His side won more trophies.' },
+    (p: string) =>
+      blindReply(p, {
+        'Peer Alpha': { judgment: 'not_as_good', reason: 'A 12-week muscle injury cost him a third of the window.' },
+        'Peer Bravo': { judgment: 'level', reason: 'Neither controlled games better from deep.' },
+        'Peer Charlie': { judgment: 'better', reason: 'He won three league titles in the window.' },
+      }),
+    (p: string) =>
+      blindReply(p, {
+        'Peer Alpha': { judgment: 'better', reason: 'His passing broke lines the peer only recycled.' },
+        'Peer Charlie': { judgment: 'better', reason: 'His side won more trophies.' },
         // Never asked about: ignored, the first answer stands.
-        { peer: 'P2', judgment: 'better', reason: 'Changed his mind.' },
-      ],
-    },
+        'Peer Bravo': { judgment: 'better', reason: 'Changed his mind.' },
+      }),
   ];
-  const result = await comparePeers({ subjectName: 'Subject Player', subjectEvidence: 'Evidence.', task: 'rate prime Subject Player', peers: [A, B, C] });
+  const result = await comparePeers({ subjectName: 'Subject Player', subjectCard: SUBJECT, peers: [A, B, C] });
   assert.equal(result.calls, 2);
   const followUp = prompts[1];
-  assert.match(followUp, /<reason_check>/);
-  assert.match(followUp, /- P1 \(not_as_good\): \\"A 12-week muscle injury[^"]*" rests on availability/);
-  assert.match(followUp, /- P3 \(better\): \\"He won three league titles[^"]*" rests on team success/);
-  assert.doesNotMatch(followUp.slice(followUp.indexOf('<reason_check>')), /P2 \(/);
+  const check = followUp.slice(followUp.indexOf('<reason_check>'));
+  assert.match(check, /- Pair 1 \(C\d+\): \\"A 12-week muscle injury[^"]*" rests on availability/);
+  assert.match(check, /- Pair 3 \(C\d+\): \\"He won three league titles[^"]*" rests on team success/);
+  assert.doesNotMatch(check, /Pair 2 \(/);
   assert.deepEqual(
     result.compared.map((c) => [c.peer.basicInfo.name, c.judgment]),
     [['Peer Alpha', 'better'], ['Peer Bravo', 'level']],
@@ -181,9 +209,10 @@ await test('a flagged reason is sent back once, covering only the flagged pairs;
 });
 
 await test('a failed comparison call compares nobody, and no peers means no call', async () => {
-  const failed = await comparePeers({ subjectName: 'S', subjectEvidence: 'E', task: 'T', peers: [A] });
+  const failed = await comparePeers({ subjectName: 'Subject Player', subjectCard: SUBJECT, peers: [A] });
   assert.deepEqual(failed.compared, []);
-  assert.equal((await comparePeers({ subjectName: 'S', subjectEvidence: 'E', task: 'T', peers: [] })).calls, 0);
+  assert.equal(failed.calls, 1);
+  assert.equal((await comparePeers({ subjectName: 'Subject Player', subjectCard: SUBJECT, peers: [] })).calls, 0);
   assert.equal(prompts.length, 1);
 });
 

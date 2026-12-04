@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 import type { PlayerProfile } from '../types';
 import { ATTRIBUTE_KEYS } from '../constants/ratingTiers';
+import { blindReply, isBlindComparisonPrompt } from './fixtures/blindComparison';
 
 process.env.API_KEY = 'offline-test-key';
 import type { ClubManagerServer } from '../services/clubManagerServer';
@@ -128,13 +129,8 @@ function scriptedRater(body: any): Array<{ name: string; args: Record<string, un
   const peers = responseIn(last, 'peer_cards');
   if (peers) {
     if (peers.status !== 'found') return [card];
-    const labels = [...String(peers.peers).matchAll(/\[(P\d+)\] ([^|]+?) \|/g)].map((m) => [m[1], m[2].trim()] as const);
-    return [
-      {
-        name: 'compare_peers',
-        args: { comparisons: labels.map(([peer, name]) => ({ peer, ...(scenario.comparisons?.[name] ?? { judgment: 'level', reason: 'Neither was clearly the better footballer on the pitch.' }) })) },
-      },
-    ];
+    // He is drafted as a card; the blind comparison step answers by `scenario.comparisons`, else level.
+    return [{ name: 'compare_peers', args: { card: fakeProfile(textOf(body)) } }];
   }
   if (responseIn(last, 'compare_peers') || responseIn(last, 'submit_card')) return [card];
   return [{ name: 'peer_cards', args: {} }];
@@ -166,11 +162,10 @@ function geminiReply(body: any): string {
     });
   }
   if (structured && prompt.includes('synthesis_instructions')) return JSON.stringify(fakeProfile(prompt));
-  if (structured && prompt.includes('<peers>') && prompt.includes('which was the better footballer')) {
-    const labels = [...prompt.matchAll(/\[(P\d+)\] ([^|]+?) \|/g)].map((m) => [m[1], m[2].trim()] as const);
-    return JSON.stringify({
-      comparisons: labels.flatMap(([peer, name]) => (scenario.comparisons?.[name] ? [{ peer, ...scenario.comparisons[name] }] : [])),
-    });
+  if (structured && isBlindComparisonPrompt(prompt)) {
+    // The rater's loop leaves a peer the scenario doesn't name level; the fixed pipeline leaves him out.
+    const otherwise = raterBodies.length ? { judgment: 'level', reason: 'Neither was clearly the better footballer on the pitch.' } : undefined;
+    return JSON.stringify(blindReply(prompt, scenario.comparisons ?? {}, { otherwise }));
   }
   if (structured && prompt.includes('<active_dossier>')) return JSON.stringify({ replyProse: 'The rating holds.', revisedDossier: false });
   if (structured && prompt.includes('Rewrite the Latest Update')) {
@@ -252,8 +247,10 @@ async function test(name: string, fn: () => Promise<void>): Promise<void> {
   }
 }
 
-const synthesisPrompt = () => calls.find((c) => c.structured && c.prompt.includes('synthesis_instructions'))?.prompt ?? '';
-const comparisonCalls = () => calls.filter((c) => c.structured && c.prompt.includes('<peers>') && c.prompt.includes('which was the better footballer'));
+const synthesisCalls = () => calls.filter((c) => c.structured && c.prompt.includes('synthesis_instructions'));
+/** The card's synthesis: the last one, after the draft the comparison reads. */
+const synthesisPrompt = () => synthesisCalls().at(-1)?.prompt ?? '';
+const comparisonCalls = () => calls.filter((c) => c.structured && isBlindComparisonPrompt(c.prompt));
 const statusCalls = () => calls.filter((c) => c.prompt.includes('still playing professionally'));
 const managerCalls = () => calls.filter((c) => c.prompt.includes('first-team head coach'));
 
@@ -744,12 +741,19 @@ async function main() {
       },
     };
     const card = await rate('rerate prime Andrés Iniesta', [await ownPrime(), ...peers]);
-    // One comparison, before synthesis, with no number in view.
+    // A draft card with no peer or rating in view, then one comparison, then the card, with no
+    // number in view during the comparison.
     assert.equal(comparisonCalls().length, 1);
     const compare = comparisonCalls()[0].prompt;
-    assert.ok(calls.indexOf(comparisonCalls()[0]) < calls.findIndex((c) => c.prompt.includes('synthesis_instructions')));
+    const [draft, final] = synthesisCalls();
+    assert.equal(synthesisCalls().length, 2);
+    assert.ok(calls.indexOf(draft) < calls.indexOf(comparisonCalls()[0]));
+    assert.ok(calls.indexOf(comparisonCalls()[0]) < calls.indexOf(final));
+    assert.doesNotMatch(draft.prompt.slice(0, draft.prompt.indexOf('synthesis_instructions')), /Peer Maestro|Peer Pivot|OVR/, 'no peer or rating in the draft');
     assert.match(compare, /Peer Maestro[\s\S]*Strength of Peer Maestro/);
-    assert.doesNotMatch(compare, /\] Andrés Iniesta \|/, 'his own card is never a peer');
+    // He is shown once, as his draft card; his own earlier card is never a peer.
+    assert.equal(compare.match(/\] Andrés Iniesta \|/g)?.length, 1);
+    assert.doesNotMatch(compare, /Strength of Andrés Iniesta/, 'his own card is never a peer');
     assert.doesNotMatch(compare, /\b9[24]\b|OVR|Overall/);
     // Synthesis is told the range: above the 92, below the 94.
     assert.match(synthesisPrompt(), /<peer_comparisons>[\s\S]*allow an Overall from 93 to 93 exactly/);
@@ -1123,7 +1127,8 @@ async function main() {
   const raterFinal = () => raterBodies.flatMap((b) => (b.contents ?? []).map((c: any) => responseIn(c, 'compare_peers'))).find((r) => r?.status === 'final');
   const noFixedPipeline = () => {
     assert.equal(synthesisPrompt(), '', 'no synthesis call');
-    assert.equal(comparisonCalls().length, 0, 'no comparison call');
+    // The loop's own blind comparison of its draft is the only one: the fixed pipeline writes none.
+    assert.ok(comparisonCalls().length <= 1, 'no comparison call of the fixed pipeline');
   };
 
   await test('on the loop path, a name from Wikidata never renames his cards', async () => {

@@ -178,8 +178,9 @@ const PINS: Record<string, string> = {
   "gaffaReasoning": '328d7195266c84a6668fe3c348e8d46a7259b4021de9f17ed849d45c466db63f',
   "chatTools": '317496ee28da170b14717bfa1f4296374428594aae38b58ff50ef0365c754d75', // 2026-11-30: views are drawn before the text that refers to them
   // 2026-11-29: the agentic rater's tools and budget, observations among its free tools (phases 4 and 5 of 2026-11-27-football-knowledge-base-design.md).
-  "raterRules": '1b4a5201b62f71c5a2a47e69992818dba0fe64dfe11d581a7b3d7574af69193d',
-  "raterTools": '73cad5de090f505d865f40d7c4d6f013599f0a1a2b7a325a969e62a92de11db4',
+  // 2026-12-04: compare_peers takes his draft card and code compares it with the peers blind.
+  "raterRules": '15c2c63d084d78770427bf63a1c43947fec98862175ece81c2ecfe123392319e',
+  "raterTools": '23c467c3f4ab84731798b7118244f548a266d298ee57da266fc3cb21879151d2',
 };
 
 await test('every path builds the instructions it always did', () => {

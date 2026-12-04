@@ -903,17 +903,10 @@ const rateDossier = async (params: {
     });
 
     // Comparison first: who was the better footballer, against each closest peer, before any number
-    // is in view. The comparisons set the range the card is written within (services/peerComparison.ts).
-    options?.onStageChange?.(`Weighing ${grounding.apiPlayer?.name || subjectName || 'him'} against his peers...`);
-    const comparison = await comparePeers({
-      subjectName: subjectName || grounding.apiPlayer?.name || 'the player',
-      subjectEvidence: grounding.foundationText,
-      task: params.comparisonTask ?? message,
-      peers: closestPeers,
-    });
-    perf('peer comparison');
-
-    const synthesized = await synthesizePlayerDossier({
+    // is in view. He is compared as a card, as the peers are: a draft written from the same evidence
+    // with no peer, ledger or earlier rating in view, shown blind beside them. The comparisons set
+    // the range the card is then written within (services/peerComparison.ts).
+    const synthesisBase = {
       rawMessage: message,
       isHistorical: isHistorical,
       foundationText: grounding.foundationText,
@@ -922,13 +915,44 @@ const rateDossier = async (params: {
       apiPlayer: grounding.apiPlayer,
       lockedDossiersBlock: synthesisLockedBlock,
       savedDossiersBlock,
+      requestedSeason: season,
+      requestedEra: era,
+      cardName,
+    };
+    let comparison: Awaited<ReturnType<typeof comparePeers>> = { compared: [], dropped: [], calls: 0 };
+    if (closestPeers.length > 0) {
+      options?.onStageChange?.(`Weighing ${grounding.apiPlayer?.name || subjectName || 'him'} against his peers...`);
+      // A review's reason reaches the final card, never the draft the comparison reads.
+      const draft = await synthesizePlayerDossier({
+        ...synthesisBase,
+        rawMessage: params.comparisonTask ?? message,
+        // No other card's rating is in view: no ledger, peers, earlier cards or thread cards.
+        lockedDossiersBlock: '',
+        savedDossiersBlock: '',
+        peerLedgerBlock: '',
+        peerLedgerCards: [],
+        priorTrajectoryBlock: '',
+      }).catch((e) => {
+        console.warn('[PeerComparison] draft card failed:', e);
+        return null;
+      });
+      perf('draft card');
+      if (draft) {
+        comparison = await comparePeers({
+          subjectName: subjectName || grounding.apiPlayer?.name || 'the player',
+          subjectCard: draft,
+          peers: closestPeers,
+        });
+      }
+    }
+    perf('peer comparison');
+
+    const synthesized = await synthesizePlayerDossier({
+      ...synthesisBase,
       peerLedgerBlock: ledgerBlock + buildClosestPeersBlock(closestPeers),
       peerLedgerCards: synthesisPeerLedger,
       peerComparisons: comparison.compared,
       priorTrajectoryBlock,
-      requestedSeason: season,
-      requestedEra: era,
-      cardName,
     });
     perf('calibrated synthesis');
     return { profile: synthesized, evidence: grounding.foundationText };
