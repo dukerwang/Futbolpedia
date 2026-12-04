@@ -1,4 +1,4 @@
-# Card Content: Trim and Player Detail
+# Card Content: Trim, Player Detail and Wording
 
 Status: design, not built. Covers items 9 to 11 of the card library review (dead sections on historical cards, overlapping prose, text repeated across cards) and, at Duke's request, more detail on the player being rated.
 
@@ -6,12 +6,13 @@ Status: design, not built. Covers items 9 to 11 of the card library review (dead
 
 Most of what this review set out to cut isn't on any screen. The card page (`components/CardPage.tsx`) and the side panel (`components/SidePanel.tsx`) show the peak context, the bio, the strengths and weaknesses, the playstyle description with its roles, the attributes and the Latest Update. Everything in `archetypeAnalysis` (the "plays like" blend, the holistic projection, the tags, the tactical synergy and kryptonite) and `ageCurve` is drawn only by `components/PlayerProfileDisplay.tsx`, which nothing has imported since January 2026 (commit `50ffbf3`). The case for higher and lower, the defining moments, the evidence grade and the head-to-head comparisons are hidden the same way; the case, the grade and the comparisons are about the rating rather than the player, and stay internal. The model still writes all of it on every rating, the figure gate still checks it, and `toPublicCard` still ships it to browsers.
 
-So the design does four things:
+So the design does five things:
 
 1. Stops writing what has no use: `ageCurve` and `latestUpdate` on historical cards, the holistic projection, the tags, the kryptonite.
 2. Merges the two visible paragraphs that make the same points (bio and playstyle description) into one portrait, and keeps one line of tactical fit.
 3. Shows the "plays like" blend on the card page, with a code-enforced limit on repeated names.
 4. Gives each card more detail on the player himself, each section with one job so nothing is said twice: how he plays in each phase, his role and how his team used him, what his standout attributes looked like on the pitch, his signature matches, his record and his career path. The record and career path are written by code from the knowledge base.
+5. Varies the wording across cards. Code finds the phrases, openers and sentence frames many cards share, and the model rewrites only the sentences code flags, in the call every new card already pays. The enrich pass applies the same check to stored cards.
 
 ## Library Evidence
 
@@ -61,6 +62,15 @@ Measured with `reviseCardTraits`'s own rule (`titleWords` and `titleSimilarity` 
 - **Tags.** 1,218 tags on 238 cards. 358 (29%) are stock, 406 (33%) once hyphens are folded ("through-balls" and "through balls"). 180 cards carry at least one stock tag. The most repeated: "disguised through balls" on 15 players, "dead-ball specialist" on 11, "press-resistant shielding" on 10. And 54% of tags share a content word with one of the same card's strength or weakness titles: they label what the traits already say.
 - **Blends.** 247 blends name 182 players. David Beckham, Andrea Pirlo and Sergio Busquets each appear in 11 blends, Lionel Messi in 10, Kevin De Bruyne and Eden Hazard in 9. 225 blends (91%) name someone who is in at least three blends. Within a position the pull is stronger: Busquets is in 10 of the defensive midfielders' blends and Pirlo in 8 of the central midfielders'. Three pairs recur three times.
 - **Archetype titles** (`playstyle.archetype`, on screen): 14 of 247 are stock. Small enough to leave.
+- **Wording.** Counted over every prose field a card has today (bio, playstyle description, projection, synergy, peak context, Latest Update, and the text of each strength and weakness after its title), with the player's own name and club taken out. 266 phrases of three to five words appear on 10 or more players' cards. Some are football vocabulary any writer would use: "the final third" (49 players), "the penalty area" (78), award and competition names. Most are the cards' own moulds:
+  - "rather than relying on" (43 players, mostly playstyle descriptions), "established himself as one of" (20 bios), "one of the most" (22), "in world football" (32)
+  - "low center of gravity" (33) and "low centre of gravity" (15), "with minimal backlift" (32), "the ball cleanly" (24), "high up the pitch" (36, mostly weaknesses)
+  - "prime evaluation covering" (37 Latest Updates) and "best paired with an" (15 synergies), in fields Items 1 and 2 remove
+
+  A crude vocabulary filter leaves 183 of the 266 as moulds, a median of 12 a card and none with zero. The filter is imperfect ("between the lines" and "without the ball" pass as moulds), which is why the design below keeps vocabulary as an explicit list in code.
+- **Sentence shapes.** "Rather than" appears in 412 sentences on 201 cards (81%). 142 cards (57%) have a sentence opening on "While" or "Whereas", and 152 (61%) one opening on a participle ("Operating as ..., he"). Intensifiers recur: "elite" on 135 cards, "relentless" on 87, "unmatched" or "unparalleled" on 68, "devastating" on 60.
+- **Openers.** Each field tends to open the same way: 36 bios open "At his", 47 peak contexts "Across this" or "Across these", 102 synergies "Best deployed", "Thrives in" or "Best paired", 35 projections "While naturally", 69 Latest Updates "Historical prime", "Evaluated at" or "Prime evaluation". Across all prose, 39 players have a sentence opening "Without the ball", 39 "Out of possession" and 38 "Rather than relying": the playstyle description follows one template.
+- **Schema echoes.** The weakness item's field `whereItShows` comes back as prose: 57 of 505 weaknesses (11%) open with "Shows when". Their last sentence, the `cost` field, often opens "Forced his" (15) or "Opponents who" or "Opponents could" (24).
 
 ## Item 1: Historical Sections
 
@@ -144,6 +154,48 @@ At these limits, 111 of today's 247 blends name someone over the library limit. 
 
 The portrait backfill's proposal run also rewrites each over-limit blend, in the same call, processed oldest card first so the earliest blends keep their names. No separate run.
 
+### Wording
+
+The trim removes some moulds with their fields (the synergy openers, the prime Latest Update), but the portrait, the strengths and weaknesses and the new sections would carry the rest. Telling the model in the prompt not to repeat other cards doesn't work on its own: in the trait backfill, a model judging one card at a time drifted to a new stock line anyway (`card-text-backfill-steering`). So code finds repeated wording, and the model rewrites only the sentences code flags, the way `reviseCardTraits` already handles stock titles.
+
+**The check** (`services/cardPhrasing.ts`, new, pure):
+
+- `phraseIndex(pool, written?)`: every phrase of three to five words in the prose of the served cards, with at least two words that aren't function words, mapped to the players whose cards use it. The player's own cards don't count, and neither does his name or club. `written` adds cards rewritten earlier in the same run, as `takenTraitTitles` does, so a run sees a new mould as it forms.
+- `FOOTBALL_VOCABULARY`: a list in code (never in a prompt) of phrases any football writer uses: pitch zones, competitions, awards, positions and phases of play. A phrase on it is never flagged. The sample's audit adds to it.
+- `findRepeatedWording(card, index)` flags a sentence when:
+  - it holds a phrase found on `PHRASE_MIN_PLAYERS` other players' cards (10 to start; about 4% of the library, and scaled with it), not on the vocabulary list;
+  - it opens a field or a list item with the same three words as `OPENER_MIN_PLAYERS` (12) other cards' same field;
+  - it opens the same way as another item in the same list on this card (two strengths opening on one word); or
+  - it is the third or later sentence on the card built on a frame the check counts: a contrast ("rather than", "while", "whereas", "unlike"), a participle opener, or an intensifier from a short list in code. Each frame is fine once or twice on a card, and becomes a mould when every paragraph uses it.
+
+  At most `PHRASING_MAX_FLAGGED` (8) sentences are flagged on a card, the most widely shared first.
+- `commonPhrasing(card, index)`: the phrases and openers most common across other cards at his position and in the library, with how many players use each, for the rewrite to see. It's built from the cards, like `takenTraitTitles`, so the static prompt still quotes nothing.
+
+**The rewrite** joins `reviseCardTraits`'s one call, which every new card already pays. Each flagged sentence goes in as an item with its field, the reason (a phrase shared with N other players, an opener shared with N other cards, the third contrast on the card) and the card's evidence, beside a `<common_phrasing>` block. The model returns replacements keyed by the exact sentence, and code applies them as the gate-feedback round does (`applyReplacements`): every sentence that wasn't flagged stays byte-identical. A replacement is ignored, and the original kept, when it:
+
+- carries a figure the original didn't (the figure gate runs on it);
+- is still flagged by the check; or
+- runs more than half again as long as the original.
+
+The rewrite never changes a title, a rating or a fact. A failed or slow call keeps the card as written, as the trait call does today. Rewrites log a `[CardPhrasing]` line with the flagged, rewritten and kept counts.
+
+**The prompt** gains descriptive rules and loses what causes moulds:
+
+- `prompts/dossierPrompt.ts`: open each section on what matters most in it, not on a fixed pattern; use a contrast only when the contrast is the point; prefer a plain, specific word to an intensifier; describe him in words that fit him rather than the stock vocabulary of scouting reports. None quotes a phrase.
+- The weakness item's fields are renamed so their names don't come back as prose: `whereItShows` becomes `situations`. Each item's description says its parts read as one or two natural sentences in whatever order suits them, so every strength doesn't end on its impact sentence and every weakness on its cost.
+- The quoted examples Steps 4 and 7 carry today go, as Item 2 already says.
+
+**In the rater.** `finishSynthesisDraft` doesn't run the check: wording isn't a reason to return a card. The rewrite runs after the rating, with the traits, as `reviseCardTraits` does now.
+
+### Wording on Existing Cards
+
+The enrich pass applies the same check to what it writes and to the stored strengths and weaknesses:
+
+1. The enrich write call gets the `<common_phrasing>` block for the card, built from the library less the card itself.
+2. After the write, `findRepeatedWording` runs on the card's new sections and its stored strengths and weaknesses, and the flagged sentences go through the rewrite call. Titles stay as they are, so the trait rules already in place still hold; the trigger already lets the secret key rewrite strengths and weaknesses.
+3. Cards run one at a time, oldest first, and each applied card joins the index (`written`), so later cards are checked against the new wording, not only the old.
+4. The report adds what the audit needs to catch drift: each flagged phrase's player count before and after the pass, phrases that grew during the run, the share of cards using each frame, and the most common opener per field. The sample run reads these before anything else runs: no phrase outside the vocabulary list on more than `PHRASE_MIN_PLAYERS` cards, no field opener on more than 5% of cards, and no more than two frame sentences on any card. A run that misses that goes back through the audit-and-revisit step with the cards that share each phrase named.
+
 ## Player Detail
 
 Duke asked for more detail on the player being rated. The rating's internals (the head-to-head comparisons, the case for higher and lower, the evidence grade) stay internal: they describe how the card was reached, not the player.
@@ -197,7 +249,7 @@ The order becomes Peak Context, Portrait, Phases of Play, Role, Strengths and We
 Rewriting a stored card from its own prose (the reorganizing backfill in Item 2) can move its points into the new sections but can't add detail it never had. So the Item 2 backfill becomes an enrich pass, one card at a time:
 
 1. Read the evidence again, free where it can be: his career record (`/api/history/player`), his stored match records and timeline, any stored era snapshot, and, for a current card, his live season record. Then one grounded web search for his role, matches and how he played in the window.
-2. One call on the synthesis model writes the portrait, phases, role, attribute notes, signature matches, tactical fit and the blend under the new rules, with the card's existing prose and the new evidence in view. The rating, attributes, placement, strengths and weaknesses aren't touched, and the call isn't shown them as numbers to revise.
+2. One call on the synthesis model writes the portrait, phases, role, attribute notes, signature matches, tactical fit and the blend under the new rules, with the card's existing prose and the new evidence in view. The rating, attributes, placement and trait titles aren't touched, and the call isn't shown them as numbers to revise. Flagged sentences in the stored strengths and weaknesses are rephrased afterwards (see Wording on Existing Cards).
 3. The figure gate runs against that evidence and the card's old prose; code drops out-of-window matches and notes for other attributes.
 4. Code writes the record.
 5. The report, the audit for drift, and the apply work as described in Item 2. The trigger clause also lets `phases`, `role`, `attributeNotes`, `signatureMatches` and `record` change.
@@ -217,14 +269,16 @@ Observation excerpts are kept verbatim for the chat's evidence, under a rule tha
 Added to `npm test`:
 
 - **`scripts/test-dossier-cards.ts`**: the prime, era and season schemas have no `latestUpdate` or `ageCurve` and the current schema has both; a historical draft keeps an empty `latestUpdate` (no placeholder) and loses `ageCurve`; no schema has `playstyle.description`, `holisticProjection`, `tacticalSynergy`, `tacticalKryptonite` or `playstyleTags`, and every schema has `tacticalFit`. The existing "optional sections unset" test drops `ageCurve` for historical cards.
-- **`scripts/test-chat-prompt.ts`**: the synthesis prompt's pinned hash moves once, and a check that Steps 4 and 7 carry no quoted sample phrases.
+- **`scripts/test-chat-prompt.ts`**: the synthesis prompt's pinned hash moves once, a check that Steps 4 and 7 carry no quoted sample phrases, and a check that no phrase on `FOOTBALL_VOCABULARY` or in the wording check's frame and intensifier lists appears in any prompt.
 - **`scripts/test-chat-dossiers.ts`**: a historical card serializes its peak context and no Latest Update; a current card serializes both; a stored card with a description serializes the two-paragraph portrait; the phases, role and signature matches are serialized, and not in the compact peer form.
 - **`scripts/test-card-figures.ts`**: `tacticalFit`, each phase, the role, each attribute note and each signature match are gated; removed fields aren't listed.
 - **`scripts/test-card-blends.ts`** (new): `blendNames` on two-name and three-name blends and accented names; `takenBlendNames` at both limits, the player's own other cards not counting; the `BLEND` item in the trait call, a rewrite kept, a rewrite still naming a taken name dropped; the rater's one return.
 - **`scripts/test-card-traits.ts`**: the trait call with only a blend to fix, and with traits and a blend in one call.
 - **`scripts/test-card-detail.ts`** (new): the phases schema for an outfield player and a goalkeeper, set pieces optional; attribute notes kept only for the card's spikes and flaws; a signature match dated outside the window dropped, for a current card's `formWindow` and a prime's seasons; the role's start shares added by code from seeded appearances; the record built from fixture match records, Wikipedia season rows and a recorded conflict; a card with no stored records getting no record section.
 - **`scripts/test-agentic-rater.ts`**: the rater is offered his best stored matches on a current card, and a submitted card's out-of-window match is dropped.
-- **`scripts/test-card-enrich.ts`** (new, in place of `test-card-portrait-backfill.ts`): the proposal run reads the free sources, makes one search and one call per card with the model and tools faked, writes a report and touches no store; the figure gate cuts a figure in neither the evidence nor the old prose; `--apply` writes only rows still holding the proposal's source text and changes exactly the listed keys; the ratings, attributes and traits are byte-identical before and after.
+- **`scripts/test-card-enrich.ts`** (new, in place of `test-card-portrait-backfill.ts`): the proposal run reads the free sources, makes one search and one call per card with the model and tools faked, writes a report and touches no store; the figure gate cuts a figure in neither the evidence nor the old prose; `--apply` writes only rows still holding the proposal's source text and changes exactly the listed keys; the ratings, attributes and trait titles are byte-identical before and after, and so is every sentence the wording check didn't flag; the report's wording counts (phrase players before and after, growth during the run, frames per card, the top opener per field) come out right on seeded cards.
+- **`scripts/test-card-phrasing.ts`** (new): the phrase index leaves out the player's own cards, his name and club, and counts `written` cards; a vocabulary phrase is never flagged; a phrase on `PHRASE_MIN_PLAYERS` other players is flagged and one on fewer isn't; a field opener shared with `OPENER_MIN_PLAYERS` other cards, two items on one card opening alike, and a third frame sentence are each flagged; no more than `PHRASING_MAX_FLAGGED`, the most shared first; a replacement is applied by exact sentence with the rest byte-identical, and one carrying a new figure, one still flagged or one far longer is ignored.
+- **`scripts/test-card-traits.ts`** (wording): the one call carries title, blend and wording items together; a card with only wording flags pays the call; the renamed `situations` field reads into the same line; a failed call keeps the card.
 - **`scripts/test-phase5-lockdown.ts`**: the new migration's `service_role` clause lets exactly the listed keys change.
 - **A pure helper test** for `portraitOf` and the Latest Update check, which `CardPage.tsx` and `SidePanel.tsx` share.
 
@@ -240,22 +294,25 @@ Two ways to bring the stored cards to the new layout. Either way, new ratings ca
 | **Reorganize** (Item 2's backfill: the card's own prose into the new sections) | 247 | ~3,500 each | ~900 to ~2,600 each | $1.10 | $2.50 |
 | **Enrich** (one grounded search and one write call per card) | 247 searches, 247 writes | search ~3,000, write ~11,000 | search ~1,800, write ~1,800 to ~4,000 | $7.90 | $9.50 |
 | Audit revisit (the trait backfill needed about a quarter of its calls again) | up to 60 | ~4,000 to ~11,000 | same | $0.30 | $0.80 |
+| Wording rewrite on stored cards (nearly every card has a flagged sentence) | 247 | ~4,500 each | ~700 to ~2,300 each | $1.10 | $2.30 |
 | Record and Career Path | 0 | — | — | $0 | $0 |
 
-The enrich search is priced at $0.014 per grounded search plus its tokens. Run the enrich pass on a sample of ten cards first (about $0.35), read the results, then the rest. Leaving the 29 current cards to their next monthly rating takes about $0.90 off it.
+The enrich search is priced at $0.014 per grounded search plus its tokens. With the wording rewrite, the enrich pass comes to about $9.00 expected and $11.80 at the ceiling. Run it on a sample of ten cards first (about $0.40), read the results, then the rest. Leaving the 29 current cards to their next monthly rating takes about $1.05 off it.
 
-Ongoing, a rating writes about 400 fewer output tokens for what the trim removes and about 700 more for the new sections, so roughly 300 more (about $0.001 at the placeholder price), and a blend over the limit adds at most one call when the traits don't already need one (about 3,000 tokens in, 300 out). Chat reads about 400 more input tokens per card in play. Every backfill run uses `EVAL_GEMINI_API_KEY` through `scripts/eval-guard.ts` (the cap check, stop at the first 429), so the live app's budget is never at risk, and none runs before Duke approves its estimate.
+Ongoing, a rating writes about 400 fewer output tokens for what the trim removes and about 700 more for the new sections, so roughly 300 more (about $0.001 at the placeholder price), and a blend over the limit adds at most one call when the traits don't already need one (about 3,000 tokens in, 300 out). The wording items ride in the trait call every new card already pays, adding about 1,200 input and 400 output tokens (about $0.002). Chat reads about 400 more input tokens per card in play. Every backfill run uses `EVAL_GEMINI_API_KEY` through `scripts/eval-guard.ts` (the cap check, stop at the first 429), so the live app's budget is never at risk, and none runs before Duke approves its estimate.
 
 ## Build Order
 
 1. **Item 1** (small, no data change, no cost): schema, sanitizer, chat serializer, the Latest Update check, Outlook on current cards.
-2. **Items 2 and 3** together (one schema change, one prompt rewrite, one backfill): new ratings first, then the backfill's proposal run, the audit, and the apply after Duke reads the report.
+2. **Items 2 and 3** together (one schema change, one prompt rewrite) for new ratings. Stored cards move in step 5, through the enrich pass, which takes the place of Item 2's reorganizing backfill.
 3. **Player Detail** for new ratings: the phases, role, attribute notes and signature matches in the schema and prompt (one prompt rewrite with Item 2), the record and career path, and the card page's new order.
-4. **Stored cards**: the enrich pass on the ten-card sample (about $0.35), then, after Duke reads its report and approves the estimate again, the rest of the library.
+4. **Wording** for new ratings: `cardPhrasing.ts`, the vocabulary list, the items in the trait call, the renamed weakness field and the prompt rules, in the same PR as step 3's prompt rewrite.
+5. **Stored cards**: the enrich pass, with its wording rewrite, on the ten-card sample (about $0.40), then, after Duke reads its report and approves the estimate again, the rest of the library.
 
 Each step lands as the default with the old path removed in the same PR, except `portraitOf`'s fallback for local revisions. `PlayerProfileDisplay.tsx` is deleted in step 1. `CLAUDE.md` says the peer placement is "shown under the benchmark"; that was the unused component, and step 1 corrects it.
 
 ## Open Decisions
 
 - Whether the 29 current cards join the enrich pass or wait for their next monthly rating (about $0.90 less).
+- The wording limits (`PHRASE_MIN_PLAYERS` 10, `OPENER_MIN_PLAYERS` 12, two frame sentences a card) are a starting point too; the sample's report shows how many sentences each setting flags.
 - The blend limits (6 in the library, 3 at a position) are a starting point; the backfill report will show how many blends each setting rewrites.
