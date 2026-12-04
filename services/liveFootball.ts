@@ -536,6 +536,22 @@ export function findLeague(query: string, country?: string): LiveLeague | null {
   return (c && matches.find((l) => l.country && nameTokens(l.country).join(' ') === c)) || matches[0];
 }
 
+/** Comparable key for a league name (and optional country): its canonical slug when known, else normalized tokens. */
+export function leagueKey(league: string, country?: string): string {
+  const known = findLeague(league, country);
+  if (known) return known.slug;
+  const base = nameTokens(league).join(' ');
+  const c = country ? nameTokens(country).join(' ') : '';
+  return c ? `${base}|${c}` : base;
+}
+
+/** Whether a stored table's league name matches a requested league (and optional country). */
+export function sameLeagueName(storedLeague: string, queryLeague: string, queryCountry?: string): boolean {
+  const a = leagueKey(storedLeague);
+  const b = leagueKey(queryLeague, queryCountry);
+  return Boolean(a && b && a === b);
+}
+
 /** ESPN `/standings` as table rows, each group labelled when there's more than one. */
 export function parseEspnStandings(json: any): { season: string | null; rows: StandingsRow[] } {
   const groups = Array.isArray(json?.children) ? json.children : [];

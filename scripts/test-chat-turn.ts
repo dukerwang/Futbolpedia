@@ -481,7 +481,7 @@ await test('the gates cut a sentence from one segment and no view moves', async 
 await test('the limit on views is the only one: twelve view rounds spend no round budget, and a view past the ceiling is refused and counts as a round', async () => {
   const composer = new ReplyComposer();
   const script: ChatRoundReply[] = [];
-  for (let i = 0; i < 13; i++) script.push({ text: `Point ${i + 1}.`, calls: [call('show_table', { league: 'LaLiga' })] });
+  for (let i = 0; i < 13; i++) script.push({ text: `Point ${i + 1}.`, calls: [call('show_table', { league: 'LaLiga', highlight: [`Club ${i}`] })] });
   script.push(answer('Done.'));
   const fake = fakeModel(script);
   let stats: import('../services/chatTurn').TurnStats | null = null;
@@ -1675,6 +1675,502 @@ await test('S3-2 freshness rules: webFreshnessWarning on parallel news + club lo
   assert.equal(primeResp.found, true);
   assert.equal(primeResp.evaluatedOn, '2005-05-25');
   assert.equal(primeResp.staleForLiveFacts, undefined, 'prime cards are never marked staleForLiveFacts');
+});
+
+await test('S3-4: in-turn ledger dedup, in-flight coalescing, live card pool, and figure gate preservation', async () => {
+  const { CALIBRATION_EPOCH_MS } = await import('../services/dossierCache');
+  const mkCard = (name: string, overall: number, prime = false) =>
+    ({
+      basicInfo: { name, age: 26, nationality: 'England', club: 'Southside', position: 'Central Midfielder' },
+      ratings: { overall, potential: overall + 1 },
+      attributes: { finishing: 78, passing: 88 } as any,
+      strengths: ['Passing.'],
+      weaknesses: ['Pace.'],
+      playstyleAndRole: { playstyle: { archetype: 'Controller', description: 'Controls tempo.' }, bestRoles: ['CM'] },
+      shortBio: 'Midfielder.',
+      latestUpdate: 'Regular starter.',
+      evaluationDate: '2026-12-01',
+      createdAt: CALIBRATION_EPOCH_MS + 1000,
+      version: prime
+        ? { id: `${name.toLowerCase().replace(/\s+/g, '-')}-prime`, type: 'prime' as const, label: 'Prime (2023-26)', evaluationDate: '2026-12-01', seasonOrEra: '2023-26' }
+        : { id: `${name.toLowerCase().replace(/\s+/g, '-')}-current`, type: 'current' as const, label: 'Current Form (Dec 2026)', evaluationDate: '2026-12-01', seasonOrEra: '2026-27' },
+    }) as any;
+
+  // 1) In-turn deterministic ledger dedup + table reuse + real repeat with different args + accurate budget + figure gate.
+  let clubFetches: string[] = [];
+  let tableFetches: string[] = [];
+  let whoIsFetches: string[] = [];
+  const plRows = [
+    { rank: 1, team: 'Southside', group: null, played: 12, won: 9, drawn: 2, lost: 1, goalDiff: 18, points: 29, form: 'WWDWW' },
+    { rank: 2, team: 'Northside', group: null, played: 12, won: 8, drawn: 2, lost: 2, goalDiff: 11, points: 26, form: 'WWLWW' },
+  ];
+  const makeClubOutcome = (team: string, wins: number): ToolOutcome => ({
+    status: 'found',
+    result: {
+      kind: 'club_context',
+      label: `${team}: recent matches, starting XIs, availability and fixtures`,
+      content: `${team} have won ${wins} of their last 10 matches. Main Nine started at F.`,
+      stage: 'facts',
+      club: { ...report, team },
+    },
+    missing: [],
+  });
+  const dedupTools: ResearchToolset = {
+    ...fakeTools({ t: 0 }).tools,
+    clubRecentTeam: async (club) => {
+      clubFetches.push(club);
+      await new Promise((r) => setTimeout(r, 10));
+      return makeClubOutcome(club, club === 'Southside' ? 7 : 5);
+    },
+    leagueTable: async (league) => {
+      tableFetches.push(league);
+      return {
+        status: 'found',
+        result: { kind: 'league_table', label: 'Premier League table, 2026-27', content: '1. Southside — 29 pts\n2. Northside — 26 pts', stage: 'facts', table: { league: 'Premier League', season: '2026-27', rows: plRows } },
+        missing: [],
+      };
+    },
+    whoIs: async (name, hint) => {
+      whoIsFetches.push(`${name}|${hint ?? ''}`);
+      return {
+        status: 'found',
+        result: { kind: 'identity', label: `${name} (${hint ?? 'unknown'})`, content: `${name} (${hint}) born 1976.`, stage: 'facts' },
+        missing: [],
+      };
+    },
+  };
+  type FallbackState = import('../services/chatTurn').ChatTurnFallbackState;
+  type Card = import('../types').PlayerProfile;
+  let stats1: TurnStats | null = null;
+  let capturedState1: FallbackState | null = null;
+  const composer1 = new ReplyComposer();
+  const fake1 = fakeModel([
+    // Round 1: fetch Southside + Premier League table + who_is(Ronaldo, Brazil)
+    callsReply(
+      call('get_club_recent_team', { team: 'Southside' }),
+      call('get_league_table', { league: 'Premier League' }),
+      call('who_is', { name: 'Ronaldo', hint: 'Brazil' }),
+    ),
+    // Round 2: repeat Southside (dedup), show_table Premier League (reuses ledger), fetch Northside (distinct!), repeat who_is(Brazil) (dedup), who_is(Portugal) (distinct!)
+    callsReply(
+      call('get_club_recent_team', { team: 'Southside' }),
+      call('show_table', { league: 'EPL', highlight: ['Southside'] }),
+      call('get_club_recent_team', { team: 'Northside' }),
+      call('who_is', { name: 'Ronaldo', hint: 'Brazil' }),
+      call('who_is', { name: 'Ronaldo', hint: 'Portugal' }),
+    ),
+    answer('Southside have won 7 of their last 10 and sit on 29 points, while Northside have won 5 of their last 10 on 26 points.'),
+  ]);
+  const reply1 = await quietly(() =>
+    runChatTurn(baseParams('Compare Southside and Northside', composer1), {
+      model: fake1.model,
+      tools: dedupTools,
+      snapshots: null,
+      managers: async () => [],
+      scoutNotes: null,
+      cardReviews: null,
+      onStats: (s) => (stats1 = s),
+      onFallbackState: (s) => (capturedState1 = s),
+    }),
+  );
+  assert.deepEqual(clubFetches, ['Southside', 'Northside'], 'Southside fetched once; Northside (different arg) still fetched');
+  assert.deepEqual(tableFetches, ['Premier League'], 'show_table reused the Premier League table from the ledger');
+  assert.deepEqual(whoIsFetches, ['Ronaldo|Brazil', 'Ronaldo|Portugal'], 'identical who_is deduped; different hint still ran');
+  assert.equal(stats1!.calls, 3, '2 lookups in round 1 + 1 distinct lookup in round 2; deduped repeat cost 0');
+  const round2Responses = responsesOf(fake1.sent[2]);
+  assert.equal(round2Responses[0].response.alreadyInEvidence, true);
+  assert.equal(typeof round2Responses[0].response.entryId, 'string');
+  assert.equal(round2Responses[0].response.data, undefined, 'dedup hit returns short reference without repeating entry content');
+  assert.equal(round2Responses[0].response.budget, 'Budget left: 120 s, 9 lookups, 4 web searches, 8 rounds.');
+  assert.equal(round2Responses[1].response.shown, true);
+  assert.equal(round2Responses[3].response.alreadyInEvidence, true);
+  assert.equal(round2Responses[4].response.alreadyInEvidence, undefined);
+  assert.equal(capturedState1!.getLedger().entries.filter((e) => e.kind === 'club_context').length, 2, 'one ledger entry per distinct club');
+  assert.equal(capturedState1!.getLedger().entries.filter((e) => e.kind === 'league_table').length, 1, 'one ledger entry for the table');
+  assert.match(reply1, /29 points/, 'figure gate still accepts figures from deduped evidence');
+  assert.match(reply1, /26 points/, 'figure gate accepts figures from the distinct second club');
+
+  // 2) In-flight coalescing within one round: parallel get_club_recent_team + show_pitch + duplicate get_club_recent_team.
+  clubFetches = [];
+  let stats2: TurnStats | null = null;
+  let capturedState2: FallbackState | null = null;
+  const composer2 = new ReplyComposer();
+  const fake2 = fakeModel([
+    callsReply(
+      call('get_club_recent_team', { team: 'Southside' }),
+      call('show_pitch', { club: 'Southside' }),
+      call('get_club_recent_team', { team: 'Southside' }),
+    ),
+    answer('Southside have won 7 of their last 10 with Main Nine up front.'),
+  ]);
+  const reply2 = await quietly(() =>
+    runChatTurn(baseParams('How do Southside line up?', composer2), {
+      model: fake2.model,
+      tools: dedupTools,
+      snapshots: null,
+      managers: async () => [],
+      scoutNotes: null,
+      cardReviews: null,
+      onStats: (s) => (stats2 = s),
+      onFallbackState: (s) => (capturedState2 = s),
+    }),
+  );
+  assert.deepEqual(clubFetches, ['Southside'], 'parallel get_club_recent_team + show_pitch + duplicate perform 1 underlying fetch');
+  assert.equal(stats2!.calls, 1, 'duplicate in the same round charges 0 extra lookups');
+  const r2 = responsesOf(fake2.sent[1]);
+  assert.equal(r2[1].response.shown, true);
+  assert.equal(r2[2].response.alreadyInEvidence, true);
+  assert.equal(r2[2].response.entryId, 'E1');
+  assert.equal(r2[2].response.budget, 'Budget left: 120 s, 11 lookups, 4 web searches, 9 rounds.');
+  assert.equal(capturedState2!.getLedger().entries.filter((e) => e.kind === 'club_context').length, 1, 'no duplicate club ledger entry');
+  assert.equal(composer2.viewsOf('pitch').length, 1);
+  assert.match(reply2, /7 of their last 10/, 'figure gate sees the coalesced club evidence');
+
+  // 3) Pre-loaded pastContext player_career dedups at 0 lookup cost while preserving figure gate evidence.
+  let careerFetches: string[] = [];
+  const pastTools: ResearchToolset = {
+    ...fakeTools({ t: 0 }).tools,
+    playerCareer: async (name) => {
+      careerFetches.push(name);
+      return {
+        status: 'found',
+        result: { kind: 'career_record', label: `${name} (footballer)`, content: `${name} scored 30 league goals in 2003-04.`, sources: ['Wikipedia'], stage: 'facts' },
+        missing: [],
+      };
+    },
+  };
+  let stats3: TurnStats | null = null;
+  let capturedState3: FallbackState | null = null;
+  const fake3 = fakeModel([
+    callsReply(call('player_career', { name: 'Thierry Henry' })),
+    answer('Thierry Henry scored 30 league goals in 2003-04.'),
+  ]);
+  const reply3 = await quietly(() =>
+    runChatTurn(
+      {
+        ...baseParams('How many goals did Thierry Henry score in 2003-04?'),
+        historical: true,
+        route: { ...baseParams('How many goals did Thierry Henry score in 2003-04?').route, isHistorical: true, targetPlayers: ['Thierry Henry'] },
+      },
+      {
+        model: fake3.model,
+        tools: pastTools,
+        snapshots: null,
+        eras: null,
+        verdicts: null,
+        managers: async () => [],
+        scoutNotes: null,
+        cardReviews: null,
+        onStats: (s) => (stats3 = s),
+        onFallbackState: (s) => (capturedState3 = s),
+      },
+    ),
+  );
+  assert.deepEqual(careerFetches, ['Thierry Henry'], 'pre-loaded player_career is not fetched a second time in round 1');
+  assert.equal(stats3!.calls, 0, 'deduped repeat of pre-loaded player_career spends 0 lookups');
+  assert.equal(responsesOf(fake3.sent[1])[0].response.alreadyInEvidence, true);
+  assert.equal(responsesOf(fake3.sent[1])[0].response.entryId, 'E1');
+  assert.equal(capturedState3!.getLedger().entries.filter((e) => e.kind === 'career_record').length, 1);
+  assert.match(reply3, /30 league goals/, 'figure gate still accepts pre-loaded career record figures');
+
+  // 4) look_up_dossier local hit + edition isolation + 0 duplicate card ledger entries + live cardsInPlay in show_comparison.
+  const p1Curr = mkCard('Player Alpha', 88, false);
+  const p1Prime = mkCard('Player Alpha', 93, true);
+  const p2Curr = mkCard('Player Beta', 86, false);
+  const cardResolveCalls: string[] = [];
+  const fakeLookUpDossier = async (name: string, _pool: Card[], historical: boolean) => {
+    cardResolveCalls.push(`${name}:${historical ? 'prime' : 'current'}`);
+    if (name === 'Player Alpha') return { status: 'found' as const, card: historical ? p1Prime : p1Curr };
+    if (name === 'Player Beta') return { status: 'found' as const, card: p2Curr };
+    return { status: 'missing' as const };
+  };
+  let capturedState4: FallbackState | null = null;
+  const composer4 = new ReplyComposer();
+  const fake4 = fakeModel([
+    callsReply(
+      call('look_up_dossier', { name: 'Player Alpha' }),
+      call('look_up_dossier', { name: 'Player Beta' }),
+    ),
+    callsReply(
+      call('look_up_dossier', { name: 'Player Alpha' }),
+      call('look_up_dossier', { name: 'Player Alpha', edition: 'prime' }),
+      call('show_comparison', { playerA: 'Player Alpha', playerB: 'Player Beta', edition: 'current' }),
+      call('show_ranking', { title: 'Current Midfielders', names: ['Player Alpha', 'Player Beta'], criterion: 'peak level', edition: 'current' }),
+    ),
+    answer('Player Alpha edges Player Beta.'),
+  ]);
+  await quietly(() =>
+    runChatTurn(baseParams('Compare Player Alpha and Player Beta', composer4), {
+      model: fake4.model,
+      tools: fakeTools({ t: 0 }).tools,
+      snapshots: null,
+      managers: async () => [],
+      scoutNotes: null,
+      cardReviews: null,
+      lookUpDossier: fakeLookUpDossier,
+      onFallbackState: (s) => (capturedState4 = s),
+    }),
+  );
+  assert.deepEqual(
+    cardResolveCalls,
+    ['Player Alpha:current', 'Player Beta:current', 'Player Alpha:prime'],
+    'repeat current look_up_dossier, show_comparison, and show_ranking reuse live cardsInPlay with 0 second fetches, while edition: prime still fetches prime',
+  );
+  const cardRound2 = responsesOf(fake4.sent[2]);
+  assert.equal(cardRound2[0].response.alreadyInPlay, true);
+  assert.equal(cardRound2[0].response.card, undefined, 'repeat card read does not re-dump full serialized card');
+  assert.equal(typeof cardRound2[1].response.card, 'string', 'different edition (prime) returns the full prime card');
+  assert.equal(cardRound2[2].response.shown, true);
+  assert.equal(cardRound2[3].response.shown, true);
+  assert.equal(composer4.viewsOf('comparison').length, 1);
+  assert.equal(composer4.viewsOf('ranking').length, 1);
+  assert.equal(
+    capturedState4!.getLedger().entries.filter((e) => e.kind === 'card').length,
+    3,
+    'exactly 3 distinct card ledger entries (Alpha current, Beta current, Alpha prime), no duplicate for repeat Alpha current',
+  );
+
+  // 5) show_pitch -> get_club_recent_team returns full report text (model never saw results/subs/bench/FPL
+  //    from show_pitch), at 0 lookups and 1 ledger entry; a 3rd call then returns the short reference.
+  //    show_table -> get_league_table returns the short reference directly because show_table already returned the table.
+  clubFetches = [];
+  tableFetches = [];
+  let stats5: TurnStats | null = null;
+  let capturedState5: FallbackState | null = null;
+  const composer5 = new ReplyComposer();
+  const fake5 = fakeModel([
+    callsReply(
+      call('show_pitch', { club: 'Southside' }),
+      call('show_table', { league: 'Premier League', highlight: ['Southside'] }),
+    ),
+    callsReply(
+      call('get_club_recent_team', { team: 'Southside' }),
+      call('get_league_table', { league: 'Premier League' }),
+    ),
+    callsReply(call('get_club_recent_team', { team: 'Southside' })),
+    answer('Southside have won 7 of their last 10 under Coach Example and lead with 29 points.'),
+  ]);
+  const reply5 = await quietly(() =>
+    runChatTurn(baseParams('How do Southside look?', composer5), {
+      model: fake5.model,
+      tools: dedupTools,
+      snapshots: null,
+      managers: async () => [{ club: 'Southside', coach: 'Coach Example', source: 'test' }],
+      scoutNotes: null,
+      cardReviews: null,
+      onStats: (s) => (stats5 = s),
+      onFallbackState: (s) => (capturedState5 = s),
+    }),
+  );
+  assert.deepEqual(clubFetches, ['Southside'], 'club fetched once (by show_pitch), reused by get_club_recent_team');
+  assert.deepEqual(tableFetches, ['Premier League'], 'table fetched once (by show_table), reused by get_league_table');
+  assert.equal(stats5!.calls, 0, 'neither ledger hit after show_pitch / show_table spends lookup budget');
+  assert.equal(capturedState5!.getLedger().entries.filter((e) => e.kind === 'club_context').length, 1, 'one club ledger entry');
+  assert.equal(capturedState5!.getLedger().entries.filter((e) => e.kind === 'league_table').length, 1, 'one table ledger entry');
+  const afterViews = responsesOf(fake5.sent[2]);
+  assert.equal(afterViews[0].response.status, 'found');
+  assert.equal(afterViews[0].response.alreadyInEvidence, undefined, 'first get_club_recent_team after show_pitch returns full report, not a stub');
+  assert.match(String(afterViews[0].response.data), /Southside have won 7 of their last 10/, 'full club report content returned to the model');
+  assert.match(String(afterViews[0].response.verifiedCoach), /Coach Example/, 'verifiedCoach attached just like a fresh club lookup');
+  assert.equal(afterViews[1].response.alreadyInEvidence, true, 'get_league_table after show_table returns short reference because show_table already returned formatLeagueTable');
+  assert.equal(afterViews[1].response.data, undefined);
+  const thirdClubCall = responsesOf(fake5.sent[3])[0].response;
+  assert.equal(thirdClubCall.alreadyInEvidence, true, 'subsequent get_club_recent_team returns short reference once full report was shown');
+  assert.equal(thirdClubCall.data, undefined);
+  assert.match(reply5, /Coach Example/, 'verified coach passes manager scrub');
+  assert.match(reply5, /7 of their last 10/, 'figure gate accepts club evidence');
+});
+
+await test('S3-4 past dedup: prefetched and late-settling club_season and player_career records never re-fetch or double-charge', async () => {
+  type FallbackState = import('../services/chatTurn').ChatTurnFallbackState;
+
+  // 1) club_season: Northside 2003-04 finishes inside contextWaitMs; Southside 2003-04 finishes late
+  //    (after contextWaitMs, before round 1 — the H3 race). Round 1 calls Southside 2003-04, Northside 2003-04,
+  //    and Northside 1998-99; round 2 repeats Southside 2003-04 and Northside 1998-99.
+  const clubSeasonCalls: string[] = [];
+  const pastClubTools: ResearchToolset = {
+    ...fakeTools({ t: 0 }).tools,
+    clubSeason: async (club, season) => {
+      clubSeasonCalls.push(`${club} ${season}`);
+      if (club === 'Southside' && season === '2003-04') await new Promise((r) => setTimeout(r, 50));
+      return {
+        status: 'found',
+        result: {
+          kind: 'season_record',
+          label: `${season} ${club} F.C. season`,
+          content: `${club} finished with 90 points in ${season}.`,
+          sources: ['Wikipedia'],
+          stage: 'facts',
+        },
+        missing: [],
+      };
+    },
+  };
+  let clubStats: TurnStats | null = null;
+  let clubState: FallbackState | null = null;
+  const clubSent: { message: string | ChatToolResponse[]; tools: boolean }[] = [];
+  const clubScript: ChatRoundReply[] = [
+    callsReply(
+      call('club_season', { club: 'Southside', season: '2003-04' }),
+      call('club_season', { club: 'Northside', season: '2003-04' }),
+      call('club_season', { club: 'Northside', season: '1998-99' }),
+    ),
+    callsReply(
+      call('club_season', { club: 'Southside', season: '2003-04' }),
+      call('club_season', { club: 'Northside', season: '1998-99' }),
+    ),
+    answer('Southside finished with 90 points in 2003-04, while Northside also hit 90 points in 1998-99.'),
+  ];
+  const clubModel: ChatModel = {
+    open: () => ({
+      async send(message, { tools, onText }) {
+        // Wait long enough on prompt 0 for the late prefetch (50ms) to finish before round 1.
+        if (clubSent.length === 0) await new Promise((r) => setTimeout(r, 70));
+        clubSent.push({ message, tools });
+        const reply = clubScript[Math.min(clubSent.length - 1, clubScript.length - 1)];
+        if (reply.text) onText?.(reply.text);
+        return reply;
+      },
+    }),
+  };
+  await quietly(() =>
+    runChatTurn(
+      {
+        ...baseParams("Were Southside's 2003-04 side better than Northside's 1998-99 side?"),
+        historical: true,
+        route: {
+          ...baseParams("Were Southside's 2003-04 side better than Northside's 1998-99 side?").route,
+          isHistorical: true,
+          targetClubs: ['Northside', 'Southside'],
+          requestedSeason: '2003-04',
+        },
+      },
+      {
+        model: clubModel,
+        tools: pastClubTools,
+        snapshots: null,
+        eras: null,
+        verdicts: null,
+        managers: async () => [],
+        scoutNotes: null,
+        cardReviews: null,
+        contextWaitMs: 20,
+        onStats: (s) => (clubStats = s),
+        onFallbackState: (s) => (clubState = s),
+      },
+    ),
+  );
+  assert.deepEqual(
+    clubSeasonCalls,
+    ['Northside 2003-04', 'Southside 2003-04', 'Northside 1998-99'],
+    'late-settling Southside 2003-04 prefetch and round-2 repeats never re-fetch clubSeason',
+  );
+  assert.equal(clubStats!.calls, 1, 'only Northside 1998-99 charges a lookup; prefetched and repeated records cost 0');
+  const clubR1 = clubSent[1].message as ChatToolResponse[];
+  assert.equal(clubR1[0].response.alreadyInEvidence, undefined, 'late-settling Southside 2003-04 returns full record on first model read');
+  assert.match(String(clubR1[0].response.data), /Southside finished with 90 points in 2003-04/);
+  assert.equal(clubR1[1].response.alreadyInEvidence, true, 'in-time prefetched Northside 2003-04 returns short reference');
+  assert.equal(clubR1[1].response.entryId, 'E1');
+  assert.equal(clubR1[2].response.alreadyInEvidence, undefined);
+  const clubR2 = clubSent[2].message as ChatToolResponse[];
+  assert.equal(clubR2[0].response.alreadyInEvidence, true, 'round-2 repeat of Southside 2003-04 returns short reference');
+  assert.equal(clubR2[0].response.data, undefined);
+  assert.equal(clubR2[0].response.source, '2003-04 Southside F.C. season');
+  assert.equal(clubR2[1].response.alreadyInEvidence, true, 'round-2 repeat of Northside 1998-99 returns short reference');
+  assert.equal(clubR2[1].response.data, undefined);
+  assert.equal(clubR2[1].response.source, '1998-99 Northside F.C. season');
+  assert.notEqual(clubR2[0].response.entryId, clubR2[1].response.entryId);
+  assert.equal(clubState!.getLedger().entries.filter((e) => e.kind === 'season_record').length, 3, 'one ledger entry per distinct club season');
+
+  // 2) player_career: same pattern with one in-time prefetch, one late-settling prefetch, and a fresh round-1 lookup.
+  const careerCalls: string[] = [];
+  const pastCareerTools: ResearchToolset = {
+    ...fakeTools({ t: 0 }).tools,
+    playerCareer: async (name) => {
+      careerCalls.push(name);
+      if (name === 'Player Two') await new Promise((r) => setTimeout(r, 50));
+      return {
+        status: 'found',
+        result: {
+          kind: 'career_record',
+          label: `${name} (footballer)`,
+          content: `${name} scored 25 league goals in 2004-05.`,
+          sources: ['Wikipedia'],
+          stage: 'facts',
+        },
+        missing: [],
+      };
+    },
+  };
+  let careerStats: TurnStats | null = null;
+  let careerState: FallbackState | null = null;
+  const careerSent: { message: string | ChatToolResponse[]; tools: boolean }[] = [];
+  const careerScript: ChatRoundReply[] = [
+    callsReply(
+      call('player_career', { name: 'Player Two' }),
+      call('player_career', { name: 'Player One' }),
+      call('player_career', { name: 'Player Three' }),
+    ),
+    callsReply(
+      call('player_career', { name: 'Player Two' }),
+      call('player_career', { name: 'Player Three' }),
+    ),
+    answer('Player Two and Player Three each scored 25 league goals in 2004-05.'),
+  ];
+  const careerModel: ChatModel = {
+    open: () => ({
+      async send(message, { tools, onText }) {
+        if (careerSent.length === 0) await new Promise((r) => setTimeout(r, 70));
+        careerSent.push({ message, tools });
+        const reply = careerScript[Math.min(careerSent.length - 1, careerScript.length - 1)];
+        if (reply.text) onText?.(reply.text);
+        return reply;
+      },
+    }),
+  };
+  await quietly(() =>
+    runChatTurn(
+      {
+        ...baseParams('Compare Player One and Player Two in the 2000s'),
+        historical: true,
+        route: {
+          ...baseParams('Compare Player One and Player Two in the 2000s').route,
+          isHistorical: true,
+          targetPlayers: ['Player One', 'Player Two'],
+        },
+      },
+      {
+        model: careerModel,
+        tools: pastCareerTools,
+        snapshots: null,
+        eras: null,
+        verdicts: null,
+        managers: async () => [],
+        scoutNotes: null,
+        cardReviews: null,
+        contextWaitMs: 20,
+        onStats: (s) => (careerStats = s),
+        onFallbackState: (s) => (careerState = s),
+      },
+    ),
+  );
+  assert.deepEqual(
+    careerCalls,
+    ['Player One', 'Player Two', 'Player Three'],
+    'late-settling Player Two prefetch and round-2 repeats never re-fetch playerCareer',
+  );
+  assert.equal(careerStats!.calls, 1, 'only Player Three charges a lookup; prefetched and repeated career records cost 0');
+  const careerR1 = careerSent[1].message as ChatToolResponse[];
+  assert.equal(careerR1[0].response.alreadyInEvidence, undefined, 'late-settling Player Two returns full record on first model read');
+  assert.match(String(careerR1[0].response.data), /Player Two scored 25 league goals/);
+  assert.equal(careerR1[1].response.alreadyInEvidence, true, 'in-time prefetched Player One returns short reference');
+  assert.equal(careerR1[1].response.entryId, 'E1');
+  const careerR2 = careerSent[2].message as ChatToolResponse[];
+  assert.equal(careerR2[0].response.alreadyInEvidence, true, 'round-2 repeat of Player Two returns short reference');
+  assert.equal(careerR2[0].response.source, 'Player Two (footballer)');
+  assert.equal(careerR2[1].response.alreadyInEvidence, true, 'round-2 repeat of Player Three returns short reference');
+  assert.equal(careerR2[1].response.source, 'Player Three (footballer)');
+  assert.equal(careerState!.getLedger().entries.filter((e) => e.kind === 'career_record').length, 3, 'one ledger entry per distinct player career');
 });
 
 console.log(`${passes} passed, ${failures} failed`);

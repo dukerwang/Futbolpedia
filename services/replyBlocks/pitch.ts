@@ -36,7 +36,9 @@ export const pitchEntry: BlockEntry<'pitch'> = {
     if (!entry) {
       const call: ResearchCall = { tool: 'club_recent_team', subject: club, stage: 'facts' };
       const outcome = await executeCall(call, ctx.tools);
-      ctx.ledger.write(fileOutcomes(ctx.ledger.read(), [call], [outcome]));
+      if (!(outcome.result && find())) {
+        ctx.ledger.write(fileOutcomes(ctx.ledger.read(), [call], [outcome]));
+      }
       entry = find();
     }
     if (!entry?.club) return { error: 'No live data for that club, so no XI to draw.' };
