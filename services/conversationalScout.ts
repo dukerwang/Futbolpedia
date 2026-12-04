@@ -38,8 +38,14 @@ import {
 } from '../packages/engine/src/gates/managerMentions.ts';
 import { formatVerifiedManagersBlock, getVerifiedClubManagers } from './clubManagers';
 import { reconcileDossierNumbers } from './dossierNumberGate';
-import { cardEdition, toBasePlayerSlug } from './dossierCards';
-import { lookUpDossier } from './dossierLookup';
+import {
+  cardEdition,
+  getDossierEvaluationDate,
+  getLatestUpdateDate,
+  LATEST_UPDATE_REFRESH_DAYS,
+  toBasePlayerSlug,
+} from './dossierCards';
+import { findExactLocalCard, lookUpDossier, type DossierLookup } from './dossierLookup';
 import type { ReplyComposer } from './replyBlocks';
 import type { Sanitized } from './gateFeedback';
 import { gateFigureFindings, gateUnsupportedFigures, type FigureClaim, type FigureGateOptions } from './figureGate';
@@ -435,26 +441,104 @@ export function createDossierTools(args: {
   inline?: boolean;
   /** Called with each card the model reads. */
   onRead?: (card: PlayerProfile) => void;
+  /** Clock for card-freshness metadata on `look_up_dossier` responses. */
+  now?: () => number;
+  /** Card keys whose full profile is already in the model's context (e.g. `<locked_dossiers>`). */
+  alreadyProvidedKeys?: Set<string>;
+  /** Shared per-turn promise cache so `look_up_dossier` and view tools coalesce card lookups. */
+  cache?: Map<string, Promise<DossierLookup>>;
+  /** Optional lookup implementation override (defaults to `lookUpDossier`), for tests. */
+  resolve?: (name: string, pool: PlayerProfile[], historical: boolean) => Promise<DossierLookup>;
 }): DossierToolHandlers {
   const { cardsInPlay, localCards, historical: isHistoricalThread, composer } = args;
+  const now = args.now ?? Date.now;
+  const resolve = args.resolve ?? ((name, pool, historical) => lookUpDossier(name, pool, historical));
+  const cache = args.cache ?? new Map<string, Promise<DossierLookup>>();
+  const alreadyProvidedKeys = args.alreadyProvidedKeys ?? new Set<string>();
   const readCards = new Map<string, PlayerProfile>();
+  const readCardsByEdition = new Map<string, PlayerProfile>();
   return {
     lookUp: async ({ name, edition }) => {
       if (!name) return { error: 'Missing name' };
       const historical = edition ? edition === 'prime' : isHistoricalThread;
-      const result = await lookUpDossier(name, [...cardsInPlay, ...localCards], historical);
+      const slug = toBasePlayerSlug(name);
+      const editionKey = `${slug}:${historical ? 'prime' : 'current'}`;
+      let result: DossierLookup;
+      const localCard = readCardsByEdition.get(editionKey) ?? findExactLocalCard(name, cardsInPlay, historical);
+      if (localCard) {
+        result = { status: 'found', card: localCard };
+      } else {
+        const cached = slug ? cache.get(editionKey) : undefined;
+        if (cached) {
+          result = await cached;
+        } else {
+          const pending = resolve(name, [...cardsInPlay, ...localCards], historical).then(
+            (res) => {
+              if (res.status === 'found') {
+                const canonKey = `${toBasePlayerSlug(res.card.basicInfo.name)}:${isPrimeCard(res.card) ? 'prime' : 'current'}`;
+                cache.set(canonKey, Promise.resolve(res));
+              }
+              return res;
+            },
+            (err) => {
+              if (slug) cache.delete(editionKey);
+              throw err;
+            },
+          );
+          if (slug) cache.set(editionKey, pending);
+          result = await pending;
+        }
+      }
       if (result.status === 'ambiguous') return { found: false, matchingPlayers: result.names };
       if (result.status === 'missing') {
         if (composer) composer.offerScout(name);
         return { found: false };
       }
-      readCards.set(toBasePlayerSlug(name), result.card);
-      readCards.set(toBasePlayerSlug(result.card.basicInfo.name), result.card);
-      if (!cardsInPlay.some((c) => getCardKey(c) === getCardKey(result.card))) {
-        cardsInPlay.push(result.card);
+      const card = result.card;
+      const cardKey = getCardKey(card);
+      const canonSlug = toBasePlayerSlug(card.basicInfo.name);
+      if (slug) {
+        readCards.set(slug, card);
+        readCardsByEdition.set(editionKey, card);
       }
-      args.onRead?.(result.card);
-      return { found: true, card: serializeProfileForHistory(result.card) };
+      if (canonSlug) {
+        readCards.set(canonSlug, card);
+        readCardsByEdition.set(`${canonSlug}:${isPrimeCard(card) ? 'prime' : 'current'}`, card);
+      }
+      if (!cardsInPlay.some((c) => getCardKey(c) === cardKey)) {
+        cardsInPlay.push(card);
+      }
+      args.onRead?.(card);
+      const evaluatedOn = getDossierEvaluationDate(card);
+      const latestUpdateAsOf = getLatestUpdateDate(card);
+      const staleStamp = latestUpdateAsOf ?? evaluatedOn;
+      const staleMs = staleStamp ? Date.parse(`${staleStamp}T00:00:00Z`) : NaN;
+      const staleForLiveFacts =
+        !isPrimeCard(card) &&
+        Number.isFinite(staleMs) &&
+        now() - staleMs > LATEST_UPDATE_REFRESH_DAYS * 86_400_000;
+      const freshness = {
+        ...(evaluatedOn ? { evaluatedOn } : {}),
+        ...(latestUpdateAsOf ? { latestUpdateAsOf } : {}),
+        ...(staleForLiveFacts ? { staleForLiveFacts: true } : {}),
+      };
+      if (alreadyProvidedKeys.has(cardKey)) {
+        return {
+          found: true,
+          alreadyInPlay: true,
+          name: card.basicInfo.name,
+          edition: isPrimeCard(card) ? 'prime' : 'current',
+          overall: card.ratings.overall,
+          ...freshness,
+        };
+      }
+      alreadyProvidedKeys.add(cardKey);
+      return {
+        found: true,
+        card: serializeProfileForHistory(card),
+        cardKey,
+        ...freshness,
+      };
     },
     show: async ({ name }) => {
       if (!name) return { error: 'Missing name' };
