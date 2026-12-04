@@ -19,6 +19,7 @@ import {
   findFplPlayer,
   findFplTeam,
   findLeague,
+  formatClubReport,
   formatLiveXI,
   FPL_BOOTSTRAP,
   parseClubSchedule,
@@ -27,6 +28,7 @@ import {
   parseMatchLineup,
 } from '../services/liveFootball';
 import { runCalls, type ResearchToolset } from '../services/researchTools';
+import { firstChoiceXI } from '../services/situationSnapshot';
 import { emptyLedger } from '../services/evidenceLedger';
 import { gateUnsupportedFigures } from '../services/figureGate';
 
@@ -437,6 +439,50 @@ await test('availability answers a whole squad from one cached FPL read', async 
   assert.equal(log.filter((u) => u === FPL_BOOTSTRAP).length, 1, 'the feed is read once');
   const down = createLiveFootball(fakeFeeds({ [FPL_BOOTSTRAP]: new Error('blocked') }));
   assert.deepEqual(await down.availability(squad), { found: false, status: 'failed', reason: "the Fantasy Premier League feed didn't answer" });
+});
+
+await test('parseMatchLineup keeps unused bench players, firstChoiceXI ignores them, and formatClubReport omits empty bench lines', () => {
+  const m = parseClubSchedule(schedule, '1')[2];
+  // Trimmed real ESPN summary shape with starters, used sub, and two unused bench players.
+  const withBench = {
+    rosters: [
+      {
+        team: { id: '1', displayName: 'Club United' },
+        formation: '4-2-3-1',
+        roster: [
+          ...XI.map(([name, role]) => ({ starter: true, subbedIn: false, athlete: { displayName: name }, position: { abbreviation: role } })),
+          { starter: false, subbedIn: true, athlete: { displayName: 'Used Winger' }, position: { abbreviation: 'SUB' } },
+          { starter: false, subbedIn: false, athlete: { displayName: 'Returning Fullback' }, position: { abbreviation: 'SUB' } },
+          { starter: false, subbedIn: false, athlete: { displayName: 'Reserve Keeper' }, position: { abbreviation: 'SUB' } },
+        ],
+      },
+    ],
+  };
+  const noBench = {
+    rosters: [
+      {
+        team: { id: '1', displayName: 'Club United' },
+        formation: '4-2-3-1',
+        roster: XI.map(([name, role]) => ({ starter: true, subbedIn: false, athlete: { displayName: name }, position: { abbreviation: role } })),
+      },
+    ],
+  };
+  const lineupWithBench = parseMatchLineup(withBench, '1', m)!;
+  const lineupNoBench = parseMatchLineup(noBench, '1', m)!;
+  assert.deepEqual(lineupWithBench.subsUsed, ['Used Winger']);
+  assert.deepEqual(lineupWithBench.bench, ['Returning Fullback', 'Reserve Keeper']);
+  assert.equal(lineupNoBench.bench, undefined);
+
+  // firstChoiceXI ignores bench players completely.
+  const xiWith = firstChoiceXI({ team: 'Club United', league: 'Premier League', lineups: [lineupWithBench], results: [m], fixtures: [], fplPlayers: null, asOf: '2026-11-01' });
+  const xiWithout = firstChoiceXI({ team: 'Club United', league: 'Premier League', lineups: [lineupNoBench], results: [m], fixtures: [], fplPlayers: null, asOf: '2026-11-01' });
+  assert.deepEqual(xiWith, xiWithout);
+
+  // formatClubReport prints unused bench when present and omits it when absent.
+  const textWith = formatClubReport({ team: 'Club United', league: 'Premier League', lineups: [lineupWithBench], results: [m], fixtures: [], fplPlayers: null, asOf: '2026-11-01' });
+  assert.match(textWith, /Subs used: Used Winger; on the bench, unused: Returning Fullback, Reserve Keeper/);
+  const textWithout = formatClubReport({ team: 'Club United', league: 'Premier League', lineups: [lineupNoBench], results: [m], fixtures: [], fplPlayers: null, asOf: '2026-11-01' });
+  assert.doesNotMatch(textWithout, /on the bench, unused/i);
 });
 
 console.log(`${passes} passed, ${failures} failed`);

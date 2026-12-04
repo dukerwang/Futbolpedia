@@ -13,6 +13,28 @@ export type DossierLookup =
   | { status: 'missing' };
 
 /**
+ * Synchronous exact-slug + exact-edition match for a full card already in play.
+ * Strictly checks `isPrimeCard(c) === historical` so requesting a player's other edition falls
+ * through to `lookUpDossier`, and matches the full base slug so bare surnames stay disambiguated.
+ */
+export const findExactLocalCard = (
+  name: string,
+  pool: PlayerProfile[],
+  historical: boolean,
+): PlayerProfile | null => {
+  const slug = toBasePlayerSlug(name);
+  if (!slug) return null;
+  return (
+    pool.find(
+      (c) =>
+        isFullCard(c) &&
+        isPrimeCard(c) === historical &&
+        toBasePlayerSlug(c.basicInfo.name) === slug,
+    ) ?? null
+  );
+};
+
+/**
  * Finds the card chat reads for a player it was asked about, in your dossiers or the shared
  * cards: his prime when the turn is about primes, his current form otherwise, and whichever card
  * he has when he lacks that edition. Never rates anything.
