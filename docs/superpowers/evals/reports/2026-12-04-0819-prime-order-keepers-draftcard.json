@@ -1,0 +1,370 @@
+{
+  "model": "gemini-4-hydrogen",
+  "rows": [
+    {
+      "player": "Gianluigi Buffon",
+      "published": 97,
+      "draft": {
+        "overall": 97,
+        "window": "2003-06",
+        "comparisons": [
+          {
+            "peer": "Lev Yashin (1961-1963)",
+            "peerKey": "lev-yashin:prime:1963-12-31",
+            "judgment": "better",
+            "reason": "Gianluigi Buffon's vice-grip catch security and economical angle-closing give him a more reliable defensive floor than Lev Yashin, whose aggressive charges could leave his goal exposed to early lobs or sidesteps."
+          },
+          {
+            "peer": "Oliver Kahn (1999-02)",
+            "peerKey": "oliver-kahn:prime:2002-06-30",
+            "judgment": "better",
+            "reason": "Gianluigi Buffon edges Oliver Kahn through superior catch security that absorbs powerful strikes cleanly rather than parrying, paired with calmer, more economical positional adjustments."
+          },
+          {
+            "peer": "Peter Schmeichel (1991-94)",
+            "peerKey": "peter-schmeichel:prime:1994-05-14",
+            "judgment": "better",
+            "reason": "Gianluigi Buffon's cleaner handling, sharper lateral reflexes, and composed positional reading outweigh Peter Schmeichel's 1v1 intimidation and counter-attacking throws."
+          },
+          {
+            "peer": "Manuel Neuer (2013-16)",
+            "peerKey": "manuel-neuer:prime:2016-05-21",
+            "judgment": "not_as_good",
+            "reason": "Manuel Neuer's unrivaled sweeping geometry behind a high line and press-resistant distribution as an eleventh outfielder reshape matches more profoundly than Gianluigi Buffon's traditional, box-bound shot-stopping."
+          },
+          {
+            "peer": "Iker Casillas (2007-10)",
+            "peerKey": "iker-casillas:prime:2010-07-11",
+            "judgment": "better",
+            "reason": "Gianluigi Buffon's towering aerial command and vice-grip catch security in crowded boxes give him a clear advantage over Iker Casillas, who relied on punching under set-piece pressure."
+          },
+          {
+            "peer": "Edwin van der Sar (2006-09)",
+            "peerKey": "edwin-van-der-sar:prime:2009-05-27",
+            "judgment": "better",
+            "reason": "Gianluigi Buffon's explosive lateral reflexes and ability to collapse quickly onto low-driven shots give him the edge over Edwin van der Sar's more upright, distribution-focused game."
+          }
+        ],
+        "verdict": "An elite, multi-competition sample across domestic titles and a World Cup triumph confirms his generational level with high certainty.",
+        "placement": {
+          "betterThan": [
+            "Lev Yashin (1961-1963)",
+            "Oliver Kahn (1999-02)",
+            "Peter Schmeichel (1991-94)",
+            "Iker Casillas (2007-10)",
+            "Edwin van der Sar (2006-09)"
+          ],
+          "levelWith": [],
+          "notAsGoodAs": [
+            "Manuel Neuer (2013-16)"
+          ]
+        }
+      }
+    },
+    {
+      "player": "Lev Yashin",
+      "published": 97,
+      "draft": {
+        "overall": 97,
+        "window": "1962-1964",
+        "comparisons": [
+          {
+            "peer": "Oliver Kahn (1999-02)",
+            "peerKey": "oliver-kahn:prime:2002-06-30",
+            "judgment": "better",
+            "reason": "Lev Yashin edges Oliver Kahn because his proactive sweeping off the line and immediate counter-attacking throws prevented chances early and sparked transitions, whereas Kahn remained largely box-bound."
+          },
+          {
+            "peer": "Peter Schmeichel (1991-94)",
+            "peerKey": "peter-schmeichel:prime:1994-05-14",
+            "judgment": "better",
+            "reason": "Lev Yashin's ability to patrol beyond his penalty area and intercept through balls before one-on-one situations developed gives him a slight edge over Peter Schmeichel's more penalty-box-centric physical deterrence."
+          },
+          {
+            "peer": "Manuel Neuer (2013-16)",
+            "peerKey": "manuel-neuer:prime:2016-05-21",
+            "judgment": "not_as_good",
+            "reason": "Manuel Neuer surpasses Lev Yashin by pairing extreme thirty-to-forty-yard sweeping geometry with elite two-footed, press-resistant distribution that fundamentally reshaped build-up play."
+          },
+          {
+            "peer": "Gianluigi Buffon (2003-06)",
+            "peerKey": "gianluigi-buffon:prime:2006-07-09",
+            "judgment": "not_as_good",
+            "reason": "Gianluigi Buffon's immaculate positional footwork, ironclad catch security, and total aerial command inside the box give him a narrow edge over Lev Yashin's broader sweeping range."
+          },
+          {
+            "peer": "Iker Casillas (2007-10)",
+            "peerKey": "iker-casillas:prime:2010-07-11",
+            "judgment": "better",
+            "reason": "Lev Yashin's decisive aerial command, proactive sweeping, and counter-starting throw distribution provide more complete control of the penalty area than Iker Casillas, who was vulnerable on crowded high deliveries."
+          },
+          {
+            "peer": "Edwin van der Sar (2006-09)",
+            "peerKey": "edwin-van-der-sar:prime:2009-05-27",
+            "judgment": "better",
+            "reason": "Lev Yashin's explosive acrobatic reflex stopping and proactive sweeping give him the edge over Edwin van der Sar, whose tall, upright frame left him more vulnerable to low drives and rapid lateral scrambles."
+          }
+        ],
+        "verdict": "The rating rests on strong multi-year domestic and international honours alongside consistent contemporary tactical accounts, though pre-modern statistical records limit granular shot-by-shot verification.",
+        "placement": {
+          "betterThan": [
+            "Oliver Kahn (1999-02)",
+            "Peter Schmeichel (1991-94)",
+            "Iker Casillas (2007-10)",
+            "Edwin van der Sar (2006-09)"
+          ],
+          "levelWith": [],
+          "notAsGoodAs": [
+            "Manuel Neuer (2013-16)",
+            "Gianluigi Buffon (2003-06)"
+          ]
+        }
+      }
+    },
+    {
+      "player": "Manuel Neuer",
+      "published": 97,
+      "draft": {
+        "overall": 98,
+        "window": "2012-15",
+        "comparisons": [
+          {
+            "peer": "Lev Yashin (1961-1963)",
+            "peerKey": "lev-yashin:prime:1963-12-31",
+            "judgment": "better",
+            "reason": "Manuel Neuer's expansive sweeping well outside the penalty area and two-footed press-resistant distribution give him greater control over both defensive space and build-up play than Lev Yashin."
+          },
+          {
+            "peer": "Oliver Kahn (1999-02)",
+            "peerKey": "oliver-kahn:prime:2002-06-30",
+            "judgment": "better",
+            "reason": "While Oliver Kahn matches his box dominance and big-match nerve, Manuel Neuer's ability to sweep behind a high defensive line and pass calmly through high presses makes him the more complete goalkeeper."
+          },
+          {
+            "peer": "Peter Schmeichel (1991-94)",
+            "peerKey": "peter-schmeichel:prime:1994-05-14",
+            "judgment": "better",
+            "reason": "Manuel Neuer combines Peter Schmeichel's 1v1 star-spread blocking and aerial authority with far superior two-footed ball-playing skill and proactive sweeping outside the box."
+          },
+          {
+            "peer": "Gianluigi Buffon (2003-06)",
+            "peerKey": "gianluigi-buffon:prime:2006-07-09",
+            "judgment": "better",
+            "reason": "Although Gianluigi Buffon is immaculate in positional footwork and catch security, Manuel Neuer's proactive sweeping behind a high line and press-resistant distribution prevent more chances before shots are even taken."
+          },
+          {
+            "peer": "Iker Casillas (2007-10)",
+            "peerKey": "iker-casillas:prime:2010-07-11",
+            "judgment": "better",
+            "reason": "Manuel Neuer's commanding aerial presence on crosses, aggressive sweeping range, and two-footed build-up play outweigh Iker Casillas's superhuman line reflexes."
+          },
+          {
+            "peer": "Edwin van der Sar (2006-09)",
+            "peerKey": "edwin-van-der-sar:prime:2009-05-27",
+            "judgment": "better",
+            "reason": "Manuel Neuer pairs Edwin van der Sar's composure and ball-playing range with more aggressive sweeping, superior 1v1 star-spread blocking, and sharper lateral and low-drive shot-stopping."
+          }
+        ],
+        "verdict": "High confidence in this prime rating given his sustained three-year starter volume at the highest club and international level.",
+        "placement": {
+          "betterThan": [
+            "Lev Yashin (1961-1963)",
+            "Oliver Kahn (1999-02)",
+            "Peter Schmeichel (1991-94)",
+            "Gianluigi Buffon (2003-06)",
+            "Iker Casillas (2007-10)",
+            "Edwin van der Sar (2006-09)"
+          ],
+          "levelWith": [],
+          "notAsGoodAs": []
+        }
+      }
+    },
+    {
+      "player": "Oliver Kahn",
+      "published": 97,
+      "draft": {
+        "overall": 94,
+        "window": "1999-02",
+        "comparisons": [
+          {
+            "peer": "Lev Yashin (1961-1963)",
+            "peerKey": "lev-yashin:prime:1963-12-31",
+            "judgment": "not_as_good",
+            "reason": "Lev Yashin edges Oliver Kahn because his proactive sweeping off his line and vice-grip aerial claiming prevented chances before they formed, complementing his acrobatic shot-stopping."
+          },
+          {
+            "peer": "Peter Schmeichel (1991-94)",
+            "peerKey": "peter-schmeichel:prime:1994-05-14",
+            "judgment": "not_as_good",
+            "reason": "Peter Schmeichel surpasses Oliver Kahn through his superior command of high crosses in crowded boxes and his elite over-arm throwing range that immediately launched counter-attacks."
+          },
+          {
+            "peer": "Manuel Neuer (2013-16)",
+            "peerKey": "manuel-neuer:prime:2016-05-21",
+            "judgment": "not_as_good",
+            "reason": "Manuel Neuer's unrivaled sweeping 30 to 40 yards off his line and press-resistant distribution as an eleventh outfielder reshaped matches far beyond Oliver Kahn's traditional box-bound shot-stopping."
+          },
+          {
+            "peer": "Gianluigi Buffon (2003-06)",
+            "peerKey": "gianluigi-buffon:prime:2006-07-09",
+            "judgment": "not_as_good",
+            "reason": "Gianluigi Buffon edges Oliver Kahn with cleaner positional footwork, superior command of high crosses, and ironclad catch security that eliminated second-chance rebounds."
+          },
+          {
+            "peer": "Iker Casillas (2007-10)",
+            "peerKey": "iker-casillas:prime:2010-07-11",
+            "judgment": "better",
+            "reason": "Oliver Kahn narrowly edges Iker Casillas because he matched his explosive point-blank reflexes and big-stage 1v1 authority while avoiding Casillas's vulnerability to punching crowded aerial deliveries.",
+            "kept": false
+          },
+          {
+            "peer": "Edwin van der Sar (2006-09)",
+            "peerKey": "edwin-van-der-sar:prime:2009-05-27",
+            "judgment": "not_as_good",
+            "reason": "Edwin van der Sar's preternatural positional economy, catch security, and pioneering ball-playing distribution under pressure give him a slight edge over Oliver Kahn's more traditional, distribution-limited shot-stopping."
+          }
+        ],
+        "verdict": "High confidence based on extensive multi-season club and international tournament evidence across his peak years. His head-to-head comparisons with the closest peers were mixed: this Overall doesn't honour 1 of the 6, the one with Iker Casillas (2007-10).",
+        "placement": {
+          "betterThan": [],
+          "levelWith": [],
+          "notAsGoodAs": [
+            "Lev Yashin (1961-1963)",
+            "Peter Schmeichel (1991-94)",
+            "Manuel Neuer (2013-16)",
+            "Gianluigi Buffon (2003-06)",
+            "Edwin van der Sar (2006-09)"
+          ]
+        }
+      }
+    },
+    {
+      "player": "Peter Schmeichel",
+      "published": 97,
+      "draft": {
+        "overall": 94,
+        "window": "1995-98",
+        "comparisons": [
+          {
+            "peer": "Lev Yashin (1961-1963)",
+            "peerKey": "lev-yashin:prime:1963-12-31",
+            "judgment": "not_as_good",
+            "reason": "Lev Yashin edges Peter Schmeichel through his superior angle manipulation, proactive sweeping off his line, and vocal backline marshalling that governed the entire penalty area."
+          },
+          {
+            "peer": "Oliver Kahn (1999-02)",
+            "peerKey": "oliver-kahn:prime:2002-06-30",
+            "judgment": "not_as_good",
+            "reason": "Oliver Kahn's impenetrable reflex parrying, commanding line alignment, and elite match-winning nerve in high-pressure moments give him a narrow edge over Peter Schmeichel."
+          },
+          {
+            "peer": "Manuel Neuer (2013-16)",
+            "peerKey": "manuel-neuer:prime:2016-05-21",
+            "judgment": "not_as_good",
+            "reason": "Manuel Neuer's unrivaled sweeping geometry behind a high line and press-resistant distribution with both feet reshape pitch geography far beyond Peter Schmeichel's box command and counter-throws."
+          },
+          {
+            "peer": "Gianluigi Buffon (2003-06)",
+            "peerKey": "gianluigi-buffon:prime:2006-07-09",
+            "judgment": "not_as_good",
+            "reason": "Gianluigi Buffon's immaculate positional footwork, ironclad catch security, and impenetrable point-blank reflexes give him a decisive edge over Peter Schmeichel."
+          },
+          {
+            "peer": "Iker Casillas (2007-10)",
+            "peerKey": "iker-casillas:prime:2010-07-11",
+            "judgment": "better",
+            "reason": "Peter Schmeichel's commanding aerial claims in crowded six-yard boxes and 50-yard counter-launching throws give him a narrow edge over Iker Casillas's superior point-blank reflexes.",
+            "kept": false
+          },
+          {
+            "peer": "Edwin van der Sar (2006-09)",
+            "peerKey": "edwin-van-der-sar:prime:2009-05-27",
+            "judgment": "not_as_good",
+            "reason": "Edwin van der Sar's pioneering ball-playing range under pressure and preternatural positional economy edge Peter Schmeichel's more explosive 1v1s and hurried back-pass clearances."
+          }
+        ],
+        "verdict": "High confidence based on three full, uninterrupted seasons as Manchester United's undisputed first-choice goalkeeper and extensive international match record. His head-to-head comparisons with the closest peers were mixed: this Overall doesn't honour 1 of the 6, the one with Iker Casillas (2007-10).",
+        "placement": {
+          "betterThan": [],
+          "levelWith": [],
+          "notAsGoodAs": [
+            "Lev Yashin (1961-1963)",
+            "Oliver Kahn (1999-02)",
+            "Manuel Neuer (2013-16)",
+            "Gianluigi Buffon (2003-06)",
+            "Edwin van der Sar (2006-09)"
+          ]
+        }
+      }
+    },
+    {
+      "player": "Iker Casillas",
+      "published": 96,
+      "draft": {
+        "overall": 94,
+        "window": "2007-10",
+        "comparisons": [
+          {
+            "peer": "Lev Yashin (1961-1963)",
+            "peerKey": "lev-yashin:prime:1963-12-31",
+            "judgment": "not_as_good",
+            "reason": "Lev Yashin's proactive box command, aerial snatching in traffic, and sweeping anticipation gave him more complete control over his penalty area than Iker Casillas's reactive reflex brilliance."
+          },
+          {
+            "peer": "Oliver Kahn (1999-02)",
+            "peerKey": "oliver-kahn:prime:2002-06-30",
+            "judgment": "not_as_good",
+            "reason": "Oliver Kahn's physical and vocal supremacy over the 18-yard box on crosses, combined with his own impenetrable reflex stopping, outweighs Iker Casillas's superior 1v1 agility."
+          },
+          {
+            "peer": "Peter Schmeichel (1991-94)",
+            "peerKey": "peter-schmeichel:prime:1994-05-14",
+            "judgment": "not_as_good",
+            "reason": "Peter Schmeichel's total aerial command and intimidating 1v1 star spread gave him a decisive presence in the box that Iker Casillas's lightning reflexes and speed off the line could not match."
+          },
+          {
+            "peer": "Manuel Neuer (2013-16)",
+            "peerKey": "manuel-neuer:prime:2016-05-21",
+            "judgment": "not_as_good",
+            "reason": "Manuel Neuer's unrivaled sweeping geometry, press-resistant two-footed distribution, and charging aerial snatching reshaped entire matches far more completely than Iker Casillas's shot-stopping."
+          },
+          {
+            "peer": "Gianluigi Buffon (2003-06)",
+            "peerKey": "gianluigi-buffon:prime:2006-07-09",
+            "judgment": "not_as_good",
+            "reason": "Gianluigi Buffon's immaculate positional footwork, ironclad catch security, and total aerial command of the box edge out Iker Casillas's explosive point-blank reflexes."
+          },
+          {
+            "peer": "Edwin van der Sar (2006-09)",
+            "peerKey": "edwin-van-der-sar:prime:2009-05-27",
+            "judgment": "not_as_good",
+            "reason": "Edwin van der Sar's preternatural positional economy, pioneering ball-playing range, and calm aerial security give him a narrow edge over Iker Casillas's superior reflex saves."
+          }
+        ],
+        "verdict": "High-confidence evaluation backed by multi-season club regularity and decisive tournament evidence.",
+        "placement": {
+          "betterThan": [],
+          "levelWith": [],
+          "notAsGoodAs": [
+            "Lev Yashin (1961-1963)",
+            "Oliver Kahn (1999-02)",
+            "Peter Schmeichel (1991-94)",
+            "Manuel Neuer (2013-16)",
+            "Gianluigi Buffon (2003-06)",
+            "Edwin van der Sar (2006-09)"
+          ]
+        }
+      }
+    }
+  ],
+  "usage": {
+    "calls": 43,
+    "inputTokens": 900900,
+    "outputTokens": 44662,
+    "thinkingTokens": 31684,
+    "cachedTokens": 323470,
+    "searches": 10,
+    "cacheHits": 0
+  }
+}

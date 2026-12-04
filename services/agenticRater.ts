@@ -8,7 +8,7 @@ import { getAi, getCurrentSeasonInfo, THINKING_LEVEL_MAP } from './aiClient';
 import { liveClubSnapshots, type SnapshotSource } from './clubSnapshots';
 import { cardEdition, formWindowFor, getCardKey, todayIso, toBasePlayerSlug } from './dossierCards';
 import { serializePeerCard } from './dossierContext';
-import { buildClosestPeersBlock, selectClosestPeers } from './dossierLedger';
+import { buildClosestPeersBlock, positionGroups, selectClosestPeers } from './dossierLedger';
 import {
   buildTemporalRules,
   finishSynthesisDraft,
@@ -26,12 +26,14 @@ import { lookUpObservations, OBSERVATIONS_DECLARATION, runObservations } from '.
 import type { ObservationsRead } from './kb/observationsStore';
 import {
   buildComparisonsBlock,
+  comparePeers,
   fitComparisons,
-  JUDGMENT_DESCRIPTION,
   serializePeerForComparison,
   type ComparedPeer,
+  type ComparisonParams,
+  type ComparisonResult,
 } from './peerComparison';
-import { OFF_FOOTBALL_LABEL, offFootballReason, type OffFootballKind } from './reasonCheck';
+import { OFF_FOOTBALL_LABEL } from './reasonCheck';
 import { executeCall, fileOutcomes, getLive, liveToolset, type ResearchCall, type ResearchToolset, type ToolOutcome } from './researchTools';
 import { applyStory, deriveClubCore, formatClubSituation, formatFactContext, type ClubCore } from './situationSnapshot';
 
@@ -43,11 +45,15 @@ import { applyStory, deriveClubCore, formatClubSituation, formatFactContext, typ
  * enforces only budgets, schemas and the card rules:
  *
  * - Comparison first. Peers come without their ratings (`serializePeerForComparison`), and so does
- *   every card until `compare_peers` is accepted. Its reasons are checked as the comparison step's
- *   are (`offFootballReason`): flagged ones are sent back once and dropped if still flagged. Code
- *   derives the range (`fitComparisons`) and holds `submit_card` to it (`finishSynthesisDraft`, the
- *   same post-processing synthesis runs). The comparisons are final once accepted, and no peer
- *   can be added after the ratings are in view.
+ *   every card until the comparisons are made. The model doesn't judge them: `compare_peers` takes
+ *   its draft card of him, written before any rating is in view, and code runs the blind comparison
+ *   step (`comparePeers`), which shows his card and the peers' alike, numbers stripped, under
+ *   shuffled labels, never says which is being rated, and checks the reasons. The model, holding
+ *   all it read about him and asked to rate him, judged him the better of two in both directions;
+ *   a short portrait written for the comparison judged him the worse of two in both. A card against
+ *   cards, written the same way, leaves neither side reading warmer. Code derives the range (`fitComparisons`) and
+ *   holds `submit_card` to it (`finishSynthesisDraft`, the same post-processing synthesis runs).
+ *   The comparisons are final once made, and no peer can be added after the ratings are in view.
  * - What a rating may read: the pool it is given is the rating's ledger (`ratingPeers`), so a
  *   historical rating reads only historical cards and no quarantined current card is a peer.
  * - A card that breaks an invariant comes back with the reason, at most `MAX_SUBMIT_RETURNS` times;
@@ -281,33 +287,12 @@ const ratingDeclarations: FunctionDeclaration[] = [
   {
     name: 'compare_peers',
     description:
-      'Records the head-to-head comparisons with every peer shown, before any rating is in view. A reason that rests on availability, team success or fame comes back once. Once accepted they are final, and the answer gives the Overall range they allow, the peers ratings, the rating ledger and his earlier cards. Free.',
+      'Takes your draft of his card, written as the finished card would be, and has every peer shown compared with him. The comparison is made blind: it sees his card beside the peers\' cards with every number stripped, all under shuffled labels, without being told which is being rated. A reason that rests on availability, team success or fame is judged again once and dropped if it still does. The comparisons are then final: the answer gives them, the Overall range they allow, the peers\' ratings, the rating ledger and his earlier cards. Free.',
     parameters: {
       type: Type.OBJECT,
-      properties: {
-        comparisons: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              peer: { type: Type.STRING, description: 'The peer label exactly as given (P1, P2, ...).' },
-              judgment: {
-                type: Type.STRING,
-                enum: ['better', 'level', 'not_as_good'],
-                description: JUDGMENT_DESCRIPTION,
-              },
-              reason: {
-                type: Type.STRING,
-                description:
-                  'One sentence on what decides it on the pitch: technique, decisions, movement, physical and mental qualities, how each shaped matches. Never availability, durability, minutes, team success, trophies or fame.',
-              },
-            },
-            required: ['peer', 'judgment', 'reason'],
-          },
-        },
-      },
-      required: ['comparisons'],
-    },
+      properties: { card: PLAYER_PROFILE_SYNTHESIS_SCHEMA },
+      required: ['card'],
+    } as FunctionDeclaration['parameters'],
   },
   {
     name: 'submit_card',
@@ -319,6 +304,15 @@ const ratingDeclarations: FunctionDeclaration[] = [
     } as FunctionDeclaration['parameters'],
   },
 ];
+
+/** Whether a named position's groups all lie within a two-position card's own positions. */
+export function withinOwnPositions(named: string, own: string | null | undefined): boolean {
+  const parts = (own ?? '').split('/').map((p) => p.trim()).filter(Boolean);
+  if (parts.length < 2) return false;
+  const ownGroups = new Set(parts.flatMap((p) => [...positionGroups(p)]));
+  const groups = [...positionGroups(named)];
+  return groups.length > 0 && groups.every((g) => ownGroups.has(g));
+}
 
 /** Every tool the rater offers. */
 export const RATER_DECLARATIONS: FunctionDeclaration[] = [...evidenceDeclarations, ...ratingDeclarations];
@@ -377,6 +371,8 @@ export interface RaterDeps {
   positionPercentiles?: RecordLookUp;
   playerTimeline?: (args: { player: string; hint?: string; from?: string; to?: string }) => Promise<TimelineResult>;
   observations?: (args: { player: string; topic?: string }) => Promise<ObservationsRead>;
+  /** The blind comparison step (`comparePeers`); tests fake it. */
+  compare?: (params: ComparisonParams) => Promise<ComparisonResult>;
   budget?: Partial<RaterBudget>;
   now?: () => number;
   thinkingLevel?: ThinkingTier;
@@ -390,6 +386,8 @@ export interface RaterStats {
   searches: number;
   /** Cards returned for breaking an invariant. */
   returned: number;
+  /** Calls the blind comparison step made (outside the loop's token count). */
+  comparisonCalls: number;
   usage: RaterUsage;
   ms: number;
 }
@@ -471,27 +469,6 @@ function findCard(cards: PlayerProfile[], name: string, edition: string): Player
   return loose.find((c) => !wanted || cardEdition(c) === wanted) ?? (wanted ? null : loose[0]);
 }
 
-interface Answer {
-  judgment: PeerJudgment;
-  reason: string;
-}
-
-const JUDGMENTS: readonly PeerJudgment[] = ['better', 'level', 'not_as_good'];
-
-/** A call's comparisons, keyed by peer label; unknown labels, judgments and empty reasons are left out. */
-function readAnswers(args: Record<string, unknown>, shown: Map<string, PlayerProfile>): Map<string, Answer> {
-  const out = new Map<string, Answer>();
-  const list = Array.isArray(args.comparisons) ? args.comparisons : [];
-  for (const c of list as Array<Record<string, unknown>>) {
-    const label = str(c?.peer).toUpperCase();
-    const judgment = JUDGMENTS.find((j) => j === c?.judgment);
-    const reason = str(c?.reason);
-    if (!shown.has(label) || !judgment || !reason || out.has(label)) continue;
-    out.set(label, { judgment, reason });
-  }
-  return out;
-}
-
 const labelOrder = (a: string, b: string) => Number(a.slice(1)) - Number(b.slice(1));
 
 export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {}): Promise<RaterResult> {
@@ -512,15 +489,11 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
   const cores: ClubCore[] = [];
   const careers = new Map<string, Promise<ToolOutcome>>();
   const shown = new Map<string, PlayerProfile>();
-  let comparisons: 'none' | 'sent_back' | 'final' = 'none';
-  let answers = new Map<string, Answer>();
-  let flagged: Array<{ label: string; kind: OffFootballKind }> = [];
+  let comparisons: 'none' | 'final' = 'none';
   let compared: ComparedPeer[] = [];
-  const stats: RaterStats = { rounds: 0, toolCalls: [], lookups: 0, searches: 0, returned: 0, usage: { ...ZERO }, ms: 0 };
+  const stats: RaterStats = { rounds: 0, toolCalls: [], lookups: 0, searches: 0, returned: 0, comparisonCalls: 0, usage: { ...ZERO }, ms: 0 };
   let freeReads = 0;
-  // The round each peer was first shown, and the round the comparisons became final: a peer is
-  // judged only after the model has read him, and the card is written only after the range is read.
-  const shownInRound = new Map<string, number>();
+  // The round the comparisons became final: the card is written only after the range is read.
   let finalRound = -1;
   // Whether any peer at his position is rated: then a card needs its comparisons.
   const defaultPeers = selectClosestPeers(params.pool, { position: params.position, centre: params.centre, exclude: params.exclude });
@@ -567,22 +540,21 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
   };
 
   /** The comparisons that stand become final: flagged reasons dropped, the range derived, the ratings shown. */
-  const finalize = (): Record<string, unknown> => {
-    const stand: ComparedPeer[] = [];
-    const dropped: string[] = [];
-    for (const [label, a] of [...answers].sort((x, y) => labelOrder(x[0], y[0]))) {
-      const kind = offFootballReason(a.reason);
-      if (kind) dropped.push(`${label} (rests on ${OFF_FOOTBALL_LABEL[kind]})`);
-      else stand.push({ peer: shown.get(label)!, judgment: a.judgment, reason: a.reason });
-    }
+  const finalize = (result: ComparisonResult): Record<string, unknown> => {
+    const labelOf = new Map([...shown].map(([label, p]) => [p, label]));
+    const stand = result.compared;
+    const dropped = result.dropped.map((d) => `${labelOf.get(d.peer) ?? d.peer.basicInfo.name} (rests on ${OFF_FOOTBALL_LABEL[d.kind]})`);
     compared = stand;
     comparisons = 'final';
     finalRound = stats.rounds;
     const fit = fitComparisons(compared);
     const task = params.comparisonTask && params.comparisonTask !== params.task ? params.task : '';
-    console.log(`[Rater] ${subject}: ${compared.length} of ${shown.size} compared${dropped.length ? `, ${dropped.length} dropped` : ''}`);
+    console.log(`[Rater] ${subject}: ${compared.length} of ${shown.size} compared blind${dropped.length ? `, ${dropped.length} dropped` : ''}`);
     return {
       status: 'final',
+      ...(result.compared.length === 0 && shown.size > 0 && result.calls > 0 && result.dropped.length === 0
+        ? { note: 'The comparison did not come back: place him against the rating ledger and the peers below.' }
+        : {}),
       allowedOverall: fit
         ? fit.min === fit.max
           ? `exactly ${fit.min}`
@@ -601,9 +573,11 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
 
   const peerCards = (args: Record<string, unknown>): Record<string, unknown> => {
     if (comparisons === 'final') return { status: 'refused', reason: 'The comparisons are made: no peer can be added once the ratings are in view.' };
-    if (comparisons === 'sent_back') return { status: 'refused', reason: 'Judge the flagged pairs again with compare_peers first.' };
     const near = str(args.near).toUpperCase();
-    const position = str(args.position) || params.position;
+    // A position the model names inside his own two (one half of "Left Back/Centre-Back") keeps
+    // both: the model tends to name the first, and he would meet only half his peers.
+    const named = str(args.position);
+    const position = named && !withinOwnPositions(named, params.position) ? named : params.position;
     const nearCard = near ? shown.get(near) : null;
     if (near && !nearCard) return { status: 'refused', reason: `${near} is not a peer already shown.` };
     // A position the model names still centres on his level: spread across a whole position, one
@@ -618,45 +592,39 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
         if (shown.size >= MAX_SHOWN_PEERS) continue;
         label = `P${shown.size + 1}`;
         shown.set(label, p);
-        shownInRound.set(label, stats.rounds);
       }
       lines.push(serializePeerForComparison(p, label));
     }
     if (lines.length === 0) return { status: 'empty', reason: `No rated card the rating may read is at ${position || 'that position'}.` };
-    return { status: 'found', note: 'Shown without ratings. compare_peers judges every peer shown.', peers: lines.join('\n\n') };
+    return { status: 'found', note: 'Shown without ratings. compare_peers compares him with every peer shown.', peers: lines.join('\n\n') };
   };
 
-  const comparePeersTool = (args: Record<string, unknown>): Record<string, unknown> => {
+  const comparePeersTool = async (args: Record<string, unknown>): Promise<Record<string, unknown>> => {
     if (comparisons === 'final') return { status: 'refused', reason: 'The comparisons are final.' };
-    if (shown.size === 0) return { status: 'refused', reason: 'No peer is shown yet.' };
-    const unread = [...shownInRound].filter(([, round]) => round === stats.rounds).map(([label]) => label).sort(labelOrder);
-    if (unread.length) return { status: 'refused', reason: `${unread.join(', ')} ${unread.length === 1 ? 'was' : 'were'} shown in this round: read ${unread.length === 1 ? 'him' : 'them'} first, and judge every peer shown in a later round.` };
-    const given = readAnswers(args, shown);
-    if (comparisons === 'sent_back') {
-      // The follow-up covers only the flagged pairs.
-      for (const f of flagged) {
-        const a = given.get(f.label);
-        if (a) answers.set(f.label, a);
-      }
-      return finalize();
+    if (shown.size === 0) return { status: 'refused', reason: 'No peer is shown yet: call peer_cards first.' };
+    const raw = (args.card && typeof args.card === 'object' ? args.card : null) as RawSynthesizedProfile | null;
+    // The draft as a card: the same post-processing a submitted card gets, with no comparisons or
+    // ledger, so nothing is placed. Only what a peer is shown with reaches the comparison.
+    const card = raw
+      ? finishSynthesisDraft(raw, {
+          isHistorical: params.isHistorical,
+          requestedSeason: params.requestedSeason,
+          requestedEra: params.requestedEra,
+          cardName: params.cardName,
+          apiPlayer: params.apiPlayer,
+          peerComparisons: [],
+          peerLedgerCards: [],
+          verifiedFacts: null,
+          foundationText: evidenceText(),
+        }).profile
+      : null;
+    if (!card?.playstyleAndRole?.playstyle?.description?.trim() || !card.strengths?.length || !card.weaknesses?.length) {
+      return { status: 'incomplete', reason: 'Pass the whole draft card as `card`: how he played, his strengths and his weaknesses among it.' };
     }
-    answers = new Map([...answers, ...given]);
-    const missing = [...shown.keys()].filter((l) => !answers.has(l)).sort(labelOrder);
-    if (missing.length) return { status: 'incomplete', reason: `Judge every peer shown; missing: ${missing.join(', ')}.` };
-    flagged = [...answers]
-      .map(([label, a]) => ({ label, kind: offFootballReason(a.reason) }))
-      .filter((f): f is { label: string; kind: OffFootballKind } => f.kind !== null)
-      .sort((x, y) => labelOrder(x.label, y.label));
-    if (flagged.length === 0) return finalize();
-    comparisons = 'sent_back';
-    return {
-      status: 'sent_back',
-      reason: 'These reasons rest on something other than football. Compare those peers again, and only those: judge which was the better footballer from the football each played, with a reason that rests on it. The judgment may stay the same or change.',
-      flagged: flagged.map((f) => {
-        const a = answers.get(f.label)!;
-        return `${f.label} (${a.judgment}): "${a.reason}" rests on ${OFF_FOOTBALL_LABEL[f.kind]}.`;
-      }),
-    };
+    const peers = [...shown].sort((a, b) => labelOrder(a[0], b[0])).map(([, p]) => p);
+    const result = await (deps.compare ?? comparePeers)({ subjectName: subject, subjectCard: card, peers });
+    stats.comparisonCalls += result.calls;
+    return finalize(result);
   };
 
   const readCard = (args: Record<string, unknown>): Record<string, unknown> => {
@@ -681,9 +649,6 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     };
     if (finalRound === stats.rounds) {
       return { status: 'refused', issues: ['The comparisons became final in this round: read the range and the ratings in their answer first, then submit the card.'] };
-    }
-    if (comparisons === 'sent_back') {
-      return refuse(['The comparisons are not final: the flagged pairs were dropped, and the range below now holds. Write the card within it.'], finalize());
     }
     if (comparisons === 'none' && (defaultPeers.length > 0 || shown.size > 0)) {
       return refuse(['Rated peers stand at his position: call peer_cards and compare_peers before the card.']);
@@ -819,7 +784,7 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
           case 'read_card':
             return { response: readCard(args) };
           case 'compare_peers':
-            return { response: comparePeersTool(args) };
+            return { response: await comparePeersTool(args) };
           case 'submit_card':
             return { response: submitCard(args) };
           default:
@@ -882,7 +847,7 @@ ${buildTemporalRules(params).trim()}${params.cardName ? `\n- Set \`basicInfo.nam
     stats.ms = now() - start;
     const u = stats.usage;
     console.log(
-      `[Rater] ${subject}: ${outcome}, rounds ${stats.rounds}, tool calls ${stats.toolCalls.length}${stats.toolCalls.length ? ` (${stats.toolCalls.join(', ')})` : ''}, lookups ${stats.lookups}, searches ${stats.searches}, returned ${stats.returned}, tokens in ${u.prompt} (cached ${u.cached}), out ${u.output}, thoughts ${u.thoughts} (${stats.ms}ms)`,
+      `[Rater] ${subject}: ${outcome}, rounds ${stats.rounds}, tool calls ${stats.toolCalls.length}${stats.toolCalls.length ? ` (${stats.toolCalls.join(', ')})` : ''}, lookups ${stats.lookups}, searches ${stats.searches}, returned ${stats.returned}, comparison calls ${stats.comparisonCalls}, tokens in ${u.prompt} (cached ${u.cached}), out ${u.output}, thoughts ${u.thoughts} (${stats.ms}ms)`,
     );
   };
 

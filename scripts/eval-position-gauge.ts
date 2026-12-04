@@ -87,7 +87,7 @@ const peers = peerNames.map(card);
 
 // Everything below makes model calls: the key, the cap check and the usage count come first.
 const session = await startEvalSessionOrExit(flags, root);
-const { comparePeers, fitComparisons, serializePeerForComparison } = await import('../services/peerComparison');
+const { comparePeers, fitComparisons } = await import('../services/peerComparison');
 const { FLASH_MODEL } = await import('../services/aiClient');
 
 const reportsDir = join(root, 'docs/superpowers/evals/reports');
@@ -107,8 +107,7 @@ const { rows, stoppedEarly } = await runPositionGauge({
   compare: async (s, ps) => {
     const result = await comparePeers({
       subjectName: s.basicInfo.name,
-      subjectEvidence: serializePeerForComparison(s, 'Player'),
-      task: `Rate ${s.basicInfo.name}'s prime (${s.version?.seasonOrEra ?? ''}).`,
+      subjectCard: s,
       peers: ps,
     });
     const fit = fitComparisons(result.compared);
