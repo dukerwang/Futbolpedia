@@ -17,8 +17,7 @@ import type { PlayerProfile } from '../types';
 import { createClubSnapshotStore, type SnapshotRow } from '../services/clubSnapshots';
 import { emptyLedger, formatLedger } from '../services/evidenceLedger';
 import { gateUnsupportedFigures } from '../services/figureGate';
-import { runResearch, type ResearchModel } from '../services/researchAgent';
-import type { ResearchToolset, ToolOutcome } from '../services/researchTools';
+import type { ToolOutcome } from '../services/researchTools';
 import {
   ACTION_COST,
   buildPlanPrompt,
@@ -707,40 +706,7 @@ await test('a figure only a scout note holds passes the figure gate, and one not
   assert.ok(cut.removed.length > 0);
 });
 
-await test('research files the notes of the clubs and players a turn opened beside their evidence', async () => {
-  const report = { team: 'Northgate FC', league: 'League', fixtures: [], lineups: [], results: [] } as any;
-  const tools = {
-    clubRecentTeam: async (): Promise<ToolOutcome> => ({ status: 'found', result: { kind: 'club_context', label: 'Northgate FC: recent team', content: 'Recent XIs', club: report }, missing: [] }),
-    playerSeason: async (): Promise<ToolOutcome> => ({ status: 'empty', result: null, missing: [] }),
-    leagueTable: async (): Promise<ToolOutcome> => ({ status: 'empty', result: null, missing: [] }),
-    webSearch: async (): Promise<ToolOutcome> => ({ status: 'empty', result: null, missing: [] }),
-    card: async (): Promise<ToolOutcome> => ({ status: 'empty', result: null, missing: [] }),
-    clubSeason: async (): Promise<ToolOutcome> => ({ status: 'empty', result: null, missing: [] }),
-    playerCareer: async (): Promise<ToolOutcome> => ({ status: 'empty', result: null, missing: [] }),
-  } as ResearchToolset;
-  const asked: string[][] = [];
-  const model: ResearchModel = {
-    writeBrief: async () => ({ understanding: 'u', focus: '', timeframe: 'live', outline: [], calls: [{ tool: 'club_recent_team', subject: 'Northgate FC' }], unresolved: [] }),
-    reflect: async () => ({ enough: true, calls: [], unresolved: [], discard: [] }),
-  };
-  const { ledger } = await runResearch(
-    { message: 'How is Northgate FC doing?', thread: '', cardsInPlay: [], hints: { clubs: ['Northgate FC'], players: [] }, present: true },
-    tools,
-    {
-      model,
-      situationModel: { enrich: async () => ({ clubs: [], players: [], unknowns: [] }) },
-      scoutNotes: {
-        forSubjects: async (subjects) => {
-          asked.push(subjects);
-          return [noteOn(daysBefore(1), 'Northgate FC', '[2026-11-15] The captain is fit.')];
-        },
-      },
-    },
-  );
-  assert.ok(asked.flat().includes('Northgate FC'));
-  const entry = ledger.entries.find((e) => e.kind === 'scout_note');
-  assert.ok(entry, 'the note reached the writer\'s ledger');
-  assert.match(entry!.content, /The captain is fit/);
+await test('scoutNoteEntry preserves the research date in its content', () => {
   assert.ok(scoutNoteEntry(noteOn('2026-11-15', 'X', 'n')).content.includes('2026-11-15'));
 });
 

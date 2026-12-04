@@ -2,8 +2,8 @@ import { Type } from '@google/genai';
 import type { ReadyBlock } from '../../types';
 import { clubKey, type TableRow, type TableViewData } from '../../components/views/viewData';
 import { getCurrentSeasonInfo } from '../aiClient';
-import { executeCall, fileOutcomes, type ResearchCall } from '../researchTools';
-import { formatLeagueTable } from '../liveFootball';
+import { executeCall, fileOutcomes, type ResearchCall, type ToolOutcome } from '../researchTools';
+import { formatLeagueTable, sameLeagueName } from '../liveFootball';
 import { BLOCK_TEXT } from './blockText';
 import { readyBlock, type BlockEntry } from './entry';
 
@@ -40,12 +40,21 @@ export const tableEntry: BlockEntry<'table'> = {
     if (wanted !== null && wanted !== getCurrentSeasonInfo().seasonStartYear) {
       return { error: 'No past tables yet: only the current season has a table to draw. Write around it.' };
     }
-    const call: ResearchCall = { tool: 'league_table', subject: league.trim(), ...(country?.trim() ? { country: country.trim() } : {}), stage: 'facts' };
-    const outcome = await executeCall(call, ctx.tools);
-    ctx.ledger.write(fileOutcomes(ctx.ledger.read(), [call], [outcome]));
-    const table = outcome.result?.table;
+    const find = () =>
+      ctx.ledger.read().entries.find((e) => e.table && sameLeagueName(e.table.league, league.trim(), country?.trim()));
+    let entry = find();
+    let outcome: ToolOutcome | null = null;
+    if (!entry) {
+      const call: ResearchCall = { tool: 'league_table', subject: league.trim(), ...(country?.trim() ? { country: country.trim() } : {}), stage: 'facts' };
+      outcome = await executeCall(call, ctx.tools);
+      if (!(outcome.result && find())) {
+        ctx.ledger.write(fileOutcomes(ctx.ledger.read(), [call], [outcome]));
+      }
+      entry = find();
+    }
+    const table = entry?.table ?? outcome?.result?.table;
     if (!table || table.rows.length === 0) {
-      const why = outcome.note ?? (outcome.status === 'not_covered' ? 'no free source covers it' : outcome.status === 'failed' ? 'the feed did not answer' : 'the feed returned no table');
+      const why = outcome?.note ?? (outcome?.status === 'not_covered' ? 'no free source covers it' : outcome?.status === 'failed' ? 'the feed did not answer' : 'the feed returned no table');
       return { error: `No live table for ${league.trim()} (${why}), so none is drawn.` };
     }
     const rows: TableRow[] = table.rows.flatMap((r) => (r.team ? [{ ...r, team: r.team }] : []));

@@ -12,6 +12,7 @@ import {
   addEvidence,
   addGap,
   compactLedger,
+  datedDigestPoints,
   discardEntries,
   emptyLedger,
   formatLedger,
@@ -21,8 +22,9 @@ import {
   logLookup,
   seasonStartDate,
   sourceDates,
+  webFreshnessWarning,
 } from '../services/evidenceLedger';
-import { proseToolMode, sanitizeScoutProse } from '../services/conversationalScout';
+import { sanitizeScoutProse } from '../services/conversationalScout';
 
 let passes = 0;
 let failures = 0;
@@ -128,18 +130,87 @@ test('a research pass that found nothing still tells the writer what failed', ()
   assert.equal(formatLedger(emptyLedger()), '');
 });
 
-test('the writer keeps every tool whenever the turn researched live facts', () => {
-  assert.equal(proseToolMode({ researched: true, isArchive: false, cardsLocked: true }), 'full');
-  assert.equal(proseToolMode({ researched: true, isArchive: false, cardsLocked: false }), 'full');
-  // Answered from stored cards or the archive: only the instant local tools.
-  assert.equal(proseToolMode({ researched: false, isArchive: false, cardsLocked: true }), 'local_only');
-  assert.equal(proseToolMode({ researched: false, isArchive: true, cardsLocked: false }), 'local_only');
-  assert.equal(proseToolMode({ researched: false, isArchive: false, cardsLocked: false }), 'full');
-});
-
 test('ledger ids never reach the reader', () => {
   const reply = 'He has started every league match [E1]. Two centre-backs are out [E2, E4].';
   assert.equal(sanitizeScoutProse(reply), 'He has started every league match. Two centre-backs are out.');
+});
+
+test('webFreshnessWarning flags prior-season digests, mixed-age team news before a last match, and >14d news fallback', () => {
+  const seasonStart = seasonStartDate(2026);
+  // Prior-season sources.
+  const prior = webFreshnessWarning(
+    { kind: 'web', content: '[2025-11-12] Played a back three. [March 2026] Same shape.' },
+    { today: '2026-12-03', seasonStart, isNewsQuery: false },
+  );
+  assert.match(prior ?? '', /predate this season \(2026-07-01\)/);
+
+  // Mixed-age news with club's last match date: flags only points dated before that match; skips 14-day rule.
+  const mixedDigest = '- [2026-11-10] Fullback sidelined with hip issue.\n- [2026-12-02] Centre-back doubtful with calf knock.';
+  assert.equal(datedDigestPoints(mixedDigest).length, 2);
+  const mixedWarn = webFreshnessWarning(
+    { kind: 'web', content: mixedDigest },
+    { today: '2026-12-03', seasonStart, isNewsQuery: true, lastClubMatch: { club: 'Southside', date: '2026-12-01' } },
+  );
+  assert.match(mixedWarn ?? '', /^Points dated before Southside's last match \(2026-12-01\):/);
+  assert.match(mixedWarn ?? '', /Fullback sidelined with hip issue/);
+  assert.doesNotMatch(mixedWarn ?? '', /Centre-back doubtful/);
+  assert.doesNotMatch(mixedWarn ?? '', /days old/, 'skips 14-day rule when last-match check applies');
+
+  // All points on/after last match -> no warning (even if match was >14d ago, skips 14-day rule).
+  assert.equal(
+    webFreshnessWarning(
+      { kind: 'web', content: '[2026-11-15] Fresh post-match update.' },
+      { today: '2026-12-03', seasonStart, isNewsQuery: true, lastClubMatch: { club: 'Southside', date: '2026-11-15' } },
+    ),
+    null,
+  );
+
+  // Month-precision tags: [December 2026] with last match 2026-12-02 is NOT listed; [November 2026] IS listed.
+  const monthDigest = '- [November 2026] Winger suffered hamstring strain.\n- [December 2026] Defender returned to full training.';
+  const monthWarn = webFreshnessWarning(
+    { kind: 'web', content: monthDigest },
+    { today: '2026-12-03', seasonStart, isNewsQuery: true, lastClubMatch: { club: 'Southside', date: '2026-12-02' } },
+  );
+  assert.match(monthWarn ?? '', /^Points dated before Southside's last match \(2026-12-02\):.*\[November 2026\] Winger/);
+  assert.doesNotMatch(monthWarn ?? '', /\[December 2026\]/);
+  assert.equal(
+    webFreshnessWarning(
+      { kind: 'web', content: '[December 2026] Defender returned to full training.' },
+      { today: '2026-12-03', seasonStart, isNewsQuery: true, lastClubMatch: { club: 'Southside', date: '2026-12-02' } },
+    ),
+    null,
+  );
+
+  // Undated digest flags nothing.
+  assert.equal(
+    webFreshnessWarning(
+      { kind: 'web', content: '[undated] Squad update with no date.' },
+      { today: '2026-12-03', seasonStart, isNewsQuery: true, lastClubMatch: { club: 'Southside', date: '2026-12-01' } },
+    ),
+    null,
+  );
+
+  // News fallback without lastClubMatch: flags >14 days old, passes <=14 days old.
+  const staleNews = webFreshnessWarning(
+    { kind: 'web', content: '[2026-11-10] Two midfielders out.' },
+    { today: '2026-12-03', seasonStart, isNewsQuery: true, lastClubMatch: null },
+  );
+  assert.match(staleNews ?? '', /Newest dated source is from 2026-11-10 \(23 days old\)/);
+  assert.equal(
+    webFreshnessWarning(
+      { kind: 'web', content: '[2026-11-28] Midfielder returned to training.' },
+      { today: '2026-12-03', seasonStart, isNewsQuery: true, lastClubMatch: null },
+    ),
+    null,
+  );
+  // Non-news current-season search >14d old is not flagged.
+  assert.equal(
+    webFreshnessWarning(
+      { kind: 'web', content: '[2026-09-15] Pressing traps from wide areas.' },
+      { today: '2026-12-03', seasonStart, isNewsQuery: false, lastClubMatch: null },
+    ),
+    null,
+  );
 });
 
 console.log(`${passes} passed, ${failures} failed`);

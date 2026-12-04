@@ -28,11 +28,14 @@ import {
 import {
   buildClubSnapshot,
   createClubSnapshotStore,
+  hasCompletedMatchAfter,
   isSnapshotFresh,
+  isSnapshotPreMatch,
   rowToSnapshot,
   SNAPSHOT_REFRESH_MS,
   SNAPSHOT_VERSION,
   snapshotToRow,
+  storyForReport,
   type SnapshotRow,
 } from '../services/clubSnapshots';
 import { toClubKey } from '../services/clubManagers';
@@ -468,6 +471,85 @@ await test('a build researches what changed, reads its analysis against the live
   assert.equal(await buildClubSnapshot('Nowhere', { status: 'failed', result: null, missing: [] }, tools, model), null);
   const failing: SituationModel = { enrich: async () => Promise.reject(new Error('model down')) };
   assert.equal(await buildClubSnapshot('Northside', await liveOutcome('Northside'), tools, failing, () => NOW), null);
+});
+
+await test('pre-match detection respects kickoff timestamps, future matches later today, and legacy date-only rows', () => {
+  const withKickoff = deriveClubCore(
+    report({
+      fixtures: [
+        { ...match('n1', '2026-11-01', 0, 0), kickoff: '2026-11-01T14:00:00Z', completed: false, goalsFor: null, goalsAgainst: null, home: false },
+      ],
+    }),
+  );
+  assert.equal(withKickoff.nextFixtureKickoff, '2026-11-01T14:00:00Z');
+  const snap: ClubSnapshot = {
+    club: 'Northside',
+    league: 'Premier League',
+    core: withKickoff,
+    story: { changes: ['New Fullback signed'], distinctive: 'High press.', newsAbsences: [], unknowns: [] },
+    sources: [],
+    builtAt: '2026-11-01T09:00:00Z',
+    version: SNAPSHOT_VERSION,
+  };
+  // Before kickoff later today: not finished.
+  assert.equal(isSnapshotPreMatch(snap, Date.parse('2026-11-01T13:00:00Z')), false);
+  // In progress (1h after kickoff): not finished.
+  assert.equal(isSnapshotPreMatch(snap, Date.parse('2026-11-01T15:00:00Z')), false);
+  // Two hours after kickoff: finished -> needs read-time core refresh.
+  assert.equal(isSnapshotPreMatch(snap, Date.parse('2026-11-01T16:00:00Z')), true);
+
+  // Legacy row without nextFixtureKickoff: same UTC day is not treated as finished; strictly earlier day is.
+  const legacy: ClubSnapshot = { ...snap, core: { ...withKickoff, nextFixtureKickoff: undefined } };
+  assert.equal(isSnapshotPreMatch(legacy, Date.parse('2026-11-01T15:00:00Z')), false);
+  assert.equal(isSnapshotPreMatch(legacy, Date.parse('2026-11-02T01:00:00Z')), true);
+
+  // Future fixture or no fixture: never pre-match.
+  const future: ClubSnapshot = { ...snap, core: deriveClubCore(report()) };
+  assert.equal(isSnapshotPreMatch(future, Date.parse('2026-11-02T10:00:00Z')), false);
+  const none: ClubSnapshot = { ...snap, core: { ...withKickoff, nextFixture: null, nextFixtureKickoff: undefined } };
+  assert.equal(isSnapshotPreMatch(none, Date.parse('2026-11-05T10:00:00Z')), false);
+});
+
+await test('hasCompletedMatchAfter and storyForReport drop stale non-PL newsAbsences only when a newer match finished', () => {
+  const preReport = report({ team: 'Southside', league: 'LaLiga', fplPlayers: null });
+  const preSnap: ClubSnapshot = {
+    club: 'Southside',
+    league: 'LaLiga',
+    core: deriveClubCore(preReport),
+    story: {
+      changes: ['New coach in June'],
+      distinctive: 'Plays a back three.',
+      newsAbsences: [{ name: 'Eight Two', note: 'ankle knock before last match' }],
+      unknowns: [],
+    },
+    sources: [],
+    builtAt: '2026-11-01T09:00:00Z',
+    version: SNAPSHOT_VERSION,
+  };
+  // Postponed / unchanged report (same latest result): keeps newsAbsences.
+  assert.equal(hasCompletedMatchAfter(preSnap, preReport), false);
+  assert.equal(storyForReport(preSnap, preReport).newsAbsences.length, 1);
+
+  // Completed match later that same day after builtAt: drops non-PL newsAbsences, keeps changes & distinctive.
+  const postMatch = { ...match('m5', '2026-11-01', 3, 0), kickoff: '2026-11-01T14:00:00Z' };
+  const postReport = report({
+    team: 'Southside',
+    league: 'LaLiga',
+    fplPlayers: null,
+    results: [postMatch, ...preReport.results],
+    lineups: [{ match: postMatch, formation: '3-4-2-1', starters: XI_433('New Fullback', 'Centre Right', 'Post Match Nine'), subsUsed: [] }, ...preReport.lineups],
+    asOf: '2026-11-01',
+  });
+  assert.equal(hasCompletedMatchAfter(preSnap, postReport), true);
+  const updatedStory = storyForReport(preSnap, postReport);
+  assert.deepEqual(updatedStory.newsAbsences, []);
+  assert.deepEqual(updatedStory.changes, ['New coach in June']);
+  assert.equal(updatedStory.distinctive, 'Plays a back three.');
+
+  // Match finished before builtAt on the same day is not treated as after builtAt.
+  const earlierSameDay = { ...match('m0', '2026-11-01', 1, 0), kickoff: '2026-11-01T06:00:00Z' };
+  const earlierReport = { ...preReport, results: [earlierSameDay, ...preReport.results] };
+  assert.equal(hasCompletedMatchAfter(preSnap, earlierReport), false);
 });
 
 console.log(`${passes} passed, ${failures} failed`);

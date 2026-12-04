@@ -1,17 +1,11 @@
 import type { ChatMessage, GaffaContextBag, GaffaTradeScorecard, PlayerProfile, RatingRequest, ReplyBlock } from '../types';
 import { ThinkingTier } from '../constants/modelProfiles';
-import { buildConversationalScoutInstruction } from '../prompts/chatPrompt';
-import {
-  FLASH_MODEL,
-  generateProseTurn,
-  generateStructured,
-  type ProseToolMode,
-} from './aiClient';
+import { FLASH_MODEL, generateStructured } from './aiClient';
 import {
   editionGaps,
   offerPrimeScout,
   offerScout,
-  runConversationalScout,
+  runChallengeTurn,
   threadIsHistorical,
   wantsPrimeOf,
 } from './conversationalScout';
@@ -100,8 +94,6 @@ import {
 import { withFreshLatestUpdate } from './latestUpdateRefresh';
 import { ratingTask, requestFromRoute, routeForRating } from './ratingCommand';
 import { classifyTurn, extractCandidateSlug, type TurnRoute } from './turnRouter';
-import { startQuestionSearch } from './researchAgent';
-import { liveToolset } from './researchTools';
 import { gateCardPromptLeaks } from './promptLeakGate';
 import { markCardTrusted } from './cardTrust';
 import { awaitPendingBackground, exitTurnContext, getTurnContext, runWithTurnContext, trackBackground, TurnBudgetError, type TurnContext as RequestTurnContext } from './turnContext';
@@ -168,42 +160,6 @@ export async function generateJsonWithSchema<T>(params: {
   });
 }
 
-/** Prose-only chat send used by Gaffa mode. */
-export const sendProseChatMessage = async (
-  message: string,
-  history: ChatMessage[],
-  options?: {
-    imageData?: string;
-    thinkingLevel?: ThinkingTier;
-    systemInstruction?: string;
-    conversationProfiles?: PlayerProfile[];
-    dossiersPool?: PlayerProfile[];
-    gaffaBag?: GaffaContextBag;
-    temperature?: number;
-    toolMode?: ProseToolMode;
-    onStreamChunk?: (accumulatedText: string) => void;
-  },
-): Promise<string> => {
-  const historyContents = buildHistoryContents(
-    history,
-    options?.conversationProfiles ?? [],
-  );
-  return generateProseTurn({
-    message,
-    historyContents,
-    systemInstruction:
-      options?.systemInstruction ?? buildConversationalScoutInstruction(false),
-    imageData: options?.imageData,
-    thinkingLevelOverride: options?.thinkingLevel ?? 'low',
-    temperatureOverride: options?.temperature,
-    modelOverride: FLASH_MODEL,
-    toolMode: options?.toolMode,
-    dossiersPool: options?.dossiersPool,
-    gaffaBag: options?.gaffaBag,
-    onStreamChunk: options?.onStreamChunk,
-  });
-};
-
 export type { ComposerExtras } from './replyBlocks';
 
 export interface SendMessageOptions {
@@ -230,12 +186,7 @@ export interface SendMessageOptions {
    * revise a rating; without it, pushback on a card is answered as a question.
    */
   challengeCardKey?: string;
-  /**
-   * Sends a turn the chat loop (`chatTurn.ts`) would take to the stage pipeline instead: the eval's
-   * `--stage` and the tests send it. The app never does.
-   */
-  stage?: boolean;
-  /** Called as each path starts: once for the path chosen, and again on the stage run that follows a chat turn's failure. */
+  /** Called as each path starts: once for the path chosen, and again on the plain-answer fallback if the loop gives up. */
   onPath?: (info: PathInfo) => void;
   /** Fakes and overrides for the chat loop's model, tools and budget, for tests and the eval. */
   chatDeps?: ChatTurnDeps;
@@ -1136,12 +1087,9 @@ export const sendMessageToAI = async (
   let conversationDossiers = mergeConversationDossiers(history, conversationProfiles);
 
   // 1. Classify turn via Structured Turn Router (warm Supabase pool in background without blocking routing).
-  // A question that looks like it's about the present starts its web search now, while routing runs.
   void fetchSupabaseCalibratedPool();
   // A conversation with a club attached is about the present unless the user's own words say otherwise.
   const gaffaThread = { userOnly: Boolean(options?.gaffaBag?.connected) };
-  // A chat loop turn decides its own searches; only an explicit stage override starts an early search.
-  const questionSearch = imageData || !options?.stage ? null : startQuestionSearch(message, liveToolset([]));
   let route = await classifyTurn({
     message,
     history,
@@ -1245,75 +1193,43 @@ export const sendMessageToAI = async (
   const context = buildTurnContext(message, route, conversationDossiers, turnDossiers);
   const { lockedDossiersBlock, savedDossiersBlock, peerLedgerBlock } = context;
 
-  // 5. The chat loop: one model loop decides the research, for a question about the present, a Gaffa
-  // club attached in the app included. Every other turn takes the conversational scout, and so does
-  // a turn whose loop gives up.
+  // 5. The chat loop handles every chat turn (present, past, archive, images, Gaffa trades, and
+  // Gaffa's panel); button-initiated challenges run their own structured handler when a card is
+  // present and no image is attached, hand off to the chat loop before any model call otherwise,
+  // and fall back to the plain-answer fallback only if the structured call itself fails.
   const historicalThread = threadIsHistorical(route, history, message, gaffaThread);
-  const loop = takesChatLoop({
-    stage: options?.stage,
+  const loop = takesChatLoop({ route, historical: historicalThread });
+  const chatTurnParams: ChatTurnParams = {
+    message,
     route,
+    history,
+    isEAFCRequest,
+    conversationDossiers,
+    savedDossiers: turnDossiers,
+    lockedDossiersBlock,
+    savedDossiersBlock,
+    peerLedgerBlock,
+    imageData,
+    // A thread about the past runs without the club.
+    gaffaBag: historicalThread ? undefined : options?.gaffaBag,
+    onGaffaScorecard,
+    noRating: options?.noRating,
+    views: !options?.noRating,
+    composer,
+    onStreamChunk,
+    onStageChange: options?.onStageChange,
+    conversationId: options?.conversationId,
+    perf,
     historical: historicalThread,
-  });
-  // The writer's initiative (ask, prepare, offer) belongs to the app's own chat: Gaffa's panel
-  // (`noRating`) can't draw chips or offers.
-  const initiative = !options?.noRating;
-  // 6. Conversational Scout Pipeline (Comparisons, Live Dossier Revisions, Tactical Q&A, Archive)
-  const runStage = () =>
-    runConversationalScout({
-      message,
-      route,
-      history,
-      questionSearch,
-      imageData,
-      isEAFCRequest,
-      conversationDossiers,
-      savedDossiers: turnDossiers,
-      lockedDossiersBlock,
-      savedDossiersBlock,
-      peerLedgerBlock,
-      composer,
-      challengeCard,
-      onDossierUpdated: options?.onDossierUpdated,
-      onStreamChunk,
-      onStageChange: options?.onStageChange,
-      gaffaBag: options?.gaffaBag,
-      onGaffaScorecard,
-      conversationId: options?.conversationId,
-      initiative,
-      // Gaffa's panel draws its replies as text, so it is offered no views.
-      views: !options?.noRating,
-      perf,
-    });
+  };
+  let ranLoop = false;
   let fellBack = false;
-  let reply: string;
-  if (loop) {
+  const runLoop = async () => {
+    ranLoop = true;
     // What the loop attached before it gave up goes with it; the plain-answer fallback reuses the
     // gathered evidence, cards, snapshots, and Gaffa block in one tool-less call.
     const before = composer.snapshot();
     let fallbackState: ChatTurnFallbackState | null = null;
-    const chatTurnParams: ChatTurnParams = {
-      message,
-      route,
-      history,
-      isEAFCRequest,
-      conversationDossiers,
-      savedDossiers: turnDossiers,
-      lockedDossiersBlock,
-      savedDossiersBlock,
-      peerLedgerBlock,
-      imageData,
-      // A thread about the past runs without the club, as the stage pipeline does.
-      gaffaBag: historicalThread ? undefined : options?.gaffaBag,
-      onGaffaScorecard,
-      noRating: options?.noRating,
-      views: !options?.noRating,
-      composer,
-      onStreamChunk,
-      onStageChange: options?.onStageChange,
-      conversationId: options?.conversationId,
-      perf,
-      historical: historicalThread,
-    };
     const chatDeps: ChatTurnDeps = {
       ...options?.chatDeps,
       onFallbackState: (state) => {
@@ -1321,7 +1237,7 @@ export const sendMessageToAI = async (
         options?.chatDeps?.onFallbackState?.(state);
       },
     };
-    reply = await runChatWithFallback(
+    return runChatWithFallback(
       () => runChatTurn(chatTurnParams, chatDeps),
       () => {
         fellBack = true;
@@ -1330,11 +1246,37 @@ export const sendMessageToAI = async (
       },
       { onStageChange: options?.onStageChange, onPath: options?.onPath },
     );
+  };
+  let reply: string;
+  const canRunChallenge = !loop && conversationDossiers.length > 0 && !imageData;
+  if (!canRunChallenge) {
+    reply = await runLoop();
   } else {
-    options?.onPath?.({ path: 'stage' });
-    reply = await runStage();
+    options?.onPath?.({ path: 'challenge' });
+    const challenge = await runChallengeTurn({
+      message,
+      route,
+      history,
+      imageData,
+      isEAFCRequest,
+      conversationDossiers,
+      savedDossiers: turnDossiers,
+      challengeCard,
+      onDossierUpdated: options?.onDossierUpdated,
+      onStreamChunk,
+      onStageChange: options?.onStageChange,
+    });
+    if (challenge.status === 'answered') {
+      reply = challenge.reply;
+    } else if (challenge.status === 'skipped') {
+      reply = await runLoop();
+    } else {
+      fellBack = true;
+      options?.onPath?.({ path: 'fallback', fallback: 'error' });
+      reply = await runPlainAnswerFallback(chatTurnParams, null, options?.chatDeps);
+    }
   }
-  perf(loop ? (fellBack ? 'chat fallback' : 'chat turn') : 'conversational scout');
+  perf(ranLoop ? (fellBack ? 'chat fallback' : 'chat turn') : fellBack ? 'challenge fallback' : 'challenge turn');
   // The reply's blocks, with its final text: what the app stores.
   composer.finish(reply);
   return reply;

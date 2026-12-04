@@ -2,20 +2,16 @@ import type { PlayerProfile } from '../types';
 import { GAFFA_MANAGER_REASONING, GAFFA_RULES_SNAPSHOT } from '../constants/gaffaRules';
 import {
   buildConversationalScoutInstruction,
-  INITIATIVE_RULES,
   VIEW_RULES,
   viewRules,
 } from '../prompts/chatPrompt';
 import { DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION } from '../prompts/dossierPrompt';
 import { raterRules } from '../prompts/raterPrompt';
 import {
-  ASK_USER_DECLARATION,
   GREP_GAFFA_MARKET_DECLARATION,
   GREP_SAVED_DOSSIERS_DECLARATION,
   LOOK_UP_DOSSIER_DECLARATION,
   NETWORK_FUNCTION_DECLARATIONS,
-  OFFER_RATING_DECLARATION,
-  PREPARE_CLUB_DECLARATION,
   SHOW_DOSSIER_DECLARATION,
 } from './aiClient';
 import {
@@ -117,15 +113,11 @@ export function getDefaultLeakCorpus(): Set<string> {
       GAFFA_MANAGER_REASONING,
       viewRules(),
       ...Object.values(VIEW_RULES),
-      ...Object.values(INITIATIVE_RULES),
       ...extractDeclarationTexts([
         GREP_SAVED_DOSSIERS_DECLARATION,
         GREP_GAFFA_MARKET_DECLARATION,
         LOOK_UP_DOSSIER_DECLARATION,
         SHOW_DOSSIER_DECLARATION,
-        ASK_USER_DECLARATION,
-        PREPARE_CLUB_DECLARATION,
-        OFFER_RATING_DECLARATION,
         ...NETWORK_FUNCTION_DECLARATIONS,
         ...viewToolDeclarations(),
       ]),

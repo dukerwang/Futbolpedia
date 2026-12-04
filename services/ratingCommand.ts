@@ -89,7 +89,6 @@ export const routeForRating = (request: RatingRequest): TurnRoute => {
     analyticalMode: 'dossier',
     targetPlayers: [request.name.trim()],
     targetClubs: [],
-    searchQueries: [],
     reasoningComplexity: 'medium',
     isHistorical: request.edition !== 'auto' && request.edition !== 'current',
     requestedSeason: season,

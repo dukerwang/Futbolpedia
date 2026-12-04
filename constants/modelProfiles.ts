@@ -43,8 +43,8 @@ export interface ModelCapabilityProfile {
    */
   thinkingHeadroomTokens: number;
   /**
-   * How long a grounded web search usually takes on this model. Chat research sets its deadline
-   * from it (`researchAgent.ts`), so a model whose searches are slower gets the time to finish them.
+   * How long a grounded web search usually takes on this model, so callers that budget around
+   * search latency know what to expect.
    * Measured 2026-11-13 over five evidence searches: 3.8 Flash 7.9-10.4 s, Hydrogen 10.8-18.2 s
    * (average 14.4 s; it runs more queries per search).
    */
