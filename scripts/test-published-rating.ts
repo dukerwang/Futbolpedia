@@ -388,6 +388,13 @@ try {
     assert.match(secondRerate as string, /30 days/i);
     assert.equal(synthesisCalls, 1);
     assert.equal(ctx2.meter.snapshot().calls, 0);
+
+    // 3. The signed-in owner skips the cooldown: the same rerate inside 30 days rates and publishes.
+    const ctx3 = createTurnContext({ visitorId: 'v-rerate-admin', trustedServer: true, isAdmin: true });
+    const adminRerate = await runWithTurnContext(ctx3, () => sendMessageToAI('rerate prime Ilan Moreau', []));
+    assert.equal(typeof adminRerate, 'object');
+    assert.equal(synthesisCalls, 2);
+    assert.ok((adminRerate as PlayerProfile).rerateAt! >= firstRerate.rerateAt!);
   });
 
   await test('hostile route name and era fields are sanitized before grounding and synthesis', async () => {

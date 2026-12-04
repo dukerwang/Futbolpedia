@@ -97,6 +97,11 @@ export interface TurnContext {
   /** True when executing inside a server-managed turn (enables strict server-only rules). */
   trustedServer: boolean;
   /**
+   * True for the signed-in owner (`/admin`, `services/adminAccess.ts`): the turn skips the 30-day
+   * prime re-rate cooldown, as the limiter already lifts the owner's rating quotas.
+   */
+  isAdmin?: boolean;
+  /**
    * Server rating-quota gate invoked inside `rateDossier` right before its first model call, so
    * both `/api/ratings` and typed chat ratings on `/api/chat/turn` enforce `new_ratings` and
    * `prime_rerates` uniformly while keeping stored cards free.
@@ -187,6 +192,7 @@ export function createTurnContext(input: {
   maxCalls?: number;
   disagreementSource?: string;
   trustedServer?: boolean;
+  isAdmin?: boolean;
   authorizeRating?: TurnContext['authorizeRating'];
 }): TurnContext {
   return {
@@ -199,6 +205,7 @@ export function createTurnContext(input: {
     disagreementSource: input.disagreementSource ?? input.visitorId,
     pending: [],
     trustedServer: input.trustedServer ?? true,
+    ...(input.isAdmin ? { isAdmin: true } : {}),
     ...(input.authorizeRating ? { authorizeRating: input.authorizeRating } : {}),
   };
 }
