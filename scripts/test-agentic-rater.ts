@@ -276,6 +276,19 @@ async function main() {
     assert.equal(RATER_DECLARATIONS.length, m.opened[0].declarations.length);
   });
 
+  await test('peers asked for by position stay centred on his level, not spread across the position', async () => {
+    const pool = await Promise.all([97, 96, 95, 94, 90, 88, 86, 84, 82].map((o) => card(`Peer ${o}`, o, { window: '2008-10' })));
+    const m = scriptedModel((round) => (round === 1 ? { calls: [call('peer_cards', { position: 'Central Midfielder' })] } : { text: 'Done.', calls: [] }));
+    quiet();
+    await runAgenticRater(baseParams({ pool, centre: 96 }), deps(m.model))
+      .catch(() => null)
+      .finally(loud);
+    const shownPeers = String(responseOf(m.sent[1], 'peer_cards')?.peers);
+    for (const near of [97, 96, 95, 94]) assert.match(shownPeers, new RegExp(`Peer ${near}\\b`));
+    // Spread across the position, he would meet the 82 and 86 and only one peer above 96.
+    for (const far of [82, 84, 86]) assert.doesNotMatch(shownPeers, new RegExp(`Peer ${far}\\b`));
+  });
+
   await test('with no rated peer at his position the card needs no comparisons', async () => {
     const m = scriptedModel(() => ({ calls: [call('submit_card', { card: rawCard('prime') })] }));
     quiet();
