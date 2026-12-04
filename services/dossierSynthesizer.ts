@@ -51,6 +51,7 @@ import {
 } from './dossierCards';
 import { applyPeerPlacement } from './ratingPlacement';
 import { buildComparisonsBlock, holdToComparisons, type ComparedPeer } from './peerComparison';
+import { cardFigureIssues, checkCardFigures } from './cardFigures';
 
 const OUTFIELD_ATTRIBUTES_SCHEMA = {
   type: Type.OBJECT,
@@ -1099,7 +1100,7 @@ export function buildTemporalRules(params: RatingVersionParams): string {
     - THE PRIME IS A WINDOW: His prime is the stretch of consecutive seasons when he played at his highest level, two or three seasons, never a single season: one outstanding season is a season card, not a prime. Choose it by when he was the best footballer he ever was, not by when his goals, assists, trophies or awards peaked. Rate the level he sustained across that window: his standard as a footballer in those seasons, not one season's spike and not his career, longevity, trophy count or legacy. Honours count only as evidence of how good he was then. The attributes describe him across the window (Consistency is how reliably he played at that level through it).
     - PRIME DATING REQUIREMENT: Set \`version.type\` = "prime", \`version.primeWindow\` = { startSeason, endSeason } (YYYY-YY each, YYYY for calendar-year leagues), \`version.seasonOrEra\` = the window from its first season to its last, \`version.evaluationDate\` = a verified date from the window's last season (YYYY-MM-DD), \`version.label\` = "Prime Zenith (<Window>)", and \`version.peakContext\` = 1–2 sentences on why this stretch was the player at his best: his level, role and the evidence for it.
     - basicInfo (club, age) describes him in the window's middle season; name the club he played for through most of it.
-    - Rate the peak at the level of footballer he was, using the whole scale: 96–98 when he was among the greatest footballers the game has produced, whatever his position. Being the best at his position that season does not by itself fix a band, and it never caps him at 95; place him against the calibrated peers instead. Do not cap historic defenders or midfielders below attackers of the same ability.
+    - Rate the peak at the level of footballer he was, using the whole scale: 96–98 when he was among the greatest footballers the game has produced, weighed by mastery and impact (Section II) as every position is. Being the best at his position does not by itself fix a band, up or down; place him against the calibrated peers instead.
     - Because a prime dossier represents the player's realized peak level, set \`ratings.potential\` equal to \`ratings.overall\`, even when injury or illness cut his career short.
     - Disregard their ${year} status (retired, manager, veteran) when rating attributes and Overall.`
     : `
@@ -1124,7 +1125,10 @@ export type FinishDraftParams = RatingVersionParams &
  * placement), and the manager scrub. Returns the card and what validation still finds wrong with
  * it, which synthesis sends back for one retry and the agentic rater returns with `submit_card`.
  */
-export function finishSynthesisDraft(raw: RawSynthesizedProfile, params: FinishDraftParams): { profile: PlayerProfile; issues: string[] } {
+export function finishSynthesisDraft(
+  raw: RawSynthesizedProfile,
+  params: FinishDraftParams,
+): { profile: PlayerProfile; issues: string[]; figureIssues: string[] } {
   // One player, one name: the card always goes under the name he is commonly known by, so a
   // request by his full name or a nickname never publishes a second card for him.
   const named =
@@ -1184,7 +1188,11 @@ export function finishSynthesisDraft(raw: RawSynthesizedProfile, params: FinishD
     }
   }
 
-  return { profile, issues: findSynthesisValidationIssues(raw, profile, effectiveVerifiedFacts, params.requestedSeason) };
+  const issues = findSynthesisValidationIssues(raw, profile, effectiveVerifiedFacts, params.requestedSeason);
+  // Every figure in the card's prose is held to what the rating read (services/cardFigures.ts): the
+  // card comes back with those sentences removed, and the findings let a rater rewrite them once.
+  const figures = checkCardFigures(profile, params.foundationText, { historical: params.isHistorical });
+  return { profile: figures.profile, issues, figureIssues: cardFigureIssues(figures.findings) };
 }
 
 export async function synthesizePlayerDossier(
@@ -1233,7 +1241,9 @@ ${temporalRules}
 
     const finished = finishSynthesisDraft(raw, params);
     const profile = finished.profile;
-    lastIssues = finished.issues;
+    // A blocking issue earns the retry, and the retry hears about unsupported figures too; figures
+    // alone don't (the card is already gated), so the fallback pays no second synthesis for them.
+    lastIssues = finished.issues.length ? [...finished.issues, ...finished.figureIssues] : [];
 
     if (lastIssues.length === 0) {
       return profile;

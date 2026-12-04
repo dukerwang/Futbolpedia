@@ -53,10 +53,10 @@ const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
  * `chatWithEafc` changed on 2026-11-28 for one deliberate line (Explain the Cards' Order Honestly).
  */
 const PINNED = {
-  core: '7f1e030e3dc2ada8e55ec302121b1cde7d588e3b3bd5ae9ed4d56348cab22846',
-  synthesis: '1e89aafbc31da085ba1f7376b59604cf0b68ccfc37753365058aafa6c59e8b8d',
-  chat: 'ea37a2363b2e80905cf0020dd76d99763f5d932c89c4a894143c79905fb0722b',
-  chatWithEafc: '177472e0b2f5b0fb22c3aa7e9a7c5b94a93b0d85a3aa68e65f41a65e7f26ce9f',
+  core: 'b19db7a9ff99272bb63efab2735d3981ac68df2c18c41215bbeb26cee920990c',
+  synthesis: 'b6fd9ef27659ecd91e3462279082edb54d5330db4ba8d903627323ab82e8c08e',
+  chat: 'b348e7209f20bb2f706f39ead3224edbc6261bc6721b6a898f3fc16550b60972',
+  chatWithEafc: '6c9e1363c09678bd9ba4d35e18f82bf44fe5d0840de4b411983a62c1d327e001',
 };
 
 await test('the scouting core is byte-identical to the single string it was', () => {
@@ -178,7 +178,7 @@ const PINS: Record<string, string> = {
   "gaffaReasoning": '328d7195266c84a6668fe3c348e8d46a7259b4021de9f17ed849d45c466db63f',
   "chatTools": '317496ee28da170b14717bfa1f4296374428594aae38b58ff50ef0365c754d75', // 2026-11-30: views are drawn before the text that refers to them
   // 2026-11-29: the agentic rater's tools and budget, observations among its free tools (phases 4 and 5 of 2026-11-27-football-knowledge-base-design.md).
-  "raterRules": '9b24e82706b6861949d03e30a8854e854de3da95e55ea5f97cc71a0f7ba1cf95',
+  "raterRules": '1b4a5201b62f71c5a2a47e69992818dba0fe64dfe11d581a7b3d7574af69193d',
   "raterTools": '73cad5de090f505d865f40d7c4d6f013599f0a1a2b7a325a969e62a92de11db4',
 };
 

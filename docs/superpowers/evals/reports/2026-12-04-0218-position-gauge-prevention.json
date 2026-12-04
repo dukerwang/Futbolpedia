@@ -1,0 +1,339 @@
+{
+  "model": "gemini-4-hydrogen",
+  "label": "prevention",
+  "rows": [
+    {
+      "subject": "Gianluigi Buffon",
+      "position": "Goalkeeper",
+      "window": "2003-06",
+      "published": 97,
+      "judgments": [
+        {
+          "peer": "Johan Cruyff (1971-74)",
+          "position": "Centre Forward/Attacking Midfielder",
+          "overall": 98,
+          "judgment": "not_as_good",
+          "reason": "Cruyff dictated every phase of matches through total spatial orchestration, sharp deceleration, and line-breaking passing, whereas Buffon's elite shot-stopping and box command influenced fewer moments and were paired with limitations in possession and sweeping."
+        },
+        {
+          "peer": "Zinedine Zidane (2000-03)",
+          "position": "Attacking Midfielder/Central Midfielder",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Zidane's unrivaled first-touch cushioning, press resistance, and progressive vision allowed him to bend match tempo and unlock crowded defenses, giving him greater overall influence than Buffon's reactive penalty-box mastery."
+        },
+        {
+          "peer": "Michel Platini (1982-85)",
+          "position": "Attacking Midfielder/Second Striker",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Platini combined generational passing vision with predatory penalty-box finishing and dead-ball precision, shaping matches as both primary creator and scorer in a way that outweighs Buffon's goalkeeping."
+        },
+        {
+          "peer": "Thierry Henry (2002-04)",
+          "position": "Centre Forward/Left Winger",
+          "overall": 96,
+          "judgment": "not_as_good",
+          "reason": "Henry's devastating transition speed, 1v1 dribbling, playmaking from the left channel, and clinical finishing decided matches across the entire attacking third, edging out Buffon's commanding yet more localized box protection."
+        },
+        {
+          "peer": "Xavi Hernández (2008-11)",
+          "position": "Central Midfielder",
+          "overall": 96,
+          "judgment": "not_as_good",
+          "reason": "Xavi controlled the macro-tempo and territorial dominance of matches through 360-degree scanning, unpressable retention, and needlepoint final balls, exerting far broader influence than Buffon's shot-stopping and aerial command."
+        },
+        {
+          "peer": "Franz Beckenbauer (1973-76)",
+          "position": "Libero/Defensive Midfielder",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Beckenbauer mastered both defensive sweeping and vertical playmaking from the back with unflappable composure and pitch command, impacting both ends of the pitch more completely than Buffon."
+        }
+      ],
+      "fit": {
+        "min": 1,
+        "max": 95
+      }
+    },
+    {
+      "subject": "Oliver Kahn",
+      "position": "Goalkeeper",
+      "window": "1999-02",
+      "published": 97,
+      "judgments": [
+        {
+          "peer": "Johan Cruyff (1971-74)",
+          "position": "Centre Forward/Attacking Midfielder",
+          "overall": 98,
+          "judgment": "not_as_good",
+          "reason": "Cruyff's total spatial orchestration, line-breaking passing, and two-footed dribbling shaped every attacking and organizational phase of a match, reaching far more moments than Kahn's box-bound shot-stopping and vocal command."
+        },
+        {
+          "peer": "Zinedine Zidane (2000-03)",
+          "position": "Attacking Midfielder/Central Midfielder",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Zidane's unrivalled first-touch cushioning, press resistance, and progressive distribution allowed him to dictate match tempo and unlock tight defenses, outweighing Kahn's elite reflex stopping and penalty-box authority."
+        },
+        {
+          "peer": "Michel Platini (1982-85)",
+          "position": "Attacking Midfielder/Second Striker",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Platini's generational passing vision, dead-ball precision, and predatory penalty-box timing gave him dual control over both creation and finishing, deciding more of the match than Kahn's traditional goalkeeping."
+        },
+        {
+          "peer": "Thierry Henry (2002-04)",
+          "position": "Centre Forward/Left Winger",
+          "overall": 96,
+          "judgment": "not_as_good",
+          "reason": "Henry's devastating transition speed, 1v1 isolation dribbling, and dual threat as a creator and finisher from the left channel gave him a broader match-deciding impact than Kahn, whose influence was confined to his own box."
+        },
+        {
+          "peer": "Xavi Hernández (2008-11)",
+          "position": "Central Midfielder",
+          "overall": 96,
+          "judgment": "not_as_good",
+          "reason": "Xavi's 360-degree scanning, unpressable ball retention, and macro-tempo orchestration controlled the rhythm of entire matches, whereas Kahn's impact was limited by his box-bound sweeping depth and distribution under pressure."
+        },
+        {
+          "peer": "Franz Beckenbauer (1973-76)",
+          "position": "Libero/Defensive Midfielder",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Beckenbauer's sovereign space orchestration, pressure resistance, and vertical progression from the back shaped both defensive security and midfield build-up, surpassing Kahn's narrower mastery of traditional shot-stopping."
+        }
+      ],
+      "fit": {
+        "min": 1,
+        "max": 95
+      }
+    },
+    {
+      "subject": "Gaetano Scirea",
+      "position": "Libero/Centre-Back",
+      "window": "1981-84",
+      "published": 97,
+      "judgments": [
+        {
+          "peer": "Johan Cruyff (1971-74)",
+          "position": "Centre Forward/Attacking Midfielder",
+          "overall": 98,
+          "judgment": "not_as_good",
+          "reason": "Cruyff's total spatial orchestration, sharp deceleration, and line-breaking passing allowed him to dictate every attacking phase and team press, giving him greater match-shaping authority than Scirea's deep-lying defensive reading and build-up."
+        },
+        {
+          "peer": "Zinedine Zidane (2000-03)",
+          "position": "Attacking Midfielder/Central Midfielder",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Zidane's unrivaled first-touch cushioning, press resistance, and grand-stage decisiveness in congested midfield zones edged out Scirea's cleaner two-way composure and defensive anticipation."
+        },
+        {
+          "peer": "Michel Platini (1982-85)",
+          "position": "Attacking Midfielder/Second Striker",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Platini's generational passing vision, dead-ball precision, and predatory penalty-box finishing from midfield decided matches at a higher rate than Scirea's defensive coverage and constructive runs from deep."
+        },
+        {
+          "peer": "Thierry Henry (2002-04)",
+          "position": "Centre Forward/Left Winger",
+          "overall": 96,
+          "judgment": "not_as_good",
+          "reason": "Henry's devastating transition velocity, 1v1 isolation dribbling, and dual threat as both a 20-goal scorer and elite playmaker from the left channel gave him a slight edge over Scirea's defensive mastery and build-up elegance."
+        },
+        {
+          "peer": "Xavi Hernández (2008-11)",
+          "position": "Central Midfielder",
+          "overall": 96,
+          "judgment": "not_as_good",
+          "reason": "Xavi's 360-degree scanning, unpressable ball retention, and macro-tempo orchestration allowed him to control the territorial rhythm of entire matches more completely than Scirea's sweeping and deep progression."
+        },
+        {
+          "peer": "Franz Beckenbauer (1973-76)",
+          "position": "Libero/Defensive Midfielder",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Beckenbauer's superior vertical progression, outside-of-the-boot distribution, and transcendent pitch command from the libero station gave him greater overall control over matches than Scirea, even if Scirea was slightly cleaner defensively."
+        }
+      ],
+      "fit": {
+        "min": 1,
+        "max": 95
+      }
+    },
+    {
+      "subject": "Paolo Maldini",
+      "position": "Left Back/Centre-Back",
+      "window": "1993-96",
+      "published": 96,
+      "judgments": [
+        {
+          "peer": "Johan Cruyff (1971-74)",
+          "position": "Centre Forward/Attacking Midfielder",
+          "overall": 98,
+          "judgment": "not_as_good",
+          "reason": "While Maldini's defensive mastery and ambidextrous build-up were near-flawless, Cruyff's total-pitch spatial orchestration, line-breaking dribbling, and ability to dictate every attacking phase shaped matches more comprehensively."
+        },
+        {
+          "peer": "Zinedine Zidane (2000-03)",
+          "position": "Attacking Midfielder/Central Midfielder",
+          "overall": 97,
+          "judgment": "better",
+          "reason": "Maldini's complete defensive dominance, impeccable positional geometry, and press-resistant two-footed distribution outweigh Zidane's grand-stage playmaking, which was offset by his tendency to be bypassed in transitions."
+        },
+        {
+          "peer": "Michel Platini (1982-85)",
+          "position": "Attacking Midfielder/Second Striker",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Platini's rare combination of generational playmaking vision, dead-ball precision, and golden-boot-level penalty-box finishing from midfield decided matches at a higher overall rate than Maldini's defensive command."
+        },
+        {
+          "peer": "Thierry Henry (2002-04)",
+          "position": "Centre Forward/Left Winger",
+          "overall": 96,
+          "judgment": "better",
+          "reason": "Maldini's anticipatory interventions, surgical ambidextrous tackling, and flawless positional discipline gave him complete mastery over his domain, whereas Henry's predictable left-channel exits and limited aerial threat made him slightly more containable."
+        },
+        {
+          "peer": "Xavi Hernández (2008-11)",
+          "position": "Central Midfielder",
+          "overall": 96,
+          "judgment": "better",
+          "reason": "Maldini's self-sufficient 1v1 defensive supremacy and clean two-footed progression edge out Xavi, whose match-dictating tempo control relied heavily on collective spacing and left him vulnerable in open-turf defensive retreats."
+        },
+        {
+          "peer": "Franz Beckenbauer (1973-76)",
+          "position": "Libero/Defensive Midfielder",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Although Maldini was the superior 1v1 defender and more disciplined positionally, Beckenbauer's dual-phase mastery—sweeping behind the line while stepping into midfield to dictate vertical progression—shaped more phases of every match."
+        }
+      ],
+      "fit": {
+        "min": 97,
+        "max": 97
+      }
+    },
+    {
+      "subject": "Virgil van Dijk",
+      "position": "Centre-Back",
+      "window": "2018-20",
+      "published": 96,
+      "judgments": [
+        {
+          "peer": "Johan Cruyff (1971-74)",
+          "position": "Centre Forward/Attacking Midfielder",
+          "overall": 98,
+          "judgment": "not_as_good",
+          "reason": "While van Dijk commanded the backline with unmatched aerial and 1v1 dominance, Cruyff's spatial orchestration, sharp changes of direction, and line-breaking passing shaped every attacking phase of the match."
+        },
+        {
+          "peer": "Zinedine Zidane (2000-03)",
+          "position": "Attacking Midfielder/Central Midfielder",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Van Dijk's defensive composure and diagonal distribution were elite, but Zidane's unrivaled first touch, press resistance, and progressive vision allowed him to bend match tempo and unlock tight defenses."
+        },
+        {
+          "peer": "Michel Platini (1982-85)",
+          "position": "Attacking Midfielder/Second Striker",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Although van Dijk neutralized attacks with pristine 1v1 defending and physical authority, Platini's generational passing vision, dead-ball precision, and predatory penalty-box finishing decided matches at a higher rate."
+        },
+        {
+          "peer": "Thierry Henry (2002-04)",
+          "position": "Centre Forward/Left Winger",
+          "overall": 96,
+          "judgment": "not_as_good",
+          "reason": "Van Dijk's defensive marshaling and recovery speed were formidable, yet Henry's devastating transition velocity, 1v1 dribbling, and dual threat as a creator and finisher give him the narrow edge."
+        },
+        {
+          "peer": "Xavi Hernández (2008-11)",
+          "position": "Central Midfielder",
+          "overall": 96,
+          "judgment": "not_as_good",
+          "reason": "Van Dijk minimized defensive chaos and distributed crisply from deep, but Xavi's 360-degree scanning, unpressable retention, and macro-tempo orchestration controlled the entire rhythm of matches."
+        },
+        {
+          "peer": "Franz Beckenbauer (1973-76)",
+          "position": "Libero/Defensive Midfielder",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Van Dijk was the superior pure 1v1 and aerial defender, but Beckenbauer's sovereign space orchestration and ability to step into midfield to dictate vertical progression shaped matches more completely."
+        }
+      ],
+      "fit": {
+        "min": 1,
+        "max": 95
+      }
+    },
+    {
+      "subject": "Andrea Pirlo",
+      "position": "Defensive Midfielder/Central Midfielder",
+      "window": "2004-07",
+      "published": 95,
+      "judgments": [
+        {
+          "peer": "Johan Cruyff (1971-74)",
+          "position": "Centre Forward/Attacking Midfielder",
+          "overall": 98,
+          "judgment": "not_as_good",
+          "reason": "Cruyff's dynamic dribbling, two-footed execution, and ability to orchestrate both attacking movements and pressing triggers across the entire pitch gave him far greater match-shaping influence than Pirlo's deep-lying tempo control."
+        },
+        {
+          "peer": "Zinedine Zidane (2000-03)",
+          "position": "Attacking Midfielder/Central Midfielder",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Zidane's unrivaled first-touch cushioning and press resistance allowed him to thrive under dense, physical marking in advanced zones, whereas Pirlo's influence could be neutralized by a dedicated shadow marker at the base of midfield."
+        },
+        {
+          "peer": "Michel Platini (1982-85)",
+          "position": "Attacking Midfielder/Second Striker",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "While both possessed generational passing vision and dead-ball precision, Platini matched Pirlo's creative orchestration while adding elite penalty-box movement and golden-boot-level finishing."
+        },
+        {
+          "peer": "Thierry Henry (2002-04)",
+          "position": "Centre Forward/Left Winger",
+          "overall": 96,
+          "judgment": "not_as_good",
+          "reason": "Henry's devastating transition speed, 1v1 isolation dribbling, and ability to both create and finish from the left half-space decided matches more directly than Pirlo's deep-lying distribution."
+        },
+        {
+          "peer": "Xavi Hernández (2008-11)",
+          "position": "Central Midfielder",
+          "overall": 96,
+          "judgment": "not_as_good",
+          "reason": "Although Pirlo offered superior long-range vertical passing and set-piece delivery, Xavi's 360-degree scanning, unpressable ball retention, and territorial pressing organization made him harder to neutralize and more influential across every phase."
+        },
+        {
+          "peer": "Franz Beckenbauer (1973-76)",
+          "position": "Libero/Defensive Midfielder",
+          "overall": 97,
+          "judgment": "not_as_good",
+          "reason": "Beckenbauer combined elite vertical progression and composure on the ball with exceptional defensive anticipation and sweeping, whereas Pirlo lacked the physicality and recovery pace to protect his zone without dedicated enforcers."
+        }
+      ],
+      "fit": {
+        "min": 1,
+        "max": 95
+      }
+    }
+  ],
+  "usage": {
+    "calls": 7,
+    "inputTokens": 26034,
+    "outputTokens": 2721,
+    "thinkingTokens": 6103,
+    "cachedTokens": 0,
+    "searches": 0,
+    "cacheHits": 0
+  }
+}

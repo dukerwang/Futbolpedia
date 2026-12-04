@@ -40,7 +40,7 @@ export const RATING_TIERS: readonly RatingTierDefinition[] = [
     max: 99,
     label: 'GOAT Status',
     shortLabel: 'GOAT',
-    description: 'A footballer with no equal in the history of the game: the most complete and decisive player the sport has produced.',
+    description: 'The summit of the scale, a level almost no one reaches: the most complete and decisive footballers the sport has produced.',
   },
   {
     id: '96_98_ICON',
@@ -58,7 +58,7 @@ export const RATING_TIERS: readonly RatingTierDefinition[] = [
     label: 'World-Class Elite',
     shortLabel: 'World-Class Elite',
     description:
-      'Elite footballers of exceptional, all-time-relevant ability: among the very best players of their generation. Applies equally to defenders, midfielders, goalkeepers, and attackers. Not a ceiling for the best player of an era: a footballer better than the players rated 95 belongs above them.',
+      'Elite footballers of exceptional, all-time-relevant ability: among the very best players of their generation. Open to every position by the same measure of mastery and impact. Not a ceiling for the best player of an era: a footballer better than the players rated 95 belongs above them.',
   },
   {
     id: '90_92_WORLD_CLASS',
