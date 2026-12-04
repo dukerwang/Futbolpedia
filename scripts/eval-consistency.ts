@@ -71,7 +71,7 @@ export interface RubricGrade {
 
 /** What a turn looked up, as the runner records it. */
 export interface RunResearch {
-  path: 'stage' | 'chat';
+  path: 'chat' | 'fallback' | 'challenge' | 'stage';
   fallback?: string;
   lookups: number;
   searches: number;
@@ -176,7 +176,7 @@ export function lookupVariance(n: number, runs: RepeatRun[]): LookupVariance | n
       overlaps.push(union ? both / union : 1);
     }
   }
-  const pathOf = (r: RepeatRun) => (r.run.research!.fallback ? `chat, then stage (${r.run.research!.fallback})` : r.run.research!.path);
+  const pathOf = (r: RepeatRun) => (r.run.research!.fallback ? `chat, then fallback (${r.run.research!.fallback})` : r.run.research!.path);
   return {
     n,
     runs: withResearch.length,
@@ -895,8 +895,6 @@ export interface EstimateInput {
   cardMentions: boolean;
   /** Score the rubric (the live set's grader; on unless `false`: a run without `--grade` prices the pipeline alone). */
   rubric?: boolean;
-  /** Every question takes the stage pipeline (`--stage`), priced as a control. */
-  stage?: boolean;
   /** The shape of an average chat turn; the 2026-11-16 run's by default, or the one the saved reports give (`eval-estimate.ts`). */
   expectedTurn?: TurnShape;
   /** One chat turn as the saved reports measured it (`usage` on their answers): replaces the modelled expected turn. */
@@ -904,9 +902,6 @@ export interface EstimateInput {
   prices?: Prices;
   sizes: PromptSizes;
 }
-
-/** Live-set questions that take the stage pipeline whatever the path flag says: the historical controls. */
-export const CONTROL_QUESTIONS = new Set([13, 14]);
 
 export const totalOf = (components: EstimateComponent[], prices: Prices): EstimateTotals => {
   const t = components.reduce((a, c) => ({ calls: a.calls + c.calls, inputTokens: a.inputTokens + c.inputTokens, outputTokens: a.outputTokens + c.outputTokens, grounded: a.grounded + c.grounded }), { calls: 0, inputTokens: 0, outputTokens: 0, grounded: 0 });
@@ -916,8 +911,8 @@ export const totalOf = (components: EstimateComponent[], prices: Prices): Estima
 /** The calls, tokens and cost a run would spend, without making any. */
 export function estimateRun(input: EstimateInput): Estimate {
   const prices = input.prices ?? ASSUMED_PRICES;
-  const controls = input.stage ? input.questions.length : input.questions.filter((n) => CONTROL_QUESTIONS.has(n)).length;
-  const chatTurns = input.questions.length - controls;
+  const controls = 0;
+  const chatTurns = input.questions.length;
   const turnsOf = (n: number) => n * input.repeat;
   const build = (shape: TurnShape): EstimateComponent[] => {
     const answers = input.questions.length * input.repeat;

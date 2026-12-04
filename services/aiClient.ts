@@ -1,5 +1,4 @@
-import { GoogleGenAI, Content, ThinkingLevel, Type, type FunctionDeclaration } from '@google/genai';
-import type { GaffaContextBag, PlayerProfile } from '../types';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import {
   AITask,
   DEFAULT_FAST_MODEL,
@@ -8,10 +7,7 @@ import {
   samplingFor,
   ThinkingTier,
 } from '../constants/modelProfiles';
-import { GaffaMarketGrepParams, grepGaffaBag } from '../constants/gaffaRules';
 import { getRealWorldFootballSeason } from '../prompts/scoutCore';
-import { DossierGrepParams, grepDossiers } from './dossierStore';
-import { getServerLiveGet } from './serverLiveGet';
 import { assertTurnMayCallModel, getTurnContext, notifySharedModelCall, TurnAbortedError, type TurnContext } from './turnContext';
 
 export const FLASH_MODEL = DEFAULT_FAST_MODEL;
@@ -194,9 +190,6 @@ export const blockedOrEmptyResponseError = (finishReason: string | undefined): E
         `The model's response was blocked due to: ${finishReason}. Please modify your prompt and try again.`,
       )
     : new Error('The AI model failed to return a valid text response. Please try again.');
-
-/** Max tool-call round trips per prose turn before the model must answer in text. */
-const MAX_TOOL_ROUNDS = 3;
 
 export interface GenerateStructuredParams {
   task: AITask;
@@ -550,75 +543,6 @@ export interface DossierToolHandlers {
   show: (args: { name?: string }) => Promise<unknown>;
 }
 
-/** The writer's initiative tools: choices about the conversation itself, not about the football. */
-export const ASK_USER_DECLARATION = {
-  name: 'ask_user',
-  description:
-    'Ends your turn with a question for the user instead of an answer. Use it only when the message reads two ways that would change the answer and nothing in the conversation or the cards in play settles which one is meant: which version of a player when several cards are in play, which club, which season. Your reply is then only this question, so do not write an answer as well. When one reading is clearly likelier, take it and say in a sentence which you took; never ask out of caution or to avoid a judgment. Each option is a short, complete reply to the question that the user can send as their next message.',
-  parameters: {
-    type: Type.OBJECT,
-    properties: {
-      question: {
-        type: Type.STRING,
-        description: 'The question, one short sentence that names what is unclear.',
-      },
-      options: {
-        type: Type.ARRAY,
-        items: { type: Type.STRING },
-        description: 'Two to four distinct readings, each a few words, each one a complete answer to the question.',
-      },
-    },
-    required: ['question', 'options'],
-  },
-};
-
-export const PREPARE_CLUB_DECLARATION = {
-  name: 'prepare_club',
-  description:
-    'Starts the shared research on a club in the background and returns at once. It is for the next step of this conversation, not the current answer: use it for a club you expect the user to ask about next. It never changes this reply, and each club is prepared at most once per conversation.',
-  parameters: {
-    type: Type.OBJECT,
-    properties: {
-      club: { type: Type.STRING, description: 'The club’s usual English name.' },
-    },
-    required: ['club'],
-  },
-};
-
-export const OFFER_RATING_DECLARATION = {
-  name: 'offer_rating',
-  description:
-    'Offers the user a rating of one player in Scout, shown under your reply. Use it when a player your answer leans on has no card for the version you discussed. It only offers: the user decides, and nothing is rated until they accept. It does nothing for a player who already has a card for that version.',
-  parameters: {
-    type: Type.OBJECT,
-    properties: {
-      name: { type: Type.STRING, description: 'The player’s name.' },
-      edition: {
-        type: Type.STRING,
-        enum: ['current', 'prime'],
-        description: '"prime" for his best seasons, "current" for his form now.',
-      },
-    },
-    required: ['name', 'edition'],
-  },
-};
-
-/**
- * Handlers for the initiative tools. Each is optional: a turn passes only the tools it allows,
- * and the model is shown only those declarations.
- */
-export interface InitiativeToolHandlers {
-  ask?: (args: { question?: unknown; options?: unknown }) => unknown;
-  prepare?: (args: { club?: unknown }) => unknown;
-  offer?: (args: { name?: unknown; edition?: unknown }) => Promise<unknown> | unknown;
-}
-
-const initiativeDeclarations = (tools?: InitiativeToolHandlers): any[] => [
-  ...(tools?.ask ? [ASK_USER_DECLARATION] : []),
-  ...(tools?.prepare ? [PREPARE_CLUB_DECLARATION] : []),
-  ...(tools?.offer ? [OFFER_RATING_DECLARATION] : []),
-];
-
 export const NETWORK_FUNCTION_DECLARATIONS = [
   {
     name: 'get_club_recent_team',
@@ -665,78 +589,6 @@ export const NETWORK_FUNCTION_DECLARATIONS = [
   },
 ];
 
-/** Server routes behind the live data tools, keyed by tool name: each argument and the query parameter it fills. */
-const NETWORK_TOOL_ROUTES: Record<string, { args: Record<string, string>; required: string; path: string; label: string }> = {
-  get_club_recent_team: { args: { team: 'name' }, required: 'team', path: '/api/live/club', label: 'Club' },
-  get_player_season: { args: { name: 'name' }, required: 'name', path: '/api/live/player', label: 'Player' },
-  get_league_table: { args: { league: 'league', country: 'country' }, required: 'league', path: '/api/live/table', label: 'Table' },
-};
-
-async function callNetworkTool(name: string, args: Record<string, unknown>): Promise<unknown> {
-  const route = NETWORK_TOOL_ROUTES[name];
-  if (!args[route.required]) return { error: `Missing ${route.required} argument` };
-  const query = new URLSearchParams(
-    Object.entries(route.args).flatMap(([arg, param]) => (args[arg] ? [[param, String(args[arg])]] : [])),
-  );
-  const url = `${route.path}?${query}`;
-  const serverGet = getServerLiveGet();
-  if (serverGet) {
-    const out = await serverGet<Record<string, unknown>>(url, 12_000);
-    if ('error' in out) return { error: `${route.label} lookup failed (${out.error})` };
-    const { report: _report, rows: _rows, ...rest } = out.data ?? {};
-    return rest;
-  }
-  const res = await fetch(url);
-  if (!res.ok) return { error: `${route.label} lookup returned status ${res.status}` };
-  // The structured club report and a table's rows are for research code and views; the model reads the text.
-  const { report: _report, rows: _rows, ...rest } = await res.json();
-  return rest;
-}
-
-export type ProseToolMode = 'full' | 'local_only' | 'none';
-
-export interface GenerateProseTurnParams {
-  message: string;
-  historyContents: Content[];
-  systemInstruction: string;
-  imageData?: string;
-  temperatureOverride?: number;
-  thinkingLevelOverride?: ThinkingTier;
-  modelOverride?: string;
-  enableTools?: boolean;
-  toolMode?: ProseToolMode;
-  dossiersPool?: PlayerProfile[];
-  gaffaBag?: GaffaContextBag;
-  dossierTools?: DossierToolHandlers;
-  /** The writer's initiative tools (ask, prepare, offer); the default chat path only. */
-  initiativeTools?: InitiativeToolHandlers;
-  /**
-   * The view tools (pitch, table, comparison, ranking): each call draws a view in the reply where the
-   * model called it. Offered on every prose turn that can draw them, including those answered from cards.
-   */
-  viewTools?: { declarations: FunctionDeclaration[]; handles(name: string): boolean; run(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> };
-  /**
-   * Checked after each round of tool calls: a string ends the turn, and is the reply (a question
-   * the writer asked instead of answering).
-   */
-  endTurn?: () => string | null;
-  onStreamChunk?: (accumulatedText: string) => void;
-  /** Called with the tool names each time the model calls tools, for the turn's timing log. */
-  onToolCalls?: (names: string[]) => void;
-  /** Called with each tool's result, so checks on the reply know what the tools returned. */
-  onToolResult?: (name: string, result: unknown) => void;
-  /** Called with each passage of the reply that the model's own search grounded. */
-  onGrounded?: (segment: string) => void;
-}
-
-/** Hands each grounded passage of a response to `onGrounded`. */
-const reportGrounding = (candidate: any, onGrounded?: (segment: string) => void) => {
-  if (!onGrounded) return;
-  for (const support of candidate?.groundingMetadata?.groundingSupports ?? []) {
-    if (typeof support?.segment?.text === 'string') onGrounded(support.segment.text);
-  }
-};
-
 /**
  * The text of a streamed chunk that comes before any function call: text the model wrote just ahead
  * of a call in the same chunk is part of the reply (a view lands after it). Text after a call, or in
@@ -756,165 +608,4 @@ export function textBeforeCalls(chunk: any, callsPending: boolean): string {
     if (typeof part?.text === 'string' && !part.thought) out += part.text;
   }
   return out;
-}
-
-export async function generateProseTurn(params: GenerateProseTurnParams): Promise<string> {
-  const resolved = resolveTaskModelConfig('chat', {
-    model: params.modelOverride,
-    thinkingLevel: params.thinkingLevelOverride,
-    temperature: params.temperatureOverride,
-  });
-
-  const effectiveToolMode: ProseToolMode =
-    params.toolMode ?? (params.enableTools === false ? 'none' : 'full');
-
-  const localFunctionDeclarations: any[] = [
-    GREP_SAVED_DOSSIERS_DECLARATION,
-    ...(params.gaffaBag?.connected ? [GREP_GAFFA_MARKET_DECLARATION] : []),
-    ...(params.dossierTools ? [LOOK_UP_DOSSIER_DECLARATION, SHOW_DOSSIER_DECLARATION] : []),
-    ...initiativeDeclarations(params.initiativeTools),
-    ...(params.viewTools?.declarations ?? []),
-  ];
-
-  const tools: any[] =
-    effectiveToolMode === 'none'
-      ? []
-      : effectiveToolMode === 'local_only'
-        ? [{ functionDeclarations: localFunctionDeclarations }]
-        : [
-            { googleSearch: {} },
-            { functionDeclarations: [...localFunctionDeclarations, ...NETWORK_FUNCTION_DECLARATIONS] },
-          ];
-
-  const chatSession = getAi().chats.create({
-    model: resolved.model,
-    config: {
-      systemInstruction: params.systemInstruction,
-      ...(tools.length > 0 ? { tools } : {}),
-      ...(effectiveToolMode === 'full'
-        ? {
-            // @ts-ignore
-            toolConfig: {
-              // @ts-ignore
-              includeServerSideToolInvocations: true,
-            },
-          }
-        : {}),
-      ...samplingFor(resolved.model, resolved.temperature),
-      thinkingConfig: {
-        thinkingLevel: THINKING_LEVEL_MAP[resolved.thinkingLevel],
-      },
-    },
-    history: params.historyContents,
-  });
-
-  const parts: any[] = [{ text: params.message }];
-  if (params.imageData) parts.push(dataUrlToInlinePart(params.imageData));
-
-  const executeToolCalls = async (calls: any[]) => {
-    params.onToolCalls?.(calls.map((c) => String(c.name)));
-    return Promise.all(
-      calls.map(async (functionCall) => {
-        let apiResult: any = {};
-        const args = (functionCall.args as any) ?? {};
-        try {
-          if (functionCall.name === 'grep_saved_dossiers') {
-            apiResult = grepDossiers(params.dossiersPool ?? [], args as DossierGrepParams);
-          } else if (functionCall.name === 'grep_gaffa_market' && params.gaffaBag) {
-            apiResult = grepGaffaBag(
-              params.gaffaBag,
-              args as GaffaMarketGrepParams,
-              params.dossiersPool ?? [],
-            );
-          } else if (functionCall.name === 'look_up_dossier' && params.dossierTools) {
-            apiResult = await params.dossierTools.lookUp(args);
-          } else if (functionCall.name === 'show_dossier' && params.dossierTools) {
-            apiResult = await params.dossierTools.show(args);
-          } else if (params.viewTools?.handles(String(functionCall.name))) {
-            apiResult = await params.viewTools.run(String(functionCall.name), args);
-          } else if (functionCall.name === 'ask_user' && params.initiativeTools?.ask) {
-            apiResult = params.initiativeTools.ask(args);
-          } else if (functionCall.name === 'prepare_club' && params.initiativeTools?.prepare) {
-            apiResult = params.initiativeTools.prepare(args);
-          } else if (functionCall.name === 'offer_rating' && params.initiativeTools?.offer) {
-            apiResult = await params.initiativeTools.offer(args);
-          } else if (Object.hasOwn(NETWORK_TOOL_ROUTES, functionCall.name)) {
-            apiResult = await callNetworkTool(functionCall.name, args);
-          } else {
-            apiResult = { error: `Unknown tool: ${functionCall.name}` };
-          }
-        } catch (e: any) {
-          apiResult = { error: e?.message || 'Tool execution failed' };
-        }
-
-        params.onToolResult?.(String(functionCall.name), apiResult);
-        return {
-          functionResponse: {
-            name: functionCall.name,
-            response: apiResult,
-          },
-        };
-      }),
-    );
-  };
-
-  // Use live token streaming when an onStreamChunk callback is provided
-  if (params.onStreamChunk && typeof (chatSession as any).sendMessageStream === 'function') {
-    let accumulatedText = '';
-    let pendingCalls: any[] = [];
-    let lastFinishReason: string | undefined;
-
-    const consumeStream = async (messagePayload: any) => {
-      pendingCalls = [];
-      const stream = await chatSession.sendMessageStream({ message: messagePayload });
-      for await (const chunk of stream) {
-        // Calls from earlier chunks end the text; a call in this chunk ends it from the call on.
-        const callsBefore = pendingCalls.length > 0;
-        if (chunk.functionCalls && chunk.functionCalls.length > 0) {
-          pendingCalls.push(...chunk.functionCalls);
-        }
-        const finish = chunk.candidates?.[0]?.finishReason;
-        if (finish) lastFinishReason = finish;
-        reportGrounding(chunk.candidates?.[0], params.onGrounded);
-
-        const chunkText = textBeforeCalls(chunk, callsBefore);
-        if (chunkText.length > 0) {
-          accumulatedText += chunkText;
-          params.onStreamChunk?.(accumulatedText);
-        }
-      }
-    };
-
-    await consumeStream(parts);
-
-    for (let round = 0; pendingCalls.length > 0 && round < MAX_TOOL_ROUNDS; round++) {
-      const results = await executeToolCalls(pendingCalls);
-      const ended = params.endTurn?.();
-      if (ended) {
-        params.onStreamChunk?.(ended);
-        return ended;
-      }
-      await consumeStream(results);
-    }
-
-    if (!accumulatedText.trim()) throw blockedOrEmptyResponseError(lastFinishReason);
-
-    return accumulatedText;
-  }
-
-  let response = await chatSession.sendMessage({ message: parts });
-
-  for (let round = 0; response.functionCalls?.length && round < MAX_TOOL_ROUNDS; round++) {
-    const results = await executeToolCalls(response.functionCalls);
-    const ended = params.endTurn?.();
-    if (ended) return ended;
-    response = await chatSession.sendMessage({ message: results });
-  }
-
-  reportGrounding(response.candidates?.[0], params.onGrounded);
-  const text = response.text;
-  if (typeof text !== 'string') {
-    throw blockedOrEmptyResponseError(response.candidates?.[0]?.finishReason);
-  }
-  return text;
 }

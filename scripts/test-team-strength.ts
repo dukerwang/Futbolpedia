@@ -926,7 +926,7 @@ for (const historical of [false, true]) {
       reply = await runChatTurn(
         {
           message: 'How strong were Northside in 2004-05?',
-          route: { intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['Northside'], searchQueries: [], isHistorical: historical, wantsRegeneration: false, needsSearch: true },
+          route: { intent: 'tactical_chat', analyticalMode: 'tactical_or_system', targetPlayers: [], targetClubs: ['Northside'], isHistorical: historical, wantsRegeneration: false, needsSearch: true },
           history: [],
           isEAFCRequest: false,
           conversationDossiers: [],

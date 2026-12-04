@@ -1,15 +1,15 @@
 import type { FunctionDeclaration } from '@google/genai';
 import type { PlayerProfile } from '../../types';
-import { lookUpDossier, type DossierLookup } from '../dossierLookup';
+import { isPrimeCard, toBasePlayerSlug } from '../dossierCards';
+import { findExactLocalCard, lookUpDossier, type DossierLookup } from '../dossierLookup';
 import type { ReplyComposer } from './composer';
 import type { BuildContext } from './entry';
 import { REPLY_BLOCKS, viewToolDeclarations } from './registry';
 import { runViewTool } from './run';
 
 /**
- * The most views one reply holds. The only limit on the view tools: it stops a runaway loop, and no
- * rule about a kind or a subject sits under it (a model that shows the same table twice has made its
- * own choice).
+ * The most distinct views one reply holds. Identical repeat views return `alreadyShown: true`
+ * without drawing a second block or consuming a slot.
  */
 export const MAX_REPLY_VIEWS = 12;
 
@@ -30,17 +30,56 @@ export const canShowView = (composer: ReplyComposer): boolean => viewCount(compo
  * Looks cards up for comparisons and rankings: yours first, then the shared cards, in the version
  * the caller says (`edition`), else the one the turn is about (`preferPrime`). A card it finds
  * joins the cards the turn's number gate checks (`onCard`). Never rates anyone.
+ *
+ * Accepts a live `pool` getter so cards added during the turn (`cardsInPlay`) are visible without
+ * re-fetching, checks `inPlay` synchronously by exact full name and edition, and memoizes lookups
+ * (including in-flight promises) per turn.
  */
 export function makeCardLookup(args: {
-  pool: PlayerProfile[];
+  pool: PlayerProfile[] | (() => PlayerProfile[]);
+  /** Cards already in play this turn: matched synchronously by exact full name and edition. */
+  inPlay?: () => PlayerProfile[];
   preferPrime: (name: string) => boolean;
   onCard?: (card: PlayerProfile) => void;
+  /** Shared per-turn cache so `look_up_dossier` and view tools coalesce card reads. */
+  cache?: Map<string, Promise<DossierLookup>>;
+  /** Optional lookup implementation override (defaults to `lookUpDossier`), for tests. */
+  resolve?: (name: string, pool: PlayerProfile[], historical: boolean) => Promise<DossierLookup>;
 }): NonNullable<BuildContext['cards']> {
+  const resolve = args.resolve ?? ((name, pool, historical) => lookUpDossier(name, pool, historical));
+  const cache = args.cache ?? new Map<string, Promise<DossierLookup>>();
   return {
-    async lookUp(name, edition): Promise<DossierLookup> {
-      const result = await lookUpDossier(name, args.pool, edition ? edition === 'prime' : args.preferPrime(name));
-      if (result.status === 'found') args.onCard?.(result.card);
-      return result;
+    lookUp(name, edition): Promise<DossierLookup> {
+      const historical = edition ? edition === 'prime' : args.preferPrime(name);
+      const slug = toBasePlayerSlug(name);
+      const key = `${slug}:${historical ? 'prime' : 'current'}`;
+      const cached = slug ? cache.get(key) : undefined;
+      if (cached) return cached;
+      const liveInPlay = args.inPlay ? args.inPlay() : typeof args.pool === 'function' ? args.pool() : [];
+      const local = findExactLocalCard(name, liveInPlay, historical);
+      if (local) {
+        args.onCard?.(local);
+        const hit = Promise.resolve<DossierLookup>({ status: 'found', card: local });
+        if (slug) cache.set(key, hit);
+        return hit;
+      }
+      const pool = typeof args.pool === 'function' ? args.pool() : args.pool;
+      const pending = resolve(name, pool, historical).then(
+        (result) => {
+          if (result.status === 'found') {
+            args.onCard?.(result.card);
+            const canonKey = `${toBasePlayerSlug(result.card.basicInfo.name)}:${isPrimeCard(result.card) ? 'prime' : 'current'}`;
+            cache.set(canonKey, Promise.resolve(result));
+          }
+          return result;
+        },
+        (err) => {
+          if (slug) cache.delete(key);
+          throw err;
+        },
+      );
+      if (slug) cache.set(key, pending);
+      return pending;
     },
   };
 }

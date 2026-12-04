@@ -21,13 +21,10 @@ import { CHAT_DECLARATIONS } from '../services/chatTurn';
 import '../services/pastTurn';
 import '../services/agenticRater';
 import {
-  ASK_USER_DECLARATION,
   GREP_GAFFA_MARKET_DECLARATION,
   GREP_SAVED_DOSSIERS_DECLARATION,
   LOOK_UP_DOSSIER_DECLARATION,
   NETWORK_FUNCTION_DECLARATIONS,
-  OFFER_RATING_DECLARATION,
-  PREPARE_CLUB_DECLARATION,
   SHOW_DOSSIER_DECLARATION,
 } from '../services/aiClient';
 import { GAFFA_MANAGER_REASONING, GAFFA_RULES_SNAPSHOT } from '../constants/gaffaRules';
@@ -134,9 +131,6 @@ await test('tool declarations, viewRules, and GAFFA_MANAGER_REASONING are covere
         GREP_GAFFA_MARKET_DECLARATION,
         LOOK_UP_DOSSIER_DECLARATION,
         SHOW_DOSSIER_DECLARATION,
-        ASK_USER_DECLARATION,
-        PREPARE_CLUB_DECLARATION,
-        OFFER_RATING_DECLARATION,
         ...NETWORK_FUNCTION_DECLARATIONS,
       ]),
     ],

@@ -65,7 +65,8 @@ globalThis.fetch = (async (input: any, init?: any) => {
   return realFetch(input, init);
 }) as typeof fetch;
 
-const { getAi, runGroundedSearch, generateProseTurn, getCurrentSeasonInfo } = await import('../services/aiClient');
+const { getAi, runGroundedSearch, getCurrentSeasonInfo } = await import('../services/aiClient');
+const { liveChatModel, CHAT_DECLARATIONS } = await import('../services/chatTurn');
 const { getModelProfile, outputCap, samplingFor } = await import('../constants/modelProfiles');
 const { synthesizePlayerDossier } = await import('../services/dossierSynthesizer');
 const { getPlayerIdentity } = await import('../services/groundingService');
@@ -193,19 +194,18 @@ COACH: <full name or UNKNOWN> | SINCE: <appointment date YYYY-MM-DD or UNKNOWN> 
 });
 
 await run('chat_stream', 0.55, async () => {
-  const tools: string[] = [];
   let chunks = 0;
-  const text = await generateProseTurn({
-    message: 'Who has Arsenal started in goal in their last four matches, and how is their league form right now?',
-    historyContents: [],
+  const chat = liveChatModel.open({
     systemInstruction: buildConversationalScoutInstruction(false),
-    modelOverride: model,
-    thinkingLevelOverride: 'low',
-    toolMode: 'full',
-    onToolCalls: (names) => tools.push(...names),
-    onStreamChunk: () => void chunks++,
+    history: [],
+    declarations: CHAT_DECLARATIONS,
+    thinkingLevel: 'low',
   });
-  return { tools, chunks, text };
+  const reply = await chat.send(
+    'Who has Arsenal started in goal in their last four matches, and how is their league form right now?',
+    { tools: true, onText: () => void chunks++ },
+  );
+  return { tools: reply.calls.map((c) => c.name), chunks, text: reply.text };
 });
 
 const report = { model, at: new Date().toISOString(), calls, outputs, usage: { total: session.tally.total(), byPhase: session.tally.byPhase() } };

@@ -181,7 +181,7 @@ export function parseAgreement(raw: string): { agreement: Agreement; why: string
 
 /** What a run looked up and committed to, when the runner reports it (chat loop runs carry `past`). */
 export interface HistoryResearch {
-  path: 'stage' | 'chat';
+  path: 'chat' | 'fallback' | 'challenge' | 'stage';
   fallback?: string;
   lookups: number;
   searches: number;
@@ -465,7 +465,7 @@ export function researchSummary(runs: HistoricalRun[]): string {
   const cards = (v: string) => judged.filter((r) => r.run.research!.past!.cards === v).length;
   const rankings = past.filter((r) => r.run.research!.past!.rankingPriorFound !== null);
   return [
-    `- Path: ${loop.length} of ${withResearch.length} answers through the chat loop; ${withResearch.filter((r) => r.run.research!.fallback).length} fell back to the stage pipeline`,
+    `- Path: ${loop.length} of ${withResearch.length} answers through the chat loop; ${withResearch.filter((r) => r.run.research!.fallback).length} fell back to the plain-answer fallback`,
     past.length
       ? `- Committed a verdict: ${judged.length} of ${past.length} chat loop answers; against the cards ${cards('against')} (departed with a reason ${judged.filter((r) => r.run.research!.past!.departed && !r.run.research!.past!.departedSilently).length}, silently ${judged.filter((r) => r.run.research!.past!.departedSilently).length}), agreed ${cards('agree')}, level ${cards('level')}, not card-settled ${cards('unsettled')}`
       : '',
@@ -499,7 +499,7 @@ export function researchTable(runs: HistoricalRun[]): string {
     const cards = p ? `${p.cards ?? '–'}${p.departed ? (p.departedSilently ? ', departed silently' : ', departed') : ''}` : '–';
     const prior = p ? `${p.settled}${p.priors.current + p.priors.stale + p.priors.contested ? ` (${p.priors.current} current, ${p.priors.stale} stale)` : ''}` : '–';
     const store = x.settles ? x.settles.join(', ') || 'nothing proposed' : '–';
-    return `| ${r.q.n} | ${r.attempt} | ${x.fallback ? `chat, then stage (${x.fallback})` : x.path} | ${x.lookups} | ${x.searches} | ${x.rounds} | ${views} | ${gate} | ${commit.replace(/\|/g, '/')} | ${cards} | ${prior} | ${p?.rankingPriorFound === null || !p ? '–' : p.rankingPriorFound ? 'yes' : 'no'} | ${store} |`;
+    return `| ${r.q.n} | ${r.attempt} | ${x.fallback ? `chat, then fallback (${x.fallback})` : x.path} | ${x.lookups} | ${x.searches} | ${x.rounds} | ${views} | ${gate} | ${commit.replace(/\|/g, '/')} | ${cards} | ${prior} | ${p?.rankingPriorFound === null || !p ? '–' : p.rankingPriorFound ? 'yes' : 'no'} | ${store} |`;
   };
   return `## Research and commitments
 
