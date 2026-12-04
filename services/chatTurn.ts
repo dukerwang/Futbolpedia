@@ -1149,6 +1149,15 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   // `formatLedger` prints every pre-loaded entry's content untruncated into `<factual_foundation>`,
   // so the model has already seen all of them in full in the first message.
   for (const e of ledger.entries) shownInFull.add(e.id);
+  // Prefetches that missed `contextWaitMs` stay in flight; if a round asks for one, reuse that
+  // promise at zero fetch and zero lookup cost and return the full record since it missed `<factual_foundation>`.
+  const latePrefetches = new Map<string, Promise<ToolOutcome>>();
+  if (past) {
+    for (const p of pastContext?.pendingRecords ?? []) {
+      const key = deterministicKey(p.call);
+      if (key) latePrefetches.set(key, p.outcome);
+    }
+  }
 
   const analyticalMode =
     route.analyticalMode ??
@@ -1429,6 +1438,19 @@ ${
           return { response: {}, dedupOf: { index: prevIndex, call: researchCall, whoIs: whoIsArgs } };
         }
         firstInRound.set(dedupKey, index);
+        const late = researchCall ? latePrefetches.get(dedupKey) : undefined;
+        if (late && researchCall) {
+          latePrefetches.delete(dedupKey);
+          const timeLeft = Math.max(1_000, left().ms);
+          const outcome = await within(late, timeLeft);
+          if (!outcome) {
+            const slow: ToolOutcome = { status: 'failed', result: null, missing: [], note: 'too slow: the time budget ran out', slow: true };
+            return { response: describe(slow), filed: { call: researchCall, outcome: slow } };
+          }
+          if (outcome.status !== 'failed') {
+            return { response: describe(outcome), filed: { call: researchCall, outcome } };
+          }
+        }
       }
 
       if (call.name === 'look_up_dossier' && ++cardReads > MAX_CARD_READS) {
