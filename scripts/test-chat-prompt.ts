@@ -54,7 +54,7 @@ const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
  */
 const PINNED = {
   core: 'b19db7a9ff99272bb63efab2735d3981ac68df2c18c41215bbeb26cee920990c',
-  synthesis: 'b6fd9ef27659ecd91e3462279082edb54d5330db4ba8d903627323ab82e8c08e',
+  synthesis: 'ba086716df6fa6880930f2655f4d34a8d8a7e2f4ab00028974fb35259e397c86',
   chat: 'b348e7209f20bb2f706f39ead3224edbc6261bc6721b6a898f3fc16550b60972',
   chatWithEafc: '6c9e1363c09678bd9ba4d35e18f82bf44fe5d0840de4b411983a62c1d327e001',
 };
@@ -169,7 +169,7 @@ const PINS: Record<string, string> = {
   "chat dossier": 'b793cf5f4dd78ce357ee255f680832bb6c9ee53935d09ab1b5dd0e9fc0448ff0',
   "chat gaffa": '02e3cbb3b085a37c522b1128596582d03e6843fe0864121fc726b69ebb47daac',
   // 2026-11-28: the placement is always filled, and a moved Overall is checked head to head.
-  "challenge": '1377d084a4818c3887835a8b1e06314eec96823220824f0caba264b7ec5604e6',
+  "challenge": '87594096a7412f9e676c0c9d71ae4e5985dc6167ddd1fd10ab5b12da8fb00ae6',
   "researchRules": '3a51b3274adab09eff4f17655786e371920c8028883ad375595fbdc0a53b6e3d', // 2026-11-30: views are drawn before the text that refers to them
   "lockedDossiers": '3ffe99ef18557cdb462c8ba157a36603189bd3f41db0476f8a20db8cbe37992f',
   "savedDossiers": '97c351563c4a3e9f56e9f25df0be73f1876c69dab353401289bc837383d491ee',
@@ -177,10 +177,11 @@ const PINS: Record<string, string> = {
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
   "gaffaReasoning": '328d7195266c84a6668fe3c348e8d46a7259b4021de9f17ed849d45c466db63f',
   "chatTools": '317496ee28da170b14717bfa1f4296374428594aae38b58ff50ef0365c754d75', // 2026-11-30: views are drawn before the text that refers to them
+  // 2026-12-04: position boards; the rater reads cards without ratings and the board sets the Overall, and a challenge is placed on the board.
   // 2026-11-29: the agentic rater's tools and budget, observations among its free tools (phases 4 and 5 of 2026-11-27-football-knowledge-base-design.md).
   // 2026-12-04: compare_peers takes his draft card and code compares it with the peers blind.
-  "raterRules": '15c2c63d084d78770427bf63a1c43947fec98862175ece81c2ecfe123392319e',
-  "raterTools": '23c467c3f4ab84731798b7118244f548a266d298ee57da266fc3cb21879151d2',
+  "raterRules": '8259d88d9375fe8a779c46d8804bde1810b813da45a3a5b565d73fbcadf9adf7',
+  "raterTools": 'e2e37a6eadcdeb1dec0a0d03c963611cd40387dba01534d29144f4ca57f82b6e',
 };
 
 await test('every path builds the instructions it always did', () => {

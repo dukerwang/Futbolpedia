@@ -1,0 +1,54 @@
+{
+  "model": "gemini-4-hydrogen",
+  "results": [
+    {
+      "name": "Cristiano Ronaldo",
+      "key": "cristiano-ronaldo:current:2026-11-27",
+      "group": "cf",
+      "published": 82,
+      "placed": 78,
+      "runs": [
+        78,
+        null,
+        null
+      ],
+      "ms": 7051,
+      "reason": "At 41 in the Saudi Pro League, Cristiano Ronaldo's elite box movement, two-footed striking, and aerial timing remain dangerous, but his faded 1v1 dribbling, lack of defensive work rate, and managed stamina place him below Loïc Rémy.",
+      "raw": [
+        {
+          "level_with": "",
+          "next_better": "",
+          "next_worse": "",
+          "overall": 79,
+          "reason": "At 41, Cristiano Ronaldo retains elite box movement, two-footed finishing, and aerial timing, but his faded mobility, lack of pressing, and managed stamina place him below Loïc Rémy and Peter Crouch."
+        },
+        {
+          "level_with": "",
+          "next_better": "",
+          "next_worse": "",
+          "overall": 79,
+          "reason": "At 41 in Saudi Arabia, Cristiano Ronaldo's faded mobility, stamina, and 1v1 dribbling leave him below Loïc Rémy and every other prime top-flight version on the board, even though his penalty-box movement, two-footed striking, and aerial timing remain sharp."
+        },
+        {
+          "level_with": "",
+          "next_better": "[P42]",
+          "next_worse": "",
+          "overall": 78,
+          "reason": "At 41 in the Saudi Pro League, Cristiano Ronaldo's elite box movement, two-footed striking, and aerial timing remain dangerous, but his faded 1v1 dribbling, lack of defensive work rate, and managed stamina place him below Loïc Rémy."
+        }
+      ],
+      "quarantined": true,
+      "inWindow": true
+    }
+  ],
+  "noBoard": [],
+  "usage": {
+    "calls": 4,
+    "inputTokens": 76719,
+    "outputTokens": 332,
+    "thinkingTokens": 2725,
+    "cachedTokens": 0,
+    "searches": 0,
+    "cacheHits": 0
+  }
+}

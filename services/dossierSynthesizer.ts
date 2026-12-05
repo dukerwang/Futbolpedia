@@ -49,8 +49,6 @@ import {
   todayIso,
   toBasePlayerSlug,
 } from './dossierCards';
-import { applyPeerPlacement } from './ratingPlacement';
-import { buildComparisonsBlock, holdToComparisons, type ComparedPeer } from './peerComparison';
 import { cardFigureIssues, checkCardFigures } from './cardFigures';
 
 const OUTFIELD_ATTRIBUTES_SCHEMA = {
@@ -148,12 +146,12 @@ export const PLAYER_PROFILE_SYNTHESIS_SCHEMA: Record<string, unknown> = {
         peerBenchmark: {
           type: Type.STRING,
           description:
-            '1-2 real-world positional peers (with their approximate ratings) that pin down where this player sits inside the tier.',
+            '1-2 real-world positional peers that pin down where this player sits inside the tier.',
         },
         peerPlacement: {
           type: Type.OBJECT,
           description:
-            'Who was the better footballer, judged against other players in <calibrated_peer_ledger> (names exactly as listed). Overall must sit above every betterThan peer, equal to every levelWith peer and below every notAsGoodAs peer. Empty arrays when there is no ledger.',
+            "Empty arrays: code places the card on the board of rated versions at his position, which sets its placement.",
           properties: {
             betterThan: { type: Type.ARRAY, items: { type: Type.STRING } },
             levelWith: { type: Type.ARRAY, items: { type: Type.STRING } },
@@ -1042,19 +1040,6 @@ export interface SynthesizeDossierParams {
   verifiedFacts: FutbolpediaVerifiedFacts | null;
   verifiedFactsBlock: string;
   apiPlayer?: ApiFootballPlayerFactSheet | null;
-  lockedDossiersBlock: string;
-  savedDossiersBlock: string;
-  peerLedgerBlock?: string;
-  /** The cards behind peerLedgerBlock, which the model's peer placement is checked against. */
-  peerLedgerCards?: PlayerProfile[];
-  /**
-   * The head-to-head comparisons with the closest peers, made before any number was in view
-   * (services/peerComparison.ts). When they allow a range, the card is written within it and they
-   * are its placement; when they contradict each other, it is written at the Overall that agrees
-   * with the most of them, and the ones that Overall honours are its placement.
-   */
-  peerComparisons?: ComparedPeer[];
-  priorTrajectoryBlock?: string;
   /** A past season to rate instead of the player's prime ("2005-06" or a bare "2006"). */
   requestedSeason?: string | null;
   /** A named version of the player to rate instead of his prime (see TurnRoute.requestedEra). */
@@ -1100,7 +1085,7 @@ export function buildTemporalRules(params: RatingVersionParams): string {
     - THE PRIME IS A WINDOW: His prime is the stretch of consecutive seasons when he played at his highest level, two or three seasons, never a single season: one outstanding season is a season card, not a prime. Choose it by when he was the best footballer he ever was, not by when his goals, assists, trophies or awards peaked. Rate the level he sustained across that window: his standard as a footballer in those seasons, not one season's spike and not his career, longevity, trophy count or legacy. Honours count only as evidence of how good he was then. The attributes describe him across the window (Consistency is how reliably he played at that level through it).
     - PRIME DATING REQUIREMENT: Set \`version.type\` = "prime", \`version.primeWindow\` = { startSeason, endSeason } (YYYY-YY each, YYYY for calendar-year leagues), \`version.seasonOrEra\` = the window from its first season to its last, \`version.evaluationDate\` = a verified date from the window's last season (YYYY-MM-DD), \`version.label\` = "Prime Zenith (<Window>)", and \`version.peakContext\` = 1–2 sentences on why this stretch was the player at his best: his level, role and the evidence for it.
     - basicInfo (club, age) describes him in the window's middle season; name the club he played for through most of it.
-    - Rate the peak at the level of footballer he was, using the whole scale: 96–98 when he was among the greatest footballers the game has produced, weighed by mastery and impact (Section II) as every position is. Being the best at his position does not by itself fix a band, up or down; place him against the calibrated peers instead.
+    - Rate the peak at the level of footballer he was, using the whole scale: 96–98 when he was among the greatest footballers the game has produced, weighed by mastery and impact (Section II) as every position is. Being the best at his position does not by itself fix a band, up or down; judge the footballer he was.
     - Because a prime dossier represents the player's realized peak level, set \`ratings.potential\` equal to \`ratings.overall\`, even when injury or illness cut his career short.
     - Disregard their ${year} status (retired, manager, veteran) when rating attributes and Overall.`
     : `
@@ -1117,7 +1102,7 @@ export function buildTemporalRules(params: RatingVersionParams): string {
 
 /** What a draft is finished against: its version, its name, the comparisons and the facts that hold it. */
 export type FinishDraftParams = RatingVersionParams &
-  Pick<SynthesizeDossierParams, 'cardName' | 'apiPlayer' | 'peerComparisons' | 'peerLedgerCards' | 'verifiedFacts' | 'foundationText'>;
+  Pick<SynthesizeDossierParams, 'cardName' | 'apiPlayer' | 'verifiedFacts' | 'foundationText'>;
 
 /**
  * Turns a model's draft into a card under the code rules, in 0ms: the name, the version rules, the
@@ -1165,11 +1150,8 @@ export function finishSynthesisDraft(
 
   // Enforce calibration invariants deterministically in 0ms
   profile = enforceCalibrationInvariants(raw, profile, params.isHistorical);
-  // The Overall agrees with who was the better footballer: the head-to-head comparisons when
-  // any stand, else the model's own placement.
-  profile =
-    holdToComparisons(profile, params.peerComparisons ?? [], params.isHistorical) ??
-    applyPeerPlacement(profile, raw.calibration?.peerPlacement, params.peerLedgerCards ?? [], params.isHistorical);
+  // No placement here: the card is written with no other rating in view, and `rateDossier` places
+  // it on his position's board, which sets the Overall and the placement (services/positionBoard.ts).
 
   const effectiveVerifiedFacts = resolveEffectiveVerifiedFacts(
     raw,
@@ -1207,16 +1189,12 @@ export async function synthesizePlayerDossier(
 ${params.foundationText}
 </factual_foundation>
 ${params.verifiedFactsBlock}
-${params.priorTrajectoryBlock ?? ''}
-${params.peerLedgerBlock ?? ''}${buildComparisonsBlock(params.peerComparisons ?? [])}
-${params.lockedDossiersBlock}
-${params.savedDossiersBlock}
 <synthesis_instructions>
 ${temporalRules}
 - In <factual_foundation>, the live feed entries (his live season record, his club's live data and the club situation worked out from it) and his career record settle the facts they cover: his club, how often and where he has played, his numbers and his honours. A web entry that contradicts them describes another time. Lookups listed as not found, not covered or failed are unknowns: never fill them from memory, and list the ones the rating depends on in \`confidence.dataGaps\`.
-- Those records settle facts, not how good he is. The tier, Overall, peer placement and every attribute are your scouting judgment of his football: his technique, decisions, movement, physical and mental qualities, and how he shapes matches, as an expert watching him play would judge them. Numbers and honours are evidence for that judgment, read against his role, team, league and minutes, never a formula for it, and a fuller record is no reason to lean on figures more. Where the figures and the football point different ways, the football decides, and the card says why. For a prime or era window, the record shows when he played and what he produced; choose the seasons when he played his best football, which his output may or may not track.
-- Complete the \`calibration\` block first: choose the exact \`tierBand\` from Section III by how good a footballer this version of the player is (positional rank and honours are evidence, not the criterion), name 1-2 positional peers in \`peerBenchmark\`, fill \`peerPlacement\` (from <peer_comparisons> when it is there, otherwise against <calibrated_peer_ledger>), and identify \`signatureSpikes\` and \`genuineFlaws\`.
-- Ensure \`ratings.overall\` sits inside the integer range of your chosen \`calibration.tierBand\` and agrees with \`calibration.peerPlacement\`.
+- Those records settle facts, not how good he is. The tier, Overall and every attribute are your scouting judgment of his football: his technique, decisions, movement, physical and mental qualities, and how he shapes matches, as an expert watching him play would judge them. Numbers and honours are evidence for that judgment, read against his role, team, league and minutes, never a formula for it, and a fuller record is no reason to lean on figures more. Where the figures and the football point different ways, the football decides, and the card says why. For a prime or era window, the record shows when he played and what he produced; choose the seasons when he played his best football, which his output may or may not track.
+- Complete the \`calibration\` block first: choose the exact \`tierBand\` from Section III by how good a footballer this version of the player is (positional rank and honours are evidence, not the criterion), name 1-2 positional peers in \`peerBenchmark\`, leave \`peerPlacement\` as empty arrays, and identify \`signatureSpikes\` and \`genuineFlaws\`.
+- Ensure \`ratings.overall\` sits inside the integer range of your chosen \`calibration.tierBand\`. It is your reading of his level against the tier scale: once written, the card is placed on the board of rated versions at his position, and that placement sets his Overall.
 - \`scoutingDebate\`, \`version.peakContext\` and \`confidence.verdict\` argue his football. Matches or minutes missed, injuries, durability, the trophies and results his team won, and fame are never a case for a higher or lower rating; a thin sample belongs in \`confidence.grade\` and \`confidence.sampleSize\`.
 - Make the 25 attributes reflect a realistic, spiky scouting profile where \`signatureSpikes\` are high and \`genuineFlaws\` stay low.${
     params.cardName ? `\n- Set \`basicInfo.name\` = "${params.cardName}", the name football coverage commonly calls him by.` : ''

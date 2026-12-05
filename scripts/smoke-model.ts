@@ -158,8 +158,6 @@ await run('synthesis', 0.35, async () => {
     foundationText: `<career_record>\n${JSON.stringify(career).slice(0, 8000)}\n</career_record>`,
     verifiedFacts: null,
     verifiedFactsBlock: '',
-    lockedDossiersBlock: '',
-    savedDossiersBlock: '',
     cardName: 'Andrea Pirlo',
   });
   return {

@@ -158,6 +158,7 @@ const signedInPage = (): string => `<!doctype html>
 <body><main>
 <h1>Admin</h1><p>Admin mode is on for this browser. The per-visitor and daily limits are lifted; the global daily capacity still applies.</p>
 <a class="button" href="/">Open Futbolpedia</a>
+<a class="button" href="/admin/boards">Rating Boards</a>
 <button class="quiet" id="o" type="button">Sign Out</button>
 <script>
 document.getElementById('o').addEventListener('click', async () => {

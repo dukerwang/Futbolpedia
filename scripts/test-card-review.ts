@@ -30,7 +30,6 @@ import {
   createCardActors,
   findCalibrationGaps,
   findCoherence,
-  findContradictedPeers,
   readCardRows,
   formatCardSignals,
   gatherCardSignals,
@@ -524,7 +523,7 @@ await test('guard: on a new record, code refuses a draft that jumps more than on
 });
 
 /** Every opening that comes from cards disagreeing, not from new evidence about the player. */
-const COUNT_KINDS: Opened['kind'][] = ['contradiction', 'comparisons', 'disagreement', 'superseded'];
+const COUNT_KINDS: Opened['kind'][] = ['contradiction', 'disagreement', 'superseded'];
 const countOpened = (kind: Opened['kind']): Opened => ({ kind, summary: 'Cards disagree.', evidence: 'Two cards put him on different sides.' });
 
 await test('guard: a review opened because cards disagree moves the Overall at most 2 points, up or down', () => {
@@ -562,7 +561,7 @@ await test('guard: a draft past the limit is refused, never trimmed, and the jou
   }
   // A second draft, after a revise, is held to the same limit against the published card.
   const t = reviewDeps({ drafts: [fullPrime(92), fullPrime(93)], answers: [REVISE, ACCEPT] });
-  await reviewPrimeCard((await t.store.store.pointer('Fa Legend', true))!, countOpened('comparisons'), ctx(), t.deps, t.util);
+  await reviewPrimeCard((await t.store.store.pointer('Fa Legend', true))!, countOpened('disagreement'), ctx(), t.deps, t.util);
   assert.deepEqual(t.store.events, ['draft', 'review', 'draft']);
   assert.deepEqual(t.reviews.rows[0].rounds.map((x) => [x.by, x.verdict]), [['reviewer', 'revise'], ['code', 'refuse']]);
 });
@@ -960,156 +959,6 @@ await test('superseded: review_prime opens on it, and the guard and reviewer rea
   const below = prime('Fa Legend', 91, '2002-05', { placement: P([], ['Wy Current']) });
   assert.equal(guardDraft(subject(), { ...below, ratings: { overall: 92, potential: 92 } }, t.inputs[0].opened, [near]), null);
   assert.deepEqual(neighboursOf({ ...peer, basicInfo: { ...peer.basicInfo, name: 'Fa Legend' } }, draft, [near]), []);
-});
-
-// --- Contradicted peers ----------------------------------------------------------------------------
-
-const NEWER = RATED + 2 * DAY;
-const broke = (peer: PlayerProfile, judgment: PeerJudgment): PeerComparison => ({ peer: peer.basicInfo.name, peerKey: getCardKey(peer), judgment, reason: 'A reason nobody else reads.', kept: false });
-const comparing = (card: PlayerProfile, ...peerComparisons: PeerComparison[]): PlayerProfile => ({ ...card, peerComparisons });
-
-const LOW = prime('Low Mark', 90, '2001-04');
-const HIGH = prime('High Mark', 94, '2002-05');
-const LONE = prime('Lone Mark', 88, '2003-06');
-const ERA = prime('Era Mark', 85, '2004-07', { type: 'era' });
-const NOW = current('Now Mark', 'Northgate FC', daysAgo(21), 80);
-const newer = (name: string, overall: number, window: string, ...c: PeerComparison[]) => comparing(prime(name, overall, window, { createdAt: NEWER }), ...c);
-
-const ONE = newer('One Judge', 92, '2010-13',
-  broke(LOW, 'not_as_good'), // 92 against a 90 he was judged not as good as: Low looks better than his 90
-  broke(HIGH, 'better'), // and not above a 94 he was judged better than: High looks worse
-  broke(LONE, 'not_as_good'), broke(ERA, 'not_as_good'));
-const TWO = newer('Two Judge', 91, '2011-14',
-  broke(LOW, 'level'), // above a 90 he was level with
-  broke(HIGH, 'level'), // below a 94 he was level with
-  broke(ERA, 'not_as_good'));
-const THREE = newer('Three Judge', 89, '2012-15', broke(LOW, 'better')); // the other way for Low
-const CURRENT_JUDGES = [
-  comparing(current('Young Judge', 'Northgate FC', daysAgo(5), 86), broke(NOW, 'not_as_good')),
-  comparing(current('Late Judge', 'Northgate FC', daysAgo(4), 84), broke(NOW, 'not_as_good')),
-];
-// None of these count against Lone Mark: rated before it, honoured, matched by today's numbers, or compared with a key nobody holds.
-const NOT_COUNTED = [
-  comparing(prime('Older Judge', 92, '2013-16', { createdAt: RATED - DAY }), broke(LONE, 'not_as_good')),
-  newer('Kept Judge', 92, '2014-17', { ...broke(LONE, 'not_as_good'), kept: undefined }),
-  newer('Agreeing Judge', 87, '2015-18', broke(LONE, 'not_as_good')),
-  newer('Stale Key Judge', 92, '2016-19', { ...broke(LONE, 'not_as_good'), peerKey: 'lone-mark:prime:1999-01-01' }),
-];
-const primeRow = (p: PlayerProfile) => row(toDossierCardSlug(p.basicInfo.name, true), p, p.createdAt);
-const currentRow = (p: PlayerProfile) => row(toDossierCardSlug(p.basicInfo.name, false), p, p.createdAt);
-const BROKEN_ROWS: StoredCard[] = [
-  ...[LOW, HIGH, LONE, ONE, TWO, THREE, ...NOT_COUNTED].map(primeRow),
-  row('era-mark--era--2004-07', ERA),
-  ...[NOW, ...CURRENT_JUDGES].map(currentRow),
-];
-const brokenSignals = () => gatherCardSignals(cardSources({ rows: async () => BROKEN_ROWS, coverage: async () => [], queued: async () => [] }), () => 0, T0);
-const brokenPool = () => servedPool(BROKEN_ROWS, T0);
-
-await test('contradicted peers: two newer cards in one direction list a prime or a current card, in both directions', async () => {
-  const s = await brokenSignals();
-  const listed = (s.contradictedPeers ?? []).map((c) => [c.peer.player, c.direction, c.by.map((b) => b.player).sort(), c.otherWay, !!c.windowEnds]);
-  assert.deepEqual(listed.sort(), [
-    ['High Mark', 'worse', ['One Judge', 'Two Judge'], 0, false],
-    ['Low Mark', 'better', ['One Judge', 'Two Judge'], 1, false],
-    ['Now Mark', 'better', ['Late Judge', 'Young Judge'], 0, true],
-  ]);
-  // One card isn't enough, an era card can't be reviewed or re-rated, and only a prime is a review target.
-  assert.ok(!listed.some(([p]) => p === 'Lone Mark' || p === 'Era Mark'));
-  assert.deepEqual([...cardTargets(s).review].sort(), ['high-mark', 'low-mark']);
-  // One card naming a peer twice is still one card.
-  const twice = [LOW, newer('One Judge', 92, '2010-13', broke(LOW, 'not_as_good'), broke(LOW, 'not_as_good'))];
-  assert.deepEqual(findContradictedPeers(twice, () => 0), []);
-  // A peer re-rated after the cards that broke him is no longer contradicted by them.
-  assert.deepEqual(findContradictedPeers([{ ...LOW, rerateAt: NEWER + DAY }, ONE, TWO], () => 0), []);
-});
-
-await test('contradicted peers: the stored rows carry the comparisons through the outline read', async () => {
-  let selected = '';
-  const client = {
-    from: () => ({
-      select: (fields: string) => {
-        selected = fields;
-        return { order: () => ({ limit: async () => ({ data: [{ player_slug: 'prime-one-judge', updated_at: new Date(NEWER).toISOString(), basicInfo: ONE.basicInfo, ratings: ONE.ratings, version: ONE.version, createdAt: NEWER, evaluationDate: ONE.evaluationDate, peerComparisons: ONE.peerComparisons }], error: null }) }) };
-      },
-    }),
-  };
-  const [read] = await readCardRows(client);
-  assert.match(selected, /peerComparisons:player_data->peerComparisons/);
-  assert.deepEqual(read.card.peerComparisons, ONE.peerComparisons);
-});
-
-await test('contradicted peers: the planner summary gives counts and names, never a reason a card gave', async () => {
-  const s = await brokenSignals();
-  const summary = formatCardSignals(s);
-  assert.match(summary, /Low Mark \(prime, 2001-04; Overall 90\): judged a better footballer than his Overall allows by 2 newer cards: [^\n]*; 1 broke it the other way/);
-  assert.match(summary, /High Mark [^\n]*judged not as good as his Overall says by 2 newer cards/);
-  assert.match(summary, new RegExp(`Now Mark \\(current; Overall 80\\)[^\\n]*window ends ${dayStr(Date.parse(`${daysAgo(21)}T00:00:00Z`) + 30 * DAY)}`));
-  assert.doesNotMatch(summary, /A reason nobody else reads/);
-  assert.match(buildPlanPrompt({ today: dayStr(T0), season: '2026-27', budget: 30, cardBudget: 24, signals: scoutSignals(s) }), /in the list of cards whose Overall newer cards broke[\s\S]*Broken comparisons are judgments of the football made before any number was in view/);
-});
-
-await test('contradicted peers: a review opens on the count and names with no rating, and is re-checked against the pool', async () => {
-  const s = await brokenSignals();
-  const opened = (await openedFor('Low Mark', s, READS(brokenPool())))!;
-  assert.equal(opened.kind, 'comparisons');
-  assert.match(opened.evidence!, /^2 newer cards compared themselves with this version head to head, before any rating was in view: /);
-  assert.match(opened.evidence!, /One Judge \(prime, 2010-13\)/);
-  assert.match(opened.evidence!, /judged him a better footballer than his Overall allows/);
-  assert.match(opened.evidence!, /1 other card broke it in the opposite direction/);
-  assert.doesNotMatch(opened.evidence!, /\b[89]\d\b|A reason nobody else reads/);
-  // One of the two re-rated since: the contradiction no longer holds.
-  const oneLeft = brokenPool().map((p) => (p.basicInfo.name === 'Two Judge' ? { ...p, peerComparisons: [] } : p));
-  assert.equal((await openedFor('Low Mark', s, READS(oneLeft)))!.evidence, null);
-  const t = reviewDeps({ drafts: [], answers: [], store: fakeStore({ 'prime-low-mark': LOW }), pool: oneLeft });
-  const none = await createCardActors(t.deps).reviewPrime('Low Mark', { signals: s, remaining: 24, reason: 'broken by newer cards' });
-  assert.equal(none.calls, 0);
-  assert.match(none.detail, /contradiction by newer comparisons no longer holds/);
-});
-
-await test('contradicted peers: it comes after a placement contradiction and before a disagreement', async () => {
-  const s = await brokenSignals();
-  const ref = (p: PlayerProfile) => ({ player: p.basicInfo.name, cardKey: getCardKey(p), edition: 'prime', window: null, overall: p.ratings.overall });
-  const d = { higher: ref(HIGH), lower: ref(LOW), reports: 3, days: 2, firstDay: daysAgo(3), lastDay: daysAgo(1), via: { debate: 3, ranking: 0 }, waiting: [] };
-  assert.equal((await openedFor('Low Mark', { ...s, disagreements: [d] }, READS(brokenPool())))!.kind, 'comparisons');
-  // Broken comparisons that no longer hold give way to the disagreement.
-  const without = brokenPool().map((p) => ({ ...p, peerComparisons: [] }));
-  assert.equal((await openedFor('Low Mark', { ...s, disagreements: [d] }, READS(without)))!.kind, 'disagreement');
-  const pair = { a: ref(LOW), b: ref(HIGH), statements: [] };
-  const flagged = { ...s, coherence: { ...s.coherence, pairs: [pair] } };
-  const eachAbove = brokenPool().map((p) =>
-    p.basicInfo.name === 'Low Mark' ? { ...p, peerPlacement: P(['High Mark (2002-05)']) } : p.basicInfo.name === 'High Mark' ? { ...p, peerPlacement: P(['Low Mark (2001-04)']) } : p,
-  );
-  assert.equal((await openedFor('Low Mark', flagged, READS(eachAbove)))!.kind, 'contradiction');
-  // A placement contradiction that no longer holds gives way to the broken comparisons.
-  assert.equal((await openedFor('Low Mark', flagged, READS(brokenPool())))!.kind, 'comparisons');
-});
-
-await test('contradicted peers: review_prime drafts on it under the existing guards and publishes what the reviewer accepts', async () => {
-  const s = await brokenSignals();
-  const draft = prime('Low Mark', 92, '2001-04');
-  const t = reviewDeps({ drafts: [draft], answers: [ACCEPT], store: fakeStore({ 'prime-low-mark': LOW }), pool: brokenPool() });
-  const out = await createCardActors(t.deps).reviewPrime('Low Mark', { signals: s, remaining: 24, reason: 'broken by newer cards' });
-  assert.equal(out.ok, true, out.detail);
-  assert.equal(t.inputs[0].opened.kind, 'comparisons');
-  assert.match(t.notes[0], /compared themselves with this version head to head/);
-  assert.equal(t.reviews.rows[0].verdict, 'accept');
-  // The window rules hold on this opening as on any other.
-  const narrow = prime('Low Mark', 92, '2001-04');
-  narrow.version = { ...narrow.version!, seasonOrEra: '2003-04', primeWindow: { startSeason: '2003-04', endSeason: '2003-04' } };
-  assert.match(guardDraft(LOW, narrow, t.inputs[0].opened, [])!, /one season/);
-});
-
-await test('contradicted peers: a current card is queued from the journal for the day its window ends', async () => {
-  const flagged = await brokenSignals();
-  const queued = queuedFromJournal([{ day: dayStr(T0), signals: { cardReview: flagged } }]).filter((q) => q.player === 'Now Mark' && /head-to-head/.test(q.reason));
-  assert.equal(queued.length, 1);
-  assert.match(queued[0].reason, /2 newer cards' head-to-head comparisons with his current card judged him a better footballer than his Overall allows/);
-  const after = await gatherCardSignals(cardSources({ rows: async () => BROKEN_ROWS, coverage: async () => [], queued: async () => queued }), () => 0, T0 + 10 * DAY);
-  assert.equal(after.expiredCurrent[0].player, 'Now Mark');
-  assert.equal(after.expiredCurrent[0].queued, true);
-  // Journal rows written before the count are still read.
-  const { contradictedPeers: _none, ...before } = flagged;
-  assert.ok(!queuedFromJournal([{ day: dayStr(T0), signals: { cardReview: before } }]).some((q) => /head-to-head/.test(q.reason)));
 });
 
 // --- Work already tried ----------------------------------------------------------------------------

@@ -32,8 +32,8 @@ export const CORE_EAFC_INDEPENDENCE = `- **EAFC / FM Independence:** Never cite,
 `;
 /**
  * How a version is weighed across positions: mastery of his role and the impact of his football,
- * together. Shared by the head-to-head comparison (services/peerComparison.ts) and the rater's
- * rules (prompts/raterPrompt.ts); the Scout's Code below states it in full. Server-only, like every prompt.
+ * together. Shared by the position boards' build and placement prompts (services/positionBoardCore.ts);
+ * the Scout's Code below states it in full. Server-only, like every prompt.
  */
 export const MASTERY_AND_IMPACT_RULE =
   'Weigh each by mastery and impact together: how completely he did what his role asked, and how much his football in it decided matches, at either end. A goal prevented, a chance never allowed and an attacker taken out of a match decide matches as surely as a goal scored or made, so judge how much of each match he changed, not how direct or visible his actions were. No position counts for more or less by its name, and no band is out of reach for any position.';

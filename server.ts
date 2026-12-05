@@ -59,7 +59,7 @@ import { awaitPendingBackground, createTurnContext, exitTurnContext, getTurnCont
 import { useServerLiveGet } from "./services/serverLiveGet";
 import { useServerTurnNetwork } from "./services/pastTurn";
 import { readTopic } from "./services/kb/observations";
-import { registerAdminRoutes } from "./services/adminAccess";
+import { adminKeyFromEnv, hasAdminCookie, registerAdminRoutes } from "./services/adminAccess";
 import { createUsageLimiter, isLimitRefusal, memoryUsageStore, supabaseUsageStore } from "./services/usageLimits";
 import { extractClientIp } from "./services/visitorIdentity";
 import { CHAT_IMAGE_BODY_LIMIT, createTurnHandlers, RATING_BODY_LIMIT, TITLE_BODY_LIMIT } from "./services/turnApi";
@@ -1368,6 +1368,20 @@ async function startServer() {
   app.use(["/p", "/c", "/og"], sharePageRateLimit);
   // Owner access: the same app with the per-visitor limits lifted (services/adminAccess.ts).
   registerAdminRoutes(app, { visitorSecret, clientIp: extractClientIp });
+  {
+    // Position boards: the owner builds, previews and publishes them at /admin/boards.
+    const { registerBoardAdminRoutes } = await import("./services/boardAdmin");
+    const board = await import("./services/positionBoard");
+    const { DEFAULT_SYNTHESIS_MODEL } = await import("./constants/modelProfiles");
+    const adminKey = adminKeyFromEnv();
+    registerBoardAdminRoutes(app, {
+      isAdmin: (req) => Boolean(adminKey) && hasAdminCookie(req.headers.cookie, visitorSecret, adminKey!),
+      store: secretClient ? board.supabaseBoardStore(secretClient) : board.memoryBoardStore(),
+      rows: secretClient ? board.supabaseCardRows(secretClient) : null,
+      cards: (force) => board.servedHistoricalCards(secretClient ?? undefined, force),
+      model: DEFAULT_SYNTHESIS_MODEL,
+    });
+  }
   // Any unregistered /api/* path answers 404 JSON instead of falling through to the SPA HTML.
   app.all("/api", apiNotFoundHandler);
   app.all("/api/*path", apiNotFoundHandler);

@@ -1,0 +1,511 @@
+{
+  "model": "gemini-4-hydrogen",
+  "results": [
+    {
+      "name": "Kylian Mbappé",
+      "key": "kylian-mbappe:current:2026-11-28",
+      "group": "cf",
+      "published": 95,
+      "placed": 93,
+      "runs": [
+        null,
+        93,
+        null
+      ],
+      "ms": 10107,
+      "reason": "Mbappé's explosive ball-carrying, elite key-pass creation, and goal-per-game scoring rate place him above Alan Shearer's more service-reliant game, while his lack of aerial presence, minimal pressing, and trailing penalty misses keep him just below Robert Lewandowski's complete focal-point mastery.",
+      "quarantined": true,
+      "inWindow": true
+    },
+    {
+      "name": "Rodri",
+      "key": "rodri:current:2026-12-04",
+      "group": "dm",
+      "published": 95,
+      "placed": 93,
+      "runs": [
+        92,
+        93,
+        93
+      ],
+      "ms": 6937,
+      "reason": "Rodri's press-resistant half-turn shielding, central corridor screening, and big-match tempo authority place him ahead of Daniele De Rossi, while Xabi Alonso's two-footed diagonal switching and sharper tempo-setting range keep Alonso slightly ahead.",
+      "quarantined": false,
+      "inWindow": true
+    },
+    {
+      "name": "Erling Haaland",
+      "key": "erling-haaland:current:2026-11-04",
+      "group": "cf",
+      "published": 94,
+      "placed": 94,
+      "runs": [
+        93,
+        null,
+        94
+      ],
+      "ms": 8709,
+      "reason": "Haaland's devastating penalty-box lethality, physical momentum, and off-ball gravity place him above Adriano, though his detached build-up play and passive pressing keep him just behind Zlatan Ibrahimović's all-round playmaking influence.",
+      "quarantined": true,
+      "inWindow": false
+    },
+    {
+      "name": "Harry Kane",
+      "key": "harry-kane:current:2026-11-04",
+      "group": "cf",
+      "published": 94,
+      "placed": 94,
+      "runs": [
+        94,
+        94,
+        94
+      ],
+      "ms": 6856,
+      "reason": "Harry Kane's elite two-footed finishing, press-resistant hold-up play, and deep playmaking vision make him a more complete offensive hub than Alan Shearer, though his diminished burst on isolated counters leaves him just behind Robert Lewandowski's historic Bayern Munich peak.",
+      "quarantined": true,
+      "inWindow": false
+    },
+    {
+      "name": "Vinícius Júnior",
+      "key": "vinicius-junior:current:2026-11-04",
+      "group": "wide",
+      "published": 94,
+      "placed": 93,
+      "runs": [
+        93,
+        93,
+        93
+      ],
+      "ms": 8674,
+      "reason": "Vinícius Júnior's devastating 1v1 isolation, channel progression, and Champions League knockout decisiveness place him above Alexis Sánchez, while his low defensive recovery and inconsistent outside crossing keep him just behind Sadio Mané.",
+      "quarantined": true,
+      "inWindow": false
+    },
+    {
+      "name": "Jude Bellingham",
+      "key": "jude-bellingham:current:2026-11-04",
+      "group": "am",
+      "published": 93,
+      "placed": 91,
+      "runs": [
+        91,
+        91,
+        null
+      ],
+      "ms": 8547,
+      "reason": "Jude Bellingham's dual-phase physical dominance, relentless pressing, and clutch penalty-box arrivals give him greater all-around match impact than Diego Forlán, though he lacks the subtle playmaking craft and tempo command of Rui Costa.",
+      "quarantined": true,
+      "inWindow": false
+    },
+    {
+      "name": "Lamine Yamal",
+      "key": "lamine-yamal:current:2026-11-04",
+      "group": "wide",
+      "published": 93,
+      "placed": 91,
+      "runs": [
+        91,
+        93,
+        91
+      ],
+      "ms": 9815,
+      "reason": "Lamine Yamal's 1v1 deceleration isolation, press-resistant first touch, and incisive half-space creation give him greater open-play take-on threat than David Beckham, while his transition flank exposure and vulnerability when his cut-inside lane is sealed keep him just behind Ángel Di María.",
+      "quarantined": true,
+      "inWindow": false
+    },
+    {
+      "name": "Michael Olise",
+      "key": "michael-olise:current:2026-11-04",
+      "group": "wide",
+      "published": 92,
+      "placed": 87,
+      "runs": [
+        87,
+        88,
+        87
+      ],
+      "ms": 7375,
+      "reason": "Olise's elite half-space vision, disguised passing, and whipped far-post delivery place him above Florent Malouda's more linear, less creative wing play, but his modest sprint speed and avoidance of physical 50-50 duels keep him just below Nani's explosive 1v1 isolation and bilateral transition threat.",
+      "quarantined": true,
+      "inWindow": false
+    },
+    {
+      "name": "Bukayo Saka",
+      "key": "bukayo-saka:current:2026-12-04",
+      "group": "wide",
+      "published": 91,
+      "placed": 87,
+      "runs": [
+        87,
+        89,
+        87
+      ],
+      "ms": 8678,
+      "reason": "Bukayo Saka's press-resistant shielding, interior wall-pass combinations, and disciplined two-way tracking match Willian's all-around flank control, while both are held back by modest final-third conversion.",
+      "quarantined": false,
+      "inWindow": true
+    },
+    {
+      "name": "Cole Palmer",
+      "key": "cole-palmer:current:2026-11-04",
+      "group": "am",
+      "published": 91,
+      "placed": 89,
+      "runs": [
+        89,
+        89,
+        89
+      ],
+      "ms": 7566,
+      "reason": "Palmer's composed penalty-box finishing, tempo manipulation, and inward channel vision place him just ahead of Dimitri Payet, though his telegraphed inside pivot and transition recovery limits keep him below Mesut Özil's elite spatial orchestration.",
+      "quarantined": true,
+      "inWindow": false
+    },
+    {
+      "name": "Declan Rice",
+      "key": "declan-rice:current:2026-11-04",
+      "group": "cm",
+      "published": 91,
+      "placed": 89,
+      "runs": [
+        89,
+        90,
+        88
+      ],
+      "ms": 9510,
+      "reason": "Declan Rice matches 1998-99 Paul Scholes in overall match impact, trading Scholes's half-turn scanning and penalty-box scoring for elite transition interceptions, physical ball-carrying, and specialist dead-ball delivery while sitting just below Thiago Alcântara's deep-lying press resistance.",
+      "quarantined": true,
+      "inWindow": false
+    },
+    {
+      "name": "Florian Wirtz",
+      "key": "florian-wirtz:current:2026-11-12",
+      "group": "am",
+      "published": 91,
+      "placed": 89,
+      "runs": [
+        89,
+        87,
+        89
+      ],
+      "ms": 7322,
+      "reason": "Wirtz's micro-pocket manipulation and concealed interior passing place him ahead of Payet, Coutinho, and Nasri, though his slight frame in physical duels and tendency to drift away from goalscoring zones keep him below Özil.",
+      "quarantined": true,
+      "inWindow": true
+    },
+    {
+      "name": "Khvicha Kvaratskhelia",
+      "key": "khvicha-kvaratskhelia:current:2026-11-04",
+      "group": "wide",
+      "published": 91,
+      "placed": 89,
+      "runs": [
+        89,
+        89,
+        89
+      ],
+      "ms": 7746,
+      "reason": "Kvaratskhelia's bilateral ball-striking and contact-absorbing 1v1 isolation give him a more complete threat than Ricardo Quaresma, but his late recovery tracking and tendency to force crowded corridors place him just behind Joe Cole.",
+      "quarantined": true,
+      "inWindow": false
+    },
+    {
+      "name": "Moisés Caicedo",
+      "key": "moises-caicedo:current:2026-11-04",
+      "group": "dm",
+      "published": 91,
+      "placed": 89,
+      "runs": [
+        89,
+        90,
+        89
+      ],
+      "ms": 7808,
+      "reason": "Moisés Caicedo's elite ball-winning range, press resistance, and recovery motor place him above Michael Carrick's less mobile deep-lying control, though he sits just behind Fabinho's peak single-pivot structural command.",
+      "quarantined": true,
+      "inWindow": false
+    },
+    {
+      "name": "Ousmane Dembélé",
+      "key": "ousmane-dembele:current:2026-11-04",
+      "group": "wide",
+      "published": 91,
+      "placed": 93,
+      "runs": [
+        93,
+        92,
+        93
+      ],
+      "ms": 7675,
+      "reason": "Ousmane Dembélé's genuine ambipedal 1v1 isolation, explosive deceleration-to-burst, and central false-nine link-up place him just above Alexis Sánchez's 92-rated peak, while Sadio Mané's superior penalty-box finishing and relentless counter-pressing keep Mané ahead.",
+      "quarantined": true,
+      "inWindow": false
+    },
+    {
+      "name": "Pedri",
+      "key": "pedri:current:2026-11-04",
+      "group": "cm",
+      "published": 91,
+      "placed": 89,
+      "runs": [
+        89,
+        90,
+        89
+      ],
+      "ms": 6168,
+      "reason": "Pedri's superior tight-space retention and tempo orchestration balance out 1998-99 Paul Scholes's greater goal-scoring threat and ball-striking, leaving nothing between them just below Thiago Alcântara.",
+      "quarantined": true,
+      "inWindow": false
+    },
+    {
+      "name": "Raphinha",
+      "key": "raphinha:current:2026-11-04",
+      "group": "cf",
+      "published": 91,
+      "placed": 88,
+      "runs": [
+        null,
+        88,
+        null
+      ],
+      "ms": 7967,
+      "reason": "Raphinha's relentless counter-pressing, blind-side diagonal runs, and set-piece delivery place him above Manchester City-era Edin Džeko, while his struggles in stationary tight spaces and vertical service dependency keep him just below Dimitar Berbatov's superior technical link-up craft.",
+      "quarantined": true,
+      "inWindow": false
+    },
+    {
+      "name": "Vitinha",
+      "key": "vitinha:current:2026-11-04",
+      "group": "cm",
+      "published": 91,
+      "placed": 88,
+      "runs": [
+        null,
+        88,
+        87
+      ],
+      "ms": 8022,
+      "reason": "Vitinha's elite press resistance and rhythmic line-breaking distribution from deep place him ahead of Claudio Marchisio, though his lack of physical duel-winning and penalty-box goal threat keeps him just behind Paul Scholes's 1998-99 season.",
+      "quarantined": true,
+      "inWindow": false
+    },
+    {
+      "name": "João Neves",
+      "key": "joao-neves:current:2026-11-04",
+      "group": "cm",
+      "published": 90,
+      "placed": 89,
+      "runs": [
+        88,
+        89,
+        89
+      ],
+      "ms": 7002,
+      "reason": "João Neves's press-resistant circulation, relentless midfield harrying, and structural intelligence place him above Claudio Marchisio's complementary box-to-box game, while his minimal box penetration keeps him just behind Paul Scholes's 1998-99 season.",
+      "quarantined": true,
+      "inWindow": false
+    },
+    {
+      "name": "Martin Ødegaard",
+      "key": "martin-odegaard:current:2026-12-01",
+      "group": "am",
+      "published": 90,
+      "placed": 87,
+      "runs": [
+        87,
+        87,
+        87
+      ],
+      "ms": 7071,
+      "reason": "Martin Ødegaard matches Tomáš Rosický as a front-foot pressing, half-turn playmaker whose disguised passing and tight-space combinations dictate final-third tempo despite modest penalty-box goalscoring.",
+      "quarantined": false,
+      "inWindow": true
+    },
+    {
+      "name": "Nuno Mendes",
+      "key": "nuno-mendes:current:2026-12-04",
+      "group": "def",
+      "published": 90,
+      "placed": 84,
+      "runs": [
+        83,
+        84,
+        84
+      ],
+      "ms": 6337,
+      "reason": "Nuno Mendes's elite recovery speed and direct touchline carrying are offset by wasteful final-third shooting with zero goals or assists and rash tackling that cost a red card, placing him just below Micah Richards.",
+      "quarantined": false,
+      "inWindow": true,
+      "built": {
+        "placed": 84,
+        "runs": [
+          84,
+          84,
+          null
+        ],
+        "ms": 6898
+      }
+    },
+    {
+      "name": "Bruno Fernandes",
+      "key": "bruno-fernandes:current:2026-11-04",
+      "group": "am",
+      "published": 88,
+      "placed": 86,
+      "runs": [
+        86,
+        86,
+        86
+      ],
+      "ms": 7631,
+      "reason": "Bruno Fernandes's decisive vertical passing and ball-striking give him more final-third end product than Jay-Jay Okocha, but his high turnover volume and waning recovery pace in rash pressing gambles keep him just behind Tomáš Rosický.",
+      "quarantined": true,
+      "inWindow": false
+    },
+    {
+      "name": "Kevin De Bruyne",
+      "key": "kevin-de-bruyne:current:2026-11-25",
+      "group": "cm",
+      "published": 88,
+      "placed": 87,
+      "runs": [
+        null,
+        87,
+        87
+      ],
+      "ms": 7046,
+      "reason": "De Bruyne's elite vertical passing range, early bending crosses, and cognitive tempo control at Champions League level place him ahead of Tugay Kerimoğlu, while his declining short-area burst and need for extra midfield cover keep him below Phillip Cocu's complete two-way command.",
+      "quarantined": true,
+      "inWindow": true
+    },
+    {
+      "name": "Lionel Messi",
+      "key": "lionel-messi:current:2026-11-04",
+      "group": "am",
+      "published": 88,
+      "placed": 84,
+      "runs": [
+        84,
+        84,
+        84
+      ],
+      "ms": 7262,
+      "reason": "His surgical line-breaking vision, set-piece mastery, and clinical box finishing still surpass Marouane Fellaini, but his lack of athletic burst against organized mid-blocks and complete defensive absence keep him below Jay-Jay Okocha.",
+      "quarantined": true,
+      "inWindow": false
+    },
+    {
+      "name": "Mohamed Salah",
+      "key": "mohamed-salah:current:2026-11-26",
+      "group": "wide",
+      "published": 87,
+      "placed": 81,
+      "runs": [
+        81,
+        81,
+        79
+      ],
+      "ms": 7801,
+      "reason": "Mohamed Salah's composed penalty-box finishing, blindside movement, and curled playmaking surpass Aiden McGeady's erratic end product, but his faded pace, predictable left-foot bias, and minimal defensive tracking in the Süper Lig leave him just behind Salomon Kalou's two-way Ligue 1 output.",
+      "quarantined": true,
+      "inWindow": true
+    },
+    {
+      "name": "Reece James",
+      "key": "reece-james:current:2026-11-27",
+      "group": "def",
+      "published": 86,
+      "placed": 85,
+      "runs": [
+        84,
+        null,
+        86
+      ],
+      "ms": 8705,
+      "reason": "Reece James's superior press resistance and half-space delivery balance out his diminished recovery burst and engine, leaving him level with Micah Richards's more athletic but less technical full-back profile.",
+      "quarantined": true,
+      "inWindow": true,
+      "built": {
+        "placed": 84,
+        "runs": [
+          84,
+          null,
+          null
+        ],
+        "ms": 6930
+      }
+    },
+    {
+      "name": "Cristiano Ronaldo",
+      "key": "cristiano-ronaldo:current:2026-11-27",
+      "group": "cf",
+      "published": 82,
+      "placed": null,
+      "runs": [],
+      "ms": 7593,
+      "reason": "",
+      "quarantined": true,
+      "inWindow": true
+    },
+    {
+      "name": "Josh Acheampong",
+      "key": "josh-acheampong:current:2026-12-01",
+      "group": "def",
+      "published": 80,
+      "placed": 80,
+      "runs": [
+        79,
+        80,
+        null
+      ],
+      "ms": 6651,
+      "reason": "Josh Acheampong brings press-resistant ball carrying, front-foot channel defending, and hybrid right-back/centre-back versatility, but his minimal attacking end product and quiet defensive organization place him below Micah Richards as a developing rotational option at Chelsea.",
+      "quarantined": false,
+      "inWindow": true,
+      "built": {
+        "placed": 80,
+        "runs": [
+          78,
+          82,
+          null
+        ],
+        "ms": 5143
+      }
+    },
+    {
+      "name": "Sergio Ramos",
+      "key": "sergio-ramos:current:2026-11-29",
+      "group": "def",
+      "published": 77,
+      "placed": 79,
+      "runs": [
+        78,
+        79,
+        null
+      ],
+      "ms": 5921,
+      "reason": "At this stage of his career, Sergio Ramos retains elite diagonal distribution, line organization, and set-piece threat, but his diminished recovery speed, agility, and vulnerability against sharper opposition place him below prime Micah Richards.",
+      "quarantined": false,
+      "inWindow": true,
+      "built": {
+        "placed": 78,
+        "runs": [
+          78,
+          78,
+          78
+        ],
+        "ms": 6046
+      }
+    }
+  ],
+  "noBoard": [],
+  "usage": {
+    "calls": 100,
+    "inputTokens": 2280873,
+    "outputTokens": 11277,
+    "thinkingTokens": 112285,
+    "cachedTokens": 0,
+    "searches": 0,
+    "cacheHits": 0
+  }
+}

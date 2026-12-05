@@ -12,7 +12,6 @@ import { gatePromptLeaks, registerLeakCorpusSources } from './promptLeakGate';
 import { scopedConversationKey } from './turnContext';
 import {
   applyDossierPatch,
-  buildClosestPeersBlock,
   buildPositionalPeerLedgerBlock,
   buildLockedDossiersBlock,
   DossierPatch,
@@ -24,7 +23,6 @@ import {
   ratingPeers,
   mostRecentlyShownCard,
   pickCardPerPlayer,
-  selectClosestPeers,
   selectPositionalPeerLedger,
   serializeProfileForHistory,
   recordDossierRevision,
@@ -50,15 +48,8 @@ import type { ReplyComposer } from './replyBlocks';
 import type { Sanitized } from './gateFeedback';
 import { gateFigureFindings, gateUnsupportedFigures, type FigureClaim, type FigureGateOptions } from './figureGate';
 import { placeRevisedOverall } from './ratingPlacement';
-import {
-  comparePeers,
-  fitComparisons,
-  formatComparisonLines,
-  holdToComparisons,
-  toStoredComparisons,
-  type ComparedPeer,
-  type ComparisonFit,
-} from './peerComparison';
+import { formatComparisonLines } from './peerComparisonText';
+import { placeRatedCard, withBoardPlacement, type BoardPlacement } from './positionBoard';
 
 /**
  * What a conversation's last turn found, so a follow-up ("Which full-back is tucking in?") keeps
@@ -579,34 +570,30 @@ The user is challenging, questioning, or requesting an adjustment to the dossier
 2. Check your own earlier replies in <ongoing_thread>. If they ranked these players differently from what the dossiers' Overall ratings show, say so in your opening paragraph before anything else.
 3. If the current dossier rating/attribute is justified, set \`revisedDossier: false\` and explain why with concrete tactical/statistical reasoning in \`replyProse\`, addressing the user's specific argument.
 4. If the user makes a valid evidence-backed point (or explicitly asks to adjust a rating/attribute), set \`revisedDossier: true\`, populate \`dossierPatch\` with the exact updated values so the UI card updates live, and explain the revision clearly in \`replyProse\`.
-   The Overall is your judgment of how good a footballer this version was against his peers, never a sum of attributes: correcting an attribute does not by itself move it, and the Overall is never explained as the result of one attribute. Change the Overall only when you now judge him a better or worse footballer than the card says. \`dossierPatch.peerPlacement\` is always filled: when the Overall moves, with the ledger peers he is now better than, level with, and not as good as, so the new Overall sits above, level with and below them and the reply says where he now stands among them; when it doesn't, with empty arrays. A moved Overall is then judged head to head against his closest peers, and the card shows the Overall those comparisons allow.
+   The Overall is your judgment of how good a footballer this version was against his peers, never a sum of attributes: correcting an attribute does not by itself move it, and the Overall is never explained as the result of one attribute. Change the Overall only when you now judge him a better or worse footballer than the card says. \`dossierPatch.peerPlacement\` is always filled: when the Overall moves, with the ledger peers he is now better than, level with, and not as good as, so the new Overall sits above, level with and below them and the reply says where he now stands among them; when it doesn't, with empty arrays. A moved Overall is then placed on the board of rated versions at his position, with the user's argument in view, and the card shows the Overall that placement gives.
 5. Ensure every number you mention in \`replyProse\` matches the dossiers above (the active one and any in <locked_dossiers>) or your \`dossierPatch\`, and never state an Overall for him other than the one in your patch. Quote another player's attributes only from his dossier.
 </instructions>`;
 
+/** Peer names as a sentence: "A", "A and B", "A, B and C". */
+const listNames = (names: string[]): string =>
+  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+
 /**
- * What a challenge's second round is told when the Overall it proposed isn't one its head-to-head
- * comparisons allow: the comparisons with their reasons, the range (or the best fit, when they
- * contradict each other), and the Overall the card will show, so the reply is written for that
- * number.
+ * What a challenge's second round is told when the Overall it proposed isn't the one the board
+ * placement gives: where he now sits among his neighbours, and the Overall the card will show, so
+ * the reply is written for that number.
  */
-export function comparisonCheckBlock(
-  compared: ComparedPeer[],
-  fit: ComparisonFit,
-  proposed: number,
-  placed: number,
-): string {
-  const mixed = fit.broken.length > 0;
-  const allowed = mixed
-    ? `No single Overall agrees with all of those comparisons; ${fit.min} agrees with the most, and doesn't honour the ones marked.`
-    : `Those comparisons allow an Overall from ${fit.min} to ${fit.max}.`;
-  const lines = formatComparisonLines(toStoredComparisons(compared, fit.broken))
-    .map((l, i) => `- ${l} (${compared[i].peer.ratings.overall} Overall)`)
-    .join('\n');
-  return `<peer_comparisons>
-Judged head to head against his closest peers, with the user's argument in view and no rating shown, he was:
-${lines}
-${allowed} Your dossierPatch set ${proposed}; the card will show ${placed}. Answer again in full: set \`dossierPatch.overall\` to ${placed} and \`dossierPatch.peerPlacement\` to ${mixed ? 'the comparisons that Overall honours' : 'these comparisons'}, and write \`replyProse\` for ${placed}, explaining where he now stands from these comparisons${mixed ? " and saying plainly where one doesn't fit that number" : ''}. It states no other Overall for him.
-</peer_comparisons>`;
+export function boardCheckBlock(placed: BoardPlacement, proposed: number): string {
+  const p = placed.placement;
+  const where = [
+    p.levelWith.length ? `level with ${listNames(p.levelWith)}` : '',
+    p.notAsGoodAs.length ? `below ${listNames(p.notAsGoodAs)}` : '',
+    p.betterThan.length ? `above ${listNames(p.betterThan)}` : '',
+  ].filter(Boolean).join(', ');
+  return `<board_placement>
+Placed on the board of rated versions at his position, with the user's argument in view and no rating of his shown, he sits at ${placed.overall}${where ? `: ${where}` : ''}.${placed.reasons[0] ? ` Why: ${placed.reasons[0]}` : ''}
+Your dossierPatch set ${proposed}; the card will show ${placed.overall}. Answer again in full: set \`dossierPatch.overall\` to ${placed.overall} and \`dossierPatch.peerPlacement\` to those neighbours, and write \`replyProse\` for ${placed.overall}, explaining where he now stands among them. It states no other Overall for him.
+</board_placement>`;
 }
 
 /**
@@ -624,8 +611,8 @@ export function alignStatedOverall(reply: string, proposed: number, placed: numb
 }
 
 /**
- * The challenge's argument, any new evidence and the card's earlier comparisons, for the comparison
- * step. The card itself is shown as the peers are, with no number on it.
+ * The challenge's argument, any new evidence and the card's earlier comparisons, for the board
+ * placement. The card itself is shown as the board's cards are, with no number on it.
  */
 const challengeContext = (message: string, card: PlayerProfile, groundingNotes: string): string =>
   [
@@ -731,10 +718,8 @@ export async function runChallengeTurn(
     const libraryOptions = { wholeLibrary: true, historical: isPrimeCard(targetDossier), exclude: (p: PlayerProfile) => toBasePlayerSlug(p.basicInfo.name) === targetSlug };
     const library = selectPositionalPeerLedger(savedDossiers, conversationDossiers, libraryOptions);
     const placementLedger = ratingPeers([...otherCards, ...library], isPrimeCard(targetDossier));
-    const closestPeers = selectClosestPeers(library, { position: targetDossier.basicInfo.position, centre: targetDossier.ratings.overall });
     const challengeLedgerBlock = library.length
-      ? buildPositionalPeerLedgerBlock(savedDossiers, conversationDossiers, libraryOptions, library) +
-        buildClosestPeersBlock(closestPeers)
+      ? buildPositionalPeerLedgerBlock(savedDossiers, conversationDossiers, libraryOptions, library)
       : '';
     const challengePrompt = `<context>System Date: ${month} ${year}. Season: ${currentSeason}</context>
 ${challengeThread}
@@ -764,27 +749,22 @@ ${challengeInstructions()}
     let reply = result.replyProse;
     const proposed = revisedTarget.ratings.overall;
     if (revisedTarget !== targetDossier && proposed !== targetDossier.ratings.overall) {
-      // A moved Overall is judged head to head against the closest peers, with the user's
-      // argument in view and no number shown, and the card shows the Overall those comparisons
-      // allow, or the best fit when they contradict each other (services/peerComparison.ts).
-      const comparison = await comparePeers({
-        subjectName: targetDossier.basicInfo.name,
-        subjectCard: targetDossier,
-        peers: closestPeers,
+      // A moved Overall is placed on the board of rated versions at his position, with the user's
+      // argument in view and no rating of his shown, and the card shows the Overall that placement
+      // gives (services/positionBoard.ts).
+      const isHistorical = isPrimeCard(targetDossier);
+      const { placed } = await placeRatedCard(revisedTarget, {
+        isHistorical,
+        ownSlugs: new Set([targetSlug]),
         context: challengeContext(message, targetDossier, groundingNotes),
       });
-      const fit = fitComparisons(comparison.compared);
-      if (fit) {
-        const nearest = (n: number) => Math.min(fit.max, Math.max(fit.min, n));
-        const placed = nearest(proposed);
-        if (placed !== proposed) {
-          // The reply argued for a number the comparisons don't allow. One more round writes it
-          // for the number the card will show, so the reply and the card agree.
-          console.warn(
-            `[ChallengePlacement] ${targetDossier.basicInfo.name}: proposed ${proposed}, comparisons allow ${fit.min}-${fit.max}${fit.broken.length ? ' (best fit)' : ''}; asking again for ${placed}`,
-          );
+      if (placed) {
+        if (placed.overall !== proposed) {
+          // The reply argued for a number the board doesn't give. One more round writes it for
+          // the number the card will show, so the reply and the card agree.
+          console.warn(`[ChallengePlacement] ${targetDossier.basicInfo.name}: proposed ${proposed}, the board places him at ${placed.overall}; asking again`);
           try {
-            const retry = await askChallenge(`${challengePrompt}\n${comparisonCheckBlock(comparison.compared, fit, proposed, placed)}`);
+            const retry = await askChallenge(`${challengePrompt}\n${boardCheckBlock(placed, proposed)}`);
             const again = patchOf(retry);
             if (again !== targetDossier && retry.replyProse?.trim()) {
               result = retry;
@@ -794,17 +774,12 @@ ${challengeInstructions()}
           } catch (e) {
             console.warn('[ChallengePlacement] second round failed:', e);
           }
-          reply = alignStatedOverall(alignStatedOverall(reply, revisedTarget.ratings.overall, placed), proposed, placed);
+          reply = alignStatedOverall(alignStatedOverall(reply, revisedTarget.ratings.overall, placed.overall), proposed, placed.overall);
         }
-        const held = holdToComparisons(
-          { ...revisedTarget, ratings: { ...revisedTarget.ratings, overall: placed } },
-          comparison.compared,
-          isPrimeCard(targetDossier),
-        );
-        if (held) revisedTarget = held;
+        revisedTarget = withBoardPlacement(revisedTarget, placed, isHistorical);
       } else {
-        // No comparison stood: the model's own placement places the Overall, as a rating's
-        // does (`ratingPlacement.ts`).
+        // No board placed him: the model's own placement places the Overall, against the ledger
+        // (`ratingPlacement.ts`).
         const placement = placeRevisedOverall(targetDossier, revisedTarget, result.dossierPatch?.peerPlacement, placementLedger);
         revisedTarget = placement.profile;
         reply = alignStatedOverall(reply, placement.proposed, placement.placed);

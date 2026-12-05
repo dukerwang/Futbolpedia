@@ -9,7 +9,6 @@
  */
 import assert from 'node:assert/strict';
 import type { Attributes, ChatMessage, PlayerProfile } from '../types';
-import { blindReply, isBlindComparisonPrompt, type PlannedJudgment } from './fixtures/blindComparison';
 
 process.env.API_KEY = 'offline-test-key';
 
@@ -162,10 +161,9 @@ interface GeminiCall {
 let calls: GeminiCall[] = [];
 let challengeReply = '';
 let challengePatch: Record<string, unknown> | null = null;
-// What the head-to-head comparison answers (by peer label); unset, it fails.
-/** What the blind comparison finds, keyed by peer name, from the challenged player's side. */
-let comparisonReply: Record<string, PlannedJudgment> | null = null;
-// What a second round (a prompt carrying <peer_comparisons>) answers; the first answer when unset.
+/** What a board placement answers, given its prompt; unset, it fails. */
+let placementReply: ((prompt: string) => Record<string, unknown>) | null = null;
+// What a second round (a prompt carrying <board_placement>) answers; the first answer when unset.
 let retryReply = '';
 let retryPatch: Record<string, unknown> | null = null;
 let proseReply = '';
@@ -188,10 +186,10 @@ globalThis.fetch = (async (input: any, init?: any) => {
     text = 'COACH: UNKNOWN | SINCE: UNKNOWN | PREVIOUS: UNKNOWN | SOURCE_DATE: UNKNOWN';
   } else if (structured && prompt.includes('Classify the user')) {
     text = JSON.stringify(route);
-  } else if (structured && isBlindComparisonPrompt(prompt)) {
-    if (!comparisonReply) return new Response('{"error":{"message":"boom"}}', { status: 500 });
-    text = JSON.stringify(blindReply(prompt, comparisonReply, { subject: 'Ronaldinho' }));
-  } else if (structured && prompt.includes('active_dossier') && prompt.includes('<peer_comparisons>') && retryPatch) {
+  } else if (structured && prompt.includes('<new_card>')) {
+    if (!placementReply) return new Response('{"error":{"message":"boom"}}', { status: 500 });
+    text = JSON.stringify(placementReply(prompt));
+  } else if (structured && prompt.includes('active_dossier') && prompt.includes('<board_placement>') && retryPatch) {
     text = JSON.stringify({ replyProse: retryReply, revisedDossier: true, dossierPatch: retryPatch });
   } else if (structured && prompt.includes('active_dossier')) {
     text = JSON.stringify(
@@ -299,12 +297,17 @@ await test('a debate turn locks both prime cards and corrects misquotes', async 
   assert.equal(reply, 'Salah offered Stamina 92 and Pressing Intensity 85 that Ronaldinho never did.');
 });
 
-// --- A challenge that moves the Overall is placed against the peers ------------------------
+// --- A challenge that moves the Overall is placed on the board -----------------------------
 
 const LEVEL_RONALDINHO: PlayerProfile = {
   ...RONALDINHO,
   peerPlacement: { betterThan: [], levelWith: ['Mohamed Salah (2017-18)'], notAsGoodAs: [] },
   peerComparisons: [{ peer: 'Mohamed Salah (2017-18)', judgment: 'level', reason: 'Neither decided big matches more often from the right side.' }],
+};
+const PEER_WINGER: PlayerProfile = {
+  ...SALAH,
+  basicInfo: { ...SALAH.basicInfo, name: 'Peer Winger' },
+  ratings: { overall: 93, potential: 93 },
 };
 const challengeRoute = {
   intent: 'challenge_or_revise',
@@ -317,19 +320,55 @@ const challengeRoute = {
   wantsRegeneration: false,
   needsSearch: false,
 };
+
+// The card store: the served prime cards are the board; every other read is empty.
+const { useServerSupabase } = await import('../services/dossierCache');
+const { forgetServedBoards } = await import('../services/positionBoard');
+const { toBasePlayerSlug } = await import('../services/dossierCards');
+let boardRows: PlayerProfile[] = [];
+const fakeStore = () => {
+  const query = (): any => {
+    let historical = false;
+    const q: any = new Proxy(
+      {},
+      {
+        get(_t, prop) {
+          if (prop === 'then')
+            return (resolve: (v: unknown) => void) =>
+              resolve({
+                data: historical ? boardRows.map((p) => ({ player_slug: `prime-${toBasePlayerSlug(p.basicInfo.name)}`, player_data: p, updated_at: new Date().toISOString() })) : [],
+                error: null,
+              });
+          if (prop === 'maybeSingle' || prop === 'single') return async () => ({ data: null, error: null });
+          if (prop === 'or') return (filter: string) => ((historical = filter.startsWith('player_slug.like.prime-%')), q);
+          return () => q;
+        },
+      },
+    );
+    return q;
+  };
+  return { from: () => query(), rpc: async () => ({ data: null, error: null }), insert: async () => ({}) };
+};
+
+/** The board's label for a player, read from a placement prompt. */
+const labelOf = (prompt: string, name: string) => prompt.replace(/\\n/g, '\n').match(new RegExp(`\\[(P\\d+)\\] ${name}`))?.[1] ?? '';
+
 const runChallenge = async (
   patch: Record<string, unknown>,
   reply = 'Fair point: I am revising his card.',
-  morePeers: PlayerProfile[] = [],
+  board: PlayerProfile[] = [SALAH],
 ): Promise<{ reply: string; updated?: PlayerProfile }> => {
   calls = [];
   route = challengeRoute;
   challengeReply = reply;
   challengePatch = patch;
+  boardRows = board;
+  forgetServedBoards();
+  useServerSupabase(fakeStore());
   let updated: PlayerProfile | undefined;
   try {
     const answer = await quietly(() =>
-      sendMessageToAI(PUSHBACK, debateHistory, undefined, [LEVEL_RONALDINHO, SALAH, ...morePeers], [], {
+      sendMessageToAI(PUSHBACK, debateHistory, undefined, [LEVEL_RONALDINHO, SALAH, ...board.filter((b) => b !== SALAH)], [], {
         challengeCardKey: getCardKey(LEVEL_RONALDINHO),
         onDossierUpdated: (p: PlayerProfile) => {
           updated = p;
@@ -341,11 +380,13 @@ const runChallenge = async (
     challengePatch = null;
     retryPatch = null;
     retryReply = '';
-    comparisonReply = null;
+    placementReply = null;
+    useServerSupabase(null);
+    forgetServedBoards();
   }
 };
 const challengeCalls = () => calls.filter((c) => c.structured && c.prompt.includes('active_dossier'));
-const comparisonCalls = () => calls.filter((c) => c.structured && isBlindComparisonPrompt(c.prompt));
+const placementCalls = () => calls.filter((c) => c.structured && c.prompt.includes('<new_card>'));
 const NO_PLACEMENT = { betterThan: [], levelWith: [], notAsGoodAs: [] };
 
 await test('a challenge prompt says the Overall is a judgment placed against peers, not a sum of attributes', async () => {
@@ -355,8 +396,6 @@ await test('a challenge prompt says the Overall is a judgment placed against pee
   assert.match(challengePrompt, /peerPlacement.{0,4} is always filled/);
   assert.match(challengePrompt, /Availability is never footballing quality/);
   assert.match(challengePrompt, /Availability and Team Success/);
-  // The card's earlier comparisons are in view, with their reasons.
-  assert.match(challengePrompt, /Head to head, before any rating was set: level with Mohamed Salah \(2017-18\): Neither decided big matches/);
 });
 
 await test("the challenge schema requires the patch's placement, with empty arrays allowed", async () => {
@@ -366,61 +405,63 @@ await test("the challenge schema requires the patch's placement, with empty arra
   assert.match(raw, /"required":\["betterThan","levelWith","notAsGoodAs"\]/);
 });
 
-await test('an attribute fix leaves the Overall where it was, with no comparison', async () => {
+await test('an attribute fix leaves the Overall where it was, with no placement', async () => {
   const { updated, reply } = await runChallenge({ targetPlayerName: 'Ronaldinho', attributes: { consistency: 92 }, peerPlacement: NO_PLACEMENT });
   assert.equal(updated?.attributes.consistency, 92);
   assert.equal(updated?.ratings.overall, 95);
-  assert.equal(comparisonCalls().length, 0);
+  assert.equal(placementCalls().length, 0);
   assert.equal(challengeCalls().length, 1);
   assert.doesNotMatch(reply, /holds this version at/);
 });
 
-await test('a raised Overall the comparisons allow is kept, with the comparisons as its placement', async () => {
-  comparisonReply = { 'Mohamed Salah': { judgment: 'better', reason: 'His dribbling took two men out of every attack the peer only finished.' } };
+await test('a raised Overall the board agrees with is kept, with its neighbours as the placement', async () => {
+  // Better than every card on the board: the placement's own number, a point above the top.
+  placementReply = (prompt) => ({ level_with: '', next_better: '', next_worse: labelOf(prompt, 'Mohamed Salah'), overall: 96, reason: 'His dribbling took two men out of every attack.' });
   const { updated, reply } = await runChallenge(
     { targetPlayerName: 'Ronaldinho', overall: 96, potential: 96, peerPlacement: { betterThan: ['Mohamed Salah'], levelWith: [], notAsGoodAs: [] } },
     'Fair point: he was the better footballer, so the card moves to **96**.',
   );
-  // One comparison, with the user's argument and the earlier comparisons in view and no number.
-  assert.equal(comparisonCalls().length, 1);
-  const compare = comparisonCalls()[0].prompt;
-  // Both cards carry shuffled labels, and his is shown as the peers' are, with no number on it.
-  assert.match(compare, /\[C\d\] Mohamed Salah \| Prime Zenith \(2017-18\)/);
-  assert.match(compare, /\[C\d\] Ronaldinho \|/);
-  assert.match(compare, /near blasphemous/);
-  assert.match(compare, /earlier comparisons:\\n- level with Mohamed Salah \(2017-18\): Neither decided/);
-  assert.doesNotMatch(compare, /\b9[56]\b|Flair \d|OVR|Overall:/);
+  // Three placement runs, with the user's argument in view and no number on his card.
+  assert.equal(placementCalls().length, 3);
+  const place = placementCalls()[0].prompt.replace(/\\n/g, '\n');
+  const board = place.slice(place.indexOf('<board>'), place.indexOf('</board>'));
+  const newCard = place.slice(place.indexOf('<new_card>'), place.indexOf('</new_card>'));
+  assert.match(board, /\[P1\] Mohamed Salah[\s\S]*Overall: 95/);
+  assert.doesNotMatch(board, /Ronaldinho/);
+  assert.match(newCard, /Ronaldinho/);
+  assert.doesNotMatch(newCard, /\b9[56]\b|Flair \d|OVR|Overall:/);
+  assert.match(place, /near blasphemous/);
   assert.equal(challengeCalls().length, 1, 'agreed the first time: no second round');
   assert.equal(updated?.ratings.overall, 96);
   assert.equal(updated?.ratings.potential, 96);
   assert.deepEqual(updated?.peerPlacement, { betterThan: ['Mohamed Salah (2017-18)'], levelWith: [], notAsGoodAs: [] });
-  assert.deepEqual(updated?.peerComparisons?.map((c) => [c.peer, c.judgment]), [['Mohamed Salah (2017-18)', 'better']]);
+  assert.equal(updated?.peerComparisons, undefined, 'comparisons from before the board are dropped');
   assert.match(reply, /moves to \*\*96\*\*/);
 });
 
-await test("a raised Overall the comparisons don't allow takes the range's value, and the reply is written for it", async () => {
-  comparisonReply = { 'Mohamed Salah': { judgment: 'level', reason: 'Neither decided big matches more often.' } };
-  retryReply = 'Having weighed him against Salah again, they were level, so the card stays at **95**.';
-  retryPatch = { targetPlayerName: 'Ronaldinho', overall: 95, potential: 95, attributes: { consistency: 92 }, peerPlacement: { betterThan: [], levelWith: ['Mohamed Salah'], notAsGoodAs: [] } };
+await test("a raised Overall the board doesn't give takes the placed one, and the reply is written for it", async () => {
+  placementReply = (prompt) => ({ level_with: '', next_better: labelOf(prompt, 'Mohamed Salah'), next_worse: labelOf(prompt, 'Peer Winger'), overall: 0, reason: 'Salah decided more big matches.' });
+  retryReply = 'Weighed on the board, he sits between Salah and the other winger, so the card reads **94**.';
+  retryPatch = { targetPlayerName: 'Ronaldinho', overall: 94, potential: 94, attributes: { consistency: 92 }, peerPlacement: NO_PLACEMENT };
   const { updated, reply } = await runChallenge(
     { targetPlayerName: 'Ronaldinho', overall: 96, potential: 96, peerPlacement: NO_PLACEMENT },
     'He was clearly better, so the card moves to **96**.',
+    [SALAH, PEER_WINGER],
   );
   assert.equal(challengeCalls().length, 2);
   const second = challengeCalls()[1].prompt;
-  assert.match(second, /<peer_comparisons>/);
-  assert.match(second, /- level with Mohamed Salah \(2017-18\): Neither decided big matches more often\. \(95 Overall\)/);
-  assert.match(second, /allow an Overall from 95 to 95/);
-  assert.match(second, /Your dossierPatch set 96; the card will show 95/);
-  assert.equal(updated?.ratings.overall, 95);
+  assert.match(second, /<board_placement>/);
+  assert.match(second, /he sits at 94: below Mohamed Salah \(2017-18\), above Peer Winger \(2017-18\)\. Why: Salah decided more big matches\./);
+  assert.match(second, /Your dossierPatch set 96; the card will show 94/);
+  assert.equal(updated?.ratings.overall, 94);
   assert.equal(updated?.attributes.consistency, 92);
-  assert.deepEqual(updated?.peerPlacement?.levelWith, ['Mohamed Salah (2017-18)']);
-  assert.match(reply, /card stays at \*\*95\*\*/);
+  assert.deepEqual(updated?.peerPlacement, { betterThan: ['Peer Winger (2017-18)'], levelWith: [], notAsGoodAs: ['Mohamed Salah (2017-18)'] });
+  assert.match(reply, /reads \*\*94\*\*/);
   assert.doesNotMatch(reply, /96|holds this version at/);
 });
 
 await test('a second round that still states another Overall has the number put right in place', async () => {
-  comparisonReply = { 'Mohamed Salah': { judgment: 'level', reason: 'Neither decided big matches more often.' } };
+  placementReply = (prompt) => ({ level_with: labelOf(prompt, 'Mohamed Salah'), next_better: '', next_worse: '', overall: 0, reason: 'Neither decided big matches more often.' });
   retryReply = 'Revised: the card now reads **96**, and his 96 Overall reflects it.';
   retryPatch = { targetPlayerName: 'Ronaldinho', overall: 96, potential: 96, peerPlacement: NO_PLACEMENT };
   const { updated, reply } = await runChallenge({ targetPlayerName: 'Ronaldinho', overall: 96, potential: 96, peerPlacement: NO_PLACEMENT });
@@ -428,38 +469,7 @@ await test('a second round that still states another Overall has the number put 
   assert.equal(reply, 'Revised: the card now reads **95**, and his 95 Overall reflects it.');
 });
 
-await test('comparisons that contradict each other take the best fit, never the number the challenge proposed', async () => {
-  const second: PlayerProfile = {
-    ...SALAH,
-    basicInfo: { ...SALAH.basicInfo, name: 'Peer Winger' },
-    ratings: { overall: 93, potential: 93 },
-  };
-  // Better than the 95 and not as good as the 93: 92 and 96 each keep one, so the lower, though 96 was proposed.
-  comparisonReply = {
-    'Mohamed Salah': { judgment: 'better', reason: 'His dribbling took two men out of every attack the peer only finished.' },
-    'Peer Winger': { judgment: 'not_as_good', reason: 'The peer threatened the space behind far more often.' },
-  };
-  retryReply = 'Weighed again, the card reads **92**: it cannot sit above Salah and below the other winger at once.';
-  retryPatch = { targetPlayerName: 'Ronaldinho', overall: 92, potential: 92, peerPlacement: NO_PLACEMENT };
-  const { updated, reply } = await runChallenge(
-    { targetPlayerName: 'Ronaldinho', overall: 96, potential: 96, peerPlacement: { betterThan: ['Mohamed Salah'], levelWith: [], notAsGoodAs: [] } },
-    'The card moves to **96**.',
-    [second],
-  );
-  assert.equal(challengeCalls().length, 2);
-  const retry = challengeCalls()[1].prompt;
-  assert.match(retry, /No single Overall agrees with all of those comparisons; 92 agrees with the most/);
-  assert.match(retry, /- better than Mohamed Salah \(2017-18\): [^\\]* \(the card's Overall doesn't honour this one\) \(95 Overall\)/);
-  assert.match(retry, /the card will show 92/);
-  assert.match(retry, /saying plainly where one doesn't fit that number/);
-  assert.equal(updated?.ratings.overall, 92);
-  assert.deepEqual(updated?.peerPlacement, { betterThan: [], levelWith: [], notAsGoodAs: ['Peer Winger (2017-18)'] });
-  assert.deepEqual(updated?.peerComparisons?.map((c) => [c.peer, c.kept]), [['Mohamed Salah (2017-18)', false], ['Peer Winger (2017-18)', undefined]]);
-  assert.match(reply, /reads \*\*92\*\*/);
-  assert.doesNotMatch(reply, /96/);
-});
-
-await test('with no comparison to go on, the placement the challenge gave places the Overall, and the reply matches the card', async () => {
+await test('with no placement to go on, the placement the challenge gave places the Overall, and the reply matches the card', async () => {
   const kept = await runChallenge(
     { targetPlayerName: 'Ronaldinho', overall: 96, potential: 96, peerPlacement: { betterThan: ['Mohamed Salah'], levelWith: [], notAsGoodAs: [] } },
     'The card moves to **96**.',
