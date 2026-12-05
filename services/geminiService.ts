@@ -26,10 +26,7 @@ import {
   buildHistoryContents,
   buildLockedDossiersBlock,
   buildPositionalPeerLedgerBlock,
-  buildClosestPeersBlock,
-  selectClosestPeers,
   selectPositionalPeerLedger,
-  buildPriorDossierTrajectoryBlock,
   buildRevisionProposalsBlock,
   buildSavedDossiersBlock,
   cardEdition,
@@ -74,7 +71,7 @@ import {
   wantsSavedDossierAccess,
 } from './dossierStore';
 import { synthesizePlayerDossier } from './dossierSynthesizer';
-import { comparePeers } from './peerComparison';
+import { placeRatedCard } from './positionBoard';
 import { RaterFailure, RaterRetired, runAgenticRater, type RaterDeps } from './agenticRater';
 import { getClubManager, isSameClub } from './clubManagers';
 import { attachVerifiedManager } from './profileManagerGrounding';
@@ -307,22 +304,12 @@ const rateDossier = async (params: {
   perf: (label: string) => void;
   /** Card review's prime draft: rated, returned, never published here. */
   hold?: boolean;
-  /**
-   * The bridge check's draft: rated afresh even when a published card answers the request, with
-   * none of the player's own cards in view, so no earlier rating of his anchors it. Set with `hold`.
-   */
-  blind?: boolean;
-  /**
-   * The task the head-to-head comparison reads when `message` carries more than the version being
-   * rated: a review's reason and evidence reach synthesis, never the comparison.
-   */
-  comparisonTask?: string;
   /** Card review's draft: the name on the published card under review. Set with `hold`. */
   reviewedName?: string;
   /** Tests swap in the rater's model and tools. */
   raterDeps?: RaterDeps;
 }): Promise<string | PlayerProfile> => {
-  const { context, imageData, options, perf, blind } = params;
+  const { context, imageData, options, perf } = params;
   const callerCtx = getTurnContext();
   const serverPublish = Boolean(callerCtx?.trustedServer) && !params.hold;
   // On a shared server publishing to the shared library, sanitize the route itself (name, edition,
@@ -331,7 +318,6 @@ const rateDossier = async (params: {
   const savedDossiers = serverPublish ? [] : params.savedDossiers;
   const conversationDossiers = serverPublish ? [] : context.conversationDossiers;
   const savedResult = serverPublish ? { dossiers: [], reason: '' } : context.savedResult;
-  const savedDossiersBlock = serverPublish ? '' : context.savedDossiersBlock;
   const referencedDossiers = serverPublish ? [] : context.referencedDossiers;
   const { peerLedgerOptions } = context;
 
@@ -584,7 +570,7 @@ const rateDossier = async (params: {
   // On a shared server, prime rerates are capped at one per player every 30 days across all visitors.
   // Only an earlier rerate (`rerateAt`) starts the cooldown; a freshly rated prime can still be rerated once.
   // The signed-in owner (`isAdmin`) skips it, as the limiter already lifts the owner's rating quotas.
-  if (serverPublish && !callerCtx?.isAdmin && !imageData && !blind && reratingPrime()) {
+  if (serverPublish && !callerCtx?.isAdmin && !imageData && reratingPrime()) {
     const rawSlug = toPlayerSlug(primaryPlayer) || extractCandidateSlug(message);
     if (rawSlug) {
       const baseSlug = toBasePlayerSlug(primaryPlayer || rawSlug);
@@ -607,7 +593,7 @@ const rateDossier = async (params: {
   // regeneration request gets the published card while it's in its refresh window. The one
   // exception is consensus: enough people independently challenging it the same way.
   let supersede = false;
-  if (!imageData && !blind && season) {
+  if (!imageData && season) {
     const seasonCard =
       (await getCachedSeasonCard(primaryPlayer, season)) ??
       (await findUnderAnyName((name) => getCachedSeasonCard(name, season)));
@@ -615,7 +601,7 @@ const rateDossier = async (params: {
       perf('supabase season card hit');
       return seasonCard;
     }
-  } else if (!imageData && !blind && era) {
+  } else if (!imageData && era) {
     const eraCard =
       (await getCachedEraCard(primaryPlayer, { qualifier: era })) ??
       (await findUnderAnyName((name) => getCachedEraCard(name, { qualifier: era })));
@@ -623,7 +609,7 @@ const rateDossier = async (params: {
       perf('supabase era card hit');
       return eraCard;
     }
-  } else if (!imageData && !blind && !reratingPrime()) {
+  } else if (!imageData && !reratingPrime()) {
     const rawSlug = toPlayerSlug(primaryPlayer) || extractCandidateSlug(message);
     if (rawSlug) {
       let cached =
@@ -795,47 +781,17 @@ const rateDossier = async (params: {
    * in its place (code gathers the evidence, one call compares, one writes the card).
    */
   const rateVersion = async (): Promise<{ profile: PlayerProfile; evidence: string }> => {
-    const freshReferencedDossiers = referencedDossiers
-      .filter(matchesRequestedEdition)
-      .filter(isFreshlyCalibrated);
-    const synthesisLockedBlock = route.wantsRegeneration
-      ? ''
-      : buildLockedDossiersBlock(freshReferencedDossiers);
-    const synthesisPeerLedgerOptions = {
+    // The cards `read_card` may read: the whole served library under what a rating may read,
+    // loaded now, since the turn's context was built before the shared pool had loaded. They are
+    // read without their numbers; the Overall comes from the board.
+    await fetchSupabaseCalibratedPool();
+    const readablePool = selectPositionalPeerLedger(savedDossiers, conversationDossiers, {
       ...peerLedgerOptions,
       positionHint: apiPlayer?.position ?? undefined,
       wholeLibrary: true,
-      // A prime, era or season rating is placed on the historical scale alone.
       historical: isHistorical,
-      exclude: blind || reratingPrime() ? (p: PlayerProfile) => ownSlugs.has(toBasePlayerSlug(p.basicInfo.name)) : undefined,
-    };
-    // The peers are chosen now, from the whole served library: the turn's context was built before
-    // the shared pool had loaded, and a rating with no peers of his level has nothing to place
-    // him against.
-    await fetchSupabaseCalibratedPool();
-    const synthesisPeerLedger = selectPositionalPeerLedger(
-      savedDossiers,
-      conversationDossiers,
-      synthesisPeerLedgerOptions,
-    );
-    // The card this rating replaces centres the closest peers, read in full beside the one-line ledger.
-    const replacedForPeers = replacedCardOf();
-    const peerPosition = replacedForPeers?.basicInfo.position ?? priorDossiers.at(-1)?.basicInfo.position ?? apiPlayer?.position ?? null;
-    const peerCentre = blind ? null : replacedForPeers?.ratings.overall ?? null;
-    const notHim = (p: PlayerProfile) => ownSlugs.has(toBasePlayerSlug(p.basicInfo.name));
-    const ledgerBlock = buildPositionalPeerLedgerBlock(
-      savedDossiers,
-      conversationDossiers,
-      synthesisPeerLedgerOptions,
-      synthesisPeerLedger,
-    );
-    const replacedSlug = replacedForPeers ? toVersionedSlug(replacedForPeers) : null;
-    const replacedCardChallenges = challengeRows.filter((r) => r.card_slug === replacedSlug);
-    const ownCardsInView = !(blind || reratingPrime());
-    const priorTrajectoryBlock = ownCardsInView
-      ? buildPriorDossierTrajectoryBlock(priorDossiers, apiPlayer?.name || subjectName || 'player') +
-        buildRevisionProposalsBlock(replacedCardChallenges)
-      : '';
+      exclude: reratingPrime() ? (p: PlayerProfile) => ownSlugs.has(toBasePlayerSlug(p.basicInfo.name)) : undefined,
+    });
     const verifiedFactsBlock = apiPlayer ? deterministicBioBlock(apiPlayer) : '';
 
     try {
@@ -844,21 +800,13 @@ const rateDossier = async (params: {
           subjectName: subjectName || apiPlayer?.name || 'the player',
           cardName,
           task: message,
-          comparisonTask: params.comparisonTask,
           isHistorical,
           requestedSeason: season,
           requestedEra: era,
           apiPlayer,
           verifiedFactsBlock,
-          pool: synthesisPeerLedger,
-          position: peerPosition,
-          centre: peerCentre,
-          exclude: notHim,
-          ownCards: ownCardsInView ? priorDossiers : [],
-          ledgerBlock,
-          priorTrajectoryBlock,
-          lockedDossiersBlock: synthesisLockedBlock,
-          savedDossiersBlock,
+          pool: readablePool,
+          ownCards: reratingPrime() ? [] : priorDossiers,
           showsRetirement:
             askedCurrent && !isHistorical && status === 'unknown' && !imageData
               ? (text) => groundingShowsRetirement(text, apiPlayer)
@@ -876,7 +824,7 @@ const rateDossier = async (params: {
       perf(`rater fallback (${reason})`);
     }
 
-    // The fixed pipeline, once: code gathers the evidence, one call compares, one writes the card.
+    // The fixed pipeline, once: code gathers the evidence and one call writes the card.
     const grounding = await gatherPlayerGrounding({
       playerName: subjectName,
       rawMessage: message,
@@ -897,65 +845,18 @@ const rateDossier = async (params: {
     options?.onStageChange?.(
       `Writing ${grounding.apiPlayer?.name || subjectName || 'player'}'s dossier...`,
     );
-    const closestPeers = selectClosestPeers(synthesisPeerLedger, {
-      position: peerPosition,
-      centre: peerCentre,
-      exclude: notHim,
-    });
-
-    // Comparison first: who was the better footballer, against each closest peer, before any number
-    // is in view. He is compared as a card, as the peers are: a draft written from the same evidence
-    // with no peer, ledger or earlier rating in view, shown blind beside them. The comparisons set
-    // the range the card is then written within (services/peerComparison.ts).
-    const synthesisBase = {
+    const synthesized = await synthesizePlayerDossier({
       rawMessage: message,
       isHistorical: isHistorical,
       foundationText: grounding.foundationText,
       verifiedFacts: grounding.verifiedFacts,
       verifiedFactsBlock: grounding.verifiedFactsBlock,
       apiPlayer: grounding.apiPlayer,
-      lockedDossiersBlock: synthesisLockedBlock,
-      savedDossiersBlock,
       requestedSeason: season,
       requestedEra: era,
       cardName,
-    };
-    let comparison: Awaited<ReturnType<typeof comparePeers>> = { compared: [], dropped: [], calls: 0 };
-    if (closestPeers.length > 0) {
-      options?.onStageChange?.(`Weighing ${grounding.apiPlayer?.name || subjectName || 'him'} against his peers...`);
-      // A review's reason reaches the final card, never the draft the comparison reads.
-      const draft = await synthesizePlayerDossier({
-        ...synthesisBase,
-        rawMessage: params.comparisonTask ?? message,
-        // No other card's rating is in view: no ledger, peers, earlier cards or thread cards.
-        lockedDossiersBlock: '',
-        savedDossiersBlock: '',
-        peerLedgerBlock: '',
-        peerLedgerCards: [],
-        priorTrajectoryBlock: '',
-      }).catch((e) => {
-        console.warn('[PeerComparison] draft card failed:', e);
-        return null;
-      });
-      perf('draft card');
-      if (draft) {
-        comparison = await comparePeers({
-          subjectName: subjectName || grounding.apiPlayer?.name || 'the player',
-          subjectCard: draft,
-          peers: closestPeers,
-        });
-      }
-    }
-    perf('peer comparison');
-
-    const synthesized = await synthesizePlayerDossier({
-      ...synthesisBase,
-      peerLedgerBlock: ledgerBlock + buildClosestPeersBlock(closestPeers),
-      peerLedgerCards: synthesisPeerLedger,
-      peerComparisons: comparison.compared,
-      priorTrajectoryBlock,
     });
-    perf('calibrated synthesis');
+    perf('synthesis');
     return { profile: synthesized, evidence: grounding.foundationText };
   };
 
@@ -997,6 +898,17 @@ const rateDossier = async (params: {
     rated.evidence,
   );
   perf('card traits');
+  // The finished card is placed on his position's board, leaving out every card of his: the
+  // placement sets its Overall and its peers (services/positionBoard.ts). Challenges against the
+  // card it replaces are its context.
+  options?.onStageChange?.(`Weighing ${profile.basicInfo.name} against his peers...`);
+  {
+    const replaced = replacedCardOf();
+    const replacedSlug = replaced ? toVersionedSlug(replaced) : null;
+    const proposals = buildRevisionProposalsBlock(challengeRows.filter((r) => r.card_slug === replacedSlug)).trim();
+    profile = (await placeRatedCard(profile, { isHistorical: isPrimeCard(profile), ownSlugs, context: proposals || undefined })).profile;
+  }
+  perf('board placement');
   if (!isHistorical) {
     // API-Football's registered club decides whose manager is shown. The card's club stands in
     // only when API-Football has no record; when they disagree, nobody can say which club is
@@ -1342,20 +1254,6 @@ export const draftPrimeRerate = async (name: string, reviewNote: string): Promis
   const route: TurnRoute = { ...routeForRating(request), rerate: true };
   await fetchSupabaseCalibratedPool();
   const context = buildTurnContext(message, route, [], []);
-  return rateDossier({ message, route, context, savedDossiers: [], perf: createPerfLogger(), hold: true, comparisonTask: ratingTask(request), reviewedName: name });
+  return rateDossier({ message, route, context, savedDossiers: [], perf: createPerfLogger(), hold: true, reviewedName: name });
 };
 
-/**
- * The bridge check's season draft (scripts/eval-bridge-check.ts; the app never calls it): a past
- * season rated by the historical pipeline with none of the player's own cards in view, so his
- * current card can't anchor the comparison with it. Never published. `savedDossiers` joins the
- * peer ledger, minus his own cards.
- */
-export const draftBlindSeason = async (name: string, season: string, savedDossiers: PlayerProfile[] = []): Promise<string | PlayerProfile> => {
-  const request: RatingRequest = { name, edition: 'season', season };
-  const message = ratingTask(request);
-  const route = routeForRating(request);
-  await fetchSupabaseCalibratedPool();
-  const context = buildTurnContext(message, route, [], []);
-  return rateDossier({ message, route, context, savedDossiers, perf: createPerfLogger(), hold: true, blind: true });
-};

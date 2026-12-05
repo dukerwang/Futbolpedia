@@ -195,11 +195,13 @@ export interface PlayerProfile {
   /** Calibrated peers this version was judged better than, level with, or below */
   peerPlacement?: PeerPlacement;
   /**
-   * The head-to-head comparisons the placement came from (services/peerComparison.ts), each with
-   * its reason, all of them also when they were mixed (see `kept`). Absent on cards rated before
-   * comparisons.
+   * The head-to-head comparisons a card rated between 28 November and 4 December 2026 was placed
+   * by, each with its reason (see `kept`). No longer written: cards are placed on their position's
+   * board (services/positionBoard.ts), and publishing a board removes them.
    */
   peerComparisons?: PeerComparison[];
+  /** When a published position board last set this card's Overall (ms); absent until one does. */
+  boardAt?: number;
   /** Evidence grade and sample size evaluation */
   confidence?: DossierConfidence;
   /**

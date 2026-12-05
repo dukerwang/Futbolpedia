@@ -23,7 +23,6 @@ import {
 import { isQuarantinedCurrentCard, positionGroups, ratingPeers } from './dossierLedger';
 import { eraEntry, normalizePeriod, rowToSnapshot as eraRowToSnapshot, type EraRow } from './eraSnapshots';
 import { samePlayerName } from './liveFootball';
-import { agreesWith } from './peerComparison';
 import { placementRange, resolvePlacement } from './ratingPlacement';
 import { cardAbove, toStanding } from './debateConsistency';
 import type { DisagreementHit, DisagreementPath } from './cardDisagreements';
@@ -81,8 +80,6 @@ export const GAP_MIN_CURRENT_CARDS = 2;
 export const GAP_CARDS_LISTED = 8;
 /** A disagreement pair enters the signals with at least this many counted reports (each source once a day). */
 export const DISAGREEMENT_MIN_REPORTS = 2;
-/** A card's published Overall is flagged once this many different newer cards broke it the same way. */
-export const CONTRADICTION_MIN_CARDS = 2;
 /** How long a re-rated current card is waited for: the pipeline publishes without awaiting the write. */
 const PUBLISH_CONFIRM_TRIES = 6;
 const PUBLISH_CONFIRM_MS = 500;
@@ -417,88 +414,6 @@ export function findSupersededPlacements(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Contradicted peers
-
-/** Which way newer cards' comparisons say a card's footballer was, against its Overall. */
-export type ContradictionDirection = 'better' | 'worse';
-
-export interface ContradictedPeer {
-  /** The card whose published Overall was broken. */
-  peer: CardRef;
-  /** `better`: judged a better footballer than his Overall allows; `worse`: not as good as it says. */
-  direction: ContradictionDirection;
-  /** The newer cards that broke it this way. */
-  by: CardRef[];
-  /** How many different newer cards broke it the other way. */
-  otherWay: number;
-  /** For a current card, the day its window ends and it can be re-rated. */
-  windowEnds: string | null;
-  asked: number;
-}
-
-/** When a card's rating was made: its latest re-rating, else when it was generated. */
-const ratingTime = (p: PlayerProfile): number => Math.max(p.createdAt ?? 0, p.rerateAt ?? 0);
-
-/**
- * Finds, by code, the primes and current cards whose published Overall newer cards couldn't honour.
- * A rating compares the player with each peer before any number is in view; when its comparisons
- * contradict each other, the card marks the ones its Overall doesn't honour (`kept: false`,
- * services/peerComparison.ts). Those are evidence about the peers' numbers too. A broken
- * comparison counts only when the card that made it was rated after the peer's, the peer is still
- * served under the key it was compared by, and today's two Overalls still disagree with it. A peer
- * is listed once CONTRADICTION_MIN_CARDS different cards broke it in the same direction.
- */
-export function findContradictedPeers(
-  pool: PlayerProfile[],
-  asked: (player: string) => number,
-  cap: number = CARD_LIST_CAP,
-): ContradictedPeer[] {
-  const byKey = new Map(pool.map((p) => [getCardKey(p), p] as const));
-  const broken = new Map<string, Record<ContradictionDirection, Map<string, PlayerProfile>>>();
-  for (const card of pool) {
-    const overall = Number(card.ratings?.overall) || 0;
-    for (const c of card.peerComparisons ?? []) {
-      if (c?.kept !== false || !c.peerKey) continue;
-      const peer = byKey.get(c.peerKey);
-      if (!peer || overall <= 0 || ratingTime(card) <= ratingTime(peer)) continue;
-      if (toBasePlayerSlug(peer.basicInfo.name) === toBasePlayerSlug(card.basicInfo.name)) continue;
-      const edition = cardEdition(peer);
-      const published = Number(peer.ratings?.overall) || 0;
-      if ((edition !== 'prime' && edition !== 'current') || published <= 0 || agreesWith(c.judgment, overall, published)) continue;
-      // Not as good as him, yet not rated below him: he was judged better than his number. The reverse for better.
-      const direction: ContradictionDirection =
-        c.judgment === 'not_as_good' || (c.judgment === 'level' && overall > published) ? 'better' : 'worse';
-      const entry = broken.get(c.peerKey) ?? { better: new Map(), worse: new Map() };
-      entry[direction].set(getCardKey(card), card);
-      broken.set(c.peerKey, entry);
-    }
-  }
-  const out: ContradictedPeer[] = [];
-  for (const [key, ways] of broken) {
-    const peer = byKey.get(key)!;
-    for (const direction of ['better', 'worse'] as const) {
-      if (ways[direction].size < CONTRADICTION_MIN_CARDS) continue;
-      out.push({
-        peer: refOf(peer),
-        direction,
-        by: [...ways[direction].values()].map(refOf),
-        otherWay: ways[direction === 'better' ? 'worse' : 'better'].size,
-        windowEnds: cardEdition(peer) === 'current' ? windowEndOf(peer) : null,
-        asked: asked(peer.basicInfo.name),
-      });
-    }
-  }
-  return out
-    .sort((a, b) => b.by.length - b.otherWay - (a.by.length - a.otherWay) || b.by.length - a.by.length || b.asked - a.asked)
-    .slice(0, cap);
-}
-
-const DIRECTION_WORDS: Record<ContradictionDirection, string> = {
-  better: 'a better footballer than his Overall allows',
-  worse: 'not as good as his Overall says',
-};
-
-// ---------------------------------------------------------------------------------------------
 // Signals
 
 /** A stored record that covers a club season or a player's window, and when it was built. */
@@ -678,8 +593,6 @@ export interface CardReviewSignals {
   disagreements?: DisagreementPair[];
   /** Absent on journal rows written before calibration gaps were reported. */
   calibrationGaps?: CalibrationGap[];
-  /** Absent on journal rows written before broken comparisons were counted. */
-  contradictedPeers?: ContradictedPeer[];
   /** Primes whose every reason that holds today was already refused on the same facts. */
   reviewsSettled?: { player: string; cardKey: string; refusedOn: string }[];
   /** Primes waiting after the pipeline drafted the wrong card: no review before `until`. */
@@ -924,7 +837,6 @@ export async function gatherCardSignals(
     supersededPlacements: findSupersededPlacements(servedHistorical(rows).map((r) => r.card), current.map((r) => r.card), asked),
     disagreements: findDisagreements(hits, pool),
     calibrationGaps: findCalibrationGaps(pool, nowMs),
-    contradictedPeers: findContradictedPeers(pool, asked),
     ...(fillsTried.length ? { fillsTried } : {}),
   };
   const refusals = (await sources.refusals?.().catch(() => [] as Refusal[])) ?? [];
@@ -970,9 +882,6 @@ ${list(s.coherence.pairs.map((p) => `${refText(p.a)} and ${refText(p.b)}: ${p.st
 Placements that go round in a circle across three cards:
 ${list(s.coherence.cycles.map((c) => `${c.cards.map(refText).join(' > ')} > back to the first: ${c.statements.join('; ')}`))}
 
-Cards whose published Overall newer cards broke: at least ${CONTRADICTION_MIN_CARDS} different cards, each rated later and comparing the player with this one head to head before any number was in view, ended at an Overall that couldn't honour that comparison, all in the same direction (either side may be out of place; only a prime can be reviewed; a current card here can be re-rated only once its window ends, and is queued for that day):
-${list((s.contradictedPeers ?? []).map((c) => `${refText(c.peer)}: judged ${DIRECTION_WORDS[c.direction]} by ${c.by.length} newer cards: ${c.by.map(refText).join(', ')}${c.otherWay ? `; ${c.otherWay} broke it the other way` : ''}${c.windowEnds ? `; window ends ${c.windowEnds}` : ''}; ${asked(c.asked)}`))}
-
 Prime, era and season cards placed against a superseded card: a current card rated before the current form rules changed on ${CURRENT_FORM_RULES_DAY}, which no rating reads as a peer any more (only a prime can be reviewed):
 ${list((s.supersededPlacements ?? []).map((c) => `${c.player}, ${c.edition}${c.window ? ` ${c.window}` : ''} [card ${c.cardKey}]: placed against ${countCards(c.names.length)}: ${c.names.join(', ')}; ${asked(c.asked)}`))}
 
@@ -1017,7 +926,6 @@ export function cardTargets(s: CardReviewSignals | null | undefined) {
       ...primeFrom((s?.coherence.pairs ?? []).flatMap((p) => [p.a, p.b])),
       ...primeFrom((s?.coherence.cycles ?? []).flatMap((c) => c.cards)),
       ...primeFrom((s?.disagreements ?? []).flatMap((d) => [d.higher, d.lower])),
-      ...primeFrom((s?.contradictedPeers ?? []).map((c) => c.peer)),
       ...(s?.supersededPlacements ?? []).filter((c) => c.edition === 'prime').map((c) => toBasePlayerSlug(c.player)),
     ].filter((slug) => !closed.has(slug))),
   };
@@ -1027,7 +935,7 @@ export function cardTargets(s: CardReviewSignals | null | undefined) {
 // Why a review was opened
 
 export interface Opened {
-  kind: 'new_record' | 'contradiction' | 'comparisons' | 'disagreement' | 'superseded';
+  kind: 'new_record' | 'contradiction' | 'disagreement' | 'superseded';
   /** One line naming the signal. */
   summary: string;
   /** The record's text, or the contradiction as it stands today; null when it could no longer be read. */
@@ -1127,35 +1035,11 @@ async function* openingsFor(player: string, signals: CardReviewSignals | null | 
       basis: basisOf('contradiction', [...pairs.map((p) => [p.a, p.b]), ...cycles.map((c) => c.cards)].map((cards) => cards.map(standing).sort().join('&')).sort()),
     };
   }
-  for (const listed of (signals?.contradictedPeers ?? []).filter((c) => mine(c.peer))) yield openedForComparisons(listed, await peers());
   for (const d of (signals?.disagreements ?? []).filter((x) => mine(x.higher) || mine(x.lower))) {
     yield openedForDisagreement(d, mine(d.higher) ? d.lower : d.higher, await peers());
   }
   const listed = signals?.supersededPlacements?.find((c) => c.edition === 'prime' && toBasePlayerSlug(c.player) === base);
   if (listed) yield openedForSuperseded(listed, await read.pool());
-}
-
-/**
- * A review opened on newer cards' broken comparisons with a prime, re-checked against today's
- * pool: null evidence when fewer than CONTRADICTION_MIN_CARDS still break it that way (a card was
- * re-rated, or the numbers now agree). The evidence is the count and the names, with no card's
- * rating and no card's own reasons.
- */
-export function openedForComparisons(listed: ContradictedPeer, pool: PlayerProfile[]): Opened {
-  const now = findContradictedPeers(pool, () => 0, Number.MAX_SAFE_INTEGER).find(
-    (c) => c.peer.cardKey === listed.peer.cardKey && c.direction === listed.direction,
-  );
-  const names = (now?.by ?? []).map((r) => `${r.player} (${r.edition}${r.window ? `, ${r.window}` : ''})`).join(', ');
-  return {
-    kind: 'comparisons',
-    ...(now ? { basis: basisOf('comparisons', [now.direction, standing(now.peer), ...now.by.map(standing).sort()]) } : {}),
-    summary: `Newer cards' head-to-head comparisons with this version don't fit his prime card's Overall.`,
-    evidence: now
-      ? `${now.by.length} newer cards compared themselves with this version head to head, before any rating was in view: ${names}. Each judged him ${DIRECTION_WORDS[now.direction]}, and ended at an Overall that couldn't honour that judgment.${
-          now.otherWay ? ` ${countCards(now.otherWay, 'other')} broke it in the opposite direction.` : ''
-        } This shows that the published card and theirs don't agree, not which is out of place, and it settles nothing about his football on its own: the rating moves only as far as the evidence the draft gathers shows.`
-      : null,
-  };
 }
 
 /**
@@ -1725,7 +1609,7 @@ export function createCardActors(deps: CardActorDeps): CardActors {
       if (!opened) return { ok: false, calls: 0, detail: 'the signals give no reason to review this card', before: momentOf(old) };
       if (opened.refusedOn) return { ok: false, calls: 0, detail: `already refused on ${opened.refusedOn}, and nothing it rested on has changed`, before: momentOf(old) };
       if (!opened.evidence && opened.kind !== 'new_record') {
-        const what = opened.kind === 'superseded' ? 'superseded placement' : opened.kind === 'comparisons' ? 'contradiction by newer comparisons' : opened.kind;
+        const what = opened.kind === 'superseded' ? 'superseded placement' : opened.kind;
         return { ok: false, calls: 0, detail: `the ${what} no longer holds in today's pool`, before: momentOf(old) };
       }
       return reviewPrimeCard(old, opened, ctx, deps, { now, iso, day, record });
@@ -1848,7 +1732,7 @@ export async function reviewPrimeCard(
 // Live wiring
 
 const OUTLINE_FIELDS =
-  'player_slug, updated_at, basicInfo:player_data->basicInfo, ratings:player_data->ratings, version:player_data->version, createdAt:player_data->createdAt, evaluationDate:player_data->evaluationDate, revision:player_data->revision, rerateAt:player_data->rerateAt, peerPlacement:player_data->peerPlacement, peerComparisons:player_data->peerComparisons, confidence:player_data->confidence';
+  'player_slug, updated_at, basicInfo:player_data->basicInfo, ratings:player_data->ratings, version:player_data->version, createdAt:player_data->createdAt, evaluationDate:player_data->evaluationDate, revision:player_data->revision, rerateAt:player_data->rerateAt, peerPlacement:player_data->peerPlacement, confidence:player_data->confidence';
 
 /** Every card row as an outline with its placement and data gaps, through the server's client. */
 export async function readCardRows(client: any, limit = 4000): Promise<StoredCard[]> {
@@ -1870,7 +1754,6 @@ export async function readCardRows(client: any, limit = 4000): Promise<StoredCar
           revision: r.revision ?? undefined,
           rerateAt: r.rerateAt ?? undefined,
           peerPlacement: r.peerPlacement ?? undefined,
-          peerComparisons: Array.isArray(r.peerComparisons) ? r.peerComparisons : undefined,
           confidence: r.confidence ?? undefined,
         } as unknown as PlayerProfile,
       };
@@ -2029,8 +1912,7 @@ export function liveCardReview(deps: LiveCardReviewDeps): { sources: CardReviewS
 
 /**
  * The current cards the journal flagged inside their window, queued for the day it ends: moved
- * cards, current cards in a disagreement pair, current cards whose Overall newer cards broke, and
- * current cards in a calibration gap.
+ * cards, current cards in a disagreement pair, and current cards in a calibration gap.
  */
 export function queuedFromJournal(rows: { day: string; signals: { cardReview?: CardReviewSignals | null } }[]): { player: string; reason: string; day: string }[] {
   return rows.flatMap((r) => [
@@ -2040,9 +1922,6 @@ export function queuedFromJournal(rows: { day: string; signals: { cardReview?: C
       day: r.day,
     })),
     ...(r.signals?.cardReview?.situationMoved ?? []).map((m) => ({ player: m.player, reason: m.reason, day: r.day })),
-    ...(r.signals?.cardReview?.contradictedPeers ?? [])
-      .filter((c) => c.windowEnds)
-      .map((c) => ({ player: c.peer.player, reason: `${c.by.length} newer cards' head-to-head comparisons with his current card judged him ${DIRECTION_WORDS[c.direction]}`, day: r.day })),
     ...(r.signals?.cardReview?.disagreements ?? []).flatMap((d) =>
       (d.waiting ?? []).map((w) => {
         const other = toBasePlayerSlug(d.higher.player) === toBasePlayerSlug(w.player) ? d.lower : d.higher;

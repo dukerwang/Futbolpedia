@@ -64,6 +64,9 @@ const VISITOR_SECRET = 'phase2-visitor-secret';
 const SIGNING_SECRET = 'phase2-signing-secret';
 const ORIGIN = 'https://futbolpedia.org';
 
+// Two days before today, so the card is inside its window and its Latest Update isn't due a refresh.
+const FIXTURE_DAY = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
+
 const sampleCard = (name = 'Bukayo Saka', overall = 90): PlayerProfile =>
   ({
     basicInfo: { name, age: 25, nationality: 'England', club: 'Arsenal', position: 'RW' },
@@ -80,12 +83,12 @@ const sampleCard = (name = 'Bukayo Saka', overall = 90): PlayerProfile =>
     shortBio: 'Arsenal right winger with high output.',
     playstyleAndRole: { playstyle: { archetype: 'Inverted Winger', description: 'Cuts inside.' }, bestRoles: ['RW'] },
     latestUpdate: 'In strong form.',
-    evaluationDate: '2026-11-28',
-    createdAt: Date.parse('2026-11-28T10:00:00Z'),
-    version: { id: 'v1', type: 'current', label: 'Current Form', evaluationDate: '2026-11-28', seasonOrEra: '2026-27' },
+    evaluationDate: FIXTURE_DAY,
+    createdAt: Date.parse(`${FIXTURE_DAY}T10:00:00Z`),
+    version: { id: 'v1', type: 'current', label: 'Current Form', evaluationDate: FIXTURE_DAY, seasonOrEra: '2026-27' },
     // Internal fields that must be stripped before sending to browsers!
     peerComparisons: [{ peer: 'Salah', judgment: 'not_as_good', reason: 'Internal note' }],
-    filledGaps: [{ gap: 'x', fact: 'y', source: 'z', filledOn: '2026-11-28' }],
+    filledGaps: [{ gap: 'x', fact: 'y', source: 'z', filledOn: FIXTURE_DAY }],
     genuineFlaws: ['Right foot'],
     shareLine: 'Internal share line',
   }) as PlayerProfile;

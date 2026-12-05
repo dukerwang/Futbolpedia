@@ -1,0 +1,2403 @@
+{
+  "model": "gemini-4-hydrogen",
+  "pass": {
+    "withinOneShare": 0.8,
+    "maxBuildDiff": 2,
+    "minSpearman": 0.9,
+    "maxPlacementDiff": 1
+  },
+  "groups": [
+    {
+      "group": "Goalkeepers",
+      "cards": [
+        {
+          "key": "edwin-van-der-sar:prime:2009-05-27",
+          "name": "Edwin van der Sar",
+          "version": "Prime Zenith (2006-09)",
+          "published": 95
+        },
+        {
+          "key": "peter-schmeichel:prime:1994-05-14",
+          "name": "Peter Schmeichel",
+          "version": "Prime Zenith (1991-94)",
+          "published": 96
+        },
+        {
+          "key": "iker-casillas:prime:2010-07-11",
+          "name": "Iker Casillas",
+          "version": "Prime Zenith (2007-10)",
+          "published": 93
+        },
+        {
+          "key": "oliver-kahn:prime:2002-06-30",
+          "name": "Oliver Kahn",
+          "version": "Prime Zenith (1999-02)",
+          "published": 94
+        },
+        {
+          "key": "gianluigi-buffon:prime:2005-05-29",
+          "name": "Gianluigi Buffon",
+          "version": "Prime Zenith (2002-05)",
+          "published": 97
+        },
+        {
+          "key": "lev-yashin:prime:1964-11-22",
+          "name": "Lev Yashin",
+          "version": "Prime Zenith (1962-1964)",
+          "published": 96
+        },
+        {
+          "key": "petr-cech:prime:2006-05-07",
+          "name": "Petr Čech",
+          "version": "Prime Zenith (2004-06)",
+          "published": 94
+        },
+        {
+          "key": "manuel-neuer:prime:2015-05-23",
+          "name": "Manuel Neuer",
+          "version": "Prime Zenith (2012-15)",
+          "published": 98
+        },
+        {
+          "key": "david-seaman:prime:1998-05-16",
+          "name": "David Seaman",
+          "version": "Prime Zenith (1995-98)",
+          "published": 91
+        }
+      ],
+      "builds": [
+        [
+          {
+            "key": "manuel-neuer:prime:2015-05-23",
+            "overall": 97,
+            "runs": [
+              97,
+              96,
+              97
+            ],
+            "meanRank": 1,
+            "reason": "Manuel Neuer's revolutionary high-line sweeping and two-footed press resistance, combined with elite 1v1 smothering, set him slightly ahead of Gianluigi Buffon and Lev Yashin at the summit of the group."
+          },
+          {
+            "key": "gianluigi-buffon:prime:2005-05-29",
+            "overall": 96,
+            "runs": [
+              96,
+              95,
+              96
+            ],
+            "meanRank": 2.5,
+            "reason": "Gianluigi Buffon's vice-grip catch security, lightning reflexes, and patient 1v1 smothering place him alongside Lev Yashin, just behind Manuel Neuer's expansive sweeping and distribution."
+          },
+          {
+            "key": "lev-yashin:prime:1964-11-22",
+            "overall": 96,
+            "runs": [
+              96,
+              95,
+              96
+            ],
+            "meanRank": 2.5,
+            "reason": "Lev Yashin's pioneering box sweeping and acrobatic reflex saves place him alongside Gianluigi Buffon as a Generational Icon, just behind Manuel Neuer's more complete modern distribution."
+          },
+          {
+            "key": "oliver-kahn:prime:2002-06-30",
+            "overall": 95,
+            "runs": [
+              95,
+              94,
+              95
+            ],
+            "meanRank": 4.5,
+            "reason": "Oliver Kahn's iron-wristed reflexes and unmatched big-game nerve place him just ahead of Petr Čech and Peter Schmeichel, though his deep positioning and basic clearances keep him slightly behind Gianluigi Buffon and Manuel Neuer."
+          },
+          {
+            "key": "peter-schmeichel:prime:1994-05-14",
+            "overall": 94,
+            "runs": [
+              94,
+              94,
+              95
+            ],
+            "meanRank": 5,
+            "reason": "Peter Schmeichel's starfish 1v1 smothering and commanding aerial claims place him alongside Petr Čech, though his parried rebound control keeps him just behind Oliver Kahn."
+          },
+          {
+            "key": "petr-cech:prime:2006-05-07",
+            "overall": 94,
+            "runs": [
+              94,
+              94,
+              94
+            ],
+            "meanRank": 5.666666666666667,
+            "reason": "Petr Čech's flawless positional alignment, total aerial authority, and ironclad handling put him level with Peter Schmeichel and ahead of Edwin van der Sar, just shy of Oliver Kahn's explosive 1v1 presence."
+          },
+          {
+            "key": "iker-casillas:prime:2010-07-11",
+            "overall": 93,
+            "runs": [
+              93,
+              93,
+              94
+            ],
+            "meanRank": 7,
+            "reason": "Iker Casillas's cat-like point-blank reflexes and knockout composure put him level with Edwin van der Sar, though his aerial vulnerability in crowded boxes keeps him below Petr Čech and Peter Schmeichel."
+          },
+          {
+            "key": "edwin-van-der-sar:prime:2009-05-27",
+            "overall": 93,
+            "runs": [
+              93,
+              92,
+              93
+            ],
+            "meanRank": 7.833333333333333,
+            "reason": "Edwin van der Sar's preternatural positioning and pioneering ball-playing range put him level with Iker Casillas, though his slower lateral scramble saves and low-drive vulnerability keep him below Petr Čech."
+          },
+          {
+            "key": "david-seaman:prime:1998-05-16",
+            "overall": 91,
+            "runs": [
+              91,
+              90,
+              91
+            ],
+            "meanRank": 9,
+            "reason": "David Seaman's immaculate box command and geometric positioning make him an undisputed world-class goalkeeper, though his traditional distribution and line-bound style place him below Edwin van der Sar and Iker Casillas."
+          }
+        ],
+        [
+          {
+            "key": "manuel-neuer:prime:2015-05-23",
+            "overall": 97,
+            "runs": [
+              97,
+              97,
+              97
+            ],
+            "meanRank": 1.1666666666666667,
+            "reason": "Manuel Neuer sits at the summit ahead of Gianluigi Buffon and Lev Yashin because he combined elite shot-stopping and box command with revolutionary high-line sweeping and two-footed press resistance."
+          },
+          {
+            "key": "gianluigi-buffon:prime:2005-05-29",
+            "overall": 96,
+            "runs": [
+              96,
+              96,
+              97
+            ],
+            "meanRank": 2.1666666666666665,
+            "reason": "Gianluigi Buffon sits level with Lev Yashin and just behind Manuel Neuer because his lightning point-blank reflexes, vice-grip catch security, and preternatural positional economy represent near-total mastery of the penalty box."
+          },
+          {
+            "key": "lev-yashin:prime:1964-11-22",
+            "overall": 96,
+            "runs": [
+              96,
+              96,
+              96
+            ],
+            "meanRank": 2.6666666666666665,
+            "reason": "Lev Yashin sits alongside Gianluigi Buffon and just behind Manuel Neuer because his pioneering proactive sweeping, acrobatic reflexes, and rapid counter throws defined the complete goalkeeper."
+          },
+          {
+            "key": "oliver-kahn:prime:2002-06-30",
+            "overall": 95,
+            "runs": [
+              95,
+              94,
+              95
+            ],
+            "meanRank": 5,
+            "reason": "Oliver Kahn sits just below Lev Yashin and Gianluigi Buffon because his iron-wristed reflexes, fearless 1v1 smothering, and big-game nerve match anyone, though his deep six-yard positioning and risk-free clearances make him less complete than Manuel Neuer."
+          },
+          {
+            "key": "peter-schmeichel:prime:1994-05-14",
+            "overall": 95,
+            "runs": [
+              94,
+              95,
+              95
+            ],
+            "meanRank": 5,
+            "reason": "Peter Schmeichel sits alongside Petr Cech ahead of Oliver Kahn and Iker Casillas due to his intimidating aerial dominance, starfish 1v1 smothering, and instant long-throw transition launches."
+          },
+          {
+            "key": "petr-cech:prime:2006-05-07",
+            "overall": 94,
+            "runs": [
+              94,
+              95,
+              94
+            ],
+            "meanRank": 5.666666666666667,
+            "reason": "Petr Čech sits level with Peter Schmeichel and Iker Casillas because his flawless positional alignment, total aerial authority, and ironclad handling made his penalty box impenetrable, even with conservative distribution."
+          },
+          {
+            "key": "iker-casillas:prime:2010-07-11",
+            "overall": 94,
+            "runs": [
+              94,
+              94,
+              94
+            ],
+            "meanRank": 6.333333333333333,
+            "reason": "Iker Casillas sits alongside Petr Čech and Peter Schmeichel because his cat-like point-blank reflexes and fearless 1v1 angle closing are unmatched in tight moments, offsetting his crowded-box aerial vulnerability."
+          },
+          {
+            "key": "edwin-van-der-sar:prime:2009-05-27",
+            "overall": 93,
+            "runs": [
+              93,
+              93,
+              93
+            ],
+            "meanRank": 8,
+            "reason": "Edwin van der Sar sits just behind Petr Čech and Iker Casillas because his preternatural positional economy and pioneering ball-playing range are elite, though his slower collapse on low drives near his body and lateral scrambles leave him slightly behind them."
+          },
+          {
+            "key": "david-seaman:prime:1998-05-16",
+            "overall": 91,
+            "runs": [
+              91,
+              91,
+              91
+            ],
+            "meanRank": 9,
+            "reason": "David Seaman sits below Edwin van der Sar because his immaculate aerial handling and geometric positioning are world-class, yet being glued to his line with traditional distribution limits his overall impact compared to the elite sweepers above him."
+          }
+        ]
+      ],
+      "stability": {
+        "cards": 9,
+        "withinOne": 9,
+        "withinOneShare": 1,
+        "maxDiff": 1,
+        "spearman": 0.9700854700854701,
+        "pass": true,
+        "failures": []
+      },
+      "placements": [
+        {
+          "key": "manuel-neuer:prime:2015-05-23",
+          "built": 97,
+          "results": [
+            96,
+            96
+          ],
+          "reasons": [
+            "Manuel Neuer's combination of elite shot-stopping, intimidating 1v1 smothering, two-footed press resistance, and revolutionary high-line sweeping matches the all-around mastery and match-deciding authority of Lev Yashin.",
+            "Manuel Neuer matches Lev Yashin at the 96 level by combining commanding penalty-box authority and intimidating 1v1 smothering with revolutionary high-line sweeping and two-footed press-resistant distribution."
+          ],
+          "pass": true,
+          "raw": [
+            [
+              {
+                "level_with": "P2",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Manuel Neuer's combination of elite shot-stopping, intimidating 1v1 smothering, two-footed press resistance, and revolutionary high-line sweeping matches the all-around mastery and match-deciding authority of Lev Yashin.",
+                "placed": 96
+              },
+              {
+                "level_with": "P1",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Manuel Neuer matches Gianluigi Buffon and Lev Yashin at the summit of goalkeeping, trading Buffon's pure line-bound shot-stopping security for revolutionary high-line sweeping and two-footed press-resistant distribution.",
+                "placed": 96
+              },
+              {
+                "level_with": "[P1]",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Manuel Neuer's 2012-15 prime combines elite shot-stopping, 1v1 smothering, and box command with revolutionary high-line sweeping and two-footed distribution, placing him level with Gianluigi Buffon and Lev Yashin at the top of the goalkeeper board.",
+                "placed": 96
+              }
+            ],
+            [
+              {
+                "level_with": "[P2]",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Manuel Neuer matches Lev Yashin at the 96 level by combining commanding penalty-box authority and intimidating 1v1 smothering with revolutionary high-line sweeping and two-footed press-resistant distribution.",
+                "placed": 96
+              },
+              {
+                "level_with": "[P2] Lev Yashin | Prime Zenith (1962-1964) | Goalkeeper | Dynamo Moscow",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Manuel Neuer's revolutionary high-line sweeping, two-footed press resistance, and intimidating 1v1 shot-stopping match Lev Yashin's all-around mastery and stand above Oliver Kahn's more traditional box-bound game.",
+                "placed": null
+              },
+              {
+                "level_with": "[P1]",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Manuel Neuer matches Gianluigi Buffon at the summit of goalkeeping by pairing commanding box authority and 1v1 smothering with revolutionary high-line sweeping and two-footed press resistance.",
+                "placed": 96
+              }
+            ]
+          ]
+        },
+        {
+          "key": "david-seaman:prime:1998-05-16",
+          "built": 91,
+          "results": [
+            91,
+            91
+          ],
+          "reasons": [
+            "David Seaman's immaculate cross-claiming, geometric positioning, and big-stage composure make him a world-class traditional shot-stopper, but being glued to his line with conventional distribution leaves him behind the sweeping, ball-playing completeness of Edwin van der Sar and the explosive, match-winning reflexes of Iker Casillas.",
+            "David Seaman's immaculate box command, geometric positioning, and big-stage composure make him an undisputed world-class traditional goalkeeper, but his reluctance to sweep off his line and conventional distribution place him just below the more complete, all-time-relevant peaks of Edwin van der Sar and Iker Casillas."
+          ],
+          "pass": true,
+          "raw": [
+            [
+              {
+                "level_with": "",
+                "next_better": "P8",
+                "next_worse": "",
+                "overall": 90,
+                "reason": "David Seaman's immaculate cross-claiming, geometric positioning, and big-stage composure make him a world-class traditional shot-stopper, but being glued to his line with conventional distribution leaves him behind the sweeping, ball-playing completeness of Edwin van der Sar and the explosive, match-winning reflexes of Iker Casillas.",
+                "placed": 90
+              },
+              {
+                "level_with": "",
+                "next_better": "P8",
+                "next_worse": "",
+                "overall": 91,
+                "reason": "David Seaman's immaculate aerial handling, geometric positioning, and big-stage composure make him a world-class classical shot-stopper, but his reluctance to sweep off his line and traditional distribution place him just below Edwin van der Sar and Iker Casillas.",
+                "placed": 91
+              },
+              {
+                "level_with": "",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 91,
+                "reason": "David Seaman's commanding aerial handling, geometric positioning, and big-stage composure make him an undisputed world-class goalkeeper, but his reluctance to sweep off his line and traditional distribution place him just below Edwin van der Sar.",
+                "placed": null
+              }
+            ],
+            [
+              {
+                "level_with": "",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 91,
+                "reason": "David Seaman's immaculate box command, geometric positioning, and big-stage composure make him an undisputed world-class traditional goalkeeper, but his reluctance to sweep off his line and conventional distribution place him just below the more complete, all-time-relevant peaks of Edwin van der Sar and Iker Casillas.",
+                "placed": null
+              },
+              {
+                "level_with": "",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 91,
+                "reason": "David Seaman's immaculate box command, geometric positioning, and big-stage composure make him an undisputed World-Class goalkeeper, but his reluctance to sweep off his line and traditional distribution place him just below Edwin van der Sar and Iker Casillas.",
+                "placed": null
+              },
+              {
+                "level_with": "",
+                "next_better": "[P8]",
+                "next_worse": "",
+                "overall": 91,
+                "reason": "David Seaman's commanding aerial handling, geometric positioning, and big-stage composure make him an undisputed world-class goalkeeper, but his reluctance to sweep off his line and traditional distribution place him just below Edwin van der Sar and Iker Casillas.",
+                "placed": 91
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "Defenders",
+      "cards": [
+        {
+          "key": "rio-ferdinand:prime:2009-05-27",
+          "name": "Rio Ferdinand",
+          "version": "Prime Zenith (2006-09)",
+          "published": 94
+        },
+        {
+          "key": "franco-baresi:prime:1990-05-23",
+          "name": "Franco Baresi",
+          "version": "Prime Zenith (1988-90)",
+          "published": 98
+        },
+        {
+          "key": "cafu:prime:2002-06-30",
+          "name": "Cafu",
+          "version": "Prime Zenith (1999-02)",
+          "published": 94
+        },
+        {
+          "key": "bobby-moore:prime:1966-07-30",
+          "name": "Bobby Moore",
+          "version": "Prime Zenith (1963-66)",
+          "published": 94
+        },
+        {
+          "key": "giuseppe-bergomi:prime:1991-05-22",
+          "name": "Giuseppe Bergomi",
+          "version": "Prime Zenith (1988-91)",
+          "published": 91
+        },
+        {
+          "key": "philipp-lahm:prime:2014-07-13",
+          "name": "Philipp Lahm",
+          "version": "Prime Zenith (2011-14)",
+          "published": 94
+        },
+        {
+          "key": "roberto-carlos:prime:2002-06-30",
+          "name": "Roberto Carlos",
+          "version": "Prime Zenith (1999-02)",
+          "published": 94
+        },
+        {
+          "key": "franz-beckenbauer:prime:1974-07-07",
+          "name": "Franz Beckenbauer",
+          "version": "Prime Zenith (1971-74)",
+          "published": 99
+        },
+        {
+          "key": "carlos-alberto:prime:1970-06-21",
+          "name": "Carlos Alberto",
+          "version": "Prime Zenith (1968-1970)",
+          "published": 94
+        },
+        {
+          "key": "dani-alves:prime:2012-05-25",
+          "name": "Dani Alves",
+          "version": "Prime Zenith (2009-12)",
+          "published": 94
+        },
+        {
+          "key": "john-terry:prime:2006-05-07",
+          "name": "John Terry",
+          "version": "Prime Zenith (2004-06)",
+          "published": 94
+        },
+        {
+          "key": "maicon-douglas-sisenando:prime:2010-05-22",
+          "name": "Maicon Douglas Sisenando",
+          "version": "Prime Zenith (2008-10)",
+          "published": 91
+        },
+        {
+          "key": "paolo-maldini:prime:1996-05-12",
+          "name": "Paolo Maldini",
+          "version": "Prime Zenith (1993-96)",
+          "published": 98
+        },
+        {
+          "key": "ashley-cole:prime:2006-05-17",
+          "name": "Ashley Cole",
+          "version": "Prime Zenith (2003-06)",
+          "published": 93
+        },
+        {
+          "key": "carles-puyol:prime:2010-07-11",
+          "name": "Carles Puyol",
+          "version": "Prime Zenith (2008-10)",
+          "published": 94
+        },
+        {
+          "key": "alessandro-nesta:prime:2005-05-25",
+          "name": "Alessandro Nesta",
+          "version": "Prime Zenith (2002-05)",
+          "published": 96
+        },
+        {
+          "key": "virgil-van-dijk:prime:2020-07-26",
+          "name": "Virgil van Dijk",
+          "version": "Prime Zenith (2018-20)",
+          "published": 94
+        },
+        {
+          "key": "gary-neville:prime:2001-05-19",
+          "name": "Gary Neville",
+          "version": "Prime Zenith (1998-01)",
+          "published": 88
+        },
+        {
+          "key": "javier-zanetti:prime:2000-05-14",
+          "name": "Javier Zanetti",
+          "version": "Prime Zenith (1997-00)",
+          "published": 91
+        },
+        {
+          "key": "lilian-thuram:prime:2000-07-02",
+          "name": "Lilian Thuram",
+          "version": "Prime Zenith (1997-00)",
+          "published": 94
+        },
+        {
+          "key": "lucio:prime:2010-05-22",
+          "name": "Lúcio",
+          "version": "Prime Zenith (2008-10)",
+          "published": 92
+        },
+        {
+          "key": "marius-tresor:prime:1978-06-30",
+          "name": "Marius Trésor",
+          "version": "Prime Zenith (1975-78)",
+          "published": 91
+        },
+        {
+          "key": "nemanja-vidic:prime:2009-05-27",
+          "name": "Nemanja Vidić",
+          "version": "Prime Zenith (2007-09)",
+          "published": 93
+        },
+        {
+          "key": "fabio-cannavaro:prime:2006-07-09",
+          "name": "Fabio Cannavaro",
+          "version": "Prime Zenith (2004-06)",
+          "published": 96
+        },
+        {
+          "key": "thiago-silva:prime:2014-05-18",
+          "name": "Thiago Silva",
+          "version": "Prime Zenith (2011-14)",
+          "published": 95
+        },
+        {
+          "key": "sergio-ramos:prime:2018-05-26",
+          "name": "Sergio Ramos",
+          "version": "Prime Zenith (2015-18)",
+          "published": 94
+        },
+        {
+          "key": "vincent-kompany:prime:2013-05-19",
+          "name": "Vincent Kompany",
+          "version": "Prime Zenith (2010-13)",
+          "published": 92
+        },
+        {
+          "key": "jaap-stam:prime:2001-05-19",
+          "name": "Jaap Stam",
+          "version": "Prime Zenith (1998-01)",
+          "published": 94
+        },
+        {
+          "key": "patrice-evra:prime:2010-05-09",
+          "name": "Patrice Evra",
+          "version": "Prime Zenith (2007-10)",
+          "published": 91
+        },
+        {
+          "key": "tony-adams:prime:1998-05-16",
+          "name": "Tony Adams",
+          "version": "Prime Zenith (1995-98)",
+          "published": 91
+        },
+        {
+          "key": "giorgio-chiellini:prime:2017-06-03",
+          "name": "Giorgio Chiellini",
+          "version": "Prime Zenith (2014-17)",
+          "published": 93
+        },
+        {
+          "key": "jamie-carragher:prime:2007-05-23",
+          "name": "Jamie Carragher",
+          "version": "Prime Zenith (2004-07)",
+          "published": 88
+        },
+        {
+          "key": "laurent-blanc:prime:1999-05-29",
+          "name": "Laurent Blanc",
+          "version": "Prime Zenith (1997-99)",
+          "published": 92
+        },
+        {
+          "key": "leonardo-bonucci:prime:2017-06-03",
+          "name": "Leonardo Bonucci",
+          "version": "Prime Zenith (2014-17)",
+          "published": 91
+        },
+        {
+          "key": "pepe:prime:2016-07-10",
+          "name": "Pepe",
+          "version": "Prime Zenith (2013-16)",
+          "published": 91
+        },
+        {
+          "key": "raphael-varane:prime:2018-07-15",
+          "name": "Raphaël Varane",
+          "version": "Prime Zenith (2016-18)",
+          "published": 91
+        },
+        {
+          "key": "javier-mascherano:prime:2015-06-06",
+          "name": "Javier Mascherano",
+          "version": "Prime Zenith (2013-15)",
+          "published": 91
+        },
+        {
+          "key": "john-arne-riise:prime:2007-05-23",
+          "name": "John Arne Riise",
+          "version": "Prime Zenith (2004-07)",
+          "published": 85
+        },
+        {
+          "key": "ricardo-carvalho:prime:2006-05-14",
+          "name": "Ricardo Carvalho",
+          "version": "Prime Zenith (2003-06)",
+          "published": 92
+        },
+        {
+          "key": "sol-campbell:prime:2004-05-15",
+          "name": "Sol Campbell",
+          "version": "Prime Zenith (2001-04)",
+          "published": 92
+        },
+        {
+          "key": "gary-cahill:prime:2017-05-21",
+          "name": "Gary Cahill",
+          "version": "Prime Zenith (2014-17)",
+          "published": 87
+        },
+        {
+          "key": "alessandro-costacurta:prime:1994-05-18",
+          "name": "Alessandro Costacurta",
+          "version": "Prime Zenith (1991-94)",
+          "published": 92
+        },
+        {
+          "key": "andy-robertson:prime:2021-05-23",
+          "name": "Andy Robertson",
+          "version": "Prime Zenith (2018-21)",
+          "published": 91
+        },
+        {
+          "key": "reece-james:prime:2022-05-22",
+          "name": "Reece James",
+          "version": "Prime Zenith (2020-22)",
+          "published": 91
+        },
+        {
+          "key": "trent-alexander-arnold:prime:2020-07-26",
+          "name": "Trent Alexander-Arnold",
+          "version": "Prime Zenith (2018-20)",
+          "published": 91
+        },
+        {
+          "key": "david-luiz:prime:2017-05-21",
+          "name": "David Luiz",
+          "version": "Prime Zenith (2014-17)",
+          "published": 89
+        },
+        {
+          "key": "pablo-zabaleta:prime:2015-05-24",
+          "name": "Pablo Zabaleta",
+          "version": "Prime Zenith (2012-15)",
+          "published": 87
+        },
+        {
+          "key": "micah-richards:prime:2012-05-13",
+          "name": "Micah Richards",
+          "version": "Prime Zenith (2010-12)",
+          "published": 84
+        },
+        {
+          "key": "gianluca-zambrotta:prime:2006-05-14",
+          "name": "Gianluca Zambrotta",
+          "version": "Prime Zenith (2003-06)",
+          "published": 92
+        },
+        {
+          "key": "gerard-pique:prime:2011-05-28",
+          "name": "Gerard Piqué",
+          "version": "Prime Zenith (2009-11)",
+          "published": 93
+        },
+        {
+          "key": "leighton-baines:prime:2013-05-19",
+          "name": "Leighton Baines",
+          "version": "Prime Zenith (2010-13)",
+          "published": 88
+        },
+        {
+          "key": "mats-hummels:prime:2014-07-13",
+          "name": "Mats Hummels",
+          "version": "Prime Zenith (2011-14)",
+          "published": 91
+        },
+        {
+          "key": "gaetano-scirea:prime:1984-05-16",
+          "name": "Gaetano Scirea",
+          "version": "Prime Zenith (1981-84)",
+          "published": 95
+        }
+      ],
+      "builds": [
+        [
+          {
+            "key": "franco-baresi:prime:1990-05-23",
+            "overall": 97,
+            "runs": [
+              97,
+              97,
+              98
+            ],
+            "meanRank": 1.8333333333333333,
+            "reason": "Franco Baresi sits at the summit alongside Franz Beckenbauer and Paolo Maldini, mastering zonal back-four marshalling, offside trap anticipation, and surgical slide-tackle timing."
+          },
+          {
+            "key": "franz-beckenbauer:prime:1974-07-07",
+            "overall": 97,
+            "runs": [
+              97,
+              98,
+              97
+            ],
+            "meanRank": 1.8333333333333333,
+            "reason": "Franz Beckenbauer stands at the summit alongside Franco Baresi and Paolo Maldini, redefining defending by pairing preemptive sweeping interceptions with midfield-stepping ball carries and outside-boot line breaking."
+          },
+          {
+            "key": "paolo-maldini:prime:1996-05-12",
+            "overall": 97,
+            "runs": [
+              97,
+              97,
+              97
+            ],
+            "meanRank": 2.3333333333333335,
+            "reason": "Paolo Maldini stands at the summit alongside Franco Baresi and Franz Beckenbauer, combining surgical 1v1 containment, effortless channel recovery, and two-footed press release."
+          },
+          {
+            "key": "bobby-moore:prime:1966-07-30",
+            "overall": 96,
+            "runs": [
+              96,
+              96,
+              96
+            ],
+            "meanRank": 4.5,
+            "reason": "Bobby Moore stands level with Gaetano Scirea, pairing preemptive lane interceptions and surgical standing tackling with serene box distribution and commanding leadership."
+          },
+          {
+            "key": "gaetano-scirea:prime:1984-05-16",
+            "overall": 96,
+            "runs": [
+              96,
+              96,
+              96
+            ],
+            "meanRank": 4.5,
+            "reason": "Gaetano Scirea sits alongside Bobby Moore just below Franco Baresi and Franz Beckenbauer, blending preemptive sweeping interceptions and clean standing dispossession with effortless midfield-stepping ball carries."
+          },
+          {
+            "key": "alessandro-nesta:prime:2005-05-25",
+            "overall": 95,
+            "runs": [
+              95,
+              95,
+              95
+            ],
+            "meanRank": 6.833333333333333,
+            "reason": "Alessandro Nesta sits level with Fabio Cannavaro and Virgil van Dijk, combining surgical slide-tackling timing and high-line recovery speed just a fraction behind the complete mastery of Franco Baresi and Paolo Maldini."
+          },
+          {
+            "key": "virgil-van-dijk:prime:2020-07-26",
+            "overall": 95,
+            "runs": [
+              95,
+              95,
+              95
+            ],
+            "meanRank": 6.833333333333333,
+            "reason": "Virgil van Dijk matches Alessandro Nesta and Fabio Cannavaro, combining clean aerial box control, patient high-line jockeying, and effortless diagonal switches."
+          },
+          {
+            "key": "fabio-cannavaro:prime:2006-07-09",
+            "overall": 95,
+            "runs": [
+              95,
+              94,
+              95
+            ],
+            "meanRank": 8.166666666666666,
+            "reason": "Fabio Cannavaro stands level with Alessandro Nesta and Virgil van Dijk, pairing explosive vertical spring and surgical 1v1 dispossession with limited build-up progression."
+          },
+          {
+            "key": "dani-alves:prime:2012-05-25",
+            "overall": 94,
+            "runs": [
+              94,
+              94,
+              94
+            ],
+            "meanRank": 11.166666666666666,
+            "reason": "Dani Alves sits alongside Cafu and Roberto Carlos, offering unmatched telepathic wall passing and solo flank domination that compensates for his back-post aerial mismatches."
+          },
+          {
+            "key": "philipp-lahm:prime:2014-07-13",
+            "overall": 94,
+            "runs": [
+              94,
+              94,
+              94
+            ],
+            "meanRank": 11.166666666666666,
+            "reason": "Philipp Lahm sits alongside Sergio Ramos and Rio Ferdinand, offering arguably the cleanest sliding ball-winning and spatial geometry of his era despite lacking recovery stride in wide-open spaces."
+          },
+          {
+            "key": "sergio-ramos:prime:2018-05-26",
+            "overall": 94,
+            "runs": [
+              94,
+              94,
+              94
+            ],
+            "meanRank": 11.166666666666666,
+            "reason": "Sergio Ramos stands level with Rio Ferdinand and Philipp Lahm, combining decisive penalty-box authority and elite long-range distribution with occasional disciplinary friction that keeps him below Alessandro Nesta."
+          },
+          {
+            "key": "cafu:prime:2002-06-30",
+            "overall": 94,
+            "runs": [
+              94,
+              93,
+              94
+            ],
+            "meanRank": 13.333333333333334,
+            "reason": "Cafu stands level with Dani Alves and Roberto Carlos, governing the entire right flank through endless aerobic capacity and dynamic overlapping delivery despite limited interior playmaking."
+          },
+          {
+            "key": "lilian-thuram:prime:2000-07-02",
+            "overall": 94,
+            "runs": [
+              93,
+              94,
+              94
+            ],
+            "meanRank": 13.333333333333334,
+            "reason": "Thuram's suffocating 1v1 ground duels, elite recovery pace, and physical dominance place him alongside Fabio Cannavaro and Sergio Ramos, ahead of Lilian Thuram's contemporaries like Jaap Stam."
+          },
+          {
+            "key": "roberto-carlos:prime:2002-06-30",
+            "overall": 94,
+            "runs": [
+              94,
+              93,
+              94
+            ],
+            "meanRank": 13.333333333333334,
+            "reason": "Roberto Carlos matches Cafu and Dani Alves, pairing terrifying ball striking and explosive 1v1 recovery pace with far-post cross mismatches that keep him just behind Paolo Maldini."
+          },
+          {
+            "key": "carlos-alberto:prime:1970-06-21",
+            "overall": 93,
+            "runs": [
+              93,
+              94,
+              93
+            ],
+            "meanRank": 15.833333333333334,
+            "reason": "Carlos Alberto sits alongside Javier Zanetti and Ashley Cole, combining elite touchline overlapping and diagonal build-up switches with commanding 1v1 defensive execution."
+          },
+          {
+            "key": "rio-ferdinand:prime:2009-05-27",
+            "overall": 93,
+            "runs": [
+              94,
+              93,
+              93
+            ],
+            "meanRank": 15.833333333333334,
+            "reason": "Ferdinand's gliding depth coverage, pressure-immune composure, and clean lane-stepping place him alongside Jaap Stam and John Terry, just below the more complete defensive mastery of Alessandro Nesta."
+          },
+          {
+            "key": "carles-puyol:prime:2010-07-11",
+            "overall": 93,
+            "runs": [
+              93,
+              93,
+              93
+            ],
+            "meanRank": 18,
+            "reason": "Carles Puyol matches Jaap Stam and John Terry, combining dominant 1v1 ground dispossession and elite aerial command despite modest height with predictable safe layoffs."
+          },
+          {
+            "key": "jaap-stam:prime:2001-05-19",
+            "overall": 93,
+            "runs": [
+              93,
+              93,
+              93
+            ],
+            "meanRank": 18,
+            "reason": "Jaap Stam matches Lilian Thuram and Carles Puyol as an elite physical stopper whose recovery pace erases breakaways, with only his functional passing range separating him from Sergio Ramos and Rio Ferdinand."
+          },
+          {
+            "key": "javier-zanetti:prime:2000-05-14",
+            "overall": 93,
+            "runs": [
+              93,
+              93,
+              93
+            ],
+            "meanRank": 18,
+            "reason": "Javier Zanetti stands level with Ashley Cole and Carlos Alberto, pairing an unbroken flank shuttle and impenetrable physical retention with clean isolation ball-winning."
+          },
+          {
+            "key": "john-terry:prime:2006-05-07",
+            "overall": 93,
+            "runs": [
+              93,
+              93,
+              93
+            ],
+            "meanRank": 18,
+            "reason": "John Terry sits alongside Jaap Stam and Carles Puyol, combining unmatched penalty-box dominance and two-footed build-up quality with isolated footrace vulnerabilities that separate him from Rio Ferdinand."
+          },
+          {
+            "key": "ashley-cole:prime:2006-05-17",
+            "overall": 93,
+            "runs": [
+              93,
+              92,
+              93
+            ],
+            "meanRank": 20.166666666666668,
+            "reason": "Ashley Cole matches Javier Zanetti and Lilian Thuram, neutralizing elite wingers 1v1 with endless recovery running and precise slide tackling, just behind Roberto Carlos and Dani Alves."
+          },
+          {
+            "key": "nemanja-vidic:prime:2009-05-27",
+            "overall": 92,
+            "runs": [
+              92,
+              92,
+              93
+            ],
+            "meanRank": 22.333333333333332,
+            "reason": "Nemanja Vidić stands alongside Giorgio Chiellini and Thiago Silva, dominating the six-yard box aerially and physically while wide-channel footwork keeps him just behind John Terry."
+          },
+          {
+            "key": "thiago-silva:prime:2014-05-18",
+            "overall": 92,
+            "runs": [
+              92,
+              92,
+              93
+            ],
+            "meanRank": 22.333333333333332,
+            "reason": "Thiago Silva aligns with Gerard Piqué and Nemanja Vidić, blending early angle-cutting and press-resistant circulation with elite recovery pace, held back from Rio Ferdinand by occasional box-challenge lapses."
+          },
+          {
+            "key": "giorgio-chiellini:prime:2017-06-03",
+            "overall": 92,
+            "runs": [
+              92,
+              92,
+              92
+            ],
+            "meanRank": 24.666666666666668,
+            "reason": "Giorgio Chiellini aligns with Nemanja Vidić and Thiago Silva, delivering elite 1v1 dispossession and front-foot marker smothering while rigidity under frontline traps keeps him below John Terry."
+          },
+          {
+            "key": "maicon-douglas-sisenando:prime:2010-05-22",
+            "overall": 92,
+            "runs": [
+              92,
+              92,
+              92
+            ],
+            "meanRank": 24.666666666666668,
+            "reason": "Maicon sits alongside Gianluca Zambrotta, delivering relentless flank driving and physical overmatch while decelerating against shifty wingers keeps him just behind Cafu and Dani Alves."
+          },
+          {
+            "key": "gerard-pique:prime:2011-05-28",
+            "overall": 92,
+            "runs": [
+              92,
+              91,
+              92
+            ],
+            "meanRank": 27.166666666666668,
+            "reason": "Gerard Piqué sits alongside Thiago Silva and Nemanja Vidić, elevating his side with line-breaking build-up passing and aerial authority while his modest short-area burst leaves him behind Rio Ferdinand."
+          },
+          {
+            "key": "gianluca-zambrotta:prime:2006-05-14",
+            "overall": 92,
+            "runs": [
+              92,
+              91,
+              92
+            ],
+            "meanRank": 27.166666666666668,
+            "reason": "Gianluca Zambrotta stands alongside Maicon, offering ambidextrous flank versatility and front-foot 1v1 containment while lacking the final-third goal threat of Roberto Carlos or Dani Alves."
+          },
+          {
+            "key": "laurent-blanc:prime:1999-05-29",
+            "overall": 91,
+            "runs": [
+              91,
+              92,
+              91
+            ],
+            "meanRank": 29.666666666666668,
+            "reason": "Laurent Blanc aligns with Marius Trésor and Mats Hummels, excelling at stepping out to quarterback and ghosting into the box while his high-line recovery deficit keeps him below Gerard Piqué."
+          },
+          {
+            "key": "lucio:prime:2010-05-22",
+            "overall": 91,
+            "runs": [
+              91,
+              91,
+              92
+            ],
+            "meanRank": 30.166666666666668,
+            "reason": "Lúcio aligns with Vincent Kompany and Pepe, pairing punishing aerial dominance and aggressive progressive ball-carrying with positional gambles that keep him below Giorgio Chiellini."
+          },
+          {
+            "key": "giuseppe-bergomi:prime:1991-05-22",
+            "overall": 91,
+            "runs": [
+              91,
+              91,
+              91
+            ],
+            "meanRank": 32.166666666666664,
+            "reason": "Giuseppe Bergomi aligns with Alessandro Costacurta and Ricardo Carvalho, delivering tenacious 1v1 dispossession and tactical discipline while his conservative build-up role places him below Gianluca Zambrotta."
+          },
+          {
+            "key": "pepe:prime:2016-07-10",
+            "overall": 91,
+            "runs": [
+              91,
+              91,
+              91
+            ],
+            "meanRank": 32.166666666666664,
+            "reason": "Pepe sits alongside Ricardo Carvalho and Lúcio, offering elite 1v1 suffocation and high-line eradication velocity while his limited playmaking under pressure separates him from Thiago Silva."
+          },
+          {
+            "key": "sol-campbell:prime:2004-05-15",
+            "overall": 91,
+            "runs": [
+              91,
+              91,
+              91
+            ],
+            "meanRank": 32.166666666666664,
+            "reason": "Sol Campbell matches Vincent Kompany and Mats Hummels, pairing overwhelming physical duel dominance and high-line recovery pace with limited line-breaking distribution that keeps him just below Jaap Stam."
+          },
+          {
+            "key": "vincent-kompany:prime:2013-05-19",
+            "overall": 91,
+            "runs": [
+              91,
+              91,
+              91
+            ],
+            "meanRank": 32.166666666666664,
+            "reason": "Vincent Kompany sits alongside Sol Campbell and Lúcio, matching their physical 1v1 authority and box leadership while his aggressive stepping against false nines keeps him just below Nemanja Vidić and John Terry."
+          },
+          {
+            "key": "alessandro-costacurta:prime:1994-05-18",
+            "overall": 91,
+            "runs": [
+              91,
+              91,
+              90
+            ],
+            "meanRank": 34.666666666666664,
+            "reason": "Alessandro Costacurta matches Giuseppe Bergomi and Ricardo Carvalho, anchoring his back four with offside line synchronization and clean timing in duels."
+          },
+          {
+            "key": "ricardo-carvalho:prime:2006-05-14",
+            "overall": 91,
+            "runs": [
+              91,
+              91,
+              90
+            ],
+            "meanRank": 34.666666666666664,
+            "reason": "Ricardo Carvalho matches Pepe and Alessandro Costacurta, excelling in front-foot lane jumping and timed recovery sliding while physical target-man duels keep him just below John Terry."
+          },
+          {
+            "key": "andy-robertson:prime:2021-05-23",
+            "overall": 90,
+            "runs": [
+              91,
+              90,
+              90
+            ],
+            "meanRank": 37.5,
+            "reason": "Robertson's relentless overlapping engine, first-time corridor delivery, and counter-pressing place him alongside Trent Alexander-Arnold and Patrice Evra, just behind the more technically complete Ashley Cole."
+          },
+          {
+            "key": "marius-tresor:prime:1978-06-30",
+            "overall": 90,
+            "runs": [
+              91,
+              90,
+              90
+            ],
+            "meanRank": 37.5,
+            "reason": "Trésor's front-foot sweeping interceptions, aerially dominant spring, and penetrative first-phase passing place him alongside Mats Hummels and Raphaël Varane, just below Laurent Blanc."
+          },
+          {
+            "key": "mats-hummels:prime:2014-07-13",
+            "overall": 90,
+            "runs": [
+              91,
+              90,
+              90
+            ],
+            "meanRank": 37.5,
+            "reason": "Hummels's disguised line-breaking passing and front-foot midfield interceptions place him alongside Leonardo Bonucci and Raphaël Varane, though his exposed recovery pace keeps him below Gerard Piqué."
+          },
+          {
+            "key": "trent-alexander-arnold:prime:2020-07-26",
+            "overall": 90,
+            "runs": [
+              91,
+              90,
+              90
+            ],
+            "meanRank": 37.5,
+            "reason": "Alexander-Arnold's generational playmaking range and whipped half-space delivery place him alongside Andy Robertson and Patrice Evra, though his 1v1 isolation vulnerabilities keep him below Dani Alves and Philipp Lahm."
+          },
+          {
+            "key": "raphael-varane:prime:2018-07-15",
+            "overall": 90,
+            "runs": [
+              90,
+              90,
+              91
+            ],
+            "meanRank": 37.833333333333336,
+            "reason": "Raphaël Varane sits alongside Tony Adams and Javier Mascherano, erasing breakaway channels with immaculate duel execution while his dependence on an aggressive partner keeps him below Pepe."
+          },
+          {
+            "key": "tony-adams:prime:1998-05-16",
+            "overall": 90,
+            "runs": [
+              90,
+              90,
+              91
+            ],
+            "meanRank": 37.833333333333336,
+            "reason": "Tony Adams aligns with Raphaël Varane and Patrice Evra through his unmatched defensive line orchestration and aerial command, though his vulnerability in isolated footraces places him below Sol Campbell."
+          },
+          {
+            "key": "leonardo-bonucci:prime:2017-06-03",
+            "overall": 90,
+            "runs": [
+              90,
+              90,
+              90
+            ],
+            "meanRank": 40.333333333333336,
+            "reason": "Leonardo Bonucci sits alongside Javier Mascherano and Raphaël Varane, excelling in elite long-range line breaking and deep build-up direction while unshielded 1v1 defending out wide limits him."
+          },
+          {
+            "key": "patrice-evra:prime:2010-05-09",
+            "overall": 90,
+            "runs": [
+              90,
+              90,
+              90
+            ],
+            "meanRank": 40.333333333333336,
+            "reason": "Patrice Evra edges out Gary Neville through his tight-space press resistance and explosive front-foot duel snapping, though his far-post aerial vulnerability keeps him behind Ashley Cole and Gianluca Zambrotta."
+          },
+          {
+            "key": "javier-mascherano:prime:2015-06-06",
+            "overall": 89,
+            "runs": [
+              90,
+              89,
+              89
+            ],
+            "meanRank": 43.5,
+            "reason": "Mascherano's last-ditch recovery tackling, proactive lane interceptions, and press-resistant distribution place him just ahead of Gary Neville and Jamie Carragher, narrowly shy of Raphaël Varane due to his aerial size deficit."
+          },
+          {
+            "key": "reece-james:prime:2022-05-22",
+            "overall": 89,
+            "runs": [
+              89,
+              89,
+              88
+            ],
+            "meanRank": 45.333333333333336,
+            "reason": "Reece James stands alongside Gary Neville and Jamie Carragher, offering superior 1v1 physicality and whipped early service compared to Leighton Baines while lacking the recovery burst of Andy Robertson."
+          },
+          {
+            "key": "gary-neville:prime:2001-05-19",
+            "overall": 88,
+            "runs": [
+              89,
+              88,
+              88
+            ],
+            "meanRank": 46,
+            "reason": "Neville's defensive geometric discipline and incisive overlapping delivery place him alongside Pablo Zabaleta, ahead of Leighton Baines but behind the more dynamic Reece James."
+          },
+          {
+            "key": "jamie-carragher:prime:2007-05-23",
+            "overall": 88,
+            "runs": [
+              89,
+              87,
+              87
+            ],
+            "meanRank": 47.666666666666664,
+            "reason": "Jamie Carragher sits alongside Gary Neville and Reece James, delivering penalty-box anticipation and vocal line command while struggling when chasing deep runners in open space."
+          },
+          {
+            "key": "pablo-zabaleta:prime:2015-05-24",
+            "overall": 88,
+            "runs": [
+              88,
+              88,
+              86
+            ],
+            "meanRank": 48.666666666666664,
+            "reason": "Pablo Zabaleta sits alongside Leighton Baines and David Luiz, offering fearless touchline tackling and a tireless two-way engine while lacking top-end sprint velocity."
+          },
+          {
+            "key": "david-luiz:prime:2017-05-21",
+            "overall": 87,
+            "runs": [
+              88,
+              87,
+              87
+            ],
+            "meanRank": 48.666666666666664,
+            "reason": "David Luiz's line-breaking long distribution and two-box aerial authority place him alongside Jamie Carragher and Leighton Baines, held back from the World-Class band by his impulsive line discipline."
+          },
+          {
+            "key": "leighton-baines:prime:2013-05-19",
+            "overall": 87,
+            "runs": [
+              88,
+              87,
+              87
+            ],
+            "meanRank": 48.666666666666664,
+            "reason": "Baines's half-yard curled crossing, half-space wall-passing chemistry, and dead-ball precision place him alongside Jamie Carragher and David Luiz, just behind the more defensively robust Pablo Zabaleta."
+          },
+          {
+            "key": "gary-cahill:prime:2017-05-21",
+            "overall": 86,
+            "runs": [
+              87,
+              86,
+              86
+            ],
+            "meanRank": 50.833333333333336,
+            "reason": "Cahill's penalty-box aerial command and disciplined covering positioning place him just ahead of John Arne Riise and Micah Richards, though his hesitancy in open 1v1 duels keeps him below Jamie Carragher."
+          },
+          {
+            "key": "john-arne-riise:prime:2007-05-23",
+            "overall": 85,
+            "runs": [
+              86,
+              85,
+              85
+            ],
+            "meanRank": 52.166666666666664,
+            "reason": "Riise's thunderous left-footed striking and relentless touchline overlapping place him alongside Micah Richards, just behind Gary Cahill due to his stiff tight-space turning."
+          },
+          {
+            "key": "micah-richards:prime:2012-05-13",
+            "overall": 85,
+            "runs": [
+              85,
+              85,
+              84
+            ],
+            "meanRank": 52.833333333333336,
+            "reason": "Micah Richards sits just below John Arne Riise, leveraging explosive touchline overlapping and shoulder-to-shoulder dominance while predictable inside progression and stiff turning limit his ceiling."
+          }
+        ],
+        [
+          {
+            "key": "franz-beckenbauer:prime:1974-07-07",
+            "overall": 98,
+            "runs": [
+              98,
+              98,
+              98
+            ],
+            "meanRank": 1.1666666666666667,
+            "reason": "Franz Beckenbauer's outside-boot line breaking, midfield-stepping carries, and preemptive sweeping set him at the summit of defenders, just ahead of Franco Baresi and Paolo Maldini."
+          },
+          {
+            "key": "paolo-maldini:prime:1996-05-12",
+            "overall": 97,
+            "runs": [
+              97,
+              97,
+              98
+            ],
+            "meanRank": 2.1666666666666665,
+            "reason": "Paolo Maldini's surgical 1v1 containment, effortless channel recovery, and two-footed press release place him level with Franco Baresi and just behind Franz Beckenbauer."
+          },
+          {
+            "key": "franco-baresi:prime:1990-05-23",
+            "overall": 97,
+            "runs": [
+              97,
+              97,
+              97
+            ],
+            "meanRank": 2.6666666666666665,
+            "reason": "Franco Baresi's offside-trap marshalling, surgical tackling, and midfield-stepping carries put him level with Paolo Maldini and just behind Franz Beckenbauer."
+          },
+          {
+            "key": "bobby-moore:prime:1966-07-30",
+            "overall": 96,
+            "runs": [
+              96,
+              96,
+              96
+            ],
+            "meanRank": 4.333333333333333,
+            "reason": "Bobby Moore's preemptive lane interceptions, surgical standing tackling, and serene box distribution place him just ahead of Alessandro Nesta and Gaetano Scirea, behind Paolo Maldini."
+          },
+          {
+            "key": "gaetano-scirea:prime:1984-05-16",
+            "overall": 96,
+            "runs": [
+              95,
+              96,
+              96
+            ],
+            "meanRank": 4.833333333333333,
+            "reason": "Scirea's preemptive sweeping interceptions and midfield-stepping ball carries place him alongside Bobby Moore, just behind Franco Baresi and Paolo Maldini."
+          },
+          {
+            "key": "alessandro-nesta:prime:2005-05-25",
+            "overall": 95,
+            "runs": [
+              95,
+              95,
+              95
+            ],
+            "meanRank": 6.666666666666667,
+            "reason": "Alessandro Nesta's preemptive interceptions, surgical slide tackling, and high-line recovery speed place him level with Gaetano Scirea and just behind Bobby Moore."
+          },
+          {
+            "key": "philipp-lahm:prime:2014-07-13",
+            "overall": 95,
+            "runs": [
+              94,
+              95,
+              95
+            ],
+            "meanRank": 7.833333333333333,
+            "reason": "Lahm's surgical sliding ball-winning and spatial geometry place him alongside Carlos Alberto and Alessandro Nesta, just ahead of Cafu and Dani Alves."
+          },
+          {
+            "key": "fabio-cannavaro:prime:2006-07-09",
+            "overall": 94,
+            "runs": [
+              94,
+              94,
+              95
+            ],
+            "meanRank": 9.166666666666666,
+            "reason": "Fabio Cannavaro's explosive vertical spring, front-foot interception timing, and surgical 1v1 dispossession place him alongside Sergio Ramos and Virgil van Dijk."
+          },
+          {
+            "key": "virgil-van-dijk:prime:2020-07-26",
+            "overall": 94,
+            "runs": [
+              94,
+              94,
+              95
+            ],
+            "meanRank": 9.166666666666666,
+            "reason": "Virgil van Dijk's clean aerial control, patient channel jockeying, and diagonal switching place him alongside Fabio Cannavaro and Sergio Ramos."
+          },
+          {
+            "key": "cafu:prime:2002-06-30",
+            "overall": 94,
+            "runs": [
+              94,
+              94,
+              94
+            ],
+            "meanRank": 10.833333333333334,
+            "reason": "Cafu's endless aerobic capacity, overlapping delivery, and recovery speed place him alongside Philipp Lahm at the pinnacle of full-backs, just ahead of Dani Alves."
+          },
+          {
+            "key": "sergio-ramos:prime:2018-05-26",
+            "overall": 94,
+            "runs": [
+              94,
+              94,
+              94
+            ],
+            "meanRank": 10.833333333333334,
+            "reason": "Sergio Ramos's penalty-box authority, front-foot stepping, and long-range distribution place him alongside Virgil van Dijk and Fabio Cannavaro."
+          },
+          {
+            "key": "carlos-alberto:prime:1970-06-21",
+            "overall": 94,
+            "runs": [
+              93,
+              95,
+              94
+            ],
+            "meanRank": 11.666666666666666,
+            "reason": "Carlos Alberto's elite overlapping, commanding 1v1 execution, and diagonal switches place him alongside Cafu and Dani Alves, just behind Philipp Lahm."
+          },
+          {
+            "key": "dani-alves:prime:2012-05-25",
+            "overall": 94,
+            "runs": [
+              93,
+              94,
+              94
+            ],
+            "meanRank": 13,
+            "reason": "Dani Alves's solo flank domination and telepathic wall passing place him alongside Cafu, just behind Philipp Lahm and Carlos Alberto."
+          },
+          {
+            "key": "lilian-thuram:prime:2000-07-02",
+            "overall": 93,
+            "runs": [
+              93,
+              93,
+              94
+            ],
+            "meanRank": 14.833333333333334,
+            "reason": "Lilian Thuram's suffocating 1v1 duels and elite recovery pace place him alongside Ashley Cole and Javier Zanetti, ahead of Jaap Stam."
+          },
+          {
+            "key": "rio-ferdinand:prime:2009-05-27",
+            "overall": 93,
+            "runs": [
+              93,
+              93,
+              94
+            ],
+            "meanRank": 14.833333333333334,
+            "reason": "Rio Ferdinand's clean lane stepping, gliding depth coverage, and pressure-immune composure place him alongside John Terry and just behind Virgil van Dijk."
+          },
+          {
+            "key": "ashley-cole:prime:2006-05-17",
+            "overall": 93,
+            "runs": [
+              93,
+              93,
+              93
+            ],
+            "meanRank": 17,
+            "reason": "Ashley Cole's 1v1 wide neutralization, endless recovery running, and precise tackling place him alongside Javier Zanetti and Lilian Thuram as a complete two-way full-back."
+          },
+          {
+            "key": "john-terry:prime:2006-05-07",
+            "overall": 93,
+            "runs": [
+              93,
+              93,
+              93
+            ],
+            "meanRank": 17,
+            "reason": "John Terry's penalty-box dominance, set-piece headers, and two-footed distribution place him alongside Rio Ferdinand and Lilian Thuram, ahead of Jaap Stam."
+          },
+          {
+            "key": "roberto-carlos:prime:2002-06-30",
+            "overall": 93,
+            "runs": [
+              93,
+              93,
+              93
+            ],
+            "meanRank": 17,
+            "reason": "Roberto Carlos's terrifying ball striking, full-flank engine, and explosive recovery pace place him alongside Dani Alves and Carlos Alberto, just behind Cafu."
+          },
+          {
+            "key": "javier-zanetti:prime:2000-05-14",
+            "overall": 93,
+            "runs": [
+              93,
+              92,
+              93
+            ],
+            "meanRank": 18.833333333333332,
+            "reason": "Javier Zanetti's unbroken flank shuttle and impenetrable physical retention place him alongside Ashley Cole and Lilian Thuram, just behind Cafu."
+          },
+          {
+            "key": "jaap-stam:prime:2001-05-19",
+            "overall": 93,
+            "runs": [
+              92,
+              93,
+              93
+            ],
+            "meanRank": 19.166666666666668,
+            "reason": "Stam's colossal physicality and breakaway-chasing recovery pace place him alongside Lilian Thuram and Rio Ferdinand, just behind Fabio Cannavaro."
+          },
+          {
+            "key": "carles-puyol:prime:2010-07-11",
+            "overall": 92,
+            "runs": [
+              92,
+              92,
+              93
+            ],
+            "meanRank": 21,
+            "reason": "Carles Puyol's 1v1 dispossession, aerial command, and channel coverage match Nemanja Vidic and Jaap Stam, with his safe layoffs keeping him just behind John Terry."
+          },
+          {
+            "key": "nemanja-vidic:prime:2009-05-27",
+            "overall": 92,
+            "runs": [
+              92,
+              92,
+              93
+            ],
+            "meanRank": 21,
+            "reason": "Nemanja Vidic's six-yard aerial command and box denial match Carles Puyol and Jaap Stam, though his wide-channel footwork keeps him slightly behind Rio Ferdinand."
+          },
+          {
+            "key": "maicon-douglas-sisenando:prime:2010-05-22",
+            "overall": 92,
+            "runs": [
+              92,
+              92,
+              92
+            ],
+            "meanRank": 23.333333333333332,
+            "reason": "Maicon's relentless flank driving and physical overmatch place him just ahead of Patrice Evra and Gianluca Zambrotta, slightly behind Dani Alves and Roberto Carlos."
+          },
+          {
+            "key": "thiago-silva:prime:2014-05-18",
+            "overall": 92,
+            "runs": [
+              92,
+              92,
+              92
+            ],
+            "meanRank": 23.333333333333332,
+            "reason": "Thiago Silva's early angle cutting, surgical tackling, and press-resistant circulation place him alongside Jaap Stam and Carles Puyol, just behind Rio Ferdinand."
+          },
+          {
+            "key": "gianluca-zambrotta:prime:2006-05-14",
+            "overall": 91,
+            "runs": [
+              91,
+              91,
+              92
+            ],
+            "meanRank": 27.5,
+            "reason": "Gianluca Zambrotta's ambidextrous flank versatility and relentless overlapping match Patrice Evra, sitting just behind Roberto Carlos and Dani Alves."
+          },
+          {
+            "key": "laurent-blanc:prime:1999-05-29",
+            "overall": 91,
+            "runs": [
+              91,
+              91,
+              92
+            ],
+            "meanRank": 27.5,
+            "reason": "Laurent Blanc's anticipatory positioning, quarterbacking carries, and penalty-box ghosting place him alongside Gerard Pique and Ricardo Carvalho."
+          },
+          {
+            "key": "lucio:prime:2010-05-22",
+            "overall": 91,
+            "runs": [
+              90,
+              91,
+              92
+            ],
+            "meanRank": 30.166666666666668,
+            "reason": "Lúcio's dominant duelling, punishing aerials, and progressive ball-carrying place him alongside Vincent Kompany and Giorgio Chiellini, just behind Nemanja Vidić."
+          },
+          {
+            "key": "giorgio-chiellini:prime:2017-06-03",
+            "overall": 91,
+            "runs": [
+              91,
+              91,
+              91
+            ],
+            "meanRank": 30.333333333333332,
+            "reason": "Giorgio Chiellini's 1v1 dispossession and penalty-box dominance place him alongside Ricardo Carvalho and Laurent Blanc, just behind Nemanja Vidic."
+          },
+          {
+            "key": "giuseppe-bergomi:prime:1991-05-22",
+            "overall": 91,
+            "runs": [
+              91,
+              91,
+              91
+            ],
+            "meanRank": 30.333333333333332,
+            "reason": "Giuseppe Bergomi's tenacious 1v1 dispossession and uncompromising consistency place him alongside Giorgio Chiellini and Ricardo Carvalho, just behind Lilian Thuram."
+          },
+          {
+            "key": "ricardo-carvalho:prime:2006-05-14",
+            "overall": 91,
+            "runs": [
+              91,
+              91,
+              91
+            ],
+            "meanRank": 30.333333333333332,
+            "reason": "Ricardo Carvalho's front-foot anticipation, timed sliding, and press-resistant distribution match Giorgio Chiellini and Laurent Blanc, though his slighter frame against target men keeps him just behind John Terry."
+          },
+          {
+            "key": "gerard-pique:prime:2011-05-28",
+            "overall": 91,
+            "runs": [
+              91,
+              90,
+              92
+            ],
+            "meanRank": 30.666666666666668,
+            "reason": "Gerard Pique's line-breaking distribution, aerial authority, and high-line interceptions match Laurent Blanc and Ricardo Carvalho, just behind Rio Ferdinand."
+          },
+          {
+            "key": "vincent-kompany:prime:2013-05-19",
+            "overall": 91,
+            "runs": [
+              90,
+              91,
+              91
+            ],
+            "meanRank": 33,
+            "reason": "Kompany's commanding 1v1 ground dominance and box leadership place him alongside Giorgio Chiellini and Lúcio, though his low-centre agility against nimble dribblers keeps him just below Nemanja Vidić."
+          },
+          {
+            "key": "sol-campbell:prime:2004-05-15",
+            "overall": 91,
+            "runs": [
+              90,
+              90,
+              92
+            ],
+            "meanRank": 33.333333333333336,
+            "reason": "Sol Campbell's physical duel dominance and high-line recovery pace place him alongside Vincent Kompany and Tony Adams, just behind Nemanja Vidic."
+          },
+          {
+            "key": "patrice-evra:prime:2010-05-09",
+            "overall": 91,
+            "runs": [
+              91,
+              90,
+              91
+            ],
+            "meanRank": 33.5,
+            "reason": "Patrice Evra's flank dominance, tight-space press resistance, and front-foot duel snapping place him alongside Gianluca Zambrotta, just behind Ashley Cole."
+          },
+          {
+            "key": "marius-tresor:prime:1978-06-30",
+            "overall": 91,
+            "runs": [
+              89,
+              91,
+              91
+            ],
+            "meanRank": 35.166666666666664,
+            "reason": "Trésor's front-foot sweeping interceptions and explosive vertical leap place him alongside Laurent Blanc and Ricardo Carvalho, just behind Thiago Silva."
+          },
+          {
+            "key": "andy-robertson:prime:2021-05-23",
+            "overall": 90,
+            "runs": [
+              90,
+              90,
+              91
+            ],
+            "meanRank": 36.166666666666664,
+            "reason": "Andy Robertson's relentless overlapping and first-time corridor delivery place him alongside Trent Alexander-Arnold, just behind Patrice Evra."
+          },
+          {
+            "key": "pepe:prime:2016-07-10",
+            "overall": 90,
+            "runs": [
+              90,
+              90,
+              91
+            ],
+            "meanRank": 36.166666666666664,
+            "reason": "Pepe's 1v1 suffocation and high-line recovery speed place him alongside Raphael Varane and Lucio, just behind Thiago Silva."
+          },
+          {
+            "key": "tony-adams:prime:1998-05-16",
+            "overall": 90,
+            "runs": [
+              90,
+              90,
+              91
+            ],
+            "meanRank": 36.166666666666664,
+            "reason": "Tony Adams's defensive line orchestration and aerial command place him alongside Sol Campbell and Vincent Kompany, though his open-field turning keeps him behind John Terry."
+          },
+          {
+            "key": "trent-alexander-arnold:prime:2020-07-26",
+            "overall": 90,
+            "runs": [
+              90,
+              90,
+              91
+            ],
+            "meanRank": 36.166666666666664,
+            "reason": "Trent Alexander-Arnold's whipped half-space delivery and cross-field diagonals place him alongside Andy Robertson, with his 1v1 defending keeping him behind Gianluca Zambrotta."
+          },
+          {
+            "key": "mats-hummels:prime:2014-07-13",
+            "overall": 90,
+            "runs": [
+              90,
+              90,
+              90
+            ],
+            "meanRank": 38.666666666666664,
+            "reason": "Mats Hummels's line-breaking passing and front-foot interceptions place him alongside Gerard Pique and Lucio, though his recovery speed keeps him behind Thiago Silva."
+          },
+          {
+            "key": "raphael-varane:prime:2018-07-15",
+            "overall": 90,
+            "runs": [
+              90,
+              90,
+              90
+            ],
+            "meanRank": 38.666666666666664,
+            "reason": "Raphael Varane's breakaway channel recovery and immaculate duel execution place him alongside Pepe and Vincent Kompany, just behind Thiago Silva."
+          },
+          {
+            "key": "alessandro-costacurta:prime:1994-05-18",
+            "overall": 90,
+            "runs": [
+              89,
+              90,
+              90
+            ],
+            "meanRank": 40.833333333333336,
+            "reason": "Costacurta's offside line synchronization and clean duel timing place him alongside Tony Adams and Gerard Piqué, though his modest pace in open footraces separates him from Alessandro Nesta."
+          },
+          {
+            "key": "leonardo-bonucci:prime:2017-06-03",
+            "overall": 90,
+            "runs": [
+              89,
+              90,
+              90
+            ],
+            "meanRank": 40.833333333333336,
+            "reason": "Bonucci's elite long-range line breaking and deep build-up direction place him alongside Mats Hummels and Gerard Piqué, just behind Laurent Blanc."
+          },
+          {
+            "key": "javier-mascherano:prime:2015-06-06",
+            "overall": 89,
+            "runs": [
+              89,
+              89,
+              90
+            ],
+            "meanRank": 42.833333333333336,
+            "reason": "Javier Mascherano's last-ditch tackling and proactive interceptions place him with Alessandro Costacurta and Marius Tresor, just behind Pepe."
+          },
+          {
+            "key": "gary-neville:prime:2001-05-19",
+            "overall": 88,
+            "runs": [
+              88,
+              88,
+              89
+            ],
+            "meanRank": 45.666666666666664,
+            "reason": "Gary Neville's geometric discipline and incisive overlapping delivery place him alongside Reece James and Jamie Carragher, just behind Andy Robertson."
+          },
+          {
+            "key": "reece-james:prime:2022-05-22",
+            "overall": 88,
+            "runs": [
+              88,
+              88,
+              89
+            ],
+            "meanRank": 45.666666666666664,
+            "reason": "Reece James's whipped early service and touchline dominance place him with Gary Neville and Jamie Carragher, just behind Trent Alexander-Arnold."
+          },
+          {
+            "key": "jamie-carragher:prime:2007-05-23",
+            "overall": 88,
+            "runs": [
+              88,
+              87,
+              88
+            ],
+            "meanRank": 47.333333333333336,
+            "reason": "Jamie Carragher's penalty-box anticipation and defensive organization place him alongside Gary Neville and Reece James, just behind Tony Adams."
+          },
+          {
+            "key": "leighton-baines:prime:2013-05-19",
+            "overall": 87,
+            "runs": [
+              87,
+              87,
+              88
+            ],
+            "meanRank": 48.333333333333336,
+            "reason": "Leighton Baines's curled crossing and dead-ball precision place him with Pablo Zabaleta and David Luiz, just behind Gary Neville."
+          },
+          {
+            "key": "david-luiz:prime:2017-05-21",
+            "overall": 87,
+            "runs": [
+              87,
+              87,
+              87
+            ],
+            "meanRank": 49,
+            "reason": "David Luiz's line-breaking distribution and aerial authority place him with Pablo Zabaleta and Leighton Baines, held back from Leonardo Bonucci by his concentration lapses."
+          },
+          {
+            "key": "pablo-zabaleta:prime:2015-05-24",
+            "overall": 87,
+            "runs": [
+              87,
+              86,
+              88
+            ],
+            "meanRank": 49,
+            "reason": "Pablo Zabaleta's fearless tackling and tireless engine place him alongside Leighton Baines and David Luiz, just behind Gary Neville."
+          },
+          {
+            "key": "gary-cahill:prime:2017-05-21",
+            "overall": 86,
+            "runs": [
+              86,
+              85,
+              86
+            ],
+            "meanRank": 51.166666666666664,
+            "reason": "Gary Cahill's penalty-box aerial command and disciplined covering place him just ahead of John Arne Riise and Micah Richards, behind Pablo Zabaleta and Leighton Baines."
+          },
+          {
+            "key": "john-arne-riise:prime:2007-05-23",
+            "overall": 85,
+            "runs": [
+              85,
+              85,
+              85
+            ],
+            "meanRank": 52,
+            "reason": "John Arne Riise's thunderous striking and relentless overlapping match Micah Richards, sitting just behind Gary Cahill."
+          },
+          {
+            "key": "micah-richards:prime:2012-05-13",
+            "overall": 84,
+            "runs": [
+              85,
+              84,
+              84
+            ],
+            "meanRank": 52.833333333333336,
+            "reason": "Richards's explosive touchline overlapping and shoulder-to-shoulder dominance place him just behind Gary Cahill and John Arne Riise."
+          }
+        ]
+      ],
+      "stability": {
+        "cards": 53,
+        "withinOne": 53,
+        "withinOneShare": 1,
+        "maxDiff": 1,
+        "spearman": 0.9742054736999733,
+        "pass": true,
+        "failures": []
+      },
+      "placements": [
+        {
+          "key": "franco-baresi:prime:1990-05-23",
+          "built": 97,
+          "results": [
+            96,
+            97
+          ],
+          "reasons": [
+            "Paolo Maldini's superior recovery speed, physicality, and 1v1 containment give him a slight edge, while Franco Baresi's revolutionary high-line zonal marshalling, offside trap mastery, and midfield-stepping ball carries place him ahead of Bobby Moore.",
+            "Franco Baresi's 1988-90 peak as the aggressive, high-line zonal libero who marshalled AC Milan's offside trap and stepped cleanly into midfield matches Paolo Maldini's 1993-96 defensive mastery at the very summit of the position."
+          ],
+          "pass": true,
+          "raw": [
+            [
+              {
+                "level_with": "",
+                "next_better": "P2",
+                "next_worse": "P3",
+                "overall": 0,
+                "reason": "Paolo Maldini's superior recovery speed, physicality, and 1v1 containment give him a slight edge, while Franco Baresi's revolutionary high-line zonal marshalling, offside trap mastery, and midfield-stepping ball carries place him ahead of Bobby Moore.",
+                "placed": 96
+              },
+              {
+                "level_with": "",
+                "next_better": "P2",
+                "next_worse": "P3",
+                "overall": 0,
+                "reason": "Franco Baresi's zonal offside-trap leadership, anticipation, and midfield-stepping ball carries place him above Bobby Moore, though Paolo Maldini's superior recovery speed and physical 1v1 containment keep Maldini just ahead.",
+                "placed": 96
+              },
+              {
+                "level_with": "P2",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Franco Baresi's 1988–90 peak as the aggressive, high-line zonal marshal of AC Milan's defense matches Paolo Maldini's 1993–96 zenith in defensive authority, anticipation, and two-footed composure.",
+                "placed": 97
+              }
+            ],
+            [
+              {
+                "level_with": "P2",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Franco Baresi's 1988-90 peak as the aggressive, high-line zonal libero who marshalled AC Milan's offside trap and stepped cleanly into midfield matches Paolo Maldini's 1993-96 defensive mastery at the very summit of the position.",
+                "placed": 97
+              },
+              {
+                "level_with": "P3",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Franco Baresi's mastery of the high-line offside trap, surgical slide-tackling, and midfield-stepping ball carries place him level with Bobby Moore, just behind the more complete physicality of Paolo Maldini and the playmaking dominance of Franz Beckenbauer.",
+                "placed": 96
+              },
+              {
+                "level_with": "[P2]",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Franco Baresi's mastery of the high-line offside trap, surgical slide-tackling, and midfield-stepping ball carries places him level with Paolo Maldini as an all-time defensive marshal.",
+                "placed": 97
+              }
+            ]
+          ]
+        },
+        {
+          "key": "franz-beckenbauer:prime:1974-07-07",
+          "built": 97,
+          "results": [
+            98,
+            98
+          ],
+          "reasons": [
+            "Franz Beckenbauer sits above Franco Baresi and Paolo Maldini because he paired elite sweeping anticipation with unmatched playmaking, outside-of-the-boot line-breaking passes, and midfield-stepping ball carries that dictated entire matches from deep.",
+            "Beckenbauer's unique ability to dictate matches at both ends—combining preemptive sweeping interceptions with primary playmaking through midfield-stepping carries and outside-of-the-boot line-breaking passes—places him just above Franco Baresi and Paolo Maldini."
+          ],
+          "pass": true,
+          "raw": [
+            [
+              {
+                "level_with": "",
+                "next_better": "",
+                "next_worse": "[P1]",
+                "overall": 98,
+                "reason": "Franz Beckenbauer sits above Franco Baresi and Paolo Maldini because he paired elite sweeping anticipation with unmatched playmaking, outside-of-the-boot line-breaking passes, and midfield-stepping ball carries that dictated entire matches from deep.",
+                "placed": 98
+              },
+              {
+                "level_with": "",
+                "next_better": "",
+                "next_worse": "P1",
+                "overall": 98,
+                "reason": "Beckenbauer's unmatched ability to dictate the entire tempo of matches from deep as a sweeping playmaker, combining preemptive interceptions with line-breaking distribution and midfield-stepping carries, makes him even more decisive across both ends of the pitch than Franco Baresi and Paolo Maldini.",
+                "placed": 98
+              },
+              {
+                "level_with": "",
+                "next_better": "",
+                "next_worse": "[P1]",
+                "overall": 98,
+                "reason": "Franz Beckenbauer's unmatched combination of preemptive sweeping interceptions and midfield-level playmaking—gliding past pressure and breaking lines with outside-of-the-boot passes—made him even more decisive across both phases than Franco Baresi and Paolo Maldini.",
+                "placed": 98
+              }
+            ],
+            [
+              {
+                "level_with": "",
+                "next_better": "",
+                "next_worse": "P1",
+                "overall": 98,
+                "reason": "Beckenbauer's unique ability to dictate matches at both ends—combining preemptive sweeping interceptions with primary playmaking through midfield-stepping carries and outside-of-the-boot line-breaking passes—places him just above Franco Baresi and Paolo Maldini.",
+                "placed": 98
+              },
+              {
+                "level_with": "",
+                "next_better": "",
+                "next_worse": "[P1]",
+                "overall": 98,
+                "reason": "Franz Beckenbauer's unmatched combination of preemptive sweeping interceptions and midfield-level playmaking—dictating entire matches from deep with his ball carries and outside-of-the-boot passes—places him just above Franco Baresi and Paolo Maldini as the most complete and decisive defender on the board.",
+                "placed": 98
+              },
+              {
+                "level_with": "",
+                "next_better": "",
+                "next_worse": "[P1]",
+                "overall": 98,
+                "reason": "Beckenbauer's unmatched ability to dictate entire matches from deep as a sweeping playmaker—combining preemptive interceptions with midfield-stepping carries and outside-of-the-boot line-breaking passes—places him a step above even Franco Baresi and Paolo Maldini.",
+                "placed": 98
+              }
+            ]
+          ]
+        },
+        {
+          "key": "gerard-pique:prime:2011-05-28",
+          "built": 92,
+          "results": [
+            91,
+            91
+          ],
+          "reasons": [
+            "Gerard Piqué is level with Laurent Blanc, as both combine elite line-breaking distribution, aerial command, and calm anticipation from the back while relying on a faster, more aggressive partner to cover their modest short-area recovery burst.",
+            "Gerard Piqué's commanding aerial authority, proactive high-line interceptions, and line-breaking distribution match the overall impact of Giorgio Chiellini, trading Chiellini's uncompromising 1v1 box-stopping for superior ball-playing composure."
+          ],
+          "pass": true,
+          "raw": [
+            [
+              {
+                "level_with": "[P27]",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Gerard Piqué is level with Laurent Blanc, as both combine elite line-breaking distribution, aerial command, and calm anticipation from the back while relying on a faster, more aggressive partner to cover their modest short-area recovery burst.",
+                "placed": 91
+              },
+              {
+                "level_with": "",
+                "next_better": "P34",
+                "next_worse": "P35",
+                "overall": 0,
+                "reason": "Gerard Piqué's press-resistant ball-playing, aerial authority, and proactive high-line interceptions place him above Andy Robertson, though his modest short-area burst in reactive 1v1s keeps him just behind Ricardo Carvalho.",
+                "placed": 90
+              },
+              {
+                "level_with": "[P34] Ricardo Carvalho",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Gerard Piqué's 2009-11 peak matches Ricardo Carvalho's level, pairing elite press-resistant distribution, proactive high-line reading, and commanding aerial authority with only minor vulnerabilities in reactive short-area 1v1s.",
+                "placed": null
+              }
+            ],
+            [
+              {
+                "level_with": "P24",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Gerard Piqué's commanding aerial authority, proactive high-line interceptions, and line-breaking distribution match the overall impact of Giorgio Chiellini, trading Chiellini's uncompromising 1v1 box-stopping for superior ball-playing composure.",
+                "placed": 92
+              },
+              {
+                "level_with": "P27",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Gerard Piqué's combination of line-breaking distribution, press resistance, and aerial command in a high line matches Laurent Blanc's cerebral ball-playing authority, while his modest short-area burst in reactive 1v1s keeps him just below the more complete defensive dominance of Carles Puyol and Thiago Silva.",
+                "placed": 91
+              },
+              {
+                "level_with": "",
+                "next_better": "P26",
+                "next_worse": "P27",
+                "overall": 0,
+                "reason": "Piqué's elite line-breaking distribution, aerial command, and high-line anticipation place him just ahead of Laurent Blanc, while his modest short-area burst in reactive one-on-one duels keeps him below Gianluca Zambrotta and the 92-rated defenders.",
+                "placed": 91
+              }
+            ]
+          ]
+        },
+        {
+          "key": "gianluca-zambrotta:prime:2006-05-14",
+          "built": 92,
+          "results": [
+            91,
+            91
+          ],
+          "reasons": [
+            "Zambrotta's ambidextrous two-way mastery, relentless overlapping engine, and front-foot 1v1 defending place him just below Gerard Piqué's ball-playing command and ahead of Laurent Blanc, while offering more complete flank versatility than Giuseppe Bergomi.",
+            "Gianluca Zambrotta's ambidextrous two-way flank engine, relentless overlapping, and sharp 1v1 containment match Giuseppe Bergomi's elite defensive reliability at the same world-class level."
+          ],
+          "pass": true,
+          "raw": [
+            [
+              {
+                "level_with": "",
+                "next_better": "[P26]",
+                "next_worse": "[P27]",
+                "overall": 0,
+                "reason": "Zambrotta's ambidextrous two-way mastery, relentless overlapping engine, and front-foot 1v1 defending place him just below Gerard Piqué's ball-playing command and ahead of Laurent Blanc, while offering more complete flank versatility than Giuseppe Bergomi.",
+                "placed": 91
+              },
+              {
+                "level_with": "",
+                "next_better": "P26",
+                "next_worse": "P27",
+                "overall": 0,
+                "reason": "Zambrotta's ambidextrous two-way mastery, relentless overlapping engine, and clean 1v1 containment place him above Laurent Blanc's more limited recovery pace, while his modest final-third goal threat keeps him just behind Gerard Piqué.",
+                "placed": 91
+              },
+              {
+                "level_with": "[P29] Giuseppe Bergomi",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Zambrotta's ambidextrous two-way flank engine and clean 1v1 containment place him level with Giuseppe Bergomi, trading Bergomi's pure defensive lockdown for superior overlapping versatility on either wing.",
+                "placed": null
+              }
+            ],
+            [
+              {
+                "level_with": "[P29]",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Gianluca Zambrotta's ambidextrous two-way flank engine, relentless overlapping, and sharp 1v1 containment match Giuseppe Bergomi's elite defensive reliability at the same world-class level.",
+                "placed": 91
+              },
+              {
+                "level_with": "",
+                "next_better": "P34",
+                "next_worse": "P35",
+                "overall": 0,
+                "reason": "Zambrotta's ambidextrous flank versatility, relentless two-way engine, and clean 1v1 containment place him above Andy Robertson, while his lack of a final-third goal threat and back-post aerial vulnerability keep him just below Ricardo Carvalho.",
+                "placed": 90
+              },
+              {
+                "level_with": "",
+                "next_better": "P26",
+                "next_worse": "P27",
+                "overall": 0,
+                "reason": "Gianluca Zambrotta's ambidextrous two-way mastery on both flanks and front-foot 1v1 containment place him just behind Gerard Piqué's ball-playing command and ahead of Laurent Blanc's cerebral sweeping.",
+                "placed": 91
+              }
+            ]
+          ]
+        },
+        {
+          "key": "john-arne-riise:prime:2007-05-23",
+          "built": 85,
+          "results": [
+            85,
+            85
+          ],
+          "reasons": [
+            "John Arne Riise's relentless overlapping engine, whipped early crossing, and thunderous left-footed ball-striking give him greater attacking decisiveness than Micah Richards, though his back-post positioning lapses and one-footed build-up keep him just below the positional reliability of Gary Cahill.",
+            "John Arne Riise's thunderous left-footed ball-striking, relentless overlapping engine, and whipped early crossing place him above Micah Richards, but his back-post positioning lapses, one-footed build-up, and stiff tight-space turning leave him just behind Gary Cahill."
+          ],
+          "pass": true,
+          "raw": [
+            [
+              {
+                "level_with": "",
+                "next_better": "[P51] Gary Cahill",
+                "next_worse": "[P52] Micah Richards",
+                "overall": 0,
+                "reason": "John Arne Riise's relentless overlapping engine, whipped early crossing, and thunderous left-footed ball-striking give him greater attacking decisiveness than Micah Richards, though his back-post positioning lapses and one-footed build-up keep him just below the positional reliability of Gary Cahill.",
+                "placed": null
+              },
+              {
+                "level_with": "",
+                "next_better": "[P51]",
+                "next_worse": "[P52]",
+                "overall": 0,
+                "reason": "John Arne Riise's relentless overlapping engine, whipped early crossing, and thunderous left-footed ball-striking give him more decisive final-third impact than Micah Richards, though his back-post positioning lapses and one-footed build-up keep him just below Gary Cahill's defensive reliability.",
+                "placed": 85
+              },
+              {
+                "level_with": "",
+                "next_better": "[P51]",
+                "next_worse": "[P52]",
+                "overall": 0,
+                "reason": "John Arne Riise's relentless overlapping engine, whipped early crossing, and thunderous left-footed ball-striking give him more match-winning final-third impact than Micah Richards, yet his back-post positioning lapses, stiff turning, and one-footed build-up keep him below Gary Cahill's defensive reliability.",
+                "placed": 85
+              }
+            ],
+            [
+              {
+                "level_with": "",
+                "next_better": "[P51]",
+                "next_worse": "[P52]",
+                "overall": 0,
+                "reason": "John Arne Riise's thunderous left-footed ball-striking, relentless overlapping engine, and whipped early crossing place him above Micah Richards, but his back-post positioning lapses, one-footed build-up, and stiff tight-space turning leave him just behind Gary Cahill.",
+                "placed": 85
+              },
+              {
+                "level_with": "",
+                "next_better": "[P51]",
+                "next_worse": "[P52]",
+                "overall": 0,
+                "reason": "John Arne Riise's relentless overlapping, whipped crossing, and thunderous left-footed striking give him a sharper attacking edge than Micah Richards, though his one-footed build-up, stiff turning, and back-post lapses leave him just behind Gary Cahill's defensive reliability.",
+                "placed": 85
+              },
+              {
+                "level_with": "",
+                "next_better": "P51",
+                "next_worse": "P52",
+                "overall": 0,
+                "reason": "John Arne Riise's relentless overlapping, whipped early crossing, and thunderous left-footed striking give him more decisive final-third impact than Micah Richards, though his back-post positioning lapses and one-footed build-up leave him just behind Gary Cahill's defensive reliability.",
+                "placed": 85
+              }
+            ]
+          ]
+        },
+        {
+          "key": "micah-richards:prime:2012-05-13",
+          "built": 85,
+          "results": [
+            85,
+            85
+          ],
+          "reasons": [
+            "Micah Richards matches John Arne Riise as a powerhouse overlapping full-back who dominated his flank physically and delivered decisive final-third service, while sharing similar limitations in tight-space turning and interior playmaking.",
+            "Micah Richards's explosive overlapping, 1v1 physicality, and back-post aerial security give him a slight defensive edge over John Arne Riise, though his predictable inside progression and stiff turning keep him just below Gary Cahill's disciplined box-defending authority."
+          ],
+          "pass": true,
+          "raw": [
+            [
+              {
+                "level_with": "P52",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Micah Richards matches John Arne Riise as a powerhouse overlapping full-back who dominated his flank physically and delivered decisive final-third service, while sharing similar limitations in tight-space turning and interior playmaking.",
+                "placed": 85
+              },
+              {
+                "level_with": "",
+                "next_better": "[P51] Gary Cahill | Prime Zenith (2014-17) | Centre-Back | Chelsea",
+                "next_worse": "[P52] John Arne Riise | Prime Zenith (2004-07) | Left Back/Left Winger | Liverpool",
+                "overall": 0,
+                "reason": "Micah Richards's explosive overlapping, shoulder-to-shoulder dominance, and back-post aerial security give him greater two-way defensive reliability than John Arne Riise, though he falls just short of Gary Cahill's positional discipline and box-defending organization.",
+                "placed": null
+              },
+              {
+                "level_with": "[P52]",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Micah Richards's explosive overlapping, shoulder-to-shoulder dominance, and back-post aerial authority match the physical two-way impact of John Arne Riise, with both full-backs sharing similar limitations in tight-space turning and predictable inside progression.",
+                "placed": 85
+              }
+            ],
+            [
+              {
+                "level_with": "",
+                "next_better": "[P51]",
+                "next_worse": "[P52]",
+                "overall": 0,
+                "reason": "Micah Richards's explosive overlapping, 1v1 physicality, and back-post aerial security give him a slight defensive edge over John Arne Riise, though his predictable inside progression and stiff turning keep him just below Gary Cahill's disciplined box-defending authority.",
+                "placed": 85
+              },
+              {
+                "level_with": "P52",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Micah Richards's explosive overlapping, physical 1v1 containment, and back-post aerial security match the high-end starter impact of John Arne Riise, with both sharing stiff tight-space turning and limited interior playmaking.",
+                "placed": 85
+              },
+              {
+                "level_with": "P52",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Richards's 2010–12 peak matches John Arne Riise's level as a powerhouse overlapping full-back, trading Riise's superior ball-striking and crossing for stronger 1v1 physicality and back-post aerial security while sharing similar limitations in tight-space turning and inside progression.",
+                "placed": 85
+              }
+            ]
+          ]
+        },
+        {
+          "key": "paolo-maldini:prime:1996-05-12",
+          "built": 97,
+          "results": [
+            96,
+            96
+          ],
+          "reasons": [
+            "Paolo Maldini's unmatched 1v1 containment, effortless channel recovery, and two-footed composure place him level with Bobby Moore as a generational defensive icon, just behind the playmaking influence of Franz Beckenbauer and Franco Baresi.",
+            "Paolo Maldini's unmatched 1v1 containment, effortless channel recovery, and two-footed composure give him a more complete defensive profile than Bobby Moore, though he lacks the midfield-stepping playmaking impact of Franz Beckenbauer and Franco Baresi."
+          ],
+          "pass": true,
+          "raw": [
+            [
+              {
+                "level_with": "[P3]",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Paolo Maldini's unmatched 1v1 containment, effortless channel recovery, and two-footed composure place him level with Bobby Moore as a generational defensive icon, just behind the playmaking influence of Franz Beckenbauer and Franco Baresi.",
+                "placed": 96
+              },
+              {
+                "level_with": "[P3]",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Maldini's unmatched 1v1 containment, effortless channel recovery, and two-footed composure place him level with Bobby Moore and Gaetano Scirea as a generational defensive icon, just behind the all-around central orchestration of Franco Baresi and Franz Beckenbauer.",
+                "placed": 96
+              },
+              {
+                "level_with": "[P4]",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Paolo Maldini's unmatched 1v1 containment, effortless channel recovery, and seamless left-back and centre-back cover place him level with Gaetano Scirea as a generational defensive icon, trading Scirea's midfield-stepping playmaking for superior recovery speed and wide isolation lockdown.",
+                "placed": 96
+              }
+            ],
+            [
+              {
+                "level_with": "",
+                "next_better": "[P2]",
+                "next_worse": "[P3]",
+                "overall": 0,
+                "reason": "Paolo Maldini's unmatched 1v1 containment, effortless channel recovery, and two-footed composure give him a more complete defensive profile than Bobby Moore, though he lacks the midfield-stepping playmaking impact of Franz Beckenbauer and Franco Baresi.",
+                "placed": 96
+              },
+              {
+                "level_with": "[P3]",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Paolo Maldini sits level with Bobby Moore as a generational defensive marshal whose surgical 1v1 containment, effortless channel recovery, and two-footed composure match Moore's anticipatory mastery, while sitting just below Franco Baresi and Franz Beckenbauer's midfield-stepping playmaking.",
+                "placed": 96
+              },
+              {
+                "level_with": "[P4]",
+                "next_better": "",
+                "next_worse": "",
+                "overall": 0,
+                "reason": "Paolo Maldini's unmatched 1v1 containment, two-footed composure, and effortless channel recovery place him level with Gaetano Scirea, just behind the playmaking liberos Franco Baresi and Franz Beckenbauer and ahead of Alessandro Nesta.",
+                "placed": 96
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "usage": {
+    "calls": 67,
+    "inputTokens": 1601655,
+    "outputTokens": 30246,
+    "thinkingTokens": 69768,
+    "cachedTokens": 639261,
+    "searches": 0,
+    "cacheHits": 0
+  }
+}
