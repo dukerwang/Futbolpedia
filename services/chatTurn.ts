@@ -1568,8 +1568,9 @@ ${
     // Attach code-level freshness notes to present-turn web_search results after the round's live
     // club reports are filed, so a parallel get_club_recent_team + web_search sees the latest match.
     if (!past) {
+      // One clock for both: the note compares source dates with today and with the season's start.
       const today = new Date(now()).toISOString().slice(0, 10);
-      const seasonStart = seasonStartDate(seasonStartYear);
+      const seasonStart = seasonStartDate(getCurrentSeasonInfo(new Date(now())).seasonStartYear);
       const lastMatchFor = (query: string): { club: string; date: string } | null => {
         const fromLedger = ledger.entries.find((e) => e.club && queryNames(query, e.club.team) && e.club.results[0]?.date);
         if (fromLedger?.club?.results[0]?.date) return { club: fromLedger.club.team, date: fromLedger.club.results[0].date };
