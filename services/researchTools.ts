@@ -1,5 +1,6 @@
 import type { PlayerProfile } from '../types';
 import { getCurrentSeasonInfo, runGroundedSearch } from './aiClient';
+import { checkQuery, LEFT_OUT_NOTE } from './searchQueryGuesses';
 import {
   formatLeagueTable,
   type LiveClubResult,
@@ -51,7 +52,7 @@ export interface ResearchCall {
 export const RESEARCH_TOOL_GUIDE = `- club_recent_team (subject: club name): live data for clubs in the major European leagues and several others: results in all competitions, the starting XI and formation of each of its last four competitive matches with every starter's position and the subs used, and next fixtures. For Premier League clubs it adds every player's starts, minutes, goals and assists this season and the injury and suspension list with return news. The most reliable source for who is actually playing and where.
 - player_season (subject: player's full name): Premier League players only: his club, position, starts, minutes, goals, assists, expected goals and assists this season, and injury status. For players elsewhere, use web_search.
 - league_table (subject: league name; country when the name is shared): the current table with points and goal difference, for the major European leagues, the Champions and Europa League phases, and several others.
-- web_search (subject: the search query): web search with a digest of what the results say, each point dated by its source's publication date, with sources. Use it for tactical analysis, match reports, transfers and their dates, news, and anything the other tools don't cover. Write the query as a researcher would type it, specific and tied to the current season.
+- web_search (subject: the search query): web search with a digest of what the results say, each point dated by its source's publication date, with sources. Use it for tactical analysis, match reports, transfers and their dates, news, and anything the other tools don't cover. Write the query as a researcher would type it, specific and tied to the current season. Name what you want to find, never the answer you expect: a figure, table position or verdict in a query finds only the pages that agree with it, so code leaves those out of the search.
 - card (subject: player's name; edition: current or prime): Futbolpedia's stored dossier card for the player, with his ratings and attributes.
 - club_season (subject: club name; season: YYYY-YY): a past season of a club, from Wikipedia's article on it and, from 2003-04 on, ESPN's match data: the manager, league finish and points, cup runs, top scorers, every squad player's appearances and goals by competition, the league table's top, the results by competition, the formations used and who started most often in a sample of league matches. Not for the season in progress.
 - player_career (subject: player's full name; season: the window in question, if any): a player's career from his Wikipedia article: clubs and years, appearances and goals season by season and by competition, international caps and goals by year, and his honours with the seasons they were won.`;
@@ -176,12 +177,16 @@ export const liveToolset = (cardPool: PlayerProfile[], get: LiveGet = getLive): 
       ? none(data.status ?? 'empty', data.reason)
       : found({ kind: 'league_table', label: `${data.league} table${data.season ? `, ${data.season}` : ''}`, content: data.text, stage: 'facts', table: { league: data.league, season: data.season, rows: data.rows ?? [] } });
   },
-  async webSearch(query, options) {
+  async webSearch(asked, options) {
+    // The entry is labelled with the query that ran: a guess left in its label would count as
+    // evidence for itself in the figure gate.
+    const { query, guesses } = checkQuery(asked);
     const { month, year } = getCurrentSeasonInfo();
     const dated = query.includes(String(year)) ? query : `[Date: ${month} ${year}] ${query}`;
     const result = await runGroundedSearch(dated, { digest: 'evidence', context: options?.context });
     if (result.error) return none('failed', result.error);
-    return result.text ? found({ kind: 'web', label: query, content: result.text, sources: result.sources }) : none('empty');
+    const note = guesses.length ? LEFT_OUT_NOTE : undefined;
+    return result.text ? { ...found({ kind: 'web', label: query, content: result.text, sources: result.sources }), ...(note ? { note } : {}) } : none('empty', note);
   },
   async card(name, edition) {
     const hit = await lookUpDossier(name, cardPool, edition === 'prime').catch(() => null);
@@ -241,7 +246,9 @@ export function sanitizeCalls(raw: unknown, limit: number, already: ResearchCall
   const calls: ResearchCall[] = [];
   for (const item of raw) {
     const tool = item?.tool;
-    const subject = typeof item?.subject === 'string' ? item.subject.trim() : '';
+    const raw = typeof item?.subject === 'string' ? item.subject.trim() : '';
+    // A planned search never carries the answer it expects (`searchQueryGuesses.ts`).
+    const subject = tool === 'web_search' ? checkQuery(raw).query : raw;
     if (!RESEARCH_TOOLS.includes(tool) || subject.length < 2) continue;
     // A club season means nothing without its season.
     if (tool === 'club_season' && !(typeof item.season === 'string' && /\d{2}/.test(item.season))) continue;

@@ -312,6 +312,29 @@ await test('tool results land in the ledger, and the figure gate removes an unsu
   assert.equal(thread.signature, 'How are Southside doing?');
 });
 
+await test('a web search runs without the figure its query states, and that figure never counts as evidence for itself', async () => {
+  const { LEFT_OUT_NOTE } = await import('../services/searchQueryGuesses');
+  const { tools } = fakeTools({ t: 0 });
+  const searched: string[] = [];
+  tools.webSearch = async (query) => {
+    searched.push(query);
+    return { status: 'found', result: { kind: 'web', label: query, content: '[2026-10-28] Main Nine leads the line for Southside.', sources: ['Example (https://example.com)'] }, missing: [] };
+  };
+  const fake = fakeModel([
+    callsReply(call('web_search', { query: 'Main Nine 30 goals 2026-27' })),
+    answer('Main Nine leads the line for Southside. Main Nine has scored 30 goals this season.'),
+  ]);
+  const reply = await quietly(() =>
+    runChatTurn({ ...baseParams('How is Main Nine doing?'), conversationId: 'loop-guess' }, { model: fake.model, tools, snapshots: null, managers: async () => [], gateFeedback: async () => ({ replacements: [] }) }),
+  );
+  assert.deepEqual(searched, ['Main Nine goals 2026-27'], 'the search ran without the guessed tally');
+  const response = fake.sent.flatMap(responsesOf).find((r) => r.name === 'web_search')!.response as Record<string, unknown>;
+  assert.equal(response.note, LEFT_OUT_NOTE, 'the model is told what happened to its query');
+  assert.ok(!JSON.stringify(response).includes('30'), 'the tool result never repeats the guess');
+  assert.match(threadStateFor('loop-guess').grounding, /\[E1\] Web search — Main Nine goals 2026-27\n/);
+  assert.equal(reply, 'Main Nine leads the line for Southside.', 'the guessed figure has no evidence, so the gate removes it');
+});
+
 await test("a reply that quotes the club report's starts keeps them, with no correction call; a start count it doesn't state still goes", async () => {
   // The report as the lookup returns it for a Premier League club: the recent XIs and the season list.
   const club: LiveClubReport = {

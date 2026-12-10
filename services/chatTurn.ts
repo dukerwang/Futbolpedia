@@ -98,6 +98,7 @@ import {
   type ResearchToolset,
   type ToolOutcome,
 } from './researchTools';
+import { checkQuery, guessesIn, LEFT_OUT_NOTE } from './searchQueryGuesses';
 import { lookUpTeamStrength, runTeamStrength, TEAM_STRENGTH_DECLARATION } from './kb/teamStrengthTool';
 import { lookUpPlayerTimeline, runPlayerTimeline, PLAYER_TIMELINE_DECLARATION } from './kb/timelineTool';
 import type { TimelineResult } from './kb/timelineStore';
@@ -453,7 +454,9 @@ const RESEARCH_FUNCTIONS: Record<string, (args: Record<string, unknown>) => Rese
   get_player_season: (a) => (str(a.name) ? { tool: 'player_season', subject: str(a.name), stage: 'facts' } : null),
   get_league_table: (a) =>
     str(a.league) ? { tool: 'league_table', subject: str(a.league), ...(str(a.country) ? { country: str(a.country) } : {}), stage: 'facts' } : null,
-  web_search: (a) => (str(a.query) ? { tool: 'web_search', subject: str(a.query), stage: a.kind === 'analysis' ? 'analysis' : 'facts' } : null),
+  // The search runs without any figure or verdict the query states (`searchQueryGuesses.ts`), and the
+  // ledger is filed under the query that ran, so a guess never stands as evidence for itself.
+  web_search: (a) => (str(a.query) ? { tool: 'web_search', subject: checkQuery(str(a.query)).query, stage: a.kind === 'analysis' ? 'analysis' : 'facts' } : null),
   club_season: (a) => (str(a.club) && str(a.season) ? { tool: 'club_season', subject: str(a.club), season: str(a.season), stage: 'facts' } : null),
   player_career: (a) => (str(a.name) ? { tool: 'player_career', subject: str(a.name), stage: 'facts' } : null),
 };
@@ -1488,6 +1491,7 @@ ${
             (await within(executeCall(researchCall, roundTools, context || undefined), timeLeft)) ??
             ({ status: 'failed', result: null, missing: [], note: 'too slow: the time budget ran out', slow: true } as ToolOutcome);
           const response = describe(outcome);
+          if (researchCall.tool === 'web_search' && guessesIn(str(call.args?.query)).length) response.note = LEFT_OUT_NOTE;
           if (coach) {
             const found = (await within(coach, Math.min(timeLeft, 10_000))) ?? [];
             const block = formatVerifiedManagersBlock(found);

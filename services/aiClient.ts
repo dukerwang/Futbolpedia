@@ -8,6 +8,7 @@ import {
   ThinkingTier,
 } from '../constants/modelProfiles';
 import { getRealWorldFootballSeason } from '../prompts/scoutCore';
+import { checkQuery, guessesIn, type QueryGuess } from './searchQueryGuesses';
 import { assertTurnMayCallModel, getTurnContext, notifySharedModelCall, TurnAbortedError, type TurnContext } from './turnContext';
 
 export const FLASH_MODEL = DEFAULT_FAST_MODEL;
@@ -245,17 +246,52 @@ export interface GroundedSearchResult {
   formattedBlock: string;
   /** Set when the search call failed or was refused, as opposed to finding nothing. */
   error?: string;
+  /** The guesses taken out of the query before it ran (`services/searchQueryGuesses.ts`); absent when none. */
+  leftOut?: QueryGuess[];
+  /** The queries the search model sent to Google itself (`groundingMetadata.webSearchQueries`). */
+  issued?: string[];
 }
 
+/** One grounded search as it ran: what was asked, what was left out, and what the search model typed. */
+export interface SearchQueryRecord {
+  /** The query as the caller wrote it. */
+  asked: string;
+  /** The query that ran, with any guesses taken out. */
+  searched: string;
+  leftOut: QueryGuess[];
+  /** The search model's own queries, which code can't change. */
+  issued: string[];
+  /** The guesses in those queries, each with the query it sits in. */
+  issuedGuesses: { query: string; guess: QueryGuess }[];
+}
+
+/**
+ * Where the eval runner collects every grounded search's queries, so a report shows what was typed
+ * into the search box. Nothing in the app installs one; the app logs only the guesses (`[Search]`).
+ */
+let searchQuerySink: ((record: SearchQueryRecord) => void) | null = null;
+
+/** Installs (or, with null, removes) the eval runner's sink for search queries. */
+export const setSearchQuerySink = (sink: typeof searchQuerySink): void => {
+  searchQuerySink = sink;
+};
+
+/**
+ * How the search model writes its own queries. A search that states the answer it expects finds the
+ * pages that agree with it (search smuggling), so its queries name the subject and never a value.
+ */
+const SEARCH_QUERY_RULE =
+  ' When you search, search for the subject of the query: never put a figure, table position, rating or verdict you expect into your own search queries, since a search that states its answer finds only the pages that agree with it.';
+
 const SEARCH_DIGEST_SYSTEM_INSTRUCTION =
-  'You are a high-precision football scouting and tactical fact extractor. Summarize verified search results into a dense, factual bullet digest (max 190 words). For player queries, state exact figures (age, appearances, starts, minutes, goals, assists, or key defensive/passing metrics across competitions), confirmed current club, confirmed current head coach, most recent match date/score/fitness, major honours (UCL, Ballon d\'Or, FIFPro, league titles), and concrete on-pitch traits/limitations. For club, tactical, or ranking queries, state confirmed current head coach, primary formation and phase-of-play mechanics (build-up, pressing, rest-defense), current starting XI and key transfers/loans in or out, recent match results/standings, and statistical standouts. Omit filler, introductions, and speculation.';
+  'You are a high-precision football scouting and tactical fact extractor. Summarize verified search results into a dense, factual bullet digest (max 190 words). For player queries, state exact figures (age, appearances, starts, minutes, goals, assists, or key defensive/passing metrics across competitions), confirmed current club, confirmed current head coach, most recent match date/score/fitness, major honours (UCL, Ballon d\'Or, FIFPro, league titles), and concrete on-pitch traits/limitations. For club, tactical, or ranking queries, state confirmed current head coach, primary formation and phase-of-play mechanics (build-up, pressing, rest-defense), current starting XI and key transfers/loans in or out, recent match results/standings, and statistical standouts. Omit filler, introductions, and speculation.' + SEARCH_QUERY_RULE;
 
 /**
  * The longer digest chat research uses. It keeps the names, dates and numbers a writer needs to
  * state current facts, and marks what's old, instead of compressing everything into a summary.
  */
 const SEARCH_EVIDENCE_SYSTEM_INSTRUCTION =
-  'You are a football research assistant collecting evidence for an analyst. From the search results, write a factual digest of up to 350 words that answers the query, as short points. Start each point with the publication date of the report it comes from in square brackets: [YYYY-MM-DD] when the result shows the day, otherwise [Month YYYY], or [undated]. Keep every specific the results give: player names, the positions and roles they played, dates, opponents, scores, lineups, injuries with expected return dates, transfers with their window, and statistics with the competition and season they cover. Mark anything from before the current season as older. When results disagree, give both versions and their dates. Do not add anything the results do not say, and do not fill gaps from general knowledge; when the results do not answer part of the query, say which part.';
+  'You are a football research assistant collecting evidence for an analyst. From the search results, write a factual digest of up to 350 words that answers the query, as short points. Start each point with the publication date of the report it comes from in square brackets: [YYYY-MM-DD] when the result shows the day, otherwise [Month YYYY], or [undated]. Keep every specific the results give: player names, the positions and roles they played, dates, opponents, scores, lineups, injuries with expected return dates, transfers with their window, and statistics with the competition and season they cover. Mark anything from before the current season as older. When results disagree, give both versions and their dates. Do not add anything the results do not say, and do not fill gaps from general knowledge; when the results do not answer part of the query, say which part.' + SEARCH_QUERY_RULE;
 
 /**
  * For analysis searches, the query comes with current facts from the live feeds. Sources that
@@ -297,11 +333,38 @@ export const setGroundingSink = (sink: typeof groundingSink): void => {
   groundingSink = sink;
 };
 
+/**
+ * Files a search's queries with the eval runner's sink, and logs the guesses (never the queries,
+ * which can carry a user's own words) so production shows how often they happen.
+ */
+function recordQueries(asked: string, searched: string, leftOut: QueryGuess[], issued: string[]): void {
+  const issuedGuesses = issued.flatMap((q) => guessesIn(q).map((guess) => ({ query: q, guess })));
+  if (leftOut.length || issuedGuesses.length) {
+    const parts = [
+      leftOut.length ? `left out of the query: ${leftOut.map((g) => g.text).join(', ')}` : '',
+      issuedGuesses.length
+        ? `in ${new Set(issuedGuesses.map((g) => g.query)).size} of the search model's ${issued.length} queries: ${issuedGuesses.map((g) => g.guess.text).join(', ')}`
+        : '',
+    ].filter(Boolean);
+    console.info(`[Search] guesses ${parts.join('; ')}`);
+  }
+  if (!searchQuerySink) return;
+  try {
+    searchQuerySink({ asked, searched, leftOut, issued, issuedGuesses });
+  } catch {
+    // Recording a query never fails a search.
+  }
+}
+
 export async function runGroundedSearch(
   query: string,
   options?: { datePrefix?: string; attempt?: number; digest?: SearchDigest; context?: string },
 ): Promise<GroundedSearchResult> {
   const attempt = options?.attempt ?? 0;
+  // A guessed figure or verdict in the query picks the pages that agree with it: take it out first.
+  const asked = query;
+  const checked = checkQuery(query);
+  query = checked.query;
   const searchQuery = options?.datePrefix ? `${options.datePrefix} ${query}` : query;
   const fullQuery = options?.context
     ? `${searchQuery}\n\nCurrent facts from live match data, to read the sources against:\n${options.context}`
@@ -350,15 +413,20 @@ export async function runGroundedSearch(
         ?.map((c: any) => (c.web.title ? `${c.web.title} (${c.web.uri})` : String(c.web.uri))) ??
       [];
 
+    const issued: string[] = ((res as any).candidates?.[0]?.groundingMetadata?.webSearchQueries ?? []).map(String);
+    recordQueries(asked, query, checked.guesses, issued);
+
     const formattedBlock = `[QUERY: ${query}]\n${text || 'No results.'}${
       sources.length > 0 ? `\n[SOURCES: ${sources.join(' | ')}]` : ''
     }`;
 
-    const result = {
+    const result: GroundedSearchResult = {
       query,
       text,
       sources,
       formattedBlock,
+      ...(checked.guesses.length ? { leftOut: checked.guesses } : {}),
+      ...(issued.length ? { issued } : {}),
     };
     if (searchCache && text) await searchCache.set(searchQuery, cacheKind, result).catch(() => {});
     return result;

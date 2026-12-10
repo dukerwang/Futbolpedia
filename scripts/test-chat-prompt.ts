@@ -176,11 +176,12 @@ const PINS: Record<string, string> = {
   "savedArchive": '5a8a8e5a33893fd8c4ccd22894c0c1a2fd2d8e34abe71f7372c62445aabc2177',
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
   "gaffaReasoning": '328d7195266c84a6668fe3c348e8d46a7259b4021de9f17ed849d45c466db63f',
-  "chatTools": '317496ee28da170b14717bfa1f4296374428594aae38b58ff50ef0365c754d75', // 2026-11-30: views are drawn before the text that refers to them
+  "chatTools": '1e3e9093cbe2b17aa6820f3c7efde999b19fa38c0f67093046e8ec4f320d6e51', // 2026-12-10: web_search names what to find, never the answer it expects (search smuggling)
   // 2026-11-29: the agentic rater's tools and budget, observations among its free tools (phases 4 and 5 of 2026-11-27-football-knowledge-base-design.md).
   // 2026-12-04: compare_peers takes his draft card and code compares it with the peers blind.
   "raterRules": '15c2c63d084d78770427bf63a1c43947fec98862175ece81c2ecfe123392319e',
-  "raterTools": '23c467c3f4ab84731798b7118244f548a266d298ee57da266fc3cb21879151d2',
+  // 2026-12-10: the rater's web_search names what to find, never the answer it expects (search smuggling).
+  "raterTools": '5815fdce65ba0d497d7bf031172761888b883ff1138f1bd0f63dbd391a0dfb3e',
 };
 
 await test('every path builds the instructions it always did', () => {

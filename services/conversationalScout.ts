@@ -710,7 +710,7 @@ export async function runChallengeTurn(
     onStageChange?.(`Taking another look at ${targetDossier.basicInfo.name}...`);
     try {
       const customQueries = [
-        `[Date: ${month} ${year}] ${targetDossier.basicInfo.name}: ${message} (${currentSeason} stats and scouting verification)`,
+        `[Date: ${month} ${year}] ${targetDossier.basicInfo.name}: ${message} (${currentSeason} season: stats and scouting reports)`,
       ];
       groundingNotes = await gatherSearchFoundation(
         customQueries,

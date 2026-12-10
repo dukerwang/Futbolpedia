@@ -35,6 +35,7 @@ import {
 } from './peerComparison';
 import { OFF_FOOTBALL_LABEL } from './reasonCheck';
 import { executeCall, fileOutcomes, getLive, liveToolset, type ResearchCall, type ResearchToolset, type ToolOutcome } from './researchTools';
+import { checkQuery, guessesIn, LEFT_OUT_NOTE } from './searchQueryGuesses';
 import { applyStory, deriveClubCore, formatClubSituation, formatFactContext, type ClubCore } from './situationSnapshot';
 
 /**
@@ -224,7 +225,7 @@ const evidenceDeclarations: FunctionDeclaration[] = [
   {
     name: 'web_search',
     description:
-      'A dated web search read through an evidence digest that dates each point by its source. Name the season or dates you mean. Costs one lookup and one of the web searches.',
+      'A dated web search read through an evidence digest that dates each point by its source. Name the season or dates you mean, and what you want to find, never the answer you expect: a figure, ranking or verdict in a query finds only the pages that agree with it, so code leaves those out of the search. Costs one lookup and one of the web searches.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -709,13 +710,15 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
                 ? str(args.name) ? { tool: 'player_season', subject: str(args.name), stage: 'facts' } : null
                 : call.name === 'player_career'
                   ? str(args.name) ? { tool: 'player_career', subject: str(args.name), stage: 'facts' } : null
-                  : str(args.query) ? { tool: 'web_search', subject: str(args.query), stage: args.kind === 'analysis' ? 'analysis' : 'facts' } : null,
+                  : str(args.query) ? { tool: 'web_search', subject: checkQuery(str(args.query)).query, stage: args.kind === 'analysis' ? 'analysis' : 'facts' } : null,
             );
             if (!c) return { response: { status: 'not_run', reason: 'Missing argument.' } };
             const context = c.stage === 'analysis' ? formatFactContext(cores) : undefined;
             const job = c.tool === 'player_career' ? careerOf(c.subject) : executeCall(c, tools, context || undefined);
             const outcome = (await within(job, timeLeft)) ?? TOO_SLOW;
-            return { response: describe(outcome), filed: { call: c, outcome } };
+            const response = describe(outcome);
+            if (c.tool === 'web_search' && guessesIn(str(args.query)).length) response.note = LEFT_OUT_NOTE;
+            return { response, filed: { call: c, outcome } };
           }
           case 'get_club_recent_team': {
             const c = research(str(args.team) ? { tool: 'club_recent_team', subject: str(args.team), stage: 'facts' } : null);
