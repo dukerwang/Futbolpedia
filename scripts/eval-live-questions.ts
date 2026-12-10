@@ -360,7 +360,11 @@ if (!flags.builds) {
   const { liveEraSnapshots } = await import('../services/eraSnapshots');
   liveEraSnapshots.get = liveEraSnapshots.stored;
 }
-const { FLASH_MODEL, generateStructured, getAi } = await import('../services/aiClient');
+const { FLASH_MODEL, generateStructured, getAi, setSearchQuerySink } = await import('../services/aiClient');
+const { searchQueryLines, searchQueryTotalsLine } = await import('./eval-search-queries');
+/** The grounded searches of the turn in progress, with what each typed into the search box. */
+let searchLog: import('../services/aiClient').SearchQueryRecord[] | null = null;
+setSearchQuerySink((record) => searchLog?.push(record));
 
 // --- Running a question -----------------------------------------------------------------------
 
@@ -398,6 +402,8 @@ interface Research {
   past?: import('../services/chatTurn').PastStats;
   /** Past mode only: what the settle route answered for each proposal the turn made. */
   settles?: string[];
+  /** Every grounded search the turn ran: the query asked, the query that ran, and the search model's own queries. */
+  searchQueries?: import('../services/aiClient').SearchQueryRecord[];
 }
 
 /** The correction round's counts from the turn's perf lines (`gate feedback: flagged 3, fixed 2, dropped 1, removed 0`). */
@@ -474,6 +480,8 @@ async function ask(question: string, context: AskContext = {}): Promise<RunResul
 
 async function askInner(question: string, context: AskContext = {}): Promise<RunResult> {
   const perf: string[] = [];
+  const searches: import('../services/aiClient').SearchQueryRecord[] = [];
+  searchLog = searches;
   const { log, info, warn } = console;
   console.log = (...a: unknown[]) => {
     const line = a.map(String).join(' ');
@@ -510,11 +518,12 @@ async function askInner(question: string, context: AskContext = {}): Promise<Run
       await Promise.race([Promise.all(pendingSettles.splice(0)), new Promise((r) => setTimeout(r, SETTLE_WAIT_MS))]);
       research.settles = settleLog.slice(from);
     }
-    return { answer, firstTokenMs, totalMs, perf, research };
+    return { answer, firstTokenMs, totalMs, perf, research: { ...research, searchQueries: searches } };
   } catch (e: any) {
-    return { answer: '', error: String(e?.message ?? e), firstTokenMs, totalMs: Date.now() - start, perf, research: researchOf(perf, stats, attached, path) };
+    return { answer: '', error: String(e?.message ?? e), firstTokenMs, totalMs: Date.now() - start, perf, research: { ...researchOf(perf, stats, attached, path), searchQueries: searches } };
   } finally {
     Object.assign(console, { log, info, warn });
+    searchLog = null;
   }
 }
 
@@ -789,6 +798,7 @@ ${intro}
 
 ${stats}
 - Median first token: ${secs(median(results.map((r) => r.run.firstTokenMs).filter((x): x is number => x !== null)))} s
+${searchQueryTotalsLine(results.flatMap((r) => r.run.research?.searchQueries ?? []))}
 ${gateTotals}
 
 ${table}
@@ -804,6 +814,12 @@ ${r.run.usage ? `Usage: ${usageLine(r.run.usage)}.\n\n` : ''}${r.grade?.staleFac
     }${r.run.research?.toolCalls ? `Loop tool calls (${r.run.research.stop}): ${r.run.research.toolCalls.join(', ') || 'none'}\n\n` : ''}<details><summary>Answer</summary>
 
 ${r.run.answer || r.run.error || '(empty)'}
+
+</details>
+
+<details><summary>Search queries</summary>
+
+${searchQueryLines(r.run.research?.searchQueries ?? [])}
 
 </details>
 
