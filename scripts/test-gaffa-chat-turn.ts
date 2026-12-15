@@ -903,5 +903,403 @@ await test('a grant reader sends the grant and never the secret, and a secret re
   assert.deepEqual(await down('club', {}), { status: 0, body: null });
 });
 
+// --- League points: the tool, the trade scorecard and the firewall --------------------------------
+
+const { MAX_GAFFA_POINTS_READS } = await import('../services/chatTurn');
+const { gateGaffaPoints } = await import('../services/gaffaPointsTool');
+const { threadStateFor: threadOf } = await import('../services/conversationalScout');
+
+const SAKA_POINTS = {
+  player_id: 'r3',
+  name: 'Bukayo Saka',
+  primary_position: 'RW',
+  secondary_positions: [],
+  points: 116,
+  appearances: 7,
+  starts: 6,
+  sub_appearances: 1,
+  minutes: 565,
+  ppg: 16.6,
+  effective_ppg: 14.6,
+  effective_ppg_basis: 'blended_with_last_season',
+  points_per_start: 18.7,
+  points_per_sub_appearance: 4,
+  blank_share: 0.14,
+  haul_share: 0.43,
+  start_rate: { rate: 0.5, starts: 3, gameweeks: 6 },
+  recent_gameweeks: [
+    { gameweek: 14, points: 12, minutes: 90, matches: 1, started: true, unavailable: false, final: false },
+    { gameweek: 13, points: 0, minutes: 0, matches: 1, started: false, unavailable: true, final: true },
+  ],
+  projection: { gameweek: 15, points: 7.4 },
+  replacement: [{ position: 'RW', players: [{ player_id: 'f9', name: 'Fred Free', effective_ppg: 9.2, effective_ppg_basis: 'this_season', appearances: 6 }] }],
+};
+const NEW_SIGNING_POINTS = {
+  player_id: 'p7',
+  name: 'Ivan Ejemplo',
+  primary_position: 'ST',
+  secondary_positions: ['RW'],
+  points: 0,
+  appearances: 0,
+  starts: 0,
+  sub_appearances: 0,
+  minutes: 0,
+  ppg: null,
+  effective_ppg: 3,
+  effective_ppg_basis: 'market_value',
+  points_per_start: null,
+  points_per_sub_appearance: null,
+  blank_share: null,
+  haul_share: null,
+  start_rate: { rate: null, starts: 0, gameweeks: 0 },
+  recent_gameweeks: [],
+  projection: null,
+  replacement: [{ position: 'ST', players: [] }],
+};
+
+function pointsReads(answer: { status: number; body: unknown } | null = null) {
+  const asked: { endpoint: string; query: Record<string, string> }[] = [];
+  const all: Record<string, unknown> = { r3: SAKA_POINTS, p7: NEW_SIGNING_POINTS };
+  const reads: GaffaLeagueReads = async (endpoint, query) => {
+    asked.push({ endpoint, query });
+    if (endpoint === 'club') return query.teamId === 'club-rival' ? { status: 200, body: CLUB_BODY } : { status: 200, body: { roster: [] } };
+    if (endpoint !== 'player_points') return { status: 404, body: null };
+    if (answer) return answer;
+    const ids = query.playerIds.split(',');
+    return {
+      status: 200,
+      body: { league_id: 'league-test', season: '2026-27', synced_at: '2026-12-15T16:15:00.000Z', thresholds: { recent_gameweeks: 6, haul_points: 20 }, not_found: [], players: ids.map((id) => all[id]).filter(Boolean) },
+    };
+  };
+  return { reads, asked };
+}
+
+/** Every league endpoint answered: moves and clubs as above, and points for the fixture players. */
+function fakeReadsWithPoints(): GaffaLeagueReads {
+  const points = pointsReads().reads;
+  const rest = fakeReads().reads;
+  return (endpoint, query) => (endpoint === 'player_points' ? points(endpoint, query) : rest(endpoint, query));
+}
+
+await test('gaffa_points reads the named players by their Gaffa ids, gives each figure with its context, and costs no lookup', async () => {
+  const r = pointsReads();
+  const t = await sendGaffa('How has Saka been scoring for me?', [calls({ name: 'gaffa_points', args: { players: ['Bukayo Saka'] } }), answer('He has been scoring well for you.')], { bag: leagueBag, options: { gaffaReads: r.reads } });
+  assert.deepEqual(r.asked, [{ endpoint: 'player_points', query: { leagueId: 'league-test', playerIds: 'r3' } }], 'a squad player needs no club reads');
+  const res = toolAnswer(t, 'gaffa_points');
+  assert.equal(res.status, 'found');
+  assert.match(res.data, /Scores under Gaffa's fantasy scoring, 2026-27, read 2026-12-15\. Output in this league this season, not how good a footballer a player is\./);
+  assert.match(res.data, /Sample: 116 points in 7 appearances \(6 starts, 1 substitute appearance\), 565 minutes\. 16\.6 points per game\./);
+  assert.match(res.data, /Effective points per game: 14\.6, blended with last season, since he has few appearances so far\./);
+  assert.match(res.data, /Shape: 14% of appearances scored 0 points; 43% were hauls of 20 points or more\./);
+  assert.match(res.data, /Selection: 3 starts in the last 6 gameweeks he was available for \(50%\); 18\.7 points per start; 4 points per substitute appearance\./);
+  assert.match(res.data, /Recent gameweeks, newest first: GW14 12 points \(90 minutes, started, points can still move\); GW13 unavailable\./);
+  assert.match(res.data, /Gaffa's projection: 7\.4 points in gameweek 15\./);
+  assert.match(res.data, /Replacement at RW, the best unowned: Fred Free 9\.2 effective points per game \(6 appearances\)\./);
+  assert.equal(t.stats?.calls, 0, 'free');
+  assert.ok(t.stages.includes('Weighing their season so far'));
+});
+
+await test("gaffa_points finds a player at another club in the league, and says when a figure is a stand-in or a name isn't in the league", async () => {
+  const r = pointsReads();
+  const t = await sendGaffa('How have Ejemplo and Nobody Atall scored?', [calls({ name: 'gaffa_points', args: { players: ['Ejemplo', 'Nobody Atall'] } }), answer('One of them is in your league.')], { bag: leagueBag, options: { gaffaReads: r.reads } });
+  assert.equal(r.asked.filter((a) => a.endpoint === 'club').length, leagueBag.other_clubs!.length, 'the other squads are read to resolve the name');
+  assert.deepEqual(r.asked.filter((a) => a.endpoint === 'player_points').map((a) => a.query.playerIds), ['p7']);
+  const data = toolAnswer(t, 'gaffa_points').data as string;
+  assert.match(data, /Sample: no appearances this season\./);
+  assert.match(data, /a stand-in from his market value and not output, since he has no appearances in either season\. This is Gaffa's floor, so it can mean less\./);
+  assert.match(data, /Gaffa has no projection for him for the next gameweek\./);
+  assert.match(data, /Replacement at ST: no unowned player with scores to compare\./);
+  assert.match(data, /Nobody Atall: not found among this league's squads or its free agents\./);
+});
+
+await test('gaffa_points never guesses between players who share a name', async () => {
+  const twins: GaffaContextBag = { ...leagueBag, roster: [...leagueBag.roster!, { player_id: 'r9', name: 'Andre Silva', primary_position: 'ST', status: 'active' }, { player_id: 'r10', name: 'Bernardo Silva', primary_position: 'AM', status: 'active' }] };
+  const r = pointsReads();
+  const t = await sendGaffa('How has Silva scored?', [calls({ name: 'gaffa_points', args: { players: ['Silva'] } }), answer('Which Silva?')], { bag: twins, options: { gaffaReads: r.reads } });
+  assert.match(toolAnswer(t, 'gaffa_points').reason, /Silva: more than one player in the league fits that name \(Andre Silva, Bernardo Silva\)\./);
+  assert.ok(!r.asked.some((a) => a.endpoint === 'player_points'));
+});
+
+await test('gaffa_points returns a plain refusal when the endpoint is missing, refused or failing, or there is no reader', async () => {
+  const cases: [GaffaLeagueReads | null, RegExp][] = [
+    [pointsReads({ status: 404, body: { error: 'Not found' } }).reads, /Gaffa has no scores to read for this league/],
+    [pointsReads({ status: 403, body: null }).reads, /didn't allow reading the league's scores/],
+    [pointsReads({ status: 500, body: null }).reads, /couldn't be read from Gaffa just now/],
+    [pointsReads({ status: 200, body: { players: [] } }).reads, /Gaffa returned no scores for those players/],
+    [null, /can't read the league from Gaffa/],
+  ];
+  for (const [reads, expected] of cases) {
+    const t = await sendGaffa('How has Saka been scoring for me?', [calls({ name: 'gaffa_points', args: { players: ['Bukayo Saka'] } }), answer('I can only go on your squad here.')], { bag: leagueBag, options: { gaffaReads: reads } });
+    assert.match(toolAnswer(t, 'gaffa_points').reason, expected);
+    assert.deepEqual(t.paths, [{ path: 'chat' }]);
+    assert.equal(t.reply, 'I can only go on your squad here.');
+  }
+});
+
+await test("gaffa_points has its own ceiling a turn and spends none of the panel's lookups", async () => {
+  const r = pointsReads();
+  const many = Array.from({ length: MAX_GAFFA_POINTS_READS + 1 }, () => ({ name: 'gaffa_points', args: { players: ['Bukayo Saka'] } }));
+  const t = await sendGaffa('How has Saka been scoring for me?', [calls(...many), answer('Well.')], { bag: leagueBag, options: { noRating: true, gaffaReads: r.reads } });
+  const results = t.sent[1] as ChatToolResponse[];
+  assert.deepEqual(
+    results.filter((x) => (x.response as any).status === 'not_run').map((x) => (x.response as any).reason),
+    [`The league-scores ceiling (${MAX_GAFFA_POINTS_READS} a turn) is reached.`],
+  );
+  assert.match(String(results[0].response.budget), new RegExp(`${GAFFA_PANEL_BUDGET.calls} lookups`));
+  assert.equal(t.stats?.calls, 0);
+});
+
+await test("points a tool returned pass the figure gate, and ones it didn't are cut", async () => {
+  const t = await sendGaffa(
+    'How has Saka been scoring for me?',
+    [calls({ name: 'gaffa_points', args: { players: ['Bukayo Saka'] } }), answer('Saka has 116 points in 7 appearances. He has hauled in 43% of them. He scored 999 points in August. Fred Free is the best unowned cover.')],
+    { bag: leagueBag, options: { gaffaReads: pointsReads().reads } },
+  );
+  assert.match(t.reply, /116 points in 7 appearances/);
+  assert.match(t.reply, /43%/);
+  assert.doesNotMatch(t.reply, /999/);
+});
+
+await test('gaffa_points is filed in the ledger under its own kind', async () => {
+  const fallback = fakeModel([answer('Saka has been scoring for you.')]);
+  const t = await sendGaffa(
+    'How has Saka been scoring for me?',
+    [
+      calls({ name: 'gaffa_points', args: { players: ['Bukayo Saka'] } }),
+      () => {
+        throw new Error('model unavailable');
+      },
+    ],
+    { bag: leagueBag, fallbackModel: fallback.model, options: { gaffaReads: pointsReads().reads } },
+  );
+  assert.deepEqual(t.paths, [{ path: 'chat' }, { path: 'fallback', fallback: 'error' }]);
+  assert.match(String(fallback.sent[0]), /<factual_foundation>[\s\S]*Scores under Gaffa's fantasy scoring \(output and value in the user's league, never evidence of how good a footballer is\)[\s\S]*116 points in 7 appearances[\s\S]*<\/factual_foundation>/);
+});
+
+await test("a trade's scorecard reads the traded players' points beside their season records", async () => {
+  const foundations: string[] = [];
+  const r = pointsReads();
+  const t = await sendGaffa('Would you trade Saka and €10m for Morgan Rogers?', [answer('Hold.')], {
+    bag: leagueBag,
+    options: { gaffaReads: r.reads },
+    gaffaScorecard: async (args) => (foundations.push(args.factualFoundation), fakeScorecard),
+  });
+  const points = r.asked.filter((a) => a.endpoint === 'player_points');
+  assert.equal(points.length, 1);
+  assert.deepEqual(points[0].query.playerIds.split(',').sort(), ['f6', 'r3']);
+  assert.match(foundations[0], /Bukayo Saka: season/, 'the season record it already read');
+  assert.match(foundations[0], /116 points in 7 appearances/, 'and his points beside it');
+  assert.match(t.first, /<factual_foundation>[\s\S]*116 points in 7 appearances/, 'the loop reads the same');
+
+  const without: string[] = [];
+  await sendGaffa('Would you trade Saka and €10m for Morgan Rogers?', [answer('Hold.')], {
+    bag: leagueBag,
+    options: { gaffaReads: pointsReads({ status: 404, body: null }).reads },
+    gaffaScorecard: async (args) => (without.push(args.factualFoundation), fakeScorecard),
+  });
+  assert.match(without[0], /Bukayo Saka: season/);
+  assert.doesNotMatch(without[0], /fantasy scoring/, 'no endpoint, no points, and the scorecard is still built');
+});
+
+await test("the manager's reasoning reads points in context and weighs a trade on both horizons, beside the line it had", () => {
+  assert.match(GAFFA_MANAGER_REASONING, /Points per game says how a player has scored this season under Gaffa's scoring, in the matches he played\./);
+  assert.match(GAFFA_MANAGER_REASONING, /Judge a dynasty trade on both horizons and for both sides of the deal/);
+  assert.match(GAFFA_MANAGER_REASONING, /Weigh the next few gameweeks' points against the long view/);
+});
+
+// --- The firewall -----------------------------------------------------------------------------
+
+await test('firewall: the club block keeps its rule and says what points are evidence of', () => {
+  const block = formatGaffaClubBlock(leagueBag, 'squad');
+  assert.ok(block.includes('Fantasy points are never evidence of how good a footballer is.'));
+  assert.ok(block.includes("Gaffa points are evidence of a player's output and of his value in this league."));
+});
+
+await test('firewall: the tool is offered only with a club attached, never on a turn without one or a thread about the past', async () => {
+  assert.ok(chatDeclarations(true).some((d) => d.name === 'gaffa_points'));
+  assert.ok(!chatDeclarations(false).some((d) => d.name === 'gaffa_points'));
+  assert.ok(!chatDeclarations(false, true).some((d) => d.name === 'gaffa_points'));
+  const fake = fakeModel([calls({ name: 'gaffa_points', args: { players: ['Bukayo Saka'] } }), answer('An answer.')]);
+  const r = pointsReads();
+  await quietly(() =>
+    sendMessageToAI("Break down Southside's build-up shape this season", [], undefined, [], [], {
+      gaffaReads: r.reads,
+      chatDeps: { model: fake.model, tools: fakeTools().tools, snapshots: null, managers: async () => [] },
+    }),
+  );
+  assert.equal(r.asked.length, 0, 'calling it without a club reads nothing');
+  assert.match(String((fake.sent[1] as ChatToolResponse[])[0].response.error), /No Gaffa club is attached/);
+  const past = await sendGaffa('Prime Zidane or prime Kaká?', [answer('Prime Zidane edges it.')], { bag: leagueBag, options: { gaffaReads: r.reads } });
+  assert.ok(!past.opened!.declarations.includes('gaffa_points'));
+});
+
+await test('firewall: rating, challenges, card review and the bridge check have no path to the tool or its evidence', async () => {
+  const { RATER_DECLARATIONS } = await import('../services/agenticRater');
+  assert.ok(!RATER_DECLARATIONS.some((d) => String(d.name).startsWith('gaffa_')));
+  const files = [
+    'services/agenticRater.ts',
+    'services/dossierSynthesizer.ts',
+    'services/groundingService.ts',
+    'services/dossierResearch.ts',
+    'services/peerComparison.ts',
+    'services/cardTraits.ts',
+    'services/conversationalScout.ts',
+    'services/cardReview.ts',
+    'services/scoutDay.ts',
+    'services/dossierCache.ts',
+    'services/dossierPatch.ts',
+    'services/debateVerdicts.ts',
+    'services/latestUpdateRefresh.ts',
+    'scripts/bridge-check.ts',
+    'scripts/eval-bridge-check.ts',
+    'prompts/raterPrompt.ts',
+    'prompts/dossierPrompt.ts',
+  ];
+  for (const file of files) {
+    const source = readFileSync(join(root, file), 'utf8');
+    assert.doesNotMatch(source, /gaffa_points|gaffaPointsTool|player_points|gaffaReads|gaffaLeagueReads/, file);
+  }
+  // The rating path is handed neither the club nor the reader.
+  const gemini = readFileSync(join(root, 'services/geminiService.ts'), 'utf8');
+  assert.deepEqual(gemini.match(/.*options\?\.gaffaReads.*/g), ['    gaffaReads: historicalThread ? undefined : options?.gaffaReads,'], 'only the chat loop is given the reader');
+});
+
+await test("firewall: points are left out of the thread's stored research, on the loop and on the fallback", async () => {
+  const id = 'gaffa-firewall-loop';
+  await sendGaffa(
+    'How has Saka been scoring for me?',
+    [calls({ name: 'gaffa_points', args: { players: ['Bukayo Saka'] } }, { name: 'gaffa_transactions', args: {} }, { name: 'get_player_season', args: { name: 'Bukayo Saka' } }), answer('He has been scoring for you.')],
+    { bag: leagueBag, conversationId: id, options: { gaffaReads: fakeReadsWithPoints() } },
+  );
+  const stored = threadOf(id).grounding ?? '';
+  assert.match(stored, /Bukayo Saka: season/, "the turn's other research is kept");
+  assert.match(stored, /completed moves and what was paid/);
+  assert.doesNotMatch(stored, /fantasy scoring|116 points|16\.6|Fred Free/);
+
+  const fallbackId = 'gaffa-firewall-fallback';
+  const t = await sendGaffa(
+    'How has Saka been scoring for me?',
+    [
+      calls({ name: 'gaffa_points', args: { players: ['Bukayo Saka'] } }, { name: 'get_player_season', args: { name: 'Bukayo Saka' } }),
+      () => {
+        throw new Error('model unavailable');
+      },
+    ],
+    { bag: leagueBag, conversationId: fallbackId, fallbackModel: fakeModel([answer('He has been scoring for you.')]).model, options: { gaffaReads: fakeReadsWithPoints() } },
+  );
+  assert.deepEqual(t.paths, [{ path: 'chat' }, { path: 'fallback', fallback: 'error' }]);
+  const fallbackStored = threadOf(fallbackId).grounding ?? '';
+  assert.match(fallbackStored, /Bukayo Saka: season/);
+  assert.doesNotMatch(fallbackStored, /fantasy scoring|116 points|Fred Free/);
+});
+
+await test('firewall: a verdict committed on a turn that read points reports nothing to card review and proposes nothing', async () => {
+  const stored = (name: string, type: 'current' | 'prime', overall: number) =>
+    ({
+      basicInfo: { name, age: 25, nationality: 'England', club: 'Arsenal', position: 'Right Winger' },
+      ratings: { overall, potential: overall + 2 },
+      attributes: {},
+      strengths: [],
+      weaknesses: [],
+      playstyleAndRole: { playstyle: { archetype: 'Winger', description: '' }, bestRoles: [] },
+      shortBio: '',
+      latestUpdate: '',
+      evaluationDate: new Date().toISOString().slice(0, 10),
+      createdAt: Date.now(),
+      version: type === 'prime' ? { type, seasonOrEra: '2003-06', label: 'Prime' } : { type, seasonOrEra: '2026-27', label: 'Current Form', evaluationDate: new Date().toISOString().slice(0, 10) },
+    }) as unknown as import('../types').PlayerProfile;
+  const { runChatTurn } = await import('../services/chatTurn');
+  const run = async (withPoints: boolean) => {
+    const reported: unknown[] = [];
+    const settled: unknown[] = [];
+    const script = [
+      ...(withPoints ? [calls({ name: 'gaffa_points', args: { players: ['Bukayo Saka'] } })] : []),
+      calls({ name: 'commit_verdict', args: { kind: 'head_to_head', criterion: 'peak_level', sides: ['Bukayo Saka', 'Declan Rice'], verdict: 'Declan Rice' } }),
+      answer('Declan Rice.'),
+    ];
+    const fake = fakeModel(script);
+    let stats: TurnStats | null = null;
+    await quietly(() =>
+      runChatTurn(
+        {
+          message: 'Bukayo Saka or Declan Rice, who is better?',
+          route: { intent: 'compare', targetPlayers: ['Bukayo Saka', 'Declan Rice'], isHistorical: false } as any,
+          history: [],
+          isEAFCRequest: false,
+          conversationDossiers: [stored('Bukayo Saka', 'current', 92), stored('Declan Rice', 'prime', 84)],
+          savedDossiers: [],
+          lockedDossiersBlock: '',
+          savedDossiersBlock: '',
+          gaffaBag: leagueBag,
+          gaffaReads: fakeReadsWithPoints(),
+          conversationId: `gaffa-firewall-commit-${withPoints}`,
+        },
+        {
+          model: fake.model,
+          tools: fakeTools().tools,
+          snapshots: null,
+          managers: async () => [],
+          eras: null,
+          verdicts: null,
+          scoutNotes: null,
+          cardReviews: null,
+          gaffaAvailability: fakeAvailability,
+          pastNetwork: { settle: (p: unknown) => void settled.push(p), depart: (p: unknown) => void settled.push(p) } as any,
+          reportDisagreements: (pairs) => void reported.push(...pairs),
+          onStats: (s) => (stats = s),
+        },
+      ),
+    );
+    assert.ok((stats as TurnStats | null)?.past?.committed, `committed (${withPoints ? 'with' : 'without'} points)`);
+    return { reported, settled };
+  };
+  const without = await run(false);
+  assert.ok(without.reported.length > 0, 'the same verdict without points is reported');
+  assert.ok(without.settled.length > 0, 'and proposed');
+  const withPoints = await run(true);
+  assert.deepEqual(withPoints, { reported: [], settled: [] });
+});
+
+await test('firewall: the reply gate removes a sentence that uses points as evidence of how good a footballer is', () => {
+  const cut = [
+    'He is averaging 16.6 points per game, so he is clearly a world-class winger.',
+    'His 116 points prove his quality.',
+    'With 14.6 PPG, he is the better player of the two.',
+    'Those fantasy points show how good he is.',
+  ];
+  for (const sentence of cut) assert.equal(gateGaffaPoints(sentence).text.trim(), '', sentence);
+  const back = gateGaffaPoints('He is averaging 16.6 points per game. That shows how good he is. Start him.');
+  assert.ok(back.text.includes('16.6 points per game') && back.text.includes('Start him.') && !back.text.includes('how good'), back.text);
+  const kept = [
+    'He is averaging 16.6 points per game, the best return in your squad.',
+    'His 116 points make him the better asset in your league.',
+    'His points per game don’t say how good a footballer he is.',
+    'He is a world-class winger, and his card has him at 92.',
+    'Arsenal are the best side in the table, 4 points clear.',
+    'With 14.6 PPG he is the better fantasy player of the two.',
+    'He is the better footballer. He has started every match this month.',
+  ];
+  for (const sentence of kept) assert.equal(gateGaffaPoints(sentence).text, sentence, sentence);
+});
+
+await test('firewall: the cut leaves no fragment in a list, and runs on every Gaffa reply whatever the question', async () => {
+  const list = ['Two things stand out.', '', '* **Saka:** His 116 points prove his quality.', '* **Rice:** He has started the last three.'].join('\n');
+  const out = gateGaffaPoints(list).text;
+  assert.ok(!out.includes('Saka') && !out.includes('quality'), out);
+  assert.ok(out.includes('**Rice:** He has started the last three.'), out);
+  const sentence = 'With 14.6 PPG, he is the better player of the two.';
+  assert.equal(finishGaffaReply(sentence, bag, { focus: 'none', scorecard: null }), '');
+  assert.equal(finishGaffaReply(sentence, bag, { focus: 'squad', scorecard: null }), '');
+  assert.equal(finishGaffaReply(sentence, undefined, null), sentence, 'a turn with no club is untouched');
+
+  const t = await sendGaffa(
+    'Who is the weakest starter in my squad right now?',
+    [answer('Kinský is the weakest starter in this squad, and you should look for cover before the next deadline arrives. With 14.6 PPG, Saka is the better player of the two by some distance, which settles how good he is. Rice stays in the XI.')],
+  );
+  assert.ok(!t.reply.includes('14.6'), t.reply);
+  assert.ok(t.reply.includes('Rice stays in the XI.'));
+  for (const chunk of t.chunks) assert.ok(!chunk.includes('14.6'), `streamed: ${chunk}`);
+});
+
 console.log(`${passes} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

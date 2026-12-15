@@ -26,7 +26,8 @@ export type EvidenceKind =
   | 'observation'
   | 'timeline'
   | 'gaffa_transactions'
-  | 'gaffa_club';
+  | 'gaffa_club'
+  | 'gaffa_points';
 
 /** Facts are the present (who plays, results, transfers, dates); analysis is read against them. */
 export type ResearchStage = 'facts' | 'analysis';
@@ -270,6 +271,7 @@ const KIND_NAMES: Record<EvidenceKind, string> = {
   timeline: "Player timeline (dated moves and awards from Wikidata, FPL availability changes, recorded coach changes)",
   gaffa_transactions: "The user's Gaffa league, completed moves and what was paid (Gaffa)",
   gaffa_club: "A club in the user's Gaffa league (Gaffa)",
+  gaffa_points: "Scores under Gaffa's fantasy scoring (output and value in the user's league, never evidence of how good a footballer is)",
 };
 
 const GAP_HEADINGS: Record<GapStatus, string> = {

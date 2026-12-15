@@ -60,11 +60,12 @@ import type { AvailabilityFetcher } from './gaffaAvailability';
 import { buildGaffaTurn, finishGaffaReply, formatGaffaClubBlock, leagueFocusOf, type GaffaTurn } from './gaffaTurn';
 import { inferInvolvedGaffaPlayers } from './gaffaLineupAudit';
 import type { GaffaLeagueReads } from './gaffaLeagueReads';
-import { GAFFA_CLUB_DECLARATION, GAFFA_TRANSACTIONS_DECLARATION, runGaffaClub, runGaffaTransactions } from './gaffaValueTools';
+import { GAFFA_CLUB_DECLARATION, GAFFA_TRANSACTIONS_DECLARATION, runGaffaClub, runGaffaTransactions, type GaffaToolOutcome } from './gaffaValueTools';
+import { createGaffaPointsReader, GAFFA_POINTS_DECLARATION } from './gaffaPointsTool';
 import { correctReply, formatGateFeedback, gateFeedbackEnabled, GATE_FEEDBACK_STAGE_LABEL, type CorrectionModel, type GateFeedbackStats } from './gateFeedback';
 import { createViewTools, gateSegments, joinSegments, makeCardLookup, MAX_REPLY_VIEWS, ReplyComposer, splitSegments, viewToolDeclarations } from './replyBlocks';
 import type { VerdictDb } from './debateVerdicts';
-import type { CardDisagreement } from './cardDisagreements';
+import { reportCardDisagreements, type CardDisagreement } from './cardDisagreements';
 import { liveEraSnapshots, MAX_ERA_BUILDS, normalizePeriod, type EraSnapshotSource } from './eraSnapshots';
 import { matchStanding } from './debateConsistency';
 import {
@@ -180,6 +181,8 @@ export const MAX_TIMELINE_READS = 10;
  */
 export const MAX_GAFFA_TRANSACTION_READS = 8;
 export const MAX_GAFFA_CLUB_READS = 8;
+/** Calls to `gaffa_points` a turn may make, each for up to ten players. Free, like the other league reads. */
+export const MAX_GAFFA_POINTS_READS = 6;
 /** Clubs whose stored snapshot comes free with the first round. */
 const MAX_CONTEXT_CLUBS = 3;
 
@@ -510,7 +513,14 @@ const whoIsKey = (name: string, hint?: string): string | null => {
 };
 
 /** The tools that read a Gaffa league from Gaffa, offered only with a club attached. */
-const GAFFA_LEAGUE_DECLARATIONS: FunctionDeclaration[] = [GAFFA_TRANSACTIONS_DECLARATION, GAFFA_CLUB_DECLARATION];
+const GAFFA_LEAGUE_DECLARATIONS: FunctionDeclaration[] = [GAFFA_TRANSACTIONS_DECLARATION, GAFFA_CLUB_DECLARATION, GAFFA_POINTS_DECLARATION];
+
+/**
+ * A ledger without what `gaffa_points` returned. Fantasy points belong to one reply about one league:
+ * they are left out of the thread's stored research and of anything that reaches shared card state.
+ */
+const withoutGaffaPoints = (ledger: EvidenceLedger): EvidenceLedger => ({ ...ledger, entries: ledger.entries.filter((e) => e.kind !== 'gaffa_points') });
+const readGaffaPoints = (ledger: EvidenceLedger): boolean => ledger.entries.some((e) => e.kind === 'gaffa_points');
 
 /** View tools offered when views are enabled (Gaffa's panel and trade scorecards turn them off). */
 const VIEW_TOOL_NAMES = new Set(viewToolDeclarations().map((d) => String(d.name)));
@@ -527,8 +537,9 @@ export const chatDeclarations = (gaffa: boolean, commit = false, views = true): 
  * (dossiers, the Gaffa market), card reads (up to `MAX_CARD_READS`), name lookups (`who_is`, up to
  * `MAX_IDENTITY_READS`), the stored team-strength ratings, the match records (up to
  * `MAX_RECORD_READS`), timelines (up to `MAX_TIMELINE_READS`), stored observations (up to
- * `MAX_OBSERVATION_READS`), a Gaffa league's moves and clubs (up to `MAX_GAFFA_TRANSACTION_READS`
- * and `MAX_GAFFA_CLUB_READS`) and the presentation tools are free.
+ * `MAX_OBSERVATION_READS`), a Gaffa league's moves, clubs and scores (up to
+ * `MAX_GAFFA_TRANSACTION_READS`, `MAX_GAFFA_CLUB_READS` and `MAX_GAFFA_POINTS_READS`) and the
+ * presentation tools are free.
  */
 const COUNTED = new Set(Object.keys(RESEARCH_FUNCTIONS));
 
@@ -573,6 +584,8 @@ export function stageLabel(call: ChatFunctionCall): string {
       return "Weighing your league's deals";
     case 'gaffa_club':
       return `Sizing up ${str(a.club) || 'the club'}`;
+    case 'gaffa_points':
+      return 'Weighing their season so far';
     case 'team_strength':
       return `Sizing up ${str(a.club) || 'the club'}`;
     case 'player_record':
@@ -628,7 +641,7 @@ const CHAT_FACT_SOURCES =
 
 /** The turn's rule when a Gaffa club is attached: where its facts are and which tools read the rest. */
 export const CHAT_GAFFA_RULE =
-  "The user's Gaffa club is in <gaffa_club> and the blocks after it: they are the source for its squad, saved lineup, Club Balance, league market and rules. grep_gaffa_market filters the league's free agents, squad, listings and auctions, gaffa_transactions lists the league's completed moves with what was paid, and gaffa_club reads any club in the league, all at no cost. get_player_season gives any Premier League player's FPL status, including a player who isn't in the squad.";
+  "The user's Gaffa club is in <gaffa_club> and the blocks after it: they are the source for its squad, saved lineup, Club Balance, league market and rules. grep_gaffa_market filters the league's free agents, squad, listings and auctions, gaffa_transactions lists the league's completed moves with what was paid, gaffa_club reads any club in the league, and gaffa_points reads what players have scored this season under Gaffa's scoring, all at no cost. get_player_season gives any Premier League player's FPL status, including a player who isn't in the squad.";
 
 /**
  * The loop's `<instructions>`: the answer guidance for the turn's mode with the loop's team rules,
@@ -948,6 +961,8 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   // Feed lookups, no model call; they count against the budget and go in the ledger below.
   let tradeCalls: ResearchCall[] = [];
   let tradeOutcomes: ToolOutcome[] = [];
+  let tradePoints: GaffaToolOutcome | null = null;
+  const gaffaPoints = gaffaBag ? createGaffaPointsReader(gaffaBag, params.gaffaReads) : null;
   if (gaffaBag) {
     const focusHint = leagueFocusOf(message, history, gaffaBag);
     params.onStageChange?.(focusHint === 'trade' ? 'Scoring the trade...' : 'Reading your Gaffa club...');
@@ -962,12 +977,18 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
         return true;
       }).slice(0, TRADE_RECORD_PLAYERS);
       tradeCalls = players.map((subject) => ({ tool: 'player_season' as const, subject, purpose: 'the trade scorecard' }));
-      tradeOutcomes = await Promise.all(
-        tradeCalls.map(async (call): Promise<ToolOutcome> =>
-          (await within(executeCall(call, tools), TRADE_RECORD_WAIT_MS)) ?? { status: 'failed', result: null, missing: [], slow: true },
+      // What the traded players have scored in the league is read beside their records.
+      const pointsJob = players.length && params.gaffaReads && gaffaPoints ? within(gaffaPoints({ players }).catch(() => null), TRADE_RECORD_WAIT_MS) : Promise.resolve(null);
+      [tradeOutcomes, tradePoints] = await Promise.all([
+        Promise.all(
+          tradeCalls.map(async (call): Promise<ToolOutcome> =>
+            (await within(executeCall(call, tools), TRADE_RECORD_WAIT_MS)) ?? { status: 'failed', result: null, missing: [], slow: true },
+          ),
         ),
-      );
-      const tradeEvidence = fileOutcomes(emptyLedger(), tradeCalls, tradeOutcomes);
+        pointsJob,
+      ]);
+      let tradeEvidence = fileOutcomes(emptyLedger(), tradeCalls, tradeOutcomes);
+      if (tradePoints?.evidence) tradeEvidence = addEvidence(tradeEvidence, tradePoints.evidence);
       if (hasEvidence(tradeEvidence)) scorecardFoundation = [priorGrounding, formatLedger(tradeEvidence)].filter(Boolean).join('\n\n');
       perf?.(`trade records (${tradeOutcomes.filter((o) => o.result).length} of ${tradeCalls.length})`);
     }
@@ -1138,6 +1159,7 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   }
   // The trade scorecard's season records: the loop reads them rather than asking again.
   if (tradeCalls.length) fileResearchOutcomes(tradeCalls, tradeOutcomes);
+  if (tradePoints?.evidence) ledger = addEvidence(ledger, tradePoints.evidence);
   // Pre-match stored snapshots refreshed live: file their live club report so pitch views,
   // unchecked items and the figure gate all share one post-match core.
   if (refreshedClubs.length) {
@@ -1263,10 +1285,13 @@ ${
   const commitTool = anchored
     ? createCommitTool({
         standings: () => standingsOf([...lockedCards, ...cardsInPlay]),
-        ledger: () => ledger,
+        ledger: () => withoutGaffaPoints(ledger),
         settled: pastContext?.settled ?? [],
         message,
-        ...(deps.reportDisagreements ? { report: deps.reportDisagreements } : {}),
+        // A judgment made with fantasy points in view is no signal about the cards.
+        report: (pairs) => {
+          if (!readGaffaPoints(ledger)) (deps.reportDisagreements ?? reportCardDisagreements)(pairs);
+        },
       })
     : null;
   // A record the model read on a past turn whose era snapshot nobody has built starts one build, for the next person who asks.
@@ -1494,6 +1519,9 @@ ${
       if (call.name === 'gaffa_club' && ++gaffaClubReads > MAX_GAFFA_CLUB_READS) {
         return { response: { status: 'not_run', reason: `The league-club ceiling (${MAX_GAFFA_CLUB_READS} a turn) is reached.` } };
       }
+      if (call.name === 'gaffa_points' && ++gaffaPointsReads > MAX_GAFFA_POINTS_READS) {
+        return { response: { status: 'not_run', reason: `The league-scores ceiling (${MAX_GAFFA_POINTS_READS} a turn) is reached.` } };
+      }
       if (COUNTED.has(call.name)) {
         if (calls >= budget.calls) return { response: { status: 'not_run', reason: 'The lookup budget is spent.' } };
         if (call.name === 'web_search' && searches >= budget.searches) return { response: { status: 'not_run', reason: 'The web search budget is spent.' } };
@@ -1560,6 +1588,11 @@ ${
             if (!gaffaBag) return { response: { error: 'No Gaffa club is attached to this conversation.' } };
             const run = call.name === 'gaffa_transactions' ? runGaffaTransactions : runGaffaClub;
             const read = await within(run(args, gaffaBag, params.gaffaReads), timeLeft);
+            return read ?? { response: { status: 'failed', reason: 'too slow: the time budget ran out' } };
+          }
+          case 'gaffa_points': {
+            if (!gaffaPoints) return { response: { error: 'No Gaffa club is attached to this conversation.' } };
+            const read = await within(gaffaPoints(args), timeLeft);
             return read ?? { response: { status: 'failed', reason: 'too slow: the time budget ran out' } };
           }
           case 'team_strength': {
@@ -1713,6 +1746,7 @@ ${
   let timelineReads = 0;
   let gaffaTransactionReads = 0;
   let gaffaClubReads = 0;
+  let gaffaPointsReads = 0;
   let stop: TurnStats['stop'] = 'answered';
   let viewRounds = 0;
   let commitRounds = 0;
@@ -1875,14 +1909,16 @@ ${
       rankingPriorFound: analyticalMode === 'ranking_or_tierlist' ? priors.some((v) => v.kind === 'ranking') : null,
     };
     // The commitment is proposed to the settled-verdict store, and a departure from a current one recorded.
-    finishPastTurn(c, standingsOf([...lockedCards, ...cardsInPlay]), ledger, message, deps.pastNetwork ?? liveTurnNetwork);
+    // Nothing is proposed or contested from a turn that read fantasy points.
+    if (!readGaffaPoints(ledger)) finishPastTurn(c, standingsOf([...lockedCards, ...cardsInPlay]), ledger, message, deps.pastNetwork ?? liveTurnNetwork);
   }
   deps.onStats?.(stats);
   perf?.(`chat turn: ${rounds} rounds, ${calls} lookups (${searches} searches), stop ${stop}, tools ${toolCalls.join(', ') || 'none'}, gate feedback ${feedback ? formatGateFeedback(feedback) : 'none'}`);
 
   // A normal follow-up reads this turn's research the way it reads research's.
-  const thisTurn = formatLedger({ ...ledger, entries: ledger.entries.filter((e) => e.kind !== 'prior_turn') }, past ? {} : { seasonStart: seasonStartDate(seasonStartYear) });
-  if (ledger.entries.some((e) => e.kind !== 'prior_turn')) {
+  const forThread = withoutGaffaPoints(ledger);
+  const thisTurn = formatLedger({ ...forThread, entries: forThread.entries.filter((e) => e.kind !== 'prior_turn') }, past ? {} : { seasonStart: seasonStartDate(seasonStartYear) });
+  if (forThread.entries.some((e) => e.kind !== 'prior_turn')) {
     thread.signature = signature;
     thread.grounding = thisTurn;
   }
@@ -2062,10 +2098,11 @@ ${instructions}
   composer.settle(parts);
   const finalText = parts.filter((p) => p.trim()).join('\n\n');
 
-  if (state && ledger.entries.some((e) => e.kind !== 'prior_turn')) {
+  const stored = withoutGaffaPoints(ledger);
+  if (state && stored.entries.some((e) => e.kind !== 'prior_turn')) {
     const thread = threadStateFor(params.conversationId ?? 'local');
     thread.signature = state.signature;
-    thread.grounding = formatLedger({ ...ledger, entries: ledger.entries.filter((e) => e.kind !== 'prior_turn') }, past ? {} : { seasonStart: seasonStartDate(seasonStartYear) });
+    thread.grounding = formatLedger({ ...stored, entries: stored.entries.filter((e) => e.kind !== 'prior_turn') }, past ? {} : { seasonStart: seasonStartDate(seasonStartYear) });
   }
   return finalText;
 }

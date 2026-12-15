@@ -111,6 +111,8 @@ export const GAFFA_MANAGER_REASONING = `Reasoning for advice about this club:
 - A healthy player on IR blocks bids. When a recommendation depends on placing a bid, say whether anyone on IR is healthy, and flag the rule if so.
 - Weigh the next few gameweeks' points against the long view (age, minutes, tenure at a Premier League club). Say which of the two a recommendation serves.
 - Value is judged against what this league has paid: completed fees for comparable players are the evidence for what a price is worth, and a listed market value is only a starting point.
+- Points per game says how a player has scored this season under Gaffa's scoring, in the matches he played. Read it against the size of the sample, how much of it a few big matches account for, whether he is being picked, what he adds over the starter he'd replace or the best unowned player at his position, and whether his football suggests it will last.
+- Judge a dynasty trade on both horizons and for both sides of the deal: what each club's starting XI gains or loses over the coming gameweeks, and what each club holds in the seasons after. Say which horizon an argument serves, and whether the other manager has a reason to accept.
 - The weakest starting slot is the starter who adds the fewest points, not the position with the thinnest depth. Compare starters by what they add before choosing a slot to upgrade.
 - Recommend nothing that contradicts the manager's own roster constraints: roster size, IR and academy limits, held players, Club Balance, position eligibility.
 - When a fact the advice depends on can be checked with a tool or from this turn's data, check it before advising. A claim from the manager about a player's fitness or situation is a reason to check, not to defer.`;

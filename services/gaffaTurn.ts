@@ -10,6 +10,7 @@ import {
 } from './gaffaLineupAudit';
 import type { GaffaLeagueReads } from './gaffaLeagueReads';
 import { comparableFeeLines } from './gaffaValueTools';
+import { gateGaffaPoints } from './gaffaPointsTool';
 import { foldPlayerName } from './dossierStore';
 import { gateUnsupportedFigures, segmentReply } from './figureGate';
 import {
@@ -255,6 +256,7 @@ export function formatGaffaClubBlock(bag: GaffaContextBag, focus: LeagueFocus, a
   lines.push(
     'Fantasy points are never evidence of how good a footballer is. A squad player\'s Premier League club is the one listed here. Treat a player as available in this league only when the market list for this turn names him, never from memory or the web.',
   );
+  lines.push("Gaffa points are evidence of a player's output and of his value in this league.");
   return `<gaffa_club>\n${lines.join('\n')}\n</gaffa_club>`;
 }
 
@@ -603,9 +605,10 @@ export function gateGaffaMarket(text: string, bag: GaffaContextBag, focus: Leagu
 }
 
 /**
- * What every reply about an attached club passes after the turn's other gates, on the stream and
- * on the final reply, on both chat paths: the market rule, squad and market names copied exactly,
- * and a scorecard reply kept short. A turn whose focus is `none` is left alone.
+ * What every reply with an attached club passes after the turn's other gates, on the stream and
+ * on the final reply, on both chat paths: no fantasy points as evidence of how good a footballer
+ * is, whatever the question, and on a turn about the club the market rule, squad and market names
+ * copied exactly, and a scorecard reply kept short.
  */
 export function finishGaffaReply(
   text: string,
@@ -614,8 +617,11 @@ export function finishGaffaReply(
   /** Logs what the market rule removed; passed on the final reply only, so the stream doesn't repeat it. */
   log = false,
 ): string {
-  if (!bag || !turn || turn.focus === 'none') return text;
-  const locked = lockGaffaRosterNames(text, bag);
+  if (!bag || !turn) return text;
+  const points = gateGaffaPoints(text);
+  if (log && points.removed.length) console.info(`[GaffaPoints] removed ${points.removed.length} sentences that used points as evidence of how good a footballer is`);
+  if (turn.focus === 'none') return points.text;
+  const locked = lockGaffaRosterNames(points.text, bag);
   const market = gateGaffaMarket(locked, bag, turn.focus);
   if (log && market.removed.length) console.info(`[GaffaMarket] removed unlisted players: ${market.removed.join('; ')}`);
   return turn.scorecard ? capGaffaTradeProse(market.text) : market.text;
