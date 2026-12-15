@@ -64,6 +64,8 @@ const VISITOR_SECRET = 'phase2-visitor-secret';
 const SIGNING_SECRET = 'phase2-signing-secret';
 const ORIGIN = 'https://futbolpedia.org';
 
+// Rated today: a fixed date would pass a week and make the card's Latest Update due for a refresh mid-test.
+const RATED_ON = new Date().toISOString().slice(0, 10);
 const sampleCard = (name = 'Bukayo Saka', overall = 90): PlayerProfile =>
   ({
     basicInfo: { name, age: 25, nationality: 'England', club: 'Arsenal', position: 'RW' },
@@ -80,9 +82,9 @@ const sampleCard = (name = 'Bukayo Saka', overall = 90): PlayerProfile =>
     shortBio: 'Arsenal right winger with high output.',
     playstyleAndRole: { playstyle: { archetype: 'Inverted Winger', description: 'Cuts inside.' }, bestRoles: ['RW'] },
     latestUpdate: 'In strong form.',
-    evaluationDate: '2026-11-28',
-    createdAt: Date.parse('2026-11-28T10:00:00Z'),
-    version: { id: 'v1', type: 'current', label: 'Current Form', evaluationDate: '2026-11-28', seasonOrEra: '2026-27' },
+    evaluationDate: RATED_ON,
+    createdAt: Date.parse(`${RATED_ON}T00:00:00Z`),
+    version: { id: 'v1', type: 'current', label: 'Current Form', evaluationDate: RATED_ON, seasonOrEra: '2026-27' },
     // Internal fields that must be stripped before sending to browsers!
     peerComparisons: [{ peer: 'Salah', judgment: 'not_as_good', reason: 'Internal note' }],
     filledGaps: [{ gap: 'x', fact: 'y', source: 'z', filledOn: '2026-11-28' }],
@@ -440,6 +442,7 @@ await test('stored cards stay free on /api/ratings even after hitting the daily 
   });
   let gaffaFetches = 0;
   let seenBagClub = '';
+  let seenReads: import('../services/gaffaLeagueReads').GaffaLeagueReads | null | undefined;
 
   const handlers = createTurnHandlers({
     limiter,
@@ -468,6 +471,7 @@ await test('stored cards stay free on /api/ratings even after hitting the daily 
     sendMessageToAI: async (_msg, _h, _img, _conv, _saved, opts) => {
       getTurnContext()!.meter.recordCall();
       seenBagClub = opts?.gaffaBag?.club_name ?? '';
+      seenReads = opts?.gaffaReads;
       return 'Gaffa reply';
     },
   });
@@ -519,6 +523,22 @@ await test('stored cards stay free on /api/ratings even after hitting the daily 
     });
     assert.equal(seenBagClub, 'Real Server FC');
     assert.equal(gaffaFetches, 1);
+
+    // The league tools read Gaffa with the same grant, never the server's secret.
+    assert.ok(seenReads, 'a club attached with a grant gets a league reader');
+    const realFetch = globalThis.fetch;
+    const sent: { url: string; headers: unknown }[] = [];
+    globalThis.fetch = (async (url: any, init?: RequestInit) => {
+      sent.push({ url: String(url), headers: init?.headers });
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+    try {
+      await seenReads!('transactions', { leagueId: '11111111-1111-4111-8111-111111111111' });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    assert.match(sent[0].url, /\/api\/integrations\/futbolpedia\/transactions\?leagueId=11111111/);
+    assert.deepEqual(sent[0].headers, { Authorization: auth });
 
     await fetch(`${base}/api/chat/turn`, {
       method: 'POST',
