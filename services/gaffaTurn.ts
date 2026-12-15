@@ -5,8 +5,11 @@ import {
   escapeRegExp,
   formatLineupAuditPromptBlock,
   lockGaffaRosterNames,
+  namedMarketPositions,
   rosterPlayersNamed,
 } from './gaffaLineupAudit';
+import type { GaffaLeagueReads } from './gaffaLeagueReads';
+import { comparableFeeLines } from './gaffaValueTools';
 import { foldPlayerName } from './dossierStore';
 import { gateUnsupportedFigures, segmentReply } from './figureGate';
 import {
@@ -231,7 +234,13 @@ export function formatGaffaClubBlock(bag: GaffaContextBag, focus: LeagueFocus, a
     const real = playersWithAvailability(bag, availability);
     const squad = roster.slice(0, SQUAD_LIMIT).map((p) => {
       const pos = [p.primary_position, ...(p.secondary_positions ?? [])].join('/');
-      const bits = [pos, p.pl_team || 'no PL club', p.status !== 'active' ? p.status : null].filter(Boolean);
+      const bits = [
+        pos,
+        p.pl_team || 'no PL club',
+        p.status !== 'active' ? p.status : null,
+        p.market_value_eur_m != null ? `market value €${p.market_value_eur_m}m` : null,
+        p.age != null ? `age ${p.age}` : null,
+      ].filter(Boolean);
       const fpl = real.get(p.player_id);
       return `${p.display_name || p.name} (${bits.join(', ')}${fpl ? `; FPL: ${fpl.line}` : ''})`;
     });
@@ -242,6 +251,7 @@ export function formatGaffaClubBlock(bag: GaffaContextBag, focus: LeagueFocus, a
       );
     }
   }
+  if (bag.other_clubs?.length) lines.push(`Other clubs in the league: ${bag.other_clubs.map((c) => c.club_name).join(', ')}.`);
   lines.push(
     'Fantasy points are never evidence of how good a footballer is. A squad player\'s Premier League club is the one listed here. Treat a player as available in this league only when the market list for this turn names him, never from memory or the web.',
   );
@@ -292,6 +302,8 @@ export async function buildGaffaTurn(params: {
   }) => Promise<GaffaTradeScorecard>;
   /** Set false to skip the scorecard call even when focus is `trade`. */
   scorecard?: boolean;
+  /** Reads the league from Gaffa, for the bid calculator's comparable fees. */
+  reads?: GaffaLeagueReads | null;
 }): Promise<GaffaTurn> {
   const { message, history, bag, cards } = params;
   const focus = leagueFocusOf(message, history, bag);
@@ -316,7 +328,13 @@ export async function buildGaffaTurn(params: {
   }
   if (focus === 'market' || focus === 'trade') {
     blocks.push(buildLockedMarketTurnBlock(bag, cards));
-    const bid = buildGaffaBidValuationBlock(message, bag, cards, { marketQuestion: looksLikeGaffaMarketQuery(message) });
+    const marketQuestion = looksLikeGaffaMarketQuery(message);
+    let bid = buildGaffaBidValuationBlock(message, bag, cards, { marketQuestion });
+    // A market question that names a player is priced beside what the league has paid at his position.
+    if (bid && focus === 'market') {
+      const comparables = await comparableFeeLines(namedMarketPositions(message, bag), bag, params.reads);
+      if (comparables.length) bid = buildGaffaBidValuationBlock(message, bag, cards, { marketQuestion, comparables });
+    }
     if (bid) blocks.push(bid);
   }
   let scorecard: GaffaTradeScorecard | null = null;

@@ -597,7 +597,11 @@ export function buildGaffaBidValuationBlock(
   message: string,
   bag: GaffaContextBag,
   calibratedDossiers: PlayerProfile[] = [],
-  options: { marketQuestion?: boolean } = {},
+  options: {
+    marketQuestion?: boolean;
+    /** What the league has paid at the named players' positions, read before the block is built. */
+    comparables?: string[];
+  } = {},
 ): string {
   if (!bag.connected) return '';
   const wantsBidMath = BID_MATH_CUES.test(message) || Boolean(options.marketQuestion);
@@ -701,8 +705,30 @@ export function buildGaffaBidValuationBlock(
     );
   }
 
+  lines.push(...(options.comparables ?? []));
   lines.push('</locked_bid_calculator>');
   return lines.join('\n');
+}
+
+/**
+ * The primary positions of the players on the league's market (free agents, listings, auctions) that
+ * a message names, for the bid calculator's comparable fees.
+ */
+export function namedMarketPositions(message: string, bag: GaffaContextBag): string[] {
+  if (!bag.connected) return [];
+  const folded = foldPlayerName(message);
+  const named: { position: string; level: NameMatch }[] = [];
+  const add = (position: string, ...names: Array<string | undefined>) => {
+    const levels = names.map((n) => (n ? matchPlayerName(n, folded) : null));
+    const level = levels.includes('full') ? 'full' : levels.includes('surname') ? 'surname' : null;
+    if (level) named.push({ position, level });
+  };
+  for (const p of bag.free_agents ?? []) add(p.position, p.name, p.display_name);
+  for (const a of bag.open_auctions ?? []) add(a.position, a.name);
+  for (const l of bag.open_listings ?? []) add(l.position, l.name);
+  const full = named.filter((n) => n.level === 'full');
+  const kept = full.length ? full : named;
+  return [...new Set(kept.map((n) => (n.position ?? '').toUpperCase().split(/[/,\s]+/)[0]).filter(Boolean))];
 }
 
 /**

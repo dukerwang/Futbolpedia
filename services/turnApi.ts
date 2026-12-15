@@ -6,6 +6,7 @@ import { isCardTrusted, markCardTrusted } from './cardTrust';
 import { effectiveRequestHost, SITE_ORIGIN_HOSTS } from './corsPolicy';
 import { originAllowed } from './corsPolicy';
 import { grantAuthorization, readGaffaClubContext } from './gaffaGrantProxy';
+import { grantLeagueReads } from './gaffaLeagueReads';
 import { isUuid, mapResponseToBag } from './gaffaContext';
 import { getCardKey, isPrimeCard, toDossierCardSlug } from './dossierCards';
 import { mergeConversationDossiers } from './dossierStore';
@@ -737,6 +738,8 @@ export function createTurnHandlers(deps: TurnApiDeps) {
             conversationId,
             challengeCardKey,
             gaffaBag: gaffaBag ?? undefined,
+            // The league tools read Gaffa with the same grant as the bag, never the shared secret.
+            gaffaReads: gaffaBag ? grantLeagueReads(req.headers.authorization) : null,
             onStageChange: (label) => stream.writeImmediate({ type: 'stage', label }),
             onStreamChunk: (text) => stream.emitText(text),
             onBlocks: (blocks, extras) => {

@@ -110,6 +110,7 @@ export const GAFFA_MANAGER_REASONING = `Reasoning for advice about this club:
 - A player on IR is a roster designation the manager chose, and the manager expects him back. Judge a signing against the squad as it will be after his return, and check his real availability before treating him as out.
 - A healthy player on IR blocks bids. When a recommendation depends on placing a bid, say whether anyone on IR is healthy, and flag the rule if so.
 - Weigh the next few gameweeks' points against the long view (age, minutes, tenure at a Premier League club). Say which of the two a recommendation serves.
+- Value is judged against what this league has paid: completed fees for comparable players are the evidence for what a price is worth, and a listed market value is only a starting point.
 - The weakest starting slot is the starter who adds the fewest points, not the position with the thinnest depth. Compare starters by what they add before choosing a slot to upgrade.
 - Recommend nothing that contradicts the manager's own roster constraints: roster size, IR and academy limits, held players, Club Balance, position eligibility.
 - When a fact the advice depends on can be checked with a tool or from this turn's data, check it before advising. A claim from the manager about a player's fitness or situation is a reason to check, not to defer.`;
@@ -399,6 +400,8 @@ export function grepGaffaBag(
         position: pos,
         pl_team: p.pl_team,
         status: p.status,
+        ...(p.age != null ? { age: p.age } : {}),
+        ...(p.market_value_eur_m != null ? { market_value_eur_m: p.market_value_eur_m } : {}),
         ...attachScoutMeta(p.name, p.display_name),
       });
     }

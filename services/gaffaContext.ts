@@ -40,6 +40,7 @@ export function mapResponseToBag(res: GaffaClubContextResponse): GaffaContextBag
     // Preserve missing vs [] — a legacy Gaffa payload has no unowned pool;
     // coercing that to [] would wrongly claim FA is empty.
     free_agents: Array.isArray(res.free_agents) ? res.free_agents : undefined,
+    other_clubs: Array.isArray(res.other_clubs) ? res.other_clubs : undefined,
     synced_at: res.synced_at,
   };
 }

@@ -167,7 +167,7 @@ const PINS: Record<string, string> = {
   "chat squad_or_recruitment": '0e55f3211a44ec7e1c44b87ee3c459510a4dd4d9c091f04685942d8270efda11',
   "chat debate_or_verdict": 'bfb7d737d756393656eb4bf1ac51291daa331588f85b6334d104c37b7f398371',
   "chat dossier": 'b793cf5f4dd78ce357ee255f680832bb6c9ee53935d09ab1b5dd0e9fc0448ff0',
-  "chat gaffa": '02e3cbb3b085a37c522b1128596582d03e6843fe0864121fc726b69ebb47daac',
+  "chat gaffa": 'c3574c5b2ac017fb219656cee3b50193b0fc7f69c8ba738385aa46c6e1c6e264', // 2026-12-15: the league tools, gaffa_transactions and gaffa_club
   // 2026-11-28: the placement is always filled, and a moved Overall is checked head to head.
   "challenge": '1377d084a4818c3887835a8b1e06314eec96823220824f0caba264b7ec5604e6',
   "researchRules": '3a51b3274adab09eff4f17655786e371920c8028883ad375595fbdc0a53b6e3d', // 2026-11-30: views are drawn before the text that refers to them
@@ -175,7 +175,7 @@ const PINS: Record<string, string> = {
   "savedDossiers": '97c351563c4a3e9f56e9f25df0be73f1876c69dab353401289bc837383d491ee',
   "savedArchive": '5a8a8e5a33893fd8c4ccd22894c0c1a2fd2d8e34abe71f7372c62445aabc2177',
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
-  "gaffaReasoning": '328d7195266c84a6668fe3c348e8d46a7259b4021de9f17ed849d45c466db63f',
+  "gaffaReasoning": 'cfc0567186ec63c0ab8e2336ca36c15266d14a1c9c66676144875c53d59540b1', // 2026-12-15: value is judged against what the league has paid
   "chatTools": '317496ee28da170b14717bfa1f4296374428594aae38b58ff50ef0365c754d75', // 2026-11-30: views are drawn before the text that refers to them
   // 2026-11-29: the agentic rater's tools and budget, observations among its free tools (phases 4 and 5 of 2026-11-27-football-knowledge-base-design.md).
   // 2026-12-04: compare_peers takes his draft card and code compares it with the peers blind.

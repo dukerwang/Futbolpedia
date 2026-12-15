@@ -398,6 +398,16 @@ export interface GaffaRosterPlayer {
   secondary_positions?: string[];
   status: string;
   pl_team?: string | null;
+  /** Missing on bags from before Gaffa sent values. */
+  market_value_eur_m?: number | null;
+  market_value_updated_at?: string | null;
+  age?: number | null;
+}
+
+/** Another club in the manager's league, as `other_clubs` lists it. */
+export interface GaffaLeagueClub {
+  club_id: string;
+  club_name: string;
 }
 
 export interface GaffaStandings {
@@ -506,6 +516,8 @@ export interface GaffaContextBag {
   open_auctions?: GaffaOpenAuction[];
   /** Unowned active PL players. This is free agency. Missing on legacy bags. */
   free_agents?: GaffaFreeAgent[];
+  /** The league's clubs except this one. Missing on legacy bags. */
+  other_clubs?: GaffaLeagueClub[];
   synced_at?: string;
 }
 
@@ -524,6 +536,7 @@ export interface GaffaClubContextResponse {
   open_listings?: GaffaOpenListing[];
   open_auctions?: GaffaOpenAuction[];
   free_agents?: GaffaFreeAgent[];
+  other_clubs?: GaffaLeagueClub[];
   synced_at: string;
 }
 

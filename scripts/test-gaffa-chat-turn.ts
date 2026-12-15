@@ -569,5 +569,339 @@ await test("C1's recorded first reply passes the market rule untouched, and lose
   assert.ok(gated.text.includes('**Caoimhín Kelleher** (Brentford'));
 });
 
+// --- The league tools: completed moves, other clubs, comparable fees ------------------------------
+
+const { chatDeclarations, MAX_GAFFA_TRANSACTION_READS, MAX_GAFFA_CLUB_READS } = await import('../services/chatTurn');
+const { formatGaffaClubBlock, buildGaffaTurn } = await import('../services/gaffaTurn');
+const { mapResponseToBag } = await import('../services/gaffaContext');
+const { grantLeagueReads, secretLeagueReads } = await import('../services/gaffaLeagueReads');
+const { GAFFA_MANAGER_REASONING } = await import('../constants/gaffaRules');
+type GaffaLeagueReads = import('../services/gaffaLeagueReads').GaffaLeagueReads;
+
+const leagueBag: GaffaContextBag = {
+  ...bag,
+  other_clubs: [
+    { club_id: 'club-rival', club_name: 'Rival FC' },
+    { club_id: 'club-north', club_name: 'North Town' },
+    { club_id: 'club-northend', club_name: 'North End' },
+  ],
+};
+
+const move = (over: Record<string, unknown>) => ({
+  date: '2026-11-20T10:00:00.000Z',
+  kind: 'sale',
+  player: { player_id: 'p1', name: 'Ivo Example' },
+  position: 'GK',
+  secondary_positions: [],
+  from_club: { club_id: 'club-rival', club_name: 'Rival FC' },
+  to_club: { club_id: 'club-north', club_name: 'North Town' },
+  fee_eur_m: 61,
+  settled: true,
+  trade: null,
+  ...over,
+});
+
+const MOVES = [
+  move({}),
+  move({ kind: 'auction', player: { player_id: 'p2', name: 'Otto Sample' }, from_club: null, fee_eur_m: 23 }),
+  move({ kind: 'loan', player: { player_id: 'p3', name: 'Lars Loanee' }, fee_eur_m: 4 }),
+  move({ kind: 'trade', player: { player_id: 'p4', name: 'Theo Bundle' }, fee_eur_m: null, settled: false, trade: { trade_id: 't1', players_in_deal: 3, rights_in_deal: 1, cash_to_from_club_eur_m: -7 } }),
+  move({ kind: 'free_agent', player: { player_id: 'p5', name: 'Finn Free' }, from_club: null, fee_eur_m: 0 }),
+  move({ kind: 'release', player: { player_id: 'p6', name: 'Rex Gone' }, to_club: null, fee_eur_m: null }),
+];
+
+const CLUB_BODY = {
+  league_id: 'league-test',
+  club_id: 'club-rival',
+  club_name: 'Rival FC',
+  caretaker: false,
+  budget_eur_m: 55,
+  synced_at: '2026-12-15T16:00:00.000Z',
+  roster: [
+    { player_id: 'p7', name: 'Ivan Ejemplo', display_name: 'Ejemplo', primary_position: 'ST', secondary_positions: ['RW'], status: 'active', pl_team: 'Everton', market_value_eur_m: 40, market_value_updated_at: null, age: 26 },
+    { player_id: 'p8', name: 'Bram Reserve', primary_position: 'CB', status: 'ir', pl_team: null, market_value_eur_m: null, market_value_updated_at: null, age: null },
+  ],
+  targets: [
+    { kind: 'player', player: { player_id: 'r3', name: 'Bukayo Saka', primary_position: 'RW' }, position: null, role: null, open_to_sale: true, open_to_trade: true, open_to_loan: false, budget_eur_m: 90, expires_at: '2026-12-20T00:00:00Z' },
+    { kind: 'profile', player: null, position: 'CB', role: null, open_to_sale: false, open_to_trade: false, open_to_loan: true, budget_eur_m: null, expires_at: '2026-12-22T00:00:00Z' },
+  ],
+};
+
+function fakeReads(answers: Partial<Record<'transactions' | 'club', { status: number; body: unknown }>> = {}) {
+  const asked: { endpoint: string; query: Record<string, string> }[] = [];
+  const reads: GaffaLeagueReads = async (endpoint, query) => {
+    asked.push({ endpoint, query });
+    const given = answers[endpoint];
+    if (given) return given;
+    return endpoint === 'club'
+      ? { status: 200, body: CLUB_BODY }
+      : { status: 200, body: { league_id: 'league-test', total: MOVES.length, synced_at: '2026-12-15T16:00:00.000Z', transactions: MOVES } };
+  };
+  return { reads, asked };
+}
+
+const toolAnswer = (t: { sent: (string | ChatToolResponse[])[] }, name: string) =>
+  (t.sent[1] as ChatToolResponse[]).find((r) => r.name === name)!.response as any;
+
+await test('a bag from before Gaffa sent values still reads, and its squad line is unchanged', () => {
+  const legacy = mapResponseToBag({
+    league_id: 'l',
+    club_id: 'c',
+    league_name: 'L',
+    club_name: 'C',
+    budget_eur_m: 10,
+    roster: [{ player_id: 'x', name: 'Plain Player', primary_position: 'CB', status: 'active', pl_team: 'Everton' }],
+    standings: { rank: null, wins: 0, draws: 0, losses: 0, points_for: 0 },
+    matchup: null,
+    lineup: null,
+    synced_at: '2026-12-15T00:00:00Z',
+  });
+  assert.equal(legacy.other_clubs, undefined);
+  const block = formatGaffaClubBlock(legacy, 'squad');
+  assert.ok(block.includes('Plain Player (CB, Everton)'), block);
+  assert.doesNotMatch(block, /market value|\bage\b|Other clubs/);
+});
+
+await test('market value, age and the other clubs reach the bag and the club block', () => {
+  const mapped = mapResponseToBag({
+    league_id: 'l',
+    club_id: 'c',
+    league_name: 'L',
+    club_name: 'C',
+    budget_eur_m: 10,
+    roster: [
+      { player_id: 'x', name: 'Valued Player', primary_position: 'CB', status: 'ir', pl_team: 'Everton', market_value_eur_m: 25, market_value_updated_at: '2026-12-01', age: 24 },
+      { player_id: 'y', name: 'Unvalued Player', primary_position: 'ST', status: 'active', pl_team: 'Fulham', market_value_eur_m: null, market_value_updated_at: null, age: null },
+    ],
+    standings: { rank: null, wins: 0, draws: 0, losses: 0, points_for: 0 },
+    matchup: null,
+    lineup: null,
+    other_clubs: [{ club_id: 'club-rival', club_name: 'Rival FC' }],
+    synced_at: '2026-12-15T00:00:00Z',
+  });
+  const block = formatGaffaClubBlock(mapped, 'squad');
+  assert.ok(block.includes('Valued Player (CB, Everton, ir, market value €25m, age 24)'), block);
+  assert.ok(block.includes('Unvalued Player (ST, Fulham)'), block);
+  assert.ok(block.includes('Other clubs in the league: Rival FC.'), block);
+});
+
+await test('the league tools are offered with a club attached and on no other turn', async () => {
+  const names = (gaffa: boolean, views = true) => chatDeclarations(gaffa, false, views).map((d) => String(d.name));
+  for (const tool of ['gaffa_transactions', 'gaffa_club']) {
+    assert.ok(names(true).includes(tool));
+    assert.ok(names(true, false).includes(tool), 'and with view tools off, as on the panel and a trade');
+    assert.ok(!names(false).includes(tool));
+  }
+  const fake = fakeModel([answer('An answer.')]);
+  await quietly(() =>
+    sendMessageToAI("Break down Southside's build-up shape this season", [], undefined, [], [], {
+      gaffaReads: fakeReads().reads,
+      chatDeps: { model: fake.model, tools: fakeTools().tools, snapshots: null, managers: async () => [] },
+    }),
+  );
+  assert.ok(!fake.opened()!.declarations.includes('gaffa_transactions'), 'a reader alone offers nothing');
+  const past = await sendGaffa('Prime Zidane or prime Kaká?', [answer('Prime Zidane edges it.')], { options: { gaffaReads: fakeReads().reads } });
+  assert.ok(!past.opened!.declarations.includes('gaffa_club'), 'a thread about the past has no club');
+});
+
+await test('gaffa_transactions reads the league with the turn\'s reader, costs no lookup, and words each fee for what it is', async () => {
+  const r = fakeReads();
+  const t = await sendGaffa(
+    'What has my league been paying for goalkeepers?',
+    [calls({ name: 'gaffa_transactions', args: { position: 'GK', days: 120, player: 'Ex' } }), answer('Your league has paid for goalkeepers.')],
+    { bag: leagueBag, options: { gaffaReads: r.reads } },
+  );
+  assert.deepEqual(r.asked.filter((a) => a.query.limit === '60'), [{ endpoint: 'transactions', query: { leagueId: 'league-test', limit: '60', player: 'Ex', position: 'GK', days: '120' } }]);
+  const res = toolAnswer(t, 'gaffa_transactions');
+  assert.equal(res.status, 'found');
+  assert.match(res.data, /2026-11-20, listed sale · Ivo Example \(GK\) · Rival FC to North Town · winning bid, fee €61m/);
+  assert.match(res.data, /Lars Loanee .* loan fee €4m, not a purchase price/);
+  assert.match(res.data, /Theo Bundle .* part of a deal with 3 players and 1 right, €7m net cash paid by the club he left; no fee for him alone · agreed, not settled yet/);
+  assert.match(res.data, /Finn Free .* signed as a free agent, no fee/);
+  assert.match(res.data, /Rex Gone .* from Rival FC · no fee/);
+  assert.match(res.data, /Purchase prices for a single player among these moves \(2\): fees from €23m to €61m, median fee €42m\./, 'the loan fee, the package and the free agent are no purchase price');
+  assert.equal(t.stats?.calls, 0, 'free');
+  assert.ok(t.stages.includes("Weighing your league's deals"));
+});
+
+await test("a fee a league tool returned passes the figure gate, and one it didn't is cut", async () => {
+  const t = await sendGaffa(
+    'What has my league been paying for goalkeepers?',
+    [
+      calls({ name: 'gaffa_transactions', args: { position: 'GK' } }),
+      answer('North Town paid a fee of €61m for Ivo Example. The median fee is €42m. Another club paid a fee of €77m for him last month. That is the top of the market.'),
+    ],
+    { bag: leagueBag, options: { gaffaReads: fakeReads().reads } },
+  );
+  assert.match(t.reply, /€61m/);
+  assert.match(t.reply, /€42m/);
+  assert.doesNotMatch(t.reply, /€77m/);
+});
+
+await test('what a league tool returned is filed in the ledger under its own kind', async () => {
+  const fallback = fakeModel([answer('Your league has paid for goalkeepers.')]);
+  const t = await sendGaffa(
+    'What has my league been paying for goalkeepers, and what are Rival FC looking for?',
+    [
+      calls({ name: 'gaffa_transactions', args: { position: 'GK' } }, { name: 'gaffa_club', args: { club: 'Rival FC' } }),
+      () => {
+        throw new Error('model unavailable');
+      },
+    ],
+    { bag: leagueBag, fallbackModel: fallback.model, options: { gaffaReads: fakeReads().reads } },
+  );
+  assert.deepEqual(t.paths, [{ path: 'chat' }, { path: 'fallback', fallback: 'error' }]);
+  const prompt = String(fallback.sent[0]);
+  assert.match(prompt, /<factual_foundation>[\s\S]*The user's Gaffa league, completed moves and what was paid \(Gaffa\)[\s\S]*<\/factual_foundation>/);
+  assert.match(prompt, /<factual_foundation>[\s\S]*A club in the user's Gaffa league \(Gaffa\)[\s\S]*Club Balance: €55m[\s\S]*<\/factual_foundation>/);
+});
+
+await test('gaffa_club resolves a club by its name in the league and files its squad, balance and public targets', async () => {
+  const r = fakeReads();
+  const t = await sendGaffa(
+    'What are Rival FC looking for?',
+    [calls({ name: 'gaffa_club', args: { club: 'rival fc' } }), answer('Rival FC have a Club Balance of €55m and value Ejemplo at €40m. They would pay €90m for Saka.')],
+    { bag: leagueBag, options: { gaffaReads: r.reads } },
+  );
+  assert.deepEqual(r.asked, [{ endpoint: 'club', query: { leagueId: 'league-test', teamId: 'club-rival' } }]);
+  const res = toolAnswer(t, 'gaffa_club');
+  assert.equal(res.status, 'found');
+  assert.match(res.data, /Club Balance: €55m\./);
+  assert.match(res.data, /- Ejemplo \(ST\/RW, Everton, market value €40m, age 26\)/);
+  assert.match(res.data, /- Bram Reserve \(CB, no PL club, ir\)/);
+  assert.match(res.data, /- Bukayo Saka \(RW\): for cash or in a trade, budget €90m, until 2026-12-20/);
+  assert.match(res.data, /- a CB: on loan, no budget stated, until 2026-12-22/);
+  for (const figure of ['€55m', '€40m', '€90m']) assert.ok(t.reply.includes(figure), `${figure} is supported: ${t.reply}`);
+  assert.equal(t.stats?.calls, 0, 'free');
+  assert.ok(t.stages.includes('Sizing up rival fc'));
+});
+
+await test('gaffa_club never guesses a club: an unknown or shared name is refused without a read', async () => {
+  for (const [club, expected] of [['Atlantis', /No club in the league has that name\. Its clubs are: Harbour Athletic, Rival FC, North Town, North End\./], ['North', /More than one club in the league fits that name/]] as const) {
+    const r = fakeReads();
+    const t = await sendGaffa('What are they looking for?', [calls({ name: 'gaffa_club', args: { club } }), answer('I could not tell which club.')], { bag: leagueBag, options: { gaffaReads: r.reads } });
+    assert.match(toolAnswer(t, 'gaffa_club').reason, expected);
+    assert.equal(r.asked.length, 0);
+  }
+  const r = fakeReads();
+  const t = await sendGaffa('What are they looking for?', [calls({ name: 'gaffa_club', args: { club: 'Rival FC' } }), answer('I could not read them.')], { options: { gaffaReads: r.reads } });
+  assert.match(toolAnswer(t, 'gaffa_club').reason, /hasn't listed the league's other clubs/);
+  assert.equal(r.asked.length, 0);
+});
+
+await test('an endpoint that is missing, refused, failing or unreachable, and a turn with no reader, come back as plain refusals the loop answers around', async () => {
+  const cases: [unknown, RegExp][] = [
+    [fakeReads({ transactions: { status: 404, body: { error: 'Not found' } }, club: { status: 404, body: null } }).reads, /Gaffa has no .* to read for this league/],
+    [fakeReads({ transactions: { status: 403, body: null }, club: { status: 401, body: null } }).reads, /didn't allow reading/],
+    [fakeReads({ transactions: { status: 500, body: null }, club: { status: 0, body: null } }).reads, /couldn't be read from Gaffa just now/],
+    [fakeReads({ transactions: { status: 200, body: { nope: true } }, club: { status: 200, body: '<html>' } }).reads, /couldn't be read from Gaffa just now/],
+    [(async () => { throw new Error('socket closed'); }) as GaffaLeagueReads, /socket closed/],
+    [null, /can't read the league from Gaffa/],
+  ];
+  for (const [reads, expected] of cases) {
+    const t = await sendGaffa(
+      'What are Rival FC looking for, and what has my league paid?',
+      [calls({ name: 'gaffa_transactions', args: {} }, { name: 'gaffa_club', args: { club: 'Rival FC' } }), answer('I can only go on your own squad here.')],
+      { bag: leagueBag, options: { gaffaReads: reads } },
+    );
+    for (const name of ['gaffa_transactions', 'gaffa_club']) {
+      const res = toolAnswer(t, name);
+      assert.match(String(res.reason ?? res.error), expected, name);
+      assert.equal(res.data, undefined);
+    }
+    assert.deepEqual(t.paths, [{ path: 'chat' }], 'the loop still answers');
+    assert.equal(t.reply, 'I can only go on your own squad here.');
+  }
+});
+
+await test('each league tool has its own ceiling a turn', async () => {
+  const r = fakeReads();
+  const moves = Array.from({ length: MAX_GAFFA_TRANSACTION_READS + 1 }, () => ({ name: 'gaffa_transactions', args: {} }));
+  const clubs = Array.from({ length: MAX_GAFFA_CLUB_READS + 1 }, () => ({ name: 'gaffa_club', args: { club: 'Rival FC' } }));
+  const t = await sendGaffa('What are Rival FC looking for?', [calls(...moves, ...clubs), answer('Plenty.')], { bag: leagueBag, options: { gaffaReads: r.reads } });
+  const results = t.sent[1] as ChatToolResponse[];
+  const refused = results.filter((x) => (x.response as any).status === 'not_run');
+  assert.deepEqual(refused.map((x) => (x.response as any).reason), [
+    `The league-moves ceiling (${MAX_GAFFA_TRANSACTION_READS} a turn) is reached.`,
+    `The league-club ceiling (${MAX_GAFFA_CLUB_READS} a turn) is reached.`,
+  ]);
+  assert.equal(r.asked.filter((a) => a.endpoint === 'transactions').length, MAX_GAFFA_TRANSACTION_READS);
+  assert.equal(r.asked.filter((a) => a.endpoint === 'club').length, MAX_GAFFA_CLUB_READS);
+});
+
+await test("on Gaffa's panel the league tools are offered and spend none of its lookups", async () => {
+  const r = fakeReads();
+  const t = await sendGaffa(
+    'What are Rival FC looking for?',
+    [calls({ name: 'gaffa_transactions', args: {} }, { name: 'gaffa_club', args: { club: 'Rival FC' } }), answer('They want a centre-back on loan.')],
+    { bag: leagueBag, options: { noRating: true, gaffaReads: r.reads } },
+  );
+  assert.ok(t.opened!.declarations.includes('gaffa_transactions') && t.opened!.declarations.includes('gaffa_club'));
+  assert.match(String(toolAnswer(t, 'gaffa_club').budget), new RegExp(`${GAFFA_PANEL_BUDGET.calls} lookups`));
+  assert.equal(t.stats?.calls, 0);
+});
+
+await test('a market question that names a player is priced beside what the league has paid at his position', async () => {
+  const r = fakeReads();
+  const turn = await buildGaffaTurn({ message: 'How much should I bid for Caoimhín Kelleher?', history: [], bag: leagueBag, cards: [], ongoingThread: '', fetchAvailability: fakeAvailability, reads: r.reads });
+  assert.equal(turn.focus, 'market');
+  assert.deepEqual(r.asked, [{ endpoint: 'transactions', query: { leagueId: 'league-test', position: 'GK', days: '365', limit: '100' } }]);
+  const calculator = turn.block.match(/<locked_bid_calculator>[\s\S]*<\/locked_bid_calculator>/)![0];
+  assert.match(calculator, /FA Target Caoimhín Kelleher/);
+  assert.match(calculator, /Comparable fees at GK in this league, last 365 days\. Purchase prices for a single player among these moves \(2\): fees from €23m to €61m, median fee €42m\./);
+  assert.match(calculator, /Ivo Example/);
+  assert.doesNotMatch(calculator, /Lars Loanee|Theo Bundle|Finn Free/, 'only purchase prices are listed as comparables');
+});
+
+await test('the bid calculator stands as it was when no player is named or the moves can\'t be read', async () => {
+  const build = (message: string, reads: GaffaLeagueReads | null) => buildGaffaTurn({ message, history: [], bag: leagueBag, cards: [], ongoingThread: '', fetchAvailability: fakeAvailability, reads });
+  const named = 'How much should I bid for Caoimhín Kelleher?';
+  const without = await build(named, null);
+  assert.match(without.block, /<locked_bid_calculator>/);
+  assert.doesNotMatch(without.block, /Comparable fees/);
+  assert.equal((await build(named, fakeReads({ transactions: { status: 404, body: null } }).reads)).block, without.block);
+  assert.equal((await build(named, (async () => { throw new Error('down'); }) as GaffaLeagueReads)).block, without.block);
+  const r = fakeReads();
+  await build('Which free agent should I bid on to cover goalkeeper, and what would it cost?', r.reads);
+  assert.equal(r.asked.length, 0, 'a question naming nobody reads nothing');
+  const none = await build(named, fakeReads({ transactions: { status: 200, body: { total: 0, transactions: [] } } }).reads);
+  assert.match(none.block, /Comparable fees at GK: this league has no purchase price for a single GK in the last 365 days\./);
+});
+
+await test('the manager\'s reasoning judges value against what the league has paid', () => {
+  assert.match(GAFFA_MANAGER_REASONING, /Value is judged against what this league has paid/);
+});
+
+await test('a grant reader sends the grant and never the secret, and a secret reader the secret alone', async () => {
+  const seen: { url: string; init?: RequestInit }[] = [];
+  const fetchImpl = async (url: string, init?: RequestInit) => {
+    seen.push({ url, init });
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  };
+  const grant = 'Bearer fpg_abcdefghijklmnopqrstuvwxyz';
+  const before = process.env.FUTBOLPEDIA_READ_SECRET;
+  process.env.FUTBOLPEDIA_READ_SECRET = 'server-only-secret';
+  try {
+    const out = await grantLeagueReads(grant, 'https://gaffa.test', fetchImpl)!('transactions', { leagueId: 'L', position: 'GK' });
+    assert.deepEqual(out, { status: 200, body: { ok: true } });
+    assert.equal(seen[0].url, 'https://gaffa.test/api/integrations/futbolpedia/transactions?leagueId=L&position=GK');
+    assert.deepEqual(seen[0].init?.headers, { Authorization: grant });
+    assert.equal(seen[0].init?.redirect, 'error');
+    assert.equal(grantLeagueReads(undefined, 'https://gaffa.test', fetchImpl), null);
+    assert.equal(grantLeagueReads('Bearer something-else', 'https://gaffa.test', fetchImpl), null, 'no grant, no reader, and no fallback to the secret');
+    await secretLeagueReads(undefined, 'https://gaffa.test', fetchImpl)!('club', { leagueId: 'L', teamId: 'T' });
+    assert.deepEqual(seen[1].init?.headers, { 'x-futbolpedia-secret': 'server-only-secret' });
+    delete process.env.FUTBOLPEDIA_READ_SECRET;
+    assert.equal(secretLeagueReads(undefined, 'https://gaffa.test', fetchImpl), null);
+  } finally {
+    if (before === undefined) delete process.env.FUTBOLPEDIA_READ_SECRET;
+    else process.env.FUTBOLPEDIA_READ_SECRET = before;
+  }
+  const down = grantLeagueReads(grant, 'https://gaffa.test', async () => {
+    throw new Error('offline');
+  })!;
+  assert.deepEqual(await down('club', {}), { status: 0, body: null });
+});
+
 console.log(`${passes} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);
