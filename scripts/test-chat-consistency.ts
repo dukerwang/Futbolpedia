@@ -193,7 +193,7 @@ globalThis.fetch = (async (input: any, init?: any) => {
     text = JSON.stringify({
       overall: calibrationOverall,
       tier_band: calibrationOverall >= 96 ? 'Generational Icon' : 'World-Class Elite',
-      above_anchor: 'Luís Figo',
+      above_anchor: 'Mohamed Salah',
       level_with_anchor: '',
       below_anchor: 'George Best',
       reason: 'Calibrated against the locked wide ladder and evidence.',
@@ -384,14 +384,14 @@ await test('an attribute fix leaves the Overall where it was, with no calibratio
 await test('a raised Overall the locked-ladder calibration panel agrees with is kept', async () => {
   calibrationOverall = 96;
   const { updated, reply } = await runChallenge(
-    { targetPlayerName: 'Ronaldinho', overall: 96, potential: 96, peerPlacement: { betterThan: ['Luís Figo'], levelWith: [], notAsGoodAs: [] } },
+    { targetPlayerName: 'Ronaldinho', overall: 96, potential: 96, peerPlacement: { betterThan: ['Mohamed Salah'], levelWith: [], notAsGoodAs: [] } },
     'Fair point: he was the better footballer, so the card moves to **96**.',
   );
   // Three independent locked-ladder calibration calls, seeing user argument and excluding his own rung.
   assert.equal(calibrationCalls().length, 3);
   const calPrompt = calibrationCalls()[0].prompt;
   assert.match(calPrompt, /near blasphemous/);
-  assert.match(calPrompt, /Luís Figo/);
+  assert.match(calPrompt, /Mohamed Salah/);
   assert.doesNotMatch(calPrompt, /- 96 \| Ronaldinho/, 'self-excluded from locked ladder');
   assert.equal(challengeCalls().length, 1, 'agreed the first time: no second round');
   assert.equal(updated?.ratings.overall, 96);

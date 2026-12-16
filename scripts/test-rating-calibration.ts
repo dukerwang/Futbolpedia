@@ -199,7 +199,7 @@ async function run() {
         tier_band: 'World-Class',
         above_anchor: 'Riyad Mahrez',
         level_with_anchor: 'Son Heung-min',
-        below_anchor: 'Robert Pirès',
+        below_anchor: 'Ángel Di María',
         reason: 'Matches Son Heung-min in World-Class band on Premier League and UCL output.',
       } as any;
     },
@@ -257,7 +257,7 @@ async function run() {
   // 10. Placement neighbours helper and legacy mixed-note stripper
   const neighbours = ladderPlacementNeighbours(91, 'wide', [newPeer], new Set(['bukayo-saka']));
   assert.ok(neighbours.levelWith.some((s) => s.includes('Son Heung-min')));
-  assert.ok(neighbours.notAsGoodAs.some((s) => s.includes('Robert Pirès')));
+  assert.ok(neighbours.notAsGoodAs.some((s) => s.includes('Ángel Di María')));
   assert.ok(neighbours.betterThan.some((s) => s.includes('Riyad Mahrez')));
   assert.equal(withoutMixedNote('Clean verdict.'), 'Clean verdict.');
 

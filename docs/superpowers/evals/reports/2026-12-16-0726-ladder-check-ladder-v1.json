@@ -1,0 +1,1765 @@
+{
+  "calibrationVersion": "ladder-v1",
+  "runsPerGroup": 3,
+  "rows": [
+    {
+      "group": "gk",
+      "name": "Manuel Neuer",
+      "version": "Prime (2012–15)",
+      "draft": 97,
+      "modelMedian": 97,
+      "diff": 0,
+      "runs": [
+        96,
+        97,
+        97
+      ],
+      "reason": "Revolutionary high-line sweeping, two-footed press resistance, and elite shot-stopping with virtually no structural flaw make him the highest-rated Generational Icon in this group."
+    },
+    {
+      "group": "gk",
+      "name": "Gianluigi Buffon",
+      "version": "Prime (2002–05)",
+      "draft": 96,
+      "modelMedian": 96,
+      "diff": 0,
+      "runs": [
+        95,
+        96,
+        96
+      ],
+      "reason": "Vice-grip handling, lightning reflexes, and immaculate positional geometry make him a Generational Icon, trailing only Neuer's high-line sweeping and build-up range."
+    },
+    {
+      "group": "gk",
+      "name": "Oliver Kahn",
+      "version": "Prime (1999–02)",
+      "draft": 95,
+      "modelMedian": 95,
+      "diff": 0,
+      "runs": [
+        94,
+        95,
+        95
+      ],
+      "reason": "Ferocious 1v1 intimidation, iron-wristed reflexes, and relentless big-match nerve put him at the top of World-Class Elite, just below Buffon and Neuer due to deep line positioning."
+    },
+    {
+      "group": "gk",
+      "name": "Petr Čech",
+      "version": "Prime (2004–06)",
+      "draft": 94,
+      "modelMedian": 94,
+      "diff": 0,
+      "runs": [
+        93,
+        94,
+        94
+      ],
+      "reason": "Flawless positional alignment, total aerial authority, and secure handling earn World-Class Elite status, sitting just behind Kahn's explosive 1v1 dynamism."
+    },
+    {
+      "group": "gk",
+      "name": "Iker Casillas",
+      "version": "Prime (2007–10)",
+      "draft": 93,
+      "modelMedian": 93,
+      "diff": 0,
+      "runs": [
+        92,
+        93,
+        93
+      ],
+      "reason": "Extraordinary point-blank reflexes and knockout 1v1 composure place him in World-Class Elite, though aerial vulnerability in crowded boxes keeps him below Cech and Kahn."
+    },
+    {
+      "group": "gk",
+      "name": "Thibaut Courtois",
+      "version": "2021–22 Season",
+      "draft": 92,
+      "modelMedian": 92,
+      "diff": 0,
+      "runs": [
+        92,
+        92,
+        92
+      ],
+      "reason": "Courtois's 2021-22 peak delivered unrivalled reach, dominant high-claim security, and decisive knockout shot-stopping, falling just short of the 93+ tier due to conservative sweeping and functional footwork."
+    },
+    {
+      "group": "gk",
+      "name": "Alisson Becker",
+      "version": "Prime (2018–20)",
+      "draft": 91,
+      "modelMedian": 91,
+      "diff": 0,
+      "runs": [
+        91,
+        91,
+        91
+      ],
+      "reason": "Prime Alisson combined calm 1v1 angle-closing, quick sweeping, and composed distribution, with occasional concentration lapses on routine touches keeping him just shy of the 92+ ceiling."
+    },
+    {
+      "group": "gk",
+      "name": "Jan Oblak",
+      "version": "Prime (2017–19)",
+      "draft": 90,
+      "modelMedian": 91,
+      "diff": 1,
+      "runs": [
+        91,
+        91,
+        91
+      ],
+      "reason": "Prime Oblak's relentless shot-prevention volume, clean handling, and near-impenetrable low-block positioning were world-class, with limited sweeping range and long distribution capping his ceiling."
+    },
+    {
+      "group": "gk",
+      "name": "Marc-André ter Stegen",
+      "version": "2018–19 Season",
+      "draft": 89,
+      "modelMedian": 89,
+      "diff": 0,
+      "runs": [
+        89,
+        89,
+        89
+      ],
+      "reason": "Ter Stegen's 2018-19 season combined elite press-resistant distribution and sharp close-range reflexes, sitting just below undisputed world-class due to slight vulnerability on crowded set-piece claims."
+    },
+    {
+      "group": "gk",
+      "name": "Emiliano Martínez",
+      "version": "2022–23 Season",
+      "draft": 87,
+      "modelMedian": 88,
+      "diff": 1,
+      "runs": [
+        87,
+        88,
+        88
+      ],
+      "reason": "Commanding cross-claiming, aggressive 1v1 presence, and big-moment composure place him in Borderline World-Class, just short of 90+ due to day-to-day shot-stopping consistency."
+    },
+    {
+      "group": "gk",
+      "name": "Jordan Pickford",
+      "version": "2023–24 Season",
+      "draft": 85,
+      "modelMedian": 85,
+      "diff": 0,
+      "runs": [
+        85,
+        85,
+        85
+      ],
+      "reason": "Pickford's 2023-24 season showcased explosive reflex saves and rapid counter distribution, with a modest frame on high crosses and occasional rashness capping him as a high-end starter."
+    },
+    {
+      "group": "gk",
+      "name": "Bernd Leno",
+      "version": "2023–24 Season",
+      "draft": 82,
+      "modelMedian": 82,
+      "diff": 0,
+      "runs": [
+        82,
+        82,
+        82
+      ],
+      "reason": "Leno's 2023-24 season offered dependable reaction shot-stopping and a steady Premier League floor, though hesitancy off his line and conservative footwork kept him out of the high-end starter tier."
+    },
+    {
+      "group": "gk",
+      "name": "José Sá",
+      "version": "2022–23 Season",
+      "draft": 80,
+      "modelMedian": 81,
+      "diff": 1,
+      "runs": [
+        80,
+        81,
+        81
+      ],
+      "reason": "Sharp reflexes and brave sweeping charges make him a quality top-flight starter, though erratic decision-making on crosses and clearances caps his ceiling."
+    },
+    {
+      "group": "gk",
+      "name": "Mark Flekken",
+      "version": "2023–24 Season",
+      "draft": 78,
+      "modelMedian": 78,
+      "diff": 0,
+      "runs": [
+        78,
+        78,
+        78
+      ],
+      "reason": "Flekken offered composed long passing and tidy build-up for Brentford in 2023-24, but inconsistent near-post shot-stopping and passive box command kept him at an average top-flight level."
+    },
+    {
+      "group": "gk",
+      "name": "Matt Turner",
+      "version": "2023–24 Season",
+      "draft": 75,
+      "modelMedian": 75,
+      "diff": 0,
+      "runs": [
+        75,
+        75,
+        76
+      ],
+      "reason": "Matt Turner provided solid basic reaction saves in 2023-24, but heavy vulnerability under press with his feet and shaky cross-claiming limited him to lower-table rotational level."
+    },
+    {
+      "group": "cb",
+      "name": "Franz Beckenbauer",
+      "version": "Prime (1971–74)",
+      "draft": 98,
+      "modelMedian": 98,
+      "diff": 0,
+      "runs": [
+        98,
+        98,
+        97
+      ],
+      "reason": "Redefined defending by pairing preemptive sweeping with midfield-stepping carries and outside-boot playmaking that dictated entire matches."
+    },
+    {
+      "group": "cb",
+      "name": "Franco Baresi",
+      "version": "Prime (1988–90)",
+      "draft": 97,
+      "modelMedian": 97,
+      "diff": 0,
+      "runs": [
+        97,
+        97,
+        96
+      ],
+      "reason": "Mastered zonal back-four marshalling, offside-trap timing, and surgical dispossession, sitting just behind Beckenbauer as a Generational Icon."
+    },
+    {
+      "group": "cb",
+      "name": "Bobby Moore",
+      "version": "Prime (1963–66)",
+      "draft": 96,
+      "modelMedian": 96,
+      "diff": 0,
+      "runs": [
+        96,
+        96,
+        95
+      ],
+      "reason": "Serene box distribution, unmatched standing-tackle timing, and preemptive lane reading secure his place as a Generational Icon."
+    },
+    {
+      "group": "cb",
+      "name": "Alessandro Nesta",
+      "version": "Prime (2002–05)",
+      "draft": 95,
+      "modelMedian": 95,
+      "diff": 0,
+      "runs": [
+        95,
+        95,
+        94
+      ],
+      "reason": "Surgical slide-tackling, high-line recovery speed, and calm press-resistant release place him at the summit of World-Class Elite."
+    },
+    {
+      "group": "cb",
+      "name": "Sergio Ramos",
+      "version": "Prime (2015–18)",
+      "draft": 94,
+      "modelMedian": 94,
+      "diff": 0,
+      "runs": [
+        94,
+        94,
+        93
+      ],
+      "reason": "Decisive penalty-box aerial authority, elite diagonal switches, and athletic recovery place him firmly in World-Class Elite."
+    },
+    {
+      "group": "cb",
+      "name": "John Terry",
+      "version": "Prime (2004–06)",
+      "draft": 93,
+      "modelMedian": 93,
+      "diff": 0,
+      "runs": [
+        93,
+        93,
+        93
+      ],
+      "reason": "Dominant six-yard aerial command, courageous shot-blocking, and clean build-up earn World-Class Elite status despite open-field pace exposure."
+    },
+    {
+      "group": "cb",
+      "name": "Gerard Piqué",
+      "version": "Prime (2009–11)",
+      "draft": 92,
+      "modelMedian": 92,
+      "diff": 0,
+      "runs": [
+        92,
+        91,
+        92
+      ],
+      "reason": "Press-resistant line-breaking distribution, towering aerial control, and high-line anticipation place him among the undisputed World-Class elite."
+    },
+    {
+      "group": "cb",
+      "name": "Vincent Kompany",
+      "version": "Prime (2010–13)",
+      "draft": 91,
+      "modelMedian": 91,
+      "diff": 0,
+      "runs": [
+        91,
+        91,
+        91
+      ],
+      "reason": "Commanding 1v1 ground strength, aerial dominance, and back-four leadership firmly establish him in the World-Class tier."
+    },
+    {
+      "group": "cb",
+      "name": "Mats Hummels",
+      "version": "Prime (2011–14)",
+      "draft": 90,
+      "modelMedian": 90,
+      "diff": 0,
+      "runs": [
+        90,
+        90,
+        90
+      ],
+      "reason": "Disguised line-breaking passing and proactive midfield-stepping interceptions earn entry World-Class status despite exposed transition pace."
+    },
+    {
+      "group": "cb",
+      "name": "Rúben Dias",
+      "version": "2020–21 Season",
+      "draft": 89,
+      "modelMedian": 89,
+      "diff": 0,
+      "runs": [
+        89,
+        89,
+        89
+      ],
+      "reason": "Authoritative line organization and clean front-foot duel timing put him at the top of Borderline World-Class, just short of the 90+ tier."
+    },
+    {
+      "group": "cb",
+      "name": "Gary Cahill",
+      "version": "Prime (2014–17)",
+      "draft": 87,
+      "modelMedian": 86,
+      "diff": -1,
+      "runs": [
+        87,
+        86,
+        86
+      ],
+      "reason": "Strong penalty-box aerial clearances, disciplined covering, and committed shot-blocking, though hesitancy in open-field 1v1s and basic distribution cap him as a high-end starter."
+    },
+    {
+      "group": "cb",
+      "name": "Marc Guéhi",
+      "version": "2023–24 Season",
+      "draft": 85,
+      "modelMedian": 85,
+      "diff": 0,
+      "runs": [
+        85,
+        85,
+        85
+      ],
+      "reason": "Calm recovery positioning, two-footed progression, and sharp 1v1 anticipation make him a High-End Starter just shy of borderline world-class."
+    },
+    {
+      "group": "cb",
+      "name": "Ezri Konsa",
+      "version": "2023–24 Season",
+      "draft": 83,
+      "modelMedian": 83,
+      "diff": 0,
+      "runs": [
+        83,
+        83,
+        83
+      ],
+      "reason": "Clean channel recovery pace and calm 1v1 jockeying make him a dependable Quality Top-Flight Starter just below high-end starters."
+    },
+    {
+      "group": "cb",
+      "name": "Joachim Andersen",
+      "version": "2023–24 Season",
+      "draft": 81,
+      "modelMedian": 81,
+      "diff": 0,
+      "runs": [
+        81,
+        81,
+        81
+      ],
+      "reason": "Crisp diagonal switches and static aerial strength are balanced by sluggish wide-channel turning speed, fitting a quality top-flight starter."
+    },
+    {
+      "group": "cb",
+      "name": "Victor Lindelöf",
+      "version": "2023–24 Season",
+      "draft": 78,
+      "modelMedian": 77,
+      "diff": -1,
+      "runs": [
+        77,
+        77,
+        78
+      ],
+      "reason": "Tidy short circulation and positional discipline make him a functional rotational option, though physical aerial softness limits his ceiling."
+    },
+    {
+      "group": "cb",
+      "name": "Rob Holding",
+      "version": "2021–22 Season",
+      "draft": 76,
+      "modelMedian": 75,
+      "diff": -1,
+      "runs": [
+        75,
+        75,
+        76
+      ],
+      "reason": "Committed low-block defending is offset by slow lateral recovery and discomfort under high pressure, restricting him to rotational cover."
+    },
+    {
+      "group": "fb",
+      "name": "Paolo Maldini",
+      "version": "Prime (1993–96)",
+      "draft": 97,
+      "modelMedian": 97,
+      "diff": 0,
+      "runs": [
+        96,
+        97,
+        97
+      ],
+      "reason": "Unmatched 1v1 defensive containment, effortless channel recovery speed, and two-footed press composure set the all-time standard for defensive mastery on the flank."
+    },
+    {
+      "group": "fb",
+      "name": "Dani Alves",
+      "version": "Prime (2009–12)",
+      "draft": 95,
+      "modelMedian": 94,
+      "diff": -1,
+      "runs": [
+        94,
+        95,
+        94
+      ],
+      "reason": "Relentless flank governance and telepathic interior playmaking made him a primary creator, with only back-post aerial mismatches keeping him below Maldini."
+    },
+    {
+      "group": "fb",
+      "name": "Philipp Lahm",
+      "version": "Prime (2011–14)",
+      "draft": 94,
+      "modelMedian": 94,
+      "diff": 0,
+      "runs": [
+        93,
+        94,
+        94
+      ],
+      "reason": "Surgical ball-winning, flawless positioning, and midfield-grade build-up intelligence on either flank established him as a world-class elite."
+    },
+    {
+      "group": "fb",
+      "name": "Ashley Cole",
+      "version": "Prime (2003–06)",
+      "draft": 93,
+      "modelMedian": 92,
+      "diff": -1,
+      "runs": [
+        92,
+        93,
+        92
+      ],
+      "reason": "Shutting down elite wingers 1v1 with tireless recovery and sharp tackling while overlapping reliably made him an undisputed world-class two-way full-back."
+    },
+    {
+      "group": "fb",
+      "name": "Gianluca Zambrotta",
+      "version": "Prime (2003–06)",
+      "draft": 92,
+      "modelMedian": 91,
+      "diff": -1,
+      "runs": [
+        91,
+        91,
+        91
+      ],
+      "reason": "Seamless two-footed versatility, vigorous overlapping, and firm 1v1 defending made him world-class, lacking only the match-deciding final-third output of the 93+ elite."
+    },
+    {
+      "group": "fb",
+      "name": "Andy Robertson",
+      "version": "Prime (2018–21)",
+      "draft": 91,
+      "modelMedian": 90,
+      "diff": -1,
+      "runs": [
+        90,
+        90,
+        90
+      ],
+      "reason": "Relentless overlapping stamina, whipped corridor crosses, and fierce counter-pressing made him a world-class engine despite occasional tight build-up flaws."
+    },
+    {
+      "group": "fb",
+      "name": "Kyle Walker",
+      "version": "Prime (2018–21)",
+      "draft": 90,
+      "modelMedian": 90,
+      "diff": 0,
+      "runs": [
+        90,
+        90,
+        90
+      ],
+      "reason": "Erasure-level recovery pace and strong 1v1 physicality neutralized counter-attacks single-handedly despite functional crossing and occasional back-post lapses."
+    },
+    {
+      "group": "fb",
+      "name": "Gary Neville",
+      "version": "Prime (1998–01)",
+      "draft": 88,
+      "modelMedian": 88,
+      "diff": 0,
+      "runs": [
+        88,
+        88,
+        88
+      ],
+      "reason": "Immaculate defensive positioning and reliable overlapping delivery made him a standout Champions League starter, though modest 1v1 pace kept him just shy of 90+."
+    },
+    {
+      "group": "fb",
+      "name": "Kieran Trippier",
+      "version": "2022–23 Season",
+      "draft": 87,
+      "modelMedian": 87,
+      "diff": 0,
+      "runs": [
+        87,
+        87,
+        87
+      ],
+      "reason": "Pinpoint early crossing, elite set-piece delivery, and smart organization lifted Newcastle, with modest recovery burst keeping him at borderline world-class."
+    },
+    {
+      "group": "fb",
+      "name": "Pedro Porro",
+      "version": "2023–24 Season",
+      "draft": 85,
+      "modelMedian": 85,
+      "diff": 0,
+      "runs": [
+        85,
+        85,
+        85
+      ],
+      "reason": "Incisive interior passing and dangerous half-space ball-striking drove Spurs' attack, but exposed space behind him and inconsistent 1v1 tackling capped him at 85."
+    },
+    {
+      "group": "fb",
+      "name": "Antonee Robinson",
+      "version": "2023–24 Season",
+      "draft": 83,
+      "modelMedian": 82,
+      "diff": -1,
+      "runs": [
+        82,
+        82,
+        82
+      ],
+      "reason": "Relentless sprint recovery, aggressive front-foot interceptions, and direct carries made him a quality starter, held back by erratic crossing accuracy."
+    },
+    {
+      "group": "fb",
+      "name": "Aaron Wan-Bissaka",
+      "version": "2020–21 Season",
+      "draft": 81,
+      "modelMedian": 81,
+      "diff": 0,
+      "runs": [
+        81,
+        81,
+        81
+      ],
+      "reason": "Outstanding sliding recovery tackles in wide isolation duels were balanced by poor back-post awareness and limited attacking delivery or progression."
+    },
+    {
+      "group": "fb",
+      "name": "Emerson Royal",
+      "version": "2022–23 Season",
+      "draft": 78,
+      "modelMedian": 77,
+      "diff": -1,
+      "runs": [
+        77,
+        78,
+        77
+      ],
+      "reason": "Honest physical effort and basic touchline scrapping were offset by stiffness on the ball, inaccurate crossing, and clumsy positioning under switches."
+    },
+    {
+      "group": "fb",
+      "name": "Matt Doherty",
+      "version": "2021–22 Season",
+      "draft": 76,
+      "modelMedian": 76,
+      "diff": 0,
+      "runs": [
+        75,
+        76,
+        76
+      ],
+      "reason": "Useful late back-post arrivals and tidy short layoffs were offset by slow defensive recovery and weak 1v1 containment, keeping him at lower rotational depth."
+    },
+    {
+      "group": "dm",
+      "name": "Frank Rijkaard",
+      "version": "Prime (1988–90)",
+      "draft": 96,
+      "modelMedian": 96,
+      "diff": 0,
+      "runs": [
+        96,
+        97,
+        96
+      ],
+      "reason": "A generational, complete pivot who combined towering physical dominance and screening anticipation with gliding carries, crisp distribution, and goal threat."
+    },
+    {
+      "group": "dm",
+      "name": "Sergio Busquets",
+      "version": "Prime (2010–13)",
+      "draft": 95,
+      "modelMedian": 95,
+      "diff": 0,
+      "runs": [
+        95,
+        95,
+        94
+      ],
+      "reason": "Unrivalled press resistance, one-touch line-breaking, and spatial anticipation made him a world-class elite orchestrator, only slightly less complete than Rijkaard."
+    },
+    {
+      "group": "dm",
+      "name": "Claude Makélélé",
+      "version": "Prime (2003–06)",
+      "draft": 94,
+      "modelMedian": 93,
+      "diff": -1,
+      "runs": [
+        93,
+        93,
+        93
+      ],
+      "reason": "Peerless central-corridor screening, relentless turnover anticipation, and error-free recycling gave him world-class elite defensive impact."
+    },
+    {
+      "group": "dm",
+      "name": "Xabi Alonso",
+      "version": "Prime (2011–14)",
+      "draft": 93,
+      "modelMedian": 92,
+      "diff": -1,
+      "runs": [
+        93,
+        92,
+        91
+      ],
+      "reason": "Metronomic two-footed switches and disguised vertical passing dictated elite matches, only slightly tempered by modest lateral acceleration in isolated transitions."
+    },
+    {
+      "group": "dm",
+      "name": "Casemiro",
+      "version": "Prime (2016–18)",
+      "draft": 92,
+      "modelMedian": 92,
+      "diff": 0,
+      "runs": [
+        92,
+        92,
+        91
+      ],
+      "reason": "Fierce transition-breaking tackling, dominant set-piece defending, and big-match box protection made him undisputed world-class, just below the 93+ tier."
+    },
+    {
+      "group": "dm",
+      "name": "Fernandinho",
+      "version": "Prime (2017–19)",
+      "draft": 91,
+      "modelMedian": 91,
+      "diff": 0,
+      "runs": [
+        91,
+        91,
+        90
+      ],
+      "reason": "Razor-sharp counter-press reading, wide-zone ball-winning, and crisp forward circulation anchored an elite side at a clear world-class level."
+    },
+    {
+      "group": "dm",
+      "name": "Fabinho",
+      "version": "Prime (2018–21)",
+      "draft": 90,
+      "modelMedian": 90,
+      "diff": 0,
+      "runs": [
+        90,
+        90,
+        90
+      ],
+      "reason": "Long-legged interceptions, calm aerial duels, and composed vertical passing established him as an entry world-class anchor."
+    },
+    {
+      "group": "dm",
+      "name": "Michael Carrick",
+      "version": "Prime (2011–13)",
+      "draft": 89,
+      "modelMedian": 88,
+      "diff": -1,
+      "runs": [
+        88,
+        88,
+        88
+      ],
+      "reason": "Calm first-time vertical passing and intelligent lane screening placed him in borderline world-class, lacking the physical bite and recovery pace of 90+ pivots."
+    },
+    {
+      "group": "dm",
+      "name": "João Palhinha",
+      "version": "2023–24 Season",
+      "draft": 87,
+      "modelMedian": 87,
+      "diff": 0,
+      "runs": [
+        87,
+        87,
+        87
+      ],
+      "reason": "Elite tackling volume and physical disruption carried him to borderline world-class, though slow ball progression capped his ceiling."
+    },
+    {
+      "group": "dm",
+      "name": "Granit Xhaka",
+      "version": "2023–24 Season",
+      "draft": 86,
+      "modelMedian": 86,
+      "diff": 0,
+      "runs": [
+        86,
+        86,
+        86
+      ],
+      "reason": "Authoritative tempo control and crisp progressive passing placed him at the top of high-end starters, just shy of borderline world-class due to limited recovery speed."
+    },
+    {
+      "group": "dm",
+      "name": "Manuel Ugarte",
+      "version": "2022–23 Season",
+      "draft": 84,
+      "modelMedian": 84,
+      "diff": 0,
+      "runs": [
+        84,
+        84,
+        84
+      ],
+      "reason": "Relentless ball-winning and rapid recovery pressing made him a high-end starter, though conservative passing and hasty fouls limited his possession control."
+    },
+    {
+      "group": "dm",
+      "name": "Christian Nørgaard",
+      "version": "2023–24 Season",
+      "draft": 82,
+      "modelMedian": 81,
+      "diff": -1,
+      "runs": [
+        81,
+        81,
+        80
+      ],
+      "reason": "Smart positioning, aerial clearances, and tidy recycling made him a dependable top-flight starter despite lacking press-resistant carrying."
+    },
+    {
+      "group": "dm",
+      "name": "Edson Álvarez",
+      "version": "2023–24 Season",
+      "draft": 80,
+      "modelMedian": 81,
+      "diff": 1,
+      "runs": [
+        81,
+        80,
+        82
+      ],
+      "reason": "Committed tackling, strong headers, and centre-back cover made him a quality top-flight starter despite a heavy touch under pressure and frequent fouls."
+    },
+    {
+      "group": "dm",
+      "name": "Oriol Romeu",
+      "version": "2023–24 Season",
+      "draft": 77,
+      "modelMedian": 77,
+      "diff": 0,
+      "runs": [
+        77,
+        76,
+        77
+      ],
+      "reason": "Disciplined positional holding in slow-tempo games was offset by sluggish lateral mobility and panicked distribution under high pressing."
+    },
+    {
+      "group": "dm",
+      "name": "Kalvin Phillips",
+      "version": "2023–24 Season",
+      "draft": 75,
+      "modelMedian": 75,
+      "diff": 0,
+      "runs": [
+        75,
+        75,
+        75
+      ],
+      "reason": "Slow decision-making under pressure, poor transition awareness, and rash challenges kept him at the rotational floor despite simple long-passing ability."
+    },
+    {
+      "group": "cm",
+      "name": "Lothar Matthäus",
+      "version": "Prime (1988–91)",
+      "draft": 97,
+      "modelMedian": 97,
+      "diff": 0,
+      "runs": [
+        97,
+        97,
+        97
+      ],
+      "reason": "Complete generational box-to-box engine combining explosive ball-carrying, two-footed striking, relentless ball-winning, and commanding game intelligence."
+    },
+    {
+      "group": "cm",
+      "name": "Xavi Hernández",
+      "version": "Prime (2008–11)",
+      "draft": 96,
+      "modelMedian": 96,
+      "diff": 0,
+      "runs": [
+        96,
+        96,
+        97
+      ],
+      "reason": "Generational tempo-dictating controller whose peerless scanning, press-immune retention, and surgical passing governed matches at the highest level."
+    },
+    {
+      "group": "cm",
+      "name": "Kevin De Bruyne",
+      "version": "Prime (2019–22)",
+      "draft": 95,
+      "modelMedian": 94,
+      "diff": -1,
+      "runs": [
+        94,
+        94,
+        95
+      ],
+      "reason": "World-class elite creator with unrivalled half-space crossing, disguised through balls, and two-footed ball-striking, balanced by higher turnover risk."
+    },
+    {
+      "group": "cm",
+      "name": "Patrick Vieira",
+      "version": "Prime (2001–04)",
+      "draft": 94,
+      "modelMedian": 94,
+      "diff": 0,
+      "runs": [
+        94,
+        94,
+        94
+      ],
+      "reason": "Dominant box-to-box powerhouse whose colossal stride recovery, ball-carrying, and ball-winning controlled elite matches, just short of 95+ final-third creators."
+    },
+    {
+      "group": "cm",
+      "name": "Frank Lampard",
+      "version": "Prime (2004–06)",
+      "draft": 93,
+      "modelMedian": 93,
+      "diff": 0,
+      "runs": [
+        92,
+        93,
+        93
+      ],
+      "reason": "Extraordinary late penalty-box timing, a relentless two-way engine, and clean ball-striking from range delivered world-class elite match impact."
+    },
+    {
+      "group": "cm",
+      "name": "Michael Ballack",
+      "version": "Prime (2001–04)",
+      "draft": 92,
+      "modelMedian": 91,
+      "diff": -1,
+      "runs": [
+        91,
+        91,
+        92
+      ],
+      "reason": "Complete world-class two-way interior with commanding aerial arrivals and physical authority, slightly less agile and improvisational than the 93+ tier."
+    },
+    {
+      "group": "cm",
+      "name": "Yaya Touré",
+      "version": "Prime (2011–14)",
+      "draft": 91,
+      "modelMedian": 92,
+      "diff": 1,
+      "runs": [
+        92,
+        92,
+        92
+      ],
+      "reason": "Unstoppable driving midfielder with devastating surges, serene close control, and dead-ball precision, held just below 93+ by inconsistent transition tracking."
+    },
+    {
+      "group": "cm",
+      "name": "İlkay Gündoğan",
+      "version": "2022–23 Season",
+      "draft": 90,
+      "modelMedian": 90,
+      "diff": 0,
+      "runs": [
+        90,
+        89,
+        90
+      ],
+      "reason": "World-class pocket-arriving controller whose intelligent ghosting, calm circulation, and clutch finishing decided elite matches despite modest recovery pace."
+    },
+    {
+      "group": "cm",
+      "name": "Mousa Dembélé",
+      "version": "Prime (2015–18)",
+      "draft": 88,
+      "modelMedian": 88,
+      "diff": 0,
+      "runs": [
+        88,
+        88,
+        88
+      ],
+      "reason": "Standout borderline world-class carrier who was nearly impossible to dispossess in tight traffic, kept below 90 by minimal final-third ambition and goal output."
+    },
+    {
+      "group": "cm",
+      "name": "Jordan Henderson",
+      "version": "2019–20 Season",
+      "draft": 87,
+      "modelMedian": 87,
+      "diff": 0,
+      "runs": [
+        87,
+        86,
+        87
+      ],
+      "reason": "Relentless counter-pressing leader and tactical organizer for an elite side, though limited tight-space dribbling and creative unlocking keep him below world-class."
+    },
+    {
+      "group": "cm",
+      "name": "Mikel Arteta",
+      "version": "Prime (2005–08)",
+      "draft": 85,
+      "modelMedian": 85,
+      "diff": 0,
+      "runs": [
+        84,
+        85,
+        85
+      ],
+      "reason": "Neat tight-space technique, reliable set-piece delivery, and intelligent tempo control established him as a high-end starter despite modest athletic burst."
+    },
+    {
+      "group": "cm",
+      "name": "John McGinn",
+      "version": "2023–24 Season",
+      "draft": 82,
+      "modelMedian": 82,
+      "diff": 0,
+      "runs": [
+        82,
+        84,
+        82
+      ],
+      "reason": "Quality top-flight starter with strong shielding, pressing energy, and dangerous switches, tempered by occasional loose touches and inconsistent final-third precision."
+    },
+    {
+      "group": "cm",
+      "name": "James Ward-Prowse",
+      "version": "2022–23 Season",
+      "draft": 81,
+      "modelMedian": 80,
+      "diff": -1,
+      "runs": [
+        80,
+        81,
+        80
+      ],
+      "reason": "Dependable top-flight starter with world-class dead-ball delivery and tireless running, offset by limited press-breaking carrying and modest 1v1 defensive bite."
+    },
+    {
+      "group": "cm",
+      "name": "Sean Longstaff",
+      "version": "2023–24 Season",
+      "draft": 78,
+      "modelMedian": 77,
+      "diff": -1,
+      "runs": [
+        77,
+        77,
+        77
+      ],
+      "reason": "Functional top-flight runner offering honest pressing and basic recycling, but limited press resistance and erratic finishing keep him at rotational level."
+    },
+    {
+      "group": "cm",
+      "name": "Tom Davies",
+      "version": "2020–21 Season",
+      "draft": 75,
+      "modelMedian": 73,
+      "diff": -2,
+      "runs": [
+        73,
+        73,
+        73
+      ],
+      "reason": "Energetic squad-depth midfielder whose inconsistent passing under pressure, slow game reading, and low final-third impact limit his top-flight reliability."
+    },
+    {
+      "group": "am",
+      "name": "Pelé",
+      "version": "Prime (1961–63)",
+      "draft": 99,
+      "modelMedian": 99,
+      "diff": 0,
+      "runs": [
+        99,
+        99,
+        99
+      ],
+      "reason": "Total mastery of two-footed finishing, explosive acceleration, aerial dominance, and playmaking vision with no weakness places him at the 99 GOAT summit."
+    },
+    {
+      "group": "am",
+      "name": "Diego Maradona",
+      "version": "Prime (1985–88)",
+      "draft": 98,
+      "modelMedian": 98,
+      "diff": 0,
+      "runs": [
+        98,
+        98,
+        98
+      ],
+      "reason": "Unstoppable low-center close control, surgical passing disguise, and match-defining free-kicks put him at the top of Generational Icon, a hair below Pelé due to minimal defensive contribution."
+    },
+    {
+      "group": "am",
+      "name": "Zinedine Zidane",
+      "version": "Prime (2000–03)",
+      "draft": 97,
+      "modelMedian": 96,
+      "diff": -1,
+      "runs": [
+        96,
+        96,
+        96
+      ],
+      "reason": "Serene control under any pressure, ambipedal passing, physical shielding, and big-match command make him a Generational Icon, with only modest week-to-week goal volume behind Maradona and Pelé."
+    },
+    {
+      "group": "am",
+      "name": "Kaká",
+      "version": "Prime (2005–07)",
+      "draft": 96,
+      "modelMedian": 94,
+      "diff": -2,
+      "runs": [
+        94,
+        94,
+        94
+      ],
+      "reason": "Devastating upright acceleration with the ball, two-footed striking, and transition through balls made him World-Class Elite, only slightly less subtle in low blocks than Zidane."
+    },
+    {
+      "group": "am",
+      "name": "David Silva",
+      "version": "Prime (2011–14)",
+      "draft": 95,
+      "modelMedian": 92,
+      "diff": -3,
+      "runs": [
+        92,
+        92,
+        92
+      ],
+      "reason": "Peerless half-space reception, disguised slide-rule passing, and relentless tempo manipulation made him an undisputed World-Class orchestrator despite modest goal threat."
+    },
+    {
+      "group": "am",
+      "name": "Dennis Bergkamp",
+      "version": "Prime (1996–98)",
+      "draft": 94,
+      "modelMedian": 93,
+      "diff": -1,
+      "runs": [
+        93,
+        93,
+        94
+      ],
+      "reason": "His extraordinary first touch, geometric link-up vision, and clinical finishing made him a World-Class Elite second striker despite lacking explosive open-field pace."
+    },
+    {
+      "group": "am",
+      "name": "Juan Román Riquelme",
+      "version": "Prime (2004–06)",
+      "draft": 93,
+      "modelMedian": 93,
+      "diff": 0,
+      "runs": [
+        93,
+        92,
+        93
+      ],
+      "reason": "Total tempo command, disguised through-ball vision, and effortless shielding made him World-Class Elite, with slow recovery speed and zero off-ball pressing keeping him just below 94+."
+    },
+    {
+      "group": "am",
+      "name": "Rui Costa",
+      "version": "Prime (1998–01)",
+      "draft": 92,
+      "modelMedian": 91,
+      "diff": -1,
+      "runs": [
+        91,
+        91,
+        91
+      ],
+      "reason": "Silky central ball-carrying and crisp two-footed final passes placed him firmly in World-Class, just shy of the relentless match-wide dominance of the 93+ tier."
+    },
+    {
+      "group": "am",
+      "name": "Mesut Özil",
+      "version": "Prime (2010–13)",
+      "draft": 91,
+      "modelMedian": 91,
+      "diff": 0,
+      "runs": [
+        91,
+        91,
+        92
+      ],
+      "reason": "Supreme spatial anticipation and disguised transition assists at speed made him an undisputed World-Class #10, though light physicality and modest goalscoring kept him below the elite tier."
+    },
+    {
+      "group": "am",
+      "name": "Bruno Fernandes",
+      "version": "2020–21 Season",
+      "draft": 90,
+      "modelMedian": 90,
+      "diff": 0,
+      "runs": [
+        90,
+        90,
+        90
+      ],
+      "reason": "Relentless chance creation, decisive ball-striking, and tireless pressing earned him entry World-Class status despite a high turnover rate from forced vertical passes."
+    },
+    {
+      "group": "am",
+      "name": "Philippe Coutinho",
+      "version": "Prime (2015–18)",
+      "draft": 88,
+      "modelMedian": 88,
+      "diff": 0,
+      "runs": [
+        88,
+        88,
+        88
+      ],
+      "reason": "Quick tight-space turns, dangerous curled distance shooting, and sharp interior combinations made him Borderline World-Class, held back by inconsistent impact against tight physical marking."
+    },
+    {
+      "group": "am",
+      "name": "James Maddison",
+      "version": "2022–23 Season",
+      "draft": 87,
+      "modelMedian": 85,
+      "diff": -2,
+      "runs": [
+        85,
+        84,
+        85
+      ],
+      "reason": "Clever half-turn reception, incisive dead-ball delivery, and edge-of-box shooting made him a high-end starter, despite fading in high-tempo physical battles."
+    },
+    {
+      "group": "am",
+      "name": "Eberechi Eze",
+      "version": "2023–24 Season",
+      "draft": 85,
+      "modelMedian": 84,
+      "diff": -1,
+      "runs": [
+        84,
+        85,
+        84
+      ],
+      "reason": "Smooth 1v1 ball-carrying, sharp close control, and dangerous shooting made him a high-end starter, though occasional over-dribbling and modest pressing kept him below borderline world-class."
+    },
+    {
+      "group": "am",
+      "name": "Emile Smith Rowe",
+      "version": "2021–22 Season",
+      "draft": 82,
+      "modelMedian": 81,
+      "diff": -1,
+      "runs": [
+        81,
+        81,
+        81
+      ],
+      "reason": "Fluid one-touch combinations, sharp half-space carries, and composed box finishing made him a quality top-flight starter, though he lacked consistent match-controlling pass volume."
+    },
+    {
+      "group": "am",
+      "name": "Andreas Pereira",
+      "version": "2023–24 Season",
+      "draft": 80,
+      "modelMedian": 79,
+      "diff": -1,
+      "runs": [
+        79,
+        78,
+        80
+      ],
+      "reason": "Energetic front-foot pressing and reliable dead-ball delivery for a mid-table side were balanced by inconsistent open-play final pass accuracy and modest tight-space creativity."
+    },
+    {
+      "group": "am",
+      "name": "Fabio Vieira",
+      "version": "2022–23 Season",
+      "draft": 78,
+      "modelMedian": 77,
+      "diff": -1,
+      "runs": [
+        77,
+        74,
+        77
+      ],
+      "reason": "Clean left-footed delivery and sharp box shooting were offset by being easily brushed off physical duels and drifting out of Premier League tempo."
+    },
+    {
+      "group": "am",
+      "name": "Brenden Aaronson",
+      "version": "2022–23 Season",
+      "draft": 76,
+      "modelMedian": 75,
+      "diff": -1,
+      "runs": [
+        75,
+        75,
+        75
+      ],
+      "reason": "Tireless pressing and lively movement were outweighed by weak physical shielding, rushed decisions, and minimal final-third end product, keeping him at lower rotational level."
+    },
+    {
+      "group": "wide",
+      "name": "Cristiano Ronaldo",
+      "version": "Prime (2012–15)",
+      "draft": 98,
+      "modelMedian": 98,
+      "diff": 0,
+      "runs": [
+        98,
+        98,
+        98
+      ],
+      "reason": "A generational icon at the summit of wide-forward play, combining explosive transition speed, ferocious two-footed striking, and peerless aerial timing for historic goal volume."
+    },
+    {
+      "group": "wide",
+      "name": "George Best",
+      "version": "Prime (1966–68)",
+      "draft": 97,
+      "modelMedian": 96,
+      "diff": -1,
+      "runs": [
+        97,
+        96,
+        96
+      ],
+      "reason": "Unstoppable balance, ambipedal 1v1 mastery, and clinical finishing from wide or central zones place him firmly among the generational icons, just shy of the very highest aerial and goal-volume summit."
+    },
+    {
+      "group": "wide",
+      "name": "Ronaldinho",
+      "version": "Prime (2003–06)",
+      "draft": 96,
+      "modelMedian": 96,
+      "diff": 0,
+      "runs": [
+        96,
+        96,
+        96
+      ],
+      "reason": "A generational icon whose breathtaking improvisation, disguised passing, and dead-ball mastery tore apart elite defenses, sitting just below 97+ due to lower goal-machine consistency."
+    },
+    {
+      "group": "wide",
+      "name": "Luís Figo",
+      "version": "Prime (1999–02)",
+      "draft": 95,
+      "modelMedian": 94,
+      "diff": -1,
+      "runs": [
+        94,
+        94,
+        94
+      ],
+      "reason": "A world-class elite touchline playmaker whose supreme two-footed control, deceptive feints, and pinpoint crossing governed the flank at the highest level."
+    },
+    {
+      "group": "wide",
+      "name": "Arjen Robben",
+      "version": "Prime (2012–14)",
+      "draft": 94,
+      "modelMedian": 94,
+      "diff": 0,
+      "runs": [
+        94,
+        94,
+        94
+      ],
+      "reason": "A world-class elite winger whose electrifying acceleration and unstoppable cut-inside finishing decided the biggest matches even when double-marked."
+    },
+    {
+      "group": "wide",
+      "name": "Ángel Di María",
+      "version": "Prime (2012–14)",
+      "draft": 93,
+      "modelMedian": 92,
+      "diff": -1,
+      "runs": [
+        92,
+        92,
+        92
+      ],
+      "reason": "An undisputed world-class creator with elite ball-carrying, whipped crossing, and big-match work rate, just shy of 93+ due to higher turnover volume."
+    },
+    {
+      "group": "wide",
+      "name": "Robert Pirès",
+      "version": "Prime (2001–04)",
+      "draft": 92,
+      "modelMedian": 91,
+      "diff": -1,
+      "runs": [
+        91,
+        91,
+        91
+      ],
+      "reason": "A world-class wide playmaker whose graceful interior drifting, telepathic link-up, and composed finishing anchored an elite side."
+    },
+    {
+      "group": "wide",
+      "name": "Son Heung-min",
+      "version": "Prime (2020–22)",
+      "draft": 91,
+      "modelMedian": 90,
+      "diff": -1,
+      "runs": [
+        90,
+        90,
+        91
+      ],
+      "reason": "A world-class transition forward with lethal two-footed finishing and devastating runs in behind, slightly limited against compact low blocks."
+    },
+    {
+      "group": "wide",
+      "name": "Riyad Mahrez",
+      "version": "2021–22 Season",
+      "draft": 90,
+      "modelMedian": 89,
+      "diff": -1,
+      "runs": [
+        89,
+        89,
+        89
+      ],
+      "reason": "A standout Champions League performer with peerless first touch and surgical isolation play, held just below world-class by modest sprint separation and defensive intensity."
+    },
+    {
+      "group": "wide",
+      "name": "Nani",
+      "version": "Prime (2010–12)",
+      "draft": 88,
+      "modelMedian": 87,
+      "diff": -1,
+      "runs": [
+        87,
+        88,
+        87
+      ],
+      "reason": "A borderline world-class winger with explosive 1v1 flair and dangerous two-footed delivery, held back by erratic decision-making and streaky concentration."
+    },
+    {
+      "group": "wide",
+      "name": "Jarrod Bowen",
+      "version": "2023–24 Season",
+      "draft": 87,
+      "modelMedian": 85,
+      "diff": -2,
+      "runs": [
+        85,
+        85,
+        85
+      ],
+      "reason": "A high-end Premier League starter whose relentless diagonal runs and clinical box finishing decide matches despite modest tight-space craft."
+    },
+    {
+      "group": "wide",
+      "name": "Anthony Gordon",
+      "version": "2023–24 Season",
+      "draft": 85,
+      "modelMedian": 84,
+      "diff": -1,
+      "runs": [
+        84,
+        85,
+        84
+      ],
+      "reason": "A high-end starter whose rapid vertical carrying and fierce counter-pressing consistently threaten, though streaky finishing and rushed final passes cap his ceiling."
+    },
+    {
+      "group": "wide",
+      "name": "Brennan Johnson",
+      "version": "2023–24 Season",
+      "draft": 82,
+      "modelMedian": 81,
+      "diff": -1,
+      "runs": [
+        81,
+        81,
+        80
+      ],
+      "reason": "A quality top-flight starter with rapid channel bursts and sharp far-post arrivals, though predictable in tight spaces when space in behind is denied."
+    },
+    {
+      "group": "wide",
+      "name": "Jack Harrison",
+      "version": "2021–22 Season",
+      "draft": 80,
+      "modelMedian": 79,
+      "diff": -1,
+      "runs": [
+        80,
+        79,
+        78
+      ],
+      "reason": "Tireless two-way running, a clean first touch, and useful left-footed crossing made him a functional top-flight starter, held back by modest burst and streaky end product."
+    },
+    {
+      "group": "wide",
+      "name": "Adama Traoré",
+      "version": "2023–24 Season",
+      "draft": 78,
+      "modelMedian": 76,
+      "diff": -2,
+      "runs": [
+        77,
+        76,
+        76
+      ],
+      "reason": "Freakish straight-line speed and upper-body shielding stretched defenses on the counter, but erratic crossing, poor finishing composure, and limited off-ball discipline kept him rotational."
+    },
+    {
+      "group": "wide",
+      "name": "Reiss Nelson",
+      "version": "2022–23 Season",
+      "draft": 76,
+      "modelMedian": 75,
+      "diff": -1,
+      "runs": [
+        76,
+        75,
+        74
+      ],
+      "reason": "Quick short-area acceleration and tidy combination play provided useful bench impact, but inconsistent decision-making over 90 minutes and low duel resilience kept him at a rotational level."
+    },
+    {
+      "group": "cf",
+      "name": "Lionel Messi",
+      "version": "Prime (2010–12)",
+      "draft": 99,
+      "modelMedian": 99,
+      "diff": 0,
+      "runs": [
+        99,
+        99,
+        99
+      ],
+      "reason": "Historic scoring volume paired with peerless tight-space dribbling and playmaking vision represents the absolute summit of the sport."
+    },
+    {
+      "group": "cf",
+      "name": "Ronaldo Nazário",
+      "version": "Prime (1996–98)",
+      "draft": 98,
+      "modelMedian": 97,
+      "diff": -1,
+      "runs": [
+        97,
+        98,
+        97
+      ],
+      "reason": "Uncontainable standing-start burst, razor-sharp 1v1 dribbling at full speed, and ice-cold two-footed finishing define an all-time generational icon."
+    },
+    {
+      "group": "cf",
+      "name": "Marco van Basten",
+      "version": "Prime (1988–90)",
+      "draft": 97,
+      "modelMedian": 96,
+      "diff": -1,
+      "runs": [
+        96,
+        97,
+        96
+      ],
+      "reason": "Effortless acrobatic and two-footed finishing, commanding aerial presence, and intelligent link-up play mark him as a generational icon."
+    },
+    {
+      "group": "cf",
+      "name": "Thierry Henry",
+      "version": "Prime (2002–04)",
+      "draft": 96,
+      "modelMedian": 96,
+      "diff": 0,
+      "runs": [
+        96,
+        96,
+        95
+      ],
+      "reason": "Devastating left-channel acceleration, effortless placed finishes, and playmaker-level vision place him among the game's generational icons."
+    },
+    {
+      "group": "cf",
+      "name": "Robert Lewandowski",
+      "version": "Prime (2019–21)",
+      "draft": 95,
+      "modelMedian": 95,
+      "diff": 0,
+      "runs": [
+        95,
+        95,
+        94
+      ],
+      "reason": "Clinical two-footed finishing, elite hold-up play, dominant aerial timing, and intelligent pressing make him the quintessential world-class elite focal point."
+    },
+    {
+      "group": "cf",
+      "name": "Zlatan Ibrahimović",
+      "version": "Prime (2011–14)",
+      "draft": 94,
+      "modelMedian": 92,
+      "diff": -2,
+      "runs": [
+        93,
+        92,
+        92
+      ],
+      "reason": "Colossal physical shielding, extraordinary acrobatic striking, and creative flicks anchored attacks at a world-class level, tempered by modest pressing and mobility in behind."
+    },
+    {
+      "group": "cf",
+      "name": "Robin van Persie",
+      "version": "Prime (2011–13)",
+      "draft": 93,
+      "modelMedian": 92,
+      "diff": -1,
+      "runs": [
+        92,
+        93,
+        91
+      ],
+      "reason": "Pure first-time striking technique, intelligent channel dropping, and clever link-up secure a high world-class rating."
+    },
+    {
+      "group": "cf",
+      "name": "Didier Drogba",
+      "version": "Prime (2007–10)",
+      "draft": 92,
+      "modelMedian": 91,
+      "diff": -1,
+      "runs": [
+        91,
+        91,
+        91
+      ],
+      "reason": "Overwhelming back-to-goal strength, towering aerial command, and clutch knockout finishing outweigh streaky week-to-week touch."
+    },
+    {
+      "group": "cf",
+      "name": "Diego Costa",
+      "version": "Prime (2013–15)",
+      "draft": 91,
+      "modelMedian": 90,
+      "diff": -1,
+      "runs": [
+        90,
+        90,
+        90
+      ],
+      "reason": "Relentless channel bullying, instinctive box finishing, and disruptive pressing earn undisputed world-class status despite erratic close control."
+    },
+    {
+      "group": "cf",
+      "name": "Lautaro Martínez",
+      "version": "2023–24 Season",
+      "draft": 90,
+      "modelMedian": 90,
+      "diff": 0,
+      "runs": [
+        90,
+        90,
+        90
+      ],
+      "reason": "Sharp near-post movement, clinical two-footed finishing, strong link-up, and fierce pressing establish him as an undisputed world-class striker."
+    },
+    {
+      "group": "cf",
+      "name": "Dimitar Berbatov",
+      "version": "Prime (2006–09)",
+      "draft": 88,
+      "modelMedian": 88,
+      "diff": 0,
+      "runs": [
+        88,
+        88,
+        88
+      ],
+      "reason": "Velvet first touch, disguised link-up vision, and unhurried finishing are balanced by passive off-ball pressing and low sprint intensity."
+    },
+    {
+      "group": "cf",
+      "name": "Ollie Watkins",
+      "version": "2023–24 Season",
+      "draft": 87,
+      "modelMedian": 87,
+      "diff": 0,
+      "runs": [
+        87,
+        87,
+        87
+      ],
+      "reason": "Tireless channel running, high pressing volume, and sharp link-up make him a standout borderline world-class striker despite slightly streaky 1v1 finishing."
+    },
+    {
+      "group": "cf",
+      "name": "Dominic Solanke",
+      "version": "2023–24 Season",
+      "draft": 85,
+      "modelMedian": 84,
+      "diff": -1,
+      "runs": [
+        84,
+        85,
+        82
+      ],
+      "reason": "Strong hold-up play, tireless pressing, and reliable box movement establish him as a high-end starter just shy of borderline world-class."
+    },
+    {
+      "group": "cf",
+      "name": "Jean-Philippe Mateta",
+      "version": "2023–24 Season",
+      "draft": 83,
+      "modelMedian": 82,
+      "diff": -1,
+      "runs": [
+        82,
+        82,
+        81
+      ],
+      "reason": "Powerful shielding, strong near-post runs, and improved box finishing make him a quality top-flight starter despite modest link-up outside the area."
+    },
+    {
+      "group": "cf",
+      "name": "Chris Wood",
+      "version": "2023–24 Season",
+      "draft": 81,
+      "modelMedian": 80,
+      "diff": -1,
+      "runs": [
+        80,
+        80,
+        79
+      ],
+      "reason": "High-percentage box finishing, smart near-post positioning, and dependable aerial knockdowns make him a reliable top-flight starter despite slow transition mobility."
+    },
+    {
+      "group": "cf",
+      "name": "Eddie Nketiah",
+      "version": "2023–24 Season",
+      "draft": 78,
+      "modelMedian": 77,
+      "diff": -1,
+      "runs": [
+        77,
+        78,
+        77
+      ],
+      "reason": "Sharp short-burst box movement and willing pressing make him a functional rotational poacher, limited by hold-up strength and inconsistent finishing."
+    },
+    {
+      "group": "cf",
+      "name": "Neal Maupay",
+      "version": "2023–24 Season",
+      "draft": 76,
+      "modelMedian": 76,
+      "diff": 0,
+      "runs": [
+        75,
+        76,
+        76
+      ],
+      "reason": "Combative pressing and clever short runs provided useful rotational energy, but poor finishing conversion, modest aerial reach, and lack of pace kept him at lower top-flight level."
+    }
+  ],
+  "usage": {
+    "calls": 25,
+    "inputTokens": 54501,
+    "outputTokens": 22168,
+    "thinkingTokens": 30927,
+    "cachedTokens": 0,
+    "searches": 0,
+    "cacheHits": 0
+  }
+}

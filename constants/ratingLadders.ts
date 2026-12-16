@@ -69,7 +69,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2021–22 Season',
       clubOrLeague: 'Real Madrid / La Liga',
       role: 'Towering Shot-Stopper',
-      summary: 'Unrivalled reach, dominant high-claim security, and decisive knockout shot-stopping; separated from the 93+ elite by conservative sweeping and functional footwork under high presses.',
+      summary: 'Unrivalled reach, dominant high-claim security, and decisive knockout shot-stopping; separated from Casillas and Čech by conservative sweeping and functional footwork under high presses.',
     },
     {
       overall: 91,
@@ -77,7 +77,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2018–20)',
       clubOrLeague: 'Liverpool / Premier League',
       role: 'Balanced Sweeper-Keeper',
-      summary: 'Calm 1v1 angle-closing, quick sweeping off his line, and composed distribution; occasional concentration lapses on routine touches kept him just shy of the 92+ ceiling.',
+      summary: 'Calm 1v1 angle-closing, quick sweeping off his line, and composed distribution; occasional concentration lapses on routine touches kept him just shy of Courtois\'s shot-stopping ceiling.',
     },
     {
       overall: 90,
@@ -85,7 +85,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2017–19)',
       clubOrLeague: 'Atlético Madrid / La Liga',
       role: 'Low-Block Shot-Stopper',
-      summary: 'Relentless shot-prevention volume, clean handling, and near-impenetrable positioning inside a deep block; limited sweeping range and long distribution capped his all-around ceiling.',
+      summary: 'Relentless shot-prevention volume, clean handling, and near-impenetrable positioning inside a deep block; limited sweeping range and long distribution narrowed his all-around reach.',
     },
     {
       overall: 89,
@@ -93,7 +93,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2018–19 Season',
       clubOrLeague: 'Barcelona / La Liga',
       role: 'Ball-Playing Keeper',
-      summary: 'Elite press-resistant passing and sharp close-range reflexes; slightly vulnerable on crowded set-piece claims compared with undisputed world-class peers.',
+      summary: 'Elite press-resistant passing and sharp close-range reflexes; slightly vulnerable on crowded set-piece claims compared with Oblak and Alisson.',
     },
     {
       overall: 87,
@@ -101,7 +101,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2022–23 Season',
       clubOrLeague: 'Aston Villa / Argentina',
       role: 'Big-Moment Box Keeper',
-      summary: 'Commanding cross-claiming, aggressive 1v1 presence, and exceptional shootout composure; day-to-day shot-stopping consistency fell short of the 90+ tier.',
+      summary: 'Commanding cross-claiming, aggressive 1v1 presence, and exceptional shootout composure; week-to-week shot-stopping consistency fell short of ter Stegen and Oblak.',
     },
     {
       overall: 85,
@@ -109,7 +109,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Everton / Premier League',
       role: 'Agile Shot-Stopper',
-      summary: 'Explosive reflex saves, rapid long-range counter distribution, and vocal organizing; modest frame on high crosses and occasional rash moments capped him below borderline world-class.',
+      summary: 'Explosive reflex saves, rapid long-range counter distribution, and vocal organizing; modest frame on high crosses and occasional rash moments separated him from Martínez.',
     },
     {
       overall: 82,
@@ -117,7 +117,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Fulham / Premier League',
       role: 'Reliable Line Keeper',
-      summary: 'Dependable reaction shot-stopping and steady Premier League floor; hesitant off his line on crosses and conservative with his feet kept him out of the high-end starter tier.',
+      summary: 'Dependable reaction shot-stopping and a steady league floor; hesitancy off his line on crosses and conservative footwork kept him behind Pickford.',
     },
     {
       overall: 80,
@@ -125,7 +125,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2022–23 Season',
       clubOrLeague: 'Wolves / Premier League',
       role: 'Aggressive Shot-Stopper',
-      summary: 'Sharp reflex saves and brave sweeping charges that won points; erratic decision-making on clearances and crosses kept him at quality starter level.',
+      summary: 'Sharp reflex saves and brave sweeping charges that won points; erratic decision-making on clearances and crosses kept him behind Leno.',
     },
     {
       overall: 78,
@@ -133,7 +133,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Brentford / Premier League',
       role: 'Distribution-First Keeper',
-      summary: 'Composed long passing and tidy short build-up for a mid-to-lower-table side; inconsistent near-post shot-stopping and passive box command limited him to average top-flight level.',
+      summary: 'Composed long passing and tidy short build-up; inconsistent near-post shot-stopping and passive box command left him behind Sá.',
     },
     {
       overall: 75,
@@ -141,7 +141,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Nottingham Forest / Premier League',
       role: 'Traditional Line Backup',
-      summary: 'Solid basic reaction saves on straight shots; heavy vulnerability under press with his feet and shaky cross-claiming kept him at lower-table rotational level.',
+      summary: 'Solid basic reaction saves on straight shots; heavy vulnerability under press with his feet and shaky cross-claiming kept him at the bottom of the group.',
     },
   ],
 
@@ -164,19 +164,19 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
     },
     {
       overall: 96,
-      name: 'Bobby Moore',
-      version: 'Prime (1963–66)',
-      clubOrLeague: 'West Ham / England',
-      role: 'Anticipatory Stopper',
-      summary: 'Serene box distribution, unmatched standing-tackle timing, and preemptive lane reading; modest straight-line recovery pace kept him just behind Beckenbauer and Baresi.',
-    },
-    {
-      overall: 95,
       name: 'Alessandro Nesta',
       version: 'Prime (2002–05)',
       clubOrLeague: 'AC Milan / Italy',
       role: 'Complete Marker',
-      summary: 'Surgical slide-tackling timing, high-line recovery speed, and calm press-resistant release; slightly more conservative in progressive ball-carrying than the 96+ icons.',
+      summary: 'Peerless anticipatory reading, surgical slide-tackling timing, high-line recovery speed, and calm press-resistant release; slightly more conservative in midfield carrying than Baresi.',
+    },
+    {
+      overall: 95,
+      name: 'Virgil van Dijk',
+      version: 'Prime (2018–20)',
+      clubOrLeague: 'Liverpool / Premier League',
+      role: 'Imperial High-Line Stopper',
+      summary: 'Total aerial dominance in both boxes, patient 1v1 containment that erased breakaways, and effortless 60-yard diagonal switches; slightly less proactive ground tackling than Nesta.',
     },
     {
       overall: 94,
@@ -184,7 +184,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2015–18)',
       clubOrLeague: 'Real Madrid / La Liga',
       role: 'Front-Foot Leader',
-      summary: 'Decisive penalty-box aerial authority, elite long diagonal switches, and athletic recovery; occasional rash stepping and disciplinary lapses kept him below Nesta.',
+      summary: 'Decisive penalty-box aerial authority, elite long diagonal switches, and athletic recovery; occasional rash stepping and disciplinary lapses kept him just behind van Dijk.',
     },
     {
       overall: 93,
@@ -192,7 +192,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2004–06)',
       clubOrLeague: 'Chelsea / Premier League',
       role: 'Penalty-Box Marshal',
-      summary: 'Dominant six-yard aerial command, courageous shot-blocking, and clean two-footed build-up; exposure in isolated open-field footraces kept him just below 94+.',
+      summary: 'Dominant six-yard aerial command, courageous shot-blocking, and clean two-footed build-up; exposure in isolated open-field footraces separated him from Ramos.',
     },
     {
       overall: 92,
@@ -216,7 +216,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2011–14)',
       clubOrLeague: 'Borussia Dortmund / Bundesliga',
       role: 'Playmaking Centre-Back',
-      summary: 'Disguised line-breaking passing and proactive midfield-stepping interceptions; exposed recovery pace in high transitions kept him at entry world-class.',
+      summary: 'Disguised line-breaking passing and proactive midfield-stepping interceptions; exposed recovery pace in high transitions kept him behind Kompany.',
     },
     {
       overall: 89,
@@ -224,7 +224,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2020–21 Season',
       clubOrLeague: 'Manchester City / Premier League',
       role: 'Organizing Centre-Back',
-      summary: 'Authoritative line organization, clean front-foot duel timing, and calm short circulation; lacked top-end recovery speed and expansive long passing of the 90+ tier.',
+      summary: 'Authoritative line organization, clean front-foot duel timing, and calm short circulation; lacked top-end recovery speed and expansive long passing of Hummels and Kompany.',
     },
     {
       overall: 87,
@@ -232,7 +232,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2014–17)',
       clubOrLeague: 'Chelsea / Premier League',
       role: 'Deep-Block Stopper',
-      summary: 'Strong penalty-box aerial clearances, disciplined covering, and committed shot-blocking; hesitancy in isolated open-field 1v1s and basic distribution capped him below world-class.',
+      summary: 'Strong penalty-box aerial clearances, disciplined covering, and committed shot-blocking; hesitancy in isolated open-field 1v1s and basic distribution left him behind Dias.',
     },
     {
       overall: 85,
@@ -240,7 +240,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Crystal Palace / England',
       role: 'Composed Hybrid CB',
-      summary: 'Calm recovery positioning, tidy two-footed ball progression, and sharp 1v1 anticipation; modest aerial height against dominant target strikers kept him below borderline world-class.',
+      summary: 'Calm recovery positioning, tidy two-footed ball progression, and sharp 1v1 anticipation; modest aerial height against dominant target strikers separated him from Cahill.',
     },
     {
       overall: 83,
@@ -248,7 +248,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Aston Villa / Premier League',
       role: 'High-Line Cover CB',
-      summary: 'Clean channel recovery pace, calm 1v1 jockeying, and steady short passing; lacked dominant box aerial presence and progressive passing ambition of high-end starters.',
+      summary: 'Clean channel recovery pace, calm 1v1 jockeying, and steady short passing; lacked dominant box aerial presence and progressive passing ambition.',
     },
     {
       overall: 81,
@@ -256,7 +256,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Crystal Palace / Premier League',
       role: 'Long-Passing Stopper',
-      summary: 'Crisp diagonal switches and strong static aerial duels; sluggish turning speed in wide channels against nimble forwards capped him as a solid mid-table starter.',
+      summary: 'Crisp diagonal switches and strong static aerial duels; sluggish turning speed in wide channels against nimble forwards limited his range.',
     },
     {
       overall: 78,
@@ -264,7 +264,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Manchester United / Premier League',
       role: 'Rotational Ball-Player',
-      summary: 'Tidy short circulation and reasonable positional discipline as squad cover; soft in physical aerial duels and easily overwhelmed by powerful strikers in the box.',
+      summary: 'Tidy short circulation and reasonable positional discipline; soft in physical aerial duels and easily overwhelmed by powerful strikers in the box.',
     },
     {
       overall: 76,
@@ -272,7 +272,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2021–22 Season',
       clubOrLeague: 'Arsenal / Premier League',
       role: 'Deep-Block Backup',
-      summary: 'Willing box clearer and committed blocker in compact low blocks; slow lateral recovery and heavy discomfort when pressed high restricted him to rotational cover.',
+      summary: 'Willing box clearer and committed blocker in compact low blocks; slow lateral recovery and heavy discomfort when pressed high restricted his ceiling.',
     },
   ],
 
@@ -307,15 +307,15 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2003–06)',
       clubOrLeague: 'Arsenal / Chelsea',
       role: 'Two-Way Lock-Down LB',
-      summary: 'Shut down elite wingers 1v1 with tireless recovery running and sharp slide tackling while overlapping reliably; less final-third creative magic than Alves or Roberto Carlos.',
+      summary: 'Shut down elite wingers 1v1 with tireless recovery running and sharp slide tackling while overlapping reliably; less final-third creative magic than Alves.',
     },
     {
       overall: 92,
-      name: 'Gianluca Zambrotta',
-      version: 'Prime (2003–06)',
-      clubOrLeague: 'Juventus / Italy',
-      role: 'Ambidextrous Flank Runner',
-      summary: 'Seamless two-footed versatility across both flanks, vigorous overlapping, and firm front-foot 1v1 defending; lacked the match-deciding final-third end product of the 93+ elite.',
+      name: 'Marcelo',
+      version: 'Prime (2015–18)',
+      clubOrLeague: 'Real Madrid / La Liga',
+      role: 'Playmaking Attacking LB',
+      summary: 'Breathtaking tight-space first touch, creative diagonal dribbling, and decisive Champions League knockout playmaking from left-back; open space left behind him on counters separated him from Cole and Alves.',
     },
     {
       overall: 91,
@@ -335,11 +335,11 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
     },
     {
       overall: 88,
-      name: 'Gary Neville',
-      version: 'Prime (1998–01)',
-      clubOrLeague: 'Manchester United / Premier League',
-      role: 'Disciplined Overlapping RB',
-      summary: 'Immaculate defensive positioning, sharp communication, and well-timed overlapping delivery; modest 1v1 pace and ball-carrying separated him from the 90+ full-backs.',
+      name: 'César Azpilicueta',
+      version: 'Prime (2016–18)',
+      clubOrLeague: 'Chelsea / Premier League',
+      role: 'Versatile Shut-Down Full-Back',
+      summary: 'Relentless 1v1 duel reliability across either flank, crisp diagonal deliveries, and sharp defensive organization; modest sprint burst and carrying threat separated him from Walker and Robertson.',
     },
     {
       overall: 87,
@@ -347,7 +347,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2022–23 Season',
       clubOrLeague: 'Newcastle / Premier League',
       role: 'Dead-Ball & Crossing RB',
-      summary: 'Pinpoint early crossing, elite set-piece delivery, and smart tactical organization; modest recovery burst against explosive transition wingers kept him at borderline world-class.',
+      summary: 'Pinpoint early crossing, elite set-piece delivery, and smart tactical organization; modest recovery burst against explosive transition wingers limited his defensive margin.',
     },
     {
       overall: 85,
@@ -355,7 +355,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Tottenham / Premier League',
       role: 'Attacking Inverted RB',
-      summary: 'Incisive interior passing, dangerous half-space ball-striking, and aggressive forward progression; exposed defensive space behind him and inconsistent 1v1 tackling capped him at 85.',
+      summary: 'Incisive interior passing, dangerous half-space ball-striking, and aggressive forward progression; exposed defensive space behind him and inconsistent 1v1 tackling held him back.',
     },
     {
       overall: 83,
@@ -363,7 +363,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Fulham / Premier League',
       role: 'Athletic Touchline LB',
-      summary: 'Relentless sprint recovery, aggressive front-foot interceptions, and direct overlapping carries; erratic final-third crossing accuracy kept him below high-end starter level.',
+      summary: 'Relentless sprint recovery, aggressive front-foot interceptions, and direct overlapping carries; erratic final-third crossing accuracy limited his attacking return.',
     },
     {
       overall: 81,
@@ -371,7 +371,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2020–21 Season',
       clubOrLeague: 'Manchester United / Premier League',
       role: '1v1 Tackle Specialist RB',
-      summary: 'Outstanding sliding recovery tackles in wide isolation duels; poor back-post awareness and limited attacking delivery or press-resistant progression capped him at quality starter.',
+      summary: 'Outstanding sliding recovery tackles in wide isolation duels; poor back-post awareness and limited attacking delivery or press-resistant progression narrowed his impact.',
     },
     {
       overall: 78,
@@ -379,7 +379,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2022–23 Season',
       clubOrLeague: 'Tottenham / Premier League',
       role: 'Defensive Squad RB',
-      summary: 'Honest physical effort and solid basic 1v1 scrapping on the touchline; stiff on the ball, inaccurate crossing, and clumsy positioning under switches kept him rotational.',
+      summary: 'Honest physical effort and solid basic 1v1 scrapping on the touchline; stiff on the ball, inaccurate crossing, and clumsy positioning under switches held him back.',
     },
     {
       overall: 76,
@@ -387,7 +387,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2021–22 Season',
       clubOrLeague: 'Tottenham / Premier League',
       role: 'Functional Wing-Back Cover',
-      summary: 'Useful late back-post box arrivals and tidy short layoffs; slow defensive recovery and weak 1v1 containment against direct wingers kept him at lower rotational depth.',
+      summary: 'Useful late back-post box arrivals and tidy short layoffs; slow defensive recovery and weak 1v1 containment against direct wingers kept him at the lower end.',
     },
   ],
 
@@ -406,15 +406,15 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2010–13)',
       clubOrLeague: 'Barcelona / Spain',
       role: 'Orchestrating Single Pivot',
-      summary: 'Unrivalled press-resistant body feints, one-touch vertical line breaking, and spatial interception reading; limited open-field recovery sprint speed kept him below Rijkaard\'s completeness.',
+      summary: 'Unrivalled press-resistant body feints, one-touch vertical line breaking, and spatial interception reading; limited open-field recovery sprint speed kept him below Rijkaard\'s physical range.',
     },
     {
       overall: 94,
-      name: 'Claude Makélélé',
-      version: 'Prime (2003–06)',
-      clubOrLeague: 'Chelsea / France',
-      role: 'Pure Holding Destroyer',
-      summary: 'Peerless central-corridor screening, relentless anticipation of turnovers, and simple, error-free recycling; intentionally minimal forward progression or creative passing range.',
+      name: "N'Golo Kanté",
+      version: 'Prime (2015–17)',
+      clubOrLeague: 'Leicester City / Chelsea',
+      role: 'Relentless Ball-Winning Pivot',
+      summary: 'Unmatched ground coverage, clean anticipation of passing lanes, and tireless transition ball-carrying that tilted every midfield battle; less deep-lying passing range than Busquets.',
     },
     {
       overall: 93,
@@ -430,7 +430,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2016–18)',
       clubOrLeague: 'Real Madrid / La Liga',
       role: 'Box-Protecting Anchor',
-      summary: 'Fierce transition-breaking tackling, dominant defensive set-piece headers, and big-match box protection; limited press-resistant turning in tight spaces compared with 93+ pivots.',
+      summary: 'Fierce transition-breaking tackling, dominant defensive set-piece headers, and big-match box protection; limited press-resistant turning in tight spaces compared with Alonso and Busquets.',
     },
     {
       overall: 91,
@@ -438,7 +438,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2017–19)',
       clubOrLeague: 'Manchester City / Premier League',
       role: 'Tactical Single Pivot',
-      summary: 'Razor-sharp counter-press reading, clean ball-winning across wide central zones, and crisp forward circulation; lacked the generational passing craft or physical aura of 93+.',
+      summary: 'Razor-sharp counter-press reading, clean ball-winning across wide central zones, and crisp forward circulation; lacked the expansive passing craft of Alonso or physical box aura of Casemiro.',
     },
     {
       overall: 90,
@@ -446,7 +446,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2018–21)',
       clubOrLeague: 'Liverpool / Premier League',
       role: 'Covering Anchor',
-      summary: 'Long-legged lane interceptions, calm aerial duels, and composed vertical passes through the first press; modest turning speed against agile dribblers capped him at entry world-class.',
+      summary: 'Long-legged lane interceptions, calm aerial duels, and composed vertical passes through the first press; modest turning speed against agile dribblers kept him a notch below Fernandinho.',
     },
     {
       overall: 89,
@@ -454,7 +454,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2011–13)',
       clubOrLeague: 'Manchester United / Premier League',
       role: 'Deep-Lying Distributor',
-      summary: 'Calm first-time forward passing between lines and intelligent passing-lane screening; lacked physical duel-winning bite and recovery pace of the 90+ holding midfielders.',
+      summary: 'Calm first-time forward passing between lines and intelligent passing-lane screening; lacked physical duel-winning bite and recovery pace of Fabinho and Fernandinho.',
     },
     {
       overall: 87,
@@ -462,7 +462,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Fulham / Premier League',
       role: 'Ball-Winning Destroyer',
-      summary: 'Elite ground tackling volume, physical disruption, and aerial box protection; slow progression on the ball and limited line-breaking passing capped him at borderline world-class.',
+      summary: 'Elite ground tackling volume, physical disruption, and aerial box protection; slow progression on the ball and limited line-breaking passing constrained his possession value.',
     },
     {
       overall: 86,
@@ -470,7 +470,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Bayer Leverkusen / Bundesliga',
       role: 'Tempo-Setting Double Pivot',
-      summary: 'Authoritative rhythm control, crisp progressive left-footed passing, and leadership; limited recovery sprint speed in wide transitions kept him just below borderline world-class.',
+      summary: 'Authoritative rhythm control, crisp progressive left-footed passing, and leadership; limited recovery sprint speed in wide transitions kept him behind Carrick and Palhinha.',
     },
     {
       overall: 84,
@@ -485,7 +485,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       name: 'Christian Nørgaard',
       version: '2023–24 Season',
       clubOrLeague: 'Brentford / Premier League',
-      role: 'Organizing Mid-Table Anchor',
+      role: 'Organizing Anchor',
       summary: 'Smart defensive positioning, strong aerial clearances, and tidy short recycling; lacked press-resistant ball-carrying and dynamic range against elite midfield presses.',
     },
     {
@@ -502,7 +502,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Barcelona / La Liga',
       role: 'Functional Holding Cover',
-      summary: 'Disciplined positional holding and honest physical duels in slow games; sluggish lateral mobility and panicked distribution under high pressing exposed him at top level.',
+      summary: 'Disciplined positional holding and honest physical duels in slow games; sluggish lateral mobility and panicked distribution under high pressing exposed him at top tempo.',
     },
     {
       overall: 75,
@@ -510,7 +510,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'West Ham / Man City',
       role: 'Out-of-Rhythm Depth DM',
-      summary: 'Capable of simple long switches when given time; slow decision-making under press, poor positional awareness in transitions, and rash challenges kept him at rotational floor.',
+      summary: 'Capable of simple long switches when given time; slow decision-making under press, poor positional awareness in transitions, and rash challenges kept him at the bottom.',
     },
   ],
 
@@ -541,11 +541,11 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
     },
     {
       overall: 94,
-      name: 'Patrick Vieira',
-      version: 'Prime (2001–04)',
-      clubOrLeague: 'Arsenal / Premier League',
-      role: 'Dominant Box-to-Box Powerhouse',
-      summary: 'Colossal stride recovery, effortless ball-carrying through midfield presses, and authoritative ball-winning; less subtle final-third unlocking craft than 95+ creators.',
+      name: 'Luka Modrić',
+      version: 'Prime (2016–18)',
+      clubOrLeague: 'Real Madrid / Croatia',
+      role: 'Press-Breaking Metronome',
+      summary: 'Effortless body-feint press escape, outside-of-the-boot line breaking, and relentless two-way engine in big knockouts; less direct goal-and-assist volume than De Bruyne.',
     },
     {
       overall: 93,
@@ -553,7 +553,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2004–06)',
       clubOrLeague: 'Chelsea / Premier League',
       role: 'Goal-Scoring Box-to-Box CM',
-      summary: 'Extraordinary late penalty-box timing, relentless two-way engine, and clean ball-striking from range; lacked tight-space press resistance and disguised central playmaking of 94+.',
+      summary: 'Extraordinary late penalty-box timing, relentless two-way engine, and clean ball-striking from range; lacked tight-space press resistance and disguised central playmaking of Modrić.',
     },
     {
       overall: 92,
@@ -561,7 +561,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2001–04)',
       clubOrLeague: 'Bayer Leverkusen / Bayern Munich',
       role: 'Complete Two-Way Interior',
-      summary: 'Commanding aerial box arrivals, crisp two-footed passing, and physical midfield authority; slightly less explosive agility and creative improvisation than the 93+ tier.',
+      summary: 'Commanding aerial box arrivals, crisp two-footed passing, and physical midfield authority; slightly less explosive agility and creative improvisation than Lampard and Modrić.',
     },
     {
       overall: 91,
@@ -569,7 +569,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2011–14)',
       clubOrLeague: 'Manchester City / Premier League',
       role: 'Unstoppable Driving CM',
-      summary: 'Devastating long-striding surges through compact blocks, serene close control, and dead-ball precision; inconsistent defensive transition tracking capped him below 93+.',
+      summary: 'Devastating long-striding surges through compact blocks, serene close control, and dead-ball precision; inconsistent transition tracking kept him just below Ballack and Lampard.',
     },
     {
       overall: 90,
@@ -585,7 +585,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2015–18)',
       clubOrLeague: 'Tottenham / Premier League',
       role: 'Press-Resistant Carrier',
-      summary: 'Almost impossible to dispossess in tight midfield traffic with effortless glide past presses; minimal final-third passing ambition and rare goal output kept him below 90.',
+      summary: 'Almost impossible to dispossess in tight midfield traffic with effortless glide past presses; minimal final-third passing ambition and rare goal output kept him behind Gündoğan.',
     },
     {
       overall: 87,
@@ -597,11 +597,11 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
     },
     {
       overall: 85,
-      name: 'Mikel Arteta',
-      version: 'Prime (2005–08)',
-      clubOrLeague: 'Everton / Premier League',
-      role: 'Technical Playmaking CM',
-      summary: 'Neat tight-space touch, reliable set-piece delivery, and intelligent tempo control; modest athletic burst and physical defensive coverage capped him as a high-end starter.',
+      name: 'Mateo Kovačić',
+      version: '2021–22 Season',
+      clubOrLeague: 'Chelsea / Premier League',
+      role: 'Ball-Carrying Press-Breaker',
+      summary: 'Sharp short-area dribbling through midfield traps and clean circulation under contact; modest final-third chance creation and rare goal threat limited his ceiling.',
     },
     {
       overall: 82,
@@ -617,7 +617,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2022–23 Season',
       clubOrLeague: 'Southampton / Premier League',
       role: 'Dead-Ball Specialist CM',
-      summary: 'World-class free-kicks, accurate corner delivery, and tireless running volume; limited ball-carrying through presses and modest 1v1 defensive bite in open play.',
+      summary: 'Pinpoint free-kicks, accurate corner delivery, and tireless running volume; limited ball-carrying through presses and modest 1v1 defensive bite in open play.',
     },
     {
       overall: 78,
@@ -625,15 +625,15 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Newcastle / Premier League',
       role: 'High-Workrate Runner CM',
-      summary: 'Honest off-ball pressing, willing channel runs, and basic short recycling; limited technical press resistance and erratic finishing kept him at average top-flight level.',
+      summary: 'Honest off-ball pressing, willing channel runs, and basic short recycling; limited technical press resistance and erratic finishing constrained his open-play impact.',
     },
     {
       overall: 75,
-      name: 'Tom Davies',
-      version: '2020–21 Season',
-      clubOrLeague: 'Everton / Premier League',
-      role: 'Squad Depth CM',
-      summary: 'Energetic tackling effort and willingness to show for the ball; inconsistent passing execution, slow game reading under pressure, and low final-third impact.',
+      name: 'Oliver Skipp',
+      version: '2022–23 Season',
+      clubOrLeague: 'Tottenham / Premier League',
+      role: 'Energetic Squad Runner',
+      summary: 'Committed ground tackling and tidy safe layoffs in rotation; narrow forward passing range and modest athleticism under high pressure kept him at squad level.',
     },
   ],
 
@@ -652,7 +652,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (1985–88)',
       clubOrLeague: 'Napoli / Argentina',
       role: 'Singular Creative Genius',
-      summary: 'Unstoppable low-center close control through triple-teams, surgical passing disguise, and match-defining free-kicks; minimal defensive contribution kept a hair below Pelé\'s completeness.',
+      summary: 'Unstoppable low-center close control through triple-teams, surgical passing disguise, and match-defining free-kicks; only a fraction below Pelé\'s two-footed aerial completeness.',
     },
     {
       overall: 97,
@@ -667,40 +667,40 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       name: 'Kaká',
       version: 'Prime (2005–07)',
       clubOrLeague: 'AC Milan / Brazil',
-      role: 'Transition-Destroying #10',
-      summary: 'Devastating upright gliding acceleration with the ball at full speed, clean two-footed striking, and incisive transition through balls; less subtle in congested low-block pockets than Zidane.',
+      role: 'Unstoppable Transition #10',
+      summary: 'Ballon d\'Or peak combining electric upright acceleration with the ball at full stride, lethal two-footed striking, and decisive knockout playmaking that shredded elite European backlines single-handedly.',
     },
     {
       overall: 95,
+      name: 'Francesco Totti',
+      version: 'Prime (2005–08)',
+      clubOrLeague: 'AS Roma / Italy',
+      role: 'Complete Trequartista / False Nine',
+      summary: 'Genius one-touch passing geometry, thunderous two-footed ball-striking, and European Golden Shoe finishing gravity; modest straight-line sprint speed separated him from Kaká.',
+    },
+    {
+      overall: 94,
+      name: 'Wayne Rooney',
+      version: 'Prime (2009–12)',
+      clubOrLeague: 'Manchester United / Premier League',
+      role: 'Complete Second Striker',
+      summary: 'Explosive physical power, clinical finishing from inside and outside the box, sweeping playmaking switches, and tireless link-up; occasional loose first touches under heavy congestion kept him just below Totti.',
+    },
+    {
+      overall: 93,
       name: 'David Silva',
       version: 'Prime (2011–14)',
       clubOrLeague: 'Manchester City / Spain',
       role: 'Micro-Space Orchestrator',
-      summary: 'Peerless half-space reception on the half-turn, disguised slide-rule passing, and relentless tempo manipulation; modest direct goal threat and physical duel presence.',
-    },
-    {
-      overall: 94,
-      name: 'Dennis Bergkamp',
-      version: 'Prime (1996–98)',
-      clubOrLeague: 'Arsenal / Netherlands',
-      role: 'Craft Second Striker',
-      summary: 'Extraordinary cushioned first touch, geometric link-up vision, and clinical placed finishing; lacked explosive open-field separation pace against high lines.',
-    },
-    {
-      overall: 93,
-      name: 'Juan Román Riquelme',
-      version: 'Prime (2004–06)',
-      clubOrLeague: 'Villarreal / Argentina',
-      role: 'Pure Classical #10',
-      summary: 'Total tempo command, disguised through-ball vision, and effortless shielding under contact; slow recovery speed and zero off-ball pressing kept him just below 94+.',
+      summary: 'Peerless half-space reception on the half-turn, disguised slide-rule passing, and relentless tempo manipulation; lower direct goal threat and ball-striking range than Rooney and Totti.',
     },
     {
       overall: 92,
-      name: 'Rui Costa',
-      version: 'Prime (1998–01)',
-      clubOrLeague: 'Fiorentina / Portugal',
-      role: 'Elegant Playmaker #10',
-      summary: 'Silky ball-carrying through central lanes, crisp two-footed final passes, and balanced distance striking; slightly less relentless match-wide dominance than the 93+ tier.',
+      name: 'Antoine Griezmann',
+      version: 'Prime (2017–18)',
+      clubOrLeague: 'Atlético Madrid / France',
+      role: 'Two-Way Second Striker',
+      summary: 'Clever pocket finding, sharp one-touch link-up, clinical left-footed finishing, and relentless two-way intelligence; lacked the solo 1v1 ball-carrying separation of Rooney or Silva\'s tight-space command.',
     },
     {
       overall: 91,
@@ -708,7 +708,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2010–13)',
       clubOrLeague: 'Real Madrid / Germany',
       role: 'Final-Pass Specialist #10',
-      summary: 'Supreme spatial anticipation and disguised transition assists at speed; light in physical ground duels and modest direct goalscoring output.',
+      summary: 'Supreme spatial anticipation and disguised transition assists at speed; light in physical ground duels and lower direct goalscoring output than Griezmann.',
     },
     {
       overall: 90,
@@ -716,7 +716,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2020–21 Season',
       clubOrLeague: 'Manchester United / Premier League',
       role: 'High-Risk Creator #10',
-      summary: 'Relentless final-third chance creation, decisive ball-striking, and tireless pressing volume; high turnover rate from forced vertical passes kept him at entry world-class.',
+      summary: 'Relentless final-third chance creation, decisive ball-striking, and tireless energy; high turnover rate from forced vertical passes kept him behind Özil\'s surgical touch.',
     },
     {
       overall: 88,
@@ -728,19 +728,19 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
     },
     {
       overall: 87,
+      name: 'Christian Eriksen',
+      version: '2017–18 Season',
+      clubOrLeague: 'Tottenham / Premier League',
+      role: 'Tempo-Setting Creative #10',
+      summary: 'Two-footed chance creation, pinpoint set-piece delivery, and smart movement between lines; modest 1v1 burst and physical duel resistance held him behind Coutinho\'s peak.',
+    },
+    {
+      overall: 85,
       name: 'James Maddison',
       version: '2022–23 Season',
       clubOrLeague: 'Leicester City / Premier League',
       role: 'Creative Pocket #10',
-      summary: 'Clever half-turn reception, incisive dead-ball delivery, and confident shooting from the edge of the box; faded in high-tempo physical battles and transition defending.',
-    },
-    {
-      overall: 85,
-      name: 'Eberechi Eze',
-      version: '2023–24 Season',
-      clubOrLeague: 'Crystal Palace / Premier League',
-      role: 'Gliding Ball-Carrier #10',
-      summary: 'Smooth 1v1 ball-carrying through central traffic, sharp close control, and dangerous shooting; occasional over-dribbling and modest off-ball pressing kept him below borderline world-class.',
+      summary: 'Clever half-turn reception, incisive dead-ball delivery, and confident shooting from the edge of the box; faded in high-tempo physical stretches and struggled when double-marked.',
     },
     {
       overall: 82,
@@ -748,7 +748,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2021–22 Season',
       clubOrLeague: 'Arsenal / Premier League',
       role: 'Direct Carrying #10',
-      summary: 'Fluid one-touch combinations, sharp half-space ball carries, and composed box finishing; lacked consistent match-controlling pass volume and defensive duel robustness.',
+      summary: 'Fluid one-touch combinations, sharp half-space ball carries, and composed box finishing; lacked consistent match-controlling pass volume over 90 minutes.',
     },
     {
       overall: 80,
@@ -756,7 +756,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Fulham / Premier League',
       role: 'Pressing & Set-Piece #10',
-      summary: 'Energetic front-foot pressing and reliable dead-ball delivery for a mid-table side; inconsistent open-play final pass accuracy and modest tight-space creativity.',
+      summary: 'Energetic front-foot pressing and reliable dead-ball delivery; inconsistent open-play final pass accuracy and modest tight-space creativity.',
     },
     {
       overall: 78,
@@ -764,7 +764,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2022–23 Season',
       clubOrLeague: 'Arsenal / Premier League',
       role: 'Specialist Left-Footed #10',
-      summary: 'Clean left-footed final delivery and sharp penalty-box shooting technique; easily brushed off physical duels and frequently drifted out of Premier League match tempo.',
+      summary: 'Clean left-footed final delivery and sharp penalty-box shooting technique; easily brushed off physical duels and frequently drifted out of match tempo.',
     },
     {
       overall: 76,
@@ -772,7 +772,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2022–23 Season',
       clubOrLeague: 'Leeds United / Premier League',
       role: 'High-Pressing Depth #10',
-      summary: 'Tireless defensive harrying and lively vertical movement; weak physical shielding, rushed decision-making, and minimal final-third end product kept him at lower rotational level.',
+      summary: 'Tireless defensive harrying and lively vertical movement; weak physical shielding, rushed decision-making, and minimal final-third end product.',
     },
   ],
 
@@ -786,28 +786,36 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       summary: 'Explosive transition speed, ferocious two-footed striking, peerless aerial box timing, and decisive 1v1 isolation that produced historic goal volume from the left flank.',
     },
     {
-      overall: 97,
-      name: 'George Best',
-      version: 'Prime (1966–68)',
-      clubOrLeague: 'Manchester United / Northern Ireland',
-      role: 'Two-Footed Dribbling Genius',
-      summary: 'Unstoppable balance through heavy contact, ambipedal 1v1 isolation, and clinical finishing from wide or central lanes; less aerial power than prime Cristiano Ronaldo.',
-    },
-    {
       overall: 96,
       name: 'Ronaldinho',
       version: 'Prime (2003–06)',
       clubOrLeague: 'Barcelona / Brazil',
       role: 'Creative Flank Magician',
-      summary: 'Breathtaking tight-space improvisation, disguised no-look passing, dead-ball mastery, and explosive burst; less relentless goal-machine consistency than 97+.',
+      summary: 'Breathtaking tight-space improvisation, disguised no-look passing, dead-ball mastery, and explosive burst; less relentless goal-machine volume than Cristiano Ronaldo.',
+    },
+    {
+      overall: 96,
+      name: 'Neymar Jr',
+      version: 'Prime (2014–17)',
+      clubOrLeague: 'Barcelona / Brazil',
+      role: 'Complete Playmaking Forward-Winger',
+      summary: 'Electric 1v1 dribbling through double-teams, disguised playmaker-level passing, and clinical knockout finishing; a shade behind Cristiano Ronaldo\'s aerial and raw scoring dominance.',
     },
     {
       overall: 95,
-      name: 'Luís Figo',
-      version: 'Prime (1999–02)',
-      clubOrLeague: 'Barcelona / Real Madrid',
-      role: 'Complete Touchline Playmaker',
-      summary: 'Supreme two-footed ball control, deceptive body feints, pinpoint crossing, and tireless flank governance; slightly less direct scoring volume than the 96+ icons.',
+      name: 'Mohamed Salah',
+      version: 'Prime (2017–20)',
+      clubOrLeague: 'Liverpool / Premier League',
+      role: 'Lethal Inside Forward',
+      summary: 'Devastating diagonal off-ball runs, explosive acceleration onto his left foot, and relentless Premier League and Champions League scoring and chance creation; less ambipedal 1v1 artistry than Neymar.',
+    },
+    {
+      overall: 94,
+      name: 'Eden Hazard',
+      version: 'Prime (2016–19)',
+      clubOrLeague: 'Chelsea / Belgium',
+      role: 'Unstoppable Low-Center Dribbler',
+      summary: 'Peerless close-control acceleration, contact-absorbing balance, and elite chance creation that carried attacks single-handedly; lower penalty-box goal volume than Salah.',
     },
     {
       overall: 94,
@@ -815,23 +823,23 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2012–14)',
       clubOrLeague: 'Bayern Munich / Netherlands',
       role: 'Inverted Cutting Winger',
-      summary: 'Electrifying acceleration and unstoppable cut-inside left-footed finishing that worked even when double-marked; strong left-foot bias kept him a shade below complete two-footed icons.',
+      summary: 'Electrifying acceleration and unstoppable cut-inside left-footed finishing that worked even when double-marked; strong left-foot bias kept him a shade below Salah\'s completeness.',
     },
     {
       overall: 93,
-      name: 'Ángel Di María',
-      version: 'Prime (2012–14)',
-      clubOrLeague: 'Real Madrid / Argentina',
-      role: 'Relentless Vertical Creator',
-      summary: 'High-velocity ball-carrying through midfield and wide channels, whipped crossing, and big-match work rate; higher turnover volume and streaky finishing kept him below 94+.',
+      name: 'Sadio Mané',
+      version: 'Prime (2018–20)',
+      clubOrLeague: 'Liverpool / Premier League',
+      role: 'Explosive Two-Way Inside Forward',
+      summary: 'Sharp channel acceleration, fearless aerial and two-footed box finishing, and fierce counter-pressing; less subtle half-space playmaking craft than Hazard or Robben.',
     },
     {
       overall: 92,
-      name: 'Robert Pirès',
-      version: 'Prime (2001–04)',
-      clubOrLeague: 'Arsenal / Premier League',
-      role: 'Fluid Wide Playmaker',
-      summary: 'Graceful interior drifting, telepathic one-touch link-up, and composed far-post finishing; modest raw sprint speed and defensive work rate compared with 93+ wingers.',
+      name: 'Ángel Di María',
+      version: 'Prime (2013–14)',
+      clubOrLeague: 'Real Madrid / Argentina',
+      role: 'Relentless Vertical Creator',
+      summary: 'High-velocity ball-carrying through midfield and wide channels, whipped crossing, and big-match creativity; higher turnover volume and streaky finishing kept him below Mané.',
     },
     {
       overall: 91,
@@ -847,7 +855,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2021–22 Season',
       clubOrLeague: 'Manchester City / Premier League',
       role: 'Velvet-Touch Inverted RW',
-      summary: 'Peerless aerial first touch, patient 1v1 isolation feints, and surgical curled finishing or back-post crosses; lacked explosive sprint separation and defensive intensity.',
+      summary: 'Peerless aerial first touch, patient 1v1 isolation feints, and surgical curled finishing or back-post crosses; modest straight-line sprint separation on open counters.',
     },
     {
       overall: 88,
@@ -855,23 +863,23 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2010–12)',
       clubOrLeague: 'Manchester United / Premier League',
       role: 'Direct Two-Footed Winger',
-      summary: 'Explosive 1v1 flair, dangerous two-footed crossing, and thunderous long-range striking; erratic decision-making and streaky concentration kept him below world-class.',
+      summary: 'Explosive 1v1 flair, dangerous two-footed crossing, and thunderous long-range striking; erratic decision-making and streaky concentration kept him behind Mahrez.',
     },
     {
       overall: 87,
+      name: 'Luis Díaz',
+      version: '2023–24 Season',
+      clubOrLeague: 'Liverpool / Premier League',
+      role: 'Direct Carrying Winger',
+      summary: 'Relentless touchline ball-carrying, fearless 1v1 take-ons, and high energy; inconsistent penalty-box composure and streaky final-ball accuracy limited his output.',
+    },
+    {
+      overall: 85,
       name: 'Jarrod Bowen',
       version: '2023–24 Season',
       clubOrLeague: 'West Ham / Premier League',
       role: 'Direct Inside Forward',
-      summary: 'Relentless diagonal runs in behind, clinical left-footed box finishing, and honest defensive tracking; modest tight-space playmaking craft in congested low blocks.',
-    },
-    {
-      overall: 85,
-      name: 'Anthony Gordon',
-      version: '2023–24 Season',
-      clubOrLeague: 'Newcastle / Premier League',
-      role: 'High-Tempo Pressing Winger',
-      summary: 'Rapid vertical ball-carrying, fearless 1v1 directness, and fierce counter-pressing; streaky composed finishing and rushed final-pass decisions capped him at high-end starter.',
+      summary: 'Relentless diagonal runs in behind, clinical left-footed box finishing, and honest work rate; modest tight-space playmaking craft in congested low blocks.',
     },
     {
       overall: 82,
@@ -891,19 +899,19 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
     },
     {
       overall: 78,
+      name: 'Jacob Murphy',
+      version: '2023–24 Season',
+      clubOrLeague: 'Newcastle / Premier League',
+      role: 'Direct Crossing Winger',
+      summary: 'Crisp early right-footed crossing and willing channel running; modest 1v1 trickery in tight spaces and inconsistent finishing over full seasons.',
+    },
+    {
+      overall: 76,
       name: 'Adama Traoré',
       version: '2023–24 Season',
       clubOrLeague: 'Fulham / Premier League',
       role: 'Raw Transition Ball-Carrier',
-      summary: 'Freakish straight-line speed and upper-body shielding that stretches defenses on counters; erratic crossing, poor finishing composure, and limited off-ball tactical discipline.',
-    },
-    {
-      overall: 76,
-      name: 'Reiss Nelson',
-      version: '2022–23 Season',
-      clubOrLeague: 'Arsenal / Premier League',
-      role: 'Impact Rotational Winger',
-      summary: 'Quick short-area acceleration and tidy combination play off the bench; inconsistent decision-making over 90 minutes and low physical duel resilience kept him rotational.',
+      summary: 'Freakish straight-line speed and upper-body shielding that stretches defenses on counters; erratic crossing, poor finishing composure, and limited off-ball timing.',
     },
   ],
 
@@ -926,11 +934,11 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
     },
     {
       overall: 97,
-      name: 'Marco van Basten',
-      version: 'Prime (1988–90)',
-      clubOrLeague: 'AC Milan / Netherlands',
-      role: 'Complete Technical #9',
-      summary: 'Effortless acrobatic and two-footed finishing, commanding aerial presence, and intelligent link-up play; lacked Ronaldo Nazário\'s singular 1v1 solo sprint devastation.',
+      name: 'Luis Suárez',
+      version: 'Prime (2013–16)',
+      clubOrLeague: 'Liverpool / Barcelona',
+      role: 'Complete Relentless #9',
+      summary: 'Unmatched penalty-box ingenuity, ruthless two-footed finishing from impossible angles, playmaker-level link-up assists, and ferocious attacking movement that tormented every defense.',
     },
     {
       overall: 96,
@@ -938,7 +946,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2002–04)',
       clubOrLeague: 'Arsenal / France',
       role: 'Drifting Wide-Striker',
-      summary: 'Devastating left-channel acceleration, effortless placed finishes, and playmaker-level assist vision; modest penalty-box aerial dominance compared with 97+ complete nines.',
+      summary: 'Devastating left-channel acceleration, effortless placed finishes, and playmaker-level assist vision; slightly less penalty-box aerial and physical crowding dominance than Suárez.',
     },
     {
       overall: 95,
@@ -946,7 +954,15 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2019–21)',
       clubOrLeague: 'Bayern Munich / Bundesliga',
       role: 'Complete Focal-Point #9',
-      summary: 'Clinical two-footed box finishing, elite back-to-goal hold-up play, dominant aerial timing, and intelligent pressing; less solo 1v1 dribble creation than Henry or van Basten.',
+      summary: 'Clinical two-footed box finishing, elite back-to-goal hold-up play, dominant aerial timing, and sharp box movement; less solo 1v1 dribble creation than Henry or Suárez.',
+    },
+    {
+      overall: 94,
+      name: 'Karim Benzema',
+      version: 'Prime (2020–22)',
+      clubOrLeague: 'Real Madrid / La Liga',
+      role: 'Playmaking Complete #9',
+      summary: 'Ballon d\'Or peak blending #10-grade dropping link-up, effortless first touch, and clutch Champions League knockout finishing; slightly less raw box scoring volume than Lewandowski.',
     },
     {
       overall: 94,
@@ -954,15 +970,15 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2011–14)',
       clubOrLeague: 'AC Milan / PSG',
       role: 'Playmaking Target #9',
-      summary: 'Colossal physical shielding, extraordinary acrobatic striking, and creative flicks that anchored attacks; modest off-ball pressing and sprint mobility in behind.',
+      summary: 'Rare fusion of 6\'5" physical shielding, thunderous acrobatic ball-striking from any angle, and playmaker-grade deep link-up vision that carried entire attacks single-handedly; less rapid channel running in behind than Benzema or Lewandowski.',
     },
     {
       overall: 93,
-      name: 'Robin van Persie',
-      version: 'Prime (2011–13)',
-      clubOrLeague: 'Arsenal / Man United',
-      role: 'Technical Left-Footed #9',
-      summary: 'Pure first-time volleying and striking technique, intelligent channel dropping, and clever link-up; less physical box bullying and aerial dominance than 94+ pivots.',
+      name: 'Sergio Agüero',
+      version: 'Prime (2016–19)',
+      clubOrLeague: 'Manchester City / Premier League',
+      role: 'Explosive Box Finisher #9',
+      summary: 'Lightning short-area burst, lethal near-post ball-striking off both feet, and sharp off-ball separation in tight penalty areas; modest aerial presence and hold-up reach compared with Zlatan or Benzema.',
     },
     {
       overall: 92,
@@ -970,7 +986,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2007–10)',
       clubOrLeague: 'Chelsea / Premier League',
       role: 'Big-Game Target #9',
-      summary: 'Overwhelming back-to-goal strength, towering aerial command, and clutch knockout finishing; streaky week-to-week touch and goal conversion compared with 93+ strikers.',
+      summary: 'Overwhelming back-to-goal strength, towering aerial command, and clutch knockout finishing; streaky week-to-week touch and goal conversion compared with Agüero.',
     },
     {
       overall: 91,
@@ -978,7 +994,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: 'Prime (2013–15)',
       clubOrLeague: 'Atlético Madrid / Chelsea',
       role: 'Combative Channel #9',
-      summary: 'Relentless channel bullying, sharp instinctive penalty-box finishing, and disruptive pressing; erratic close control and disciplinary volatility kept him below 92+.',
+      summary: 'Relentless channel bullying, sharp instinctive penalty-box finishing, and disruptive movement; erratic close control and disciplinary volatility kept him below Drogba.',
     },
     {
       overall: 90,
@@ -990,11 +1006,11 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
     },
     {
       overall: 88,
-      name: 'Dimitar Berbatov',
-      version: 'Prime (2006–09)',
-      clubOrLeague: 'Tottenham / Man United',
-      role: 'Silk Link-Up #9',
-      summary: 'Velvet first touch, disguised link-up vision, and unhurried box finishing; passive off-ball pressing and low sprint intensity kept him out of the 90+ tier.',
+      name: 'Jamie Vardy',
+      version: '2015–16 Season',
+      clubOrLeague: 'Leicester City / Premier League',
+      role: 'Counter-Attacking Channel #9',
+      summary: 'Blistering acceleration off the last shoulder, ice-cold 1v1 finishing, and relentless stretching of high lines; limited back-to-goal link-up and tight-space creativity against deep blocks.',
     },
     {
       overall: 87,
@@ -1002,15 +1018,15 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Aston Villa / Premier League',
       role: 'Channel-Running #9',
-      summary: 'Tireless diagonal channel runs, high pressing volume, and sharp link-up with wide runners; slightly streaky composure on tough 1v1 finishes capped him at borderline world-class.',
+      summary: 'Tireless diagonal channel runs, strong link-up with wide runners, and reliable chance volume; slightly streaky composure on difficult 1v1 finishes separated him from Vardy\'s peak.',
     },
     {
       overall: 85,
       name: 'Dominic Solanke',
       version: '2023–24 Season',
       clubOrLeague: 'Bournemouth / Premier League',
-      role: 'All-Round Pressing #9',
-      summary: 'Strong back-to-goal hold-up play, tireless pressing, and reliable six-yard box movement; lacked elite ball-striking variety and separation pace of borderline world-class nines.',
+      role: 'All-Round Focal #9',
+      summary: 'Strong back-to-goal hold-up play, smart six-yard box movement, and tireless channel work; lacked elite ball-striking variety and separation pace.',
     },
     {
       overall: 83,
@@ -1018,7 +1034,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Crystal Palace / Premier League',
       role: 'Physical Box Finisher',
-      summary: 'Powerful shielding, improved first-time finishing in the box, and strong near-post runs; modest combination passing outside the area and limited creative autonomy.',
+      summary: 'Powerful shielding, crisp first-time finishing in the box, and strong near-post runs; modest combination passing outside the area and limited creative autonomy.',
     },
     {
       overall: 81,
@@ -1034,7 +1050,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Arsenal / Premier League',
       role: 'Rotational Poacher #9',
-      summary: 'Sharp short-burst box movement and willing pressing effort; limited physical hold-up strength against top centre-backs and inconsistent finishing over long stretches.',
+      summary: 'Sharp short-burst box movement and willing channel runs; limited physical hold-up strength against top centre-backs and inconsistent finishing over long stretches.',
     },
     {
       overall: 76,
@@ -1042,7 +1058,7 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       version: '2023–24 Season',
       clubOrLeague: 'Brentford / Premier League',
       role: 'Scrappy Rotational #9',
-      summary: 'Combative pressing nuisance and clever short link-up runs; poor finishing conversion, modest aerial reach, and lack of pace kept him at lower top-flight rotational level.',
+      summary: 'Combative nuisance and clever short link-up runs; poor finishing conversion, modest aerial reach, and lack of pace kept him at the lower end.',
     },
   ],
 };
@@ -1103,7 +1119,6 @@ export function ladderPlacementNeighbours(
   const candidates: Array<{ label: string; overall: number; isLive: boolean; base: string }> = [];
   const seenBase = new Set<string>();
 
-  // Matching-version live cards first (preferring current/historical calibrated library peers)
   for (const card of liveCards) {
     if (card.calibrationVersion !== CALIBRATION_VERSION) continue;
     const base = toBasePlayerSlug(card.basicInfo?.name ?? '');
@@ -1114,7 +1129,6 @@ export function ladderPlacementNeighbours(
     candidates.push({ label: describePeer(card), overall: ovr, isLive: true, base });
   }
 
-  // Locked anchor rungs fill every tier band reliably even on a fresh library
   if (primary) {
     for (const anchor of anchorsForGroup(primary, excludeBaseSlugs)) {
       const base = toBasePlayerSlug(anchor.name);
@@ -1131,7 +1145,6 @@ export function ladderPlacementNeighbours(
   const nearestAbove = above.length ? Math.min(...above.map((c) => c.overall)) : null;
   const nearestBelow = below.length ? Math.max(...below.map((c) => c.overall)) : null;
 
-  // Prefer live peers at the same distance, then locked anchors, sorted deterministically by name
   const pick = (items: typeof candidates, n: number) =>
     [...items]
       .sort((a, b) => Number(b.isLive) - Number(a.isLive) || a.label.localeCompare(b.label))

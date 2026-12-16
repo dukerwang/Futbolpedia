@@ -22,6 +22,7 @@ import { finishRun, loadEnvFiles, parseEvalFlags, startEvalSessionOrExit, usageS
 
 const ROOT = process.cwd();
 loadEnvFiles(ROOT);
+loadEnvFiles(join(ROOT, '..', '..', '..'));
 
 export type ArchetypeId =
   | 'historical_icons'

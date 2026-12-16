@@ -22,6 +22,7 @@ import { finishRun, loadEnvFiles, parseEvalFlags, startEvalSessionOrExit, usageS
 
 const ROOT = process.cwd();
 loadEnvFiles(ROOT);
+loadEnvFiles(join(ROOT, '..', '..', '..'));
 
 const args = process.argv.slice(2);
 const flags = parseEvalFlags(args);
