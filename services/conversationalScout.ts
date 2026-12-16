@@ -10,6 +10,7 @@ import {
 import { buildOngoingThreadBlock, CONTINUITY_REMINDER } from './chatContinuity';
 import { gatePromptLeaks, registerLeakCorpusSources } from './promptLeakGate';
 import { scopedConversationKey } from './turnContext';
+import type { EvidenceEntry } from './evidenceLedger';
 import {
   applyDossierPatch,
   buildClosestPeersBlock,
@@ -68,6 +69,11 @@ import {
 export interface ThreadState {
   signature: string;
   grounding: string;
+  /**
+   * What a Gaffa club's conversation has read about players' league scores, for its own later turns.
+   * Kept apart from `grounding`, and read back only on a turn with the same club attached.
+   */
+  leagueScores?: Omit<EvidenceEntry, 'id'>[];
   touchedAt: number;
 }
 

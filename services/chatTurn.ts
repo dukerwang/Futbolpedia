@@ -58,7 +58,9 @@ import {
 import { expandTables, type FigureClaim } from './figureGate';
 import type { AvailabilityFetcher } from './gaffaAvailability';
 import { buildGaffaTurn, finishGaffaReply, formatGaffaClubBlock, leagueFocusOf, type GaffaTurn } from './gaffaTurn';
-import { inferInvolvedGaffaPlayers } from './gaffaLineupAudit';
+import { createOtherSquads, marketPlayers, playersInTrade, squadPlayers } from './gaffaLeaguePlayers';
+import { foldPlayerName } from './dossierStore';
+import type { ThreadState } from './conversationalScout';
 import type { GaffaLeagueReads } from './gaffaLeagueReads';
 import { GAFFA_CLUB_DECLARATION, GAFFA_TRANSACTIONS_DECLARATION, runGaffaClub, runGaffaTransactions, type GaffaToolOutcome } from './gaffaValueTools';
 import { createGaffaPointsReader, GAFFA_POINTS_DECLARATION } from './gaffaPointsTool';
@@ -516,11 +518,36 @@ const whoIsKey = (name: string, hint?: string): string | null => {
 const GAFFA_LEAGUE_DECLARATIONS: FunctionDeclaration[] = [GAFFA_TRANSACTIONS_DECLARATION, GAFFA_CLUB_DECLARATION, GAFFA_POINTS_DECLARATION];
 
 /**
- * A ledger without what `gaffa_points` returned. Fantasy points belong to one reply about one league:
- * they are left out of the thread's stored research and of anything that reaches shared card state.
+ * A ledger without what `gaffa_points` returned. Fantasy points belong to one manager's conversation
+ * about their league: nothing that reaches shared card state is given them.
  */
 const withoutGaffaPoints = (ledger: EvidenceLedger): EvidenceLedger => ({ ...ledger, entries: ledger.entries.filter((e) => e.kind !== 'gaffa_points') });
 const readGaffaPoints = (ledger: EvidenceLedger): boolean => ledger.entries.some((e) => e.kind === 'gaffa_points');
+
+/** Most reads of league scores a conversation carries into its next turn, newest kept. */
+const MAX_CARRIED_POINTS = 4;
+
+/**
+ * Stores what a finished turn found for the conversation's next one. League scores are kept beside
+ * the research rather than in it, only for a turn with a club, and a change of signature (another
+ * club, or none) drops them.
+ */
+function rememberTurn(thread: ThreadState, signature: string | null, ledger: EvidenceLedger, club: boolean, options: Parameters<typeof formatLedger>[1]): void {
+  if (!signature) return;
+  const research = withoutGaffaPoints(ledger).entries.filter((e) => e.kind !== 'prior_turn');
+  const scores = club ? ledger.entries.filter((e) => e.kind === 'gaffa_points') : [];
+  if (!research.length && !scores.length) return;
+  if (thread.signature !== signature) {
+    thread.signature = signature;
+    thread.grounding = '';
+    delete thread.leagueScores;
+  }
+  if (research.length) thread.grounding = formatLedger({ ...withoutGaffaPoints(ledger), entries: research }, options);
+  if (scores.length) {
+    const newest = new Map(scores.map((e) => [e.label, { kind: e.kind, label: e.label, content: e.content }] as const));
+    thread.leagueScores = [...newest.values()].slice(-MAX_CARRIED_POINTS);
+  }
+}
 
 /** View tools offered when views are enabled (Gaffa's panel and trade scorecards turn them off). */
 const VIEW_TOOL_NAMES = new Set(viewToolDeclarations().map((d) => String(d.name)));
@@ -952,6 +979,8 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   // Switching clubs mid-conversation starts the follow-up state afresh, as on the stage pipeline.
   const signature = getThreadSignature(history, message) + (gaffaBag ? `|${gaffaBag.club_id}` : '');
   const priorGrounding = signature === thread.signature && thread.grounding ? thread.grounding : '';
+  // What this conversation already read about players' league scores, for a follow-up with the same club.
+  const priorScores = gaffaBag && signature === thread.signature ? thread.leagueScores ?? [] : [];
 
   // A Gaffa club attached in the app or panel: its blocks, as the focus decides, before round 1.
   // On a trade turn, build the trade scorecard before round 1 and emit it above the capped reply.
@@ -964,24 +993,30 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   let tradePoints: GaffaToolOutcome | null = null;
   // A player's card is read beside his scores, through a lookup of its own: a card read for that
   // doesn't join the cards in play.
-  const gaffaPoints = gaffaBag
+  const otherSquads = gaffaBag ? createOtherSquads(gaffaBag, params.gaffaReads) : null;
+  const gaffaPoints = gaffaBag && otherSquads
     ? createGaffaPointsReader(
         gaffaBag,
         params.gaffaReads,
         makeCardLookup({ pool: () => [...cardsInPlay, ...allCalibrated], inPlay: () => cardsInPlay, preferPrime: () => false, resolve: deps.lookUpDossier }),
+        otherSquads,
       )
     : null;
   if (gaffaBag) {
     const focusHint = leagueFocusOf(message, history, gaffaBag);
     params.onStageChange?.(focusHint === 'trade' ? 'Scoring the trade...' : 'Reading your Gaffa club...');
-    let scorecardFoundation = priorGrounding;
+    let scoresEvidence = emptyLedger();
+    for (const entry of priorScores) scoresEvidence = addEvidence(scoresEvidence, entry);
+    let scorecardFoundation = [priorGrounding, hasEvidence(scoresEvidence) ? formatLedger(scoresEvidence) : ''].filter(Boolean).join('\n\n');
     if (focusHint === 'trade') {
-      const named = [...inferInvolvedGaffaPlayers(message, gaffaBag), ...inferInvolvedGaffaPlayers(ongoingThread, gaffaBag), ...route.targetPlayers];
-      const seen = new Set<string>();
-      const players = named.filter((n) => {
-        const key = n.trim().toLowerCase();
-        if (!key || seen.has(key)) return false;
-        seen.add(key);
+      // The other side of a trade is usually at another club, and is often named only in an earlier reply.
+      const squads = (await within(otherSquads!(), TRADE_RECORD_WAIT_MS)) ?? [];
+      const named = playersInTrade(message, history, [...squadPlayers(gaffaBag), ...squads, ...marketPlayers(gaffaBag)], TRADE_RECORD_PLAYERS);
+      const seen: string[][] = [];
+      const players = [...named, ...route.targetPlayers].filter((n) => {
+        const key = foldPlayerName(n).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+        if (!key.length || seen.some((have) => key.every((w) => have.includes(w)))) return false;
+        seen.push(key);
         return true;
       }).slice(0, TRADE_RECORD_PLAYERS);
       tradeCalls = players.map((subject) => ({ tool: 'player_season' as const, subject, purpose: 'the trade scorecard' }));
@@ -997,6 +1032,7 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
       ]);
       let tradeEvidence = fileOutcomes(emptyLedger(), tradeCalls, tradeOutcomes);
       if (tradePoints?.evidence) tradeEvidence = addEvidence(tradeEvidence, tradePoints.evidence);
+      for (const entry of priorScores) if (entry.label !== tradePoints?.evidence?.label) tradeEvidence = addEvidence(tradeEvidence, entry);
       if (hasEvidence(tradeEvidence)) scorecardFoundation = [priorGrounding, formatLedger(tradeEvidence)].filter(Boolean).join('\n\n');
       perf?.(`trade records (${tradeOutcomes.filter((o) => o.result).length} of ${tradeCalls.length})`);
     }
@@ -1165,6 +1201,8 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   if (priorGrounding) {
     ledger = addEvidence(ledger, { kind: 'prior_turn', label: 'Research from the previous turn', content: priorGrounding.slice(0, 1400) });
   }
+  // League scores this conversation read on an earlier turn, unless this turn has just read the same players again.
+  for (const entry of priorScores) if (entry.label !== tradePoints?.evidence?.label) ledger = addEvidence(ledger, entry);
   // The trade scorecard's season records: the loop reads them rather than asking again.
   if (tradeCalls.length) fileResearchOutcomes(tradeCalls, tradeOutcomes);
   if (tradePoints?.evidence) ledger = addEvidence(ledger, tradePoints.evidence);
@@ -1923,13 +1961,8 @@ ${
   deps.onStats?.(stats);
   perf?.(`chat turn: ${rounds} rounds, ${calls} lookups (${searches} searches), stop ${stop}, tools ${toolCalls.join(', ') || 'none'}, gate feedback ${feedback ? formatGateFeedback(feedback) : 'none'}`);
 
-  // A normal follow-up reads this turn's research the way it reads research's.
-  const forThread = withoutGaffaPoints(ledger);
-  const thisTurn = formatLedger({ ...forThread, entries: forThread.entries.filter((e) => e.kind !== 'prior_turn') }, past ? {} : { seasonStart: seasonStartDate(seasonStartYear) });
-  if (forThread.entries.some((e) => e.kind !== 'prior_turn')) {
-    thread.signature = signature;
-    thread.grounding = thisTurn;
-  }
+  // A follow-up reads this turn's research, and a Gaffa club's follow-up the league scores it read.
+  rememberTurn(thread, signature, ledger, Boolean(gaffaBag), past ? {} : { seasonStart: seasonStartDate(seasonStartYear) });
 
   return finalText;
 }
@@ -2106,12 +2139,7 @@ ${instructions}
   composer.settle(parts);
   const finalText = parts.filter((p) => p.trim()).join('\n\n');
 
-  const stored = withoutGaffaPoints(ledger);
-  if (state && stored.entries.some((e) => e.kind !== 'prior_turn')) {
-    const thread = threadStateFor(params.conversationId ?? 'local');
-    thread.signature = state.signature;
-    thread.grounding = formatLedger({ ...stored, entries: stored.entries.filter((e) => e.kind !== 'prior_turn') }, past ? {} : { seasonStart: seasonStartDate(seasonStartYear) });
-  }
+  if (state) rememberTurn(threadStateFor(params.conversationId ?? 'local'), state.signature, ledger, Boolean(gaffaBag), past ? {} : { seasonStart: seasonStartDate(seasonStartYear) });
   return finalText;
 }
 

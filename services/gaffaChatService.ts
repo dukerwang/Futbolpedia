@@ -223,7 +223,8 @@ What would flip: ${card.what_would_flip}
 The user already sees this scorecard in the UI. Do not re-narrate every factor. Do not repeat the would-flip line.
 You MUST match this verdict. You MUST NOT sound more sure than ${card.confidence}.
 If toss_up or lean_* or low confidence: say it is close.
-SHAPE: (1) one sentence hedged call using the verdict + confidence words (2) one sentence strongest case for the other side (3) two sentences max tying the locked numbers.
+The four factors were scored from what had been read before this reply, and none of them is a player's own scores or the other manager's side of the deal. <factual_foundation> holds what has been read about the players; the tools read what it doesn't, a player at another club in the league included.
+SHAPE: (1) one sentence hedged call using the verdict + confidence words (2) one sentence strongest case for the other side (3) two sentences max on what the call rests on for each player.
 HARD CAP 110 words. Two short paragraphs. No First/Second/Finally sermons.
 Banned: outstanding, do not pull the trigger, obliterates, without hesitation, the kind of move that wins leagues, sharper move, unmistakable, talismanic, textbook, years trying to acquire, dead capital.
 </locked_scorecard>`;

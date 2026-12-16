@@ -3,13 +3,15 @@ import { describeCardEdition } from '../components/pills';
 import type { GaffaContextBag } from '../types';
 import type { DossierLookup } from './dossierLookup';
 import { foldPlayerName } from './dossierStore';
+import { createOtherSquads, marketPlayers, squadPlayers, type LeaguePlayer } from './gaffaLeaguePlayers';
 import type { GaffaLeagueReads } from './gaffaLeagueReads';
 import type { GaffaToolOutcome } from './gaffaValueTools';
 
 /**
  * `gaffa_points`, the chat loop's tool over what players have scored under Gaffa's fantasy scoring.
  * It is the league layer only: offered on turns with a Gaffa club, filed under its own evidence kind,
- * kept out of thread state, and never read by rating, challenges or card review. Each player's
+ * carried only into later turns of the same Gaffa conversation, and never read by rating, challenges,
+ * card review or anything that writes shared card state. Each player's
  * scores come laid out with what they have to be read against, his card included: cards flow into a
  * Gaffa turn, and points never flow back.
  */
@@ -17,7 +19,7 @@ import type { GaffaToolOutcome } from './gaffaValueTools';
 export const GAFFA_POINTS_DECLARATION: FunctionDeclaration = {
   name: 'gaffa_points',
   description:
-    "What players in the user's Gaffa league have scored this season under Gaffa's fantasy scoring: squad players, players at the league's other clubs and free agents. Points measure this season's output under Gaffa's scoring in the matches a player played. They don't measure how good a footballer he is, and they aren't what he'll score next. An appearance is graded against what his position is expected to do, a strong match scores far more than two average ones, and a week he doesn't play scores nothing, so a season total also folds in how much he played. Each player comes with what his average has to be read against. The sample is how many appearances, starts and minutes it rests on, and the effective points per game is Gaffa's figure adjusted for a thin sample, with what it rests on, from recent form to a stand-in from market value for a player with no history. The shape is how often he scored nothing and how often he had a haul, since a few big matches can carry an average. Selection is how often he has started lately, leaving out weeks he was unavailable, with points per start apart from points per substitute appearance, since who is picked changes faster than how he plays. Recent gameweeks show where the points came from. A projection is Gaffa's own estimate for the next gameweek, present only when it has one. Against replacement is what he adds over the best unowned player at each position he can fill, which is nearer to his worth to a manager than his raw average. Where he has a shared card, its edition and Overall are given: the card is the judgment of how good a footballer he is, made without these points. It has no fixtures, no explanation of a run of scores, and nothing on whether the returns will last, which his match record, timeline and club bear on. Points are at his own position, before any out-of-position or substitute adjustment in a matchup. Free.",
+    "What players in the user's Gaffa league have scored this season under Gaffa's fantasy scoring: squad players, players at the league's other clubs and free agents. Points measure this season's output under Gaffa's scoring in the matches a player played. They don't measure how good a footballer he is, and they aren't what he'll score next. An appearance is graded against what his position is expected to do, a strong match scores far more than two average ones, and a week he doesn't play scores nothing, so a season total also folds in how much he played. Each player comes with what his average has to be read against. The sample is how many appearances, starts and minutes it rests on, and the effective points per game is Gaffa's figure adjusted for a thin sample, with what it rests on, from recent form to a stand-in from market value for a player with no history. The shape is how often he scored nothing and how often he had a haul, since a few big matches can carry an average. Selection is how often he has started lately, leaving out weeks he was unavailable, with points per start apart from points per substitute appearance, since who is picked changes faster than how he plays. Recent gameweeks show where the points came from. A projection is Gaffa's own estimate for the next gameweek, present only when it has one. Against replacement is what he adds over the best unowned player at each position he can fill, which is nearer to his worth to a manager than his raw average. Where he has a shared card, its edition and Overall are given: the card is the judgment of how good a footballer he is, made without these points. It has no fixtures, no explanation of a run of scores, and nothing on whether the returns will last, which his match record, timeline and club bear on. Points are at his own position, before any out-of-position or substitute adjustment in a matchup. An average given earlier in the conversation comes without any of this context: where <factual_foundation> doesn't already hold a player's scores, this reads them, on a follow-up as on a first question. Free.",
   parameters: {
     type: Type.OBJECT,
     properties: {
@@ -32,8 +34,6 @@ export const GAFFA_POINTS_DECLARATION: FunctionDeclaration = {
 };
 
 const MAX_PLAYERS_PER_CALL = 10;
-/** Other clubs whose squads are read to find a player the bag doesn't list. */
-const MAX_CLUBS_SEARCHED = 20;
 
 type Basis = 'form_weighted' | 'blended_with_last_season' | 'this_season' | 'blended_with_market_value' | 'last_season' | 'market_value';
 
@@ -136,35 +136,16 @@ function playerLines(p: PointsPlayer, haulPoints: number, card: CardRead): strin
   return lines;
 }
 
-interface Known {
-  id: string;
-  names: string[];
-}
-
 const fold = (name: string): string => foldPlayerName(name).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 /** The players a name can mean: those called exactly that, else those whose name holds every word of it. */
-function matching(name: string, known: Known[]): Known[] {
+function matching(name: string, known: LeaguePlayer[]): LeaguePlayer[] {
   const wanted = fold(name);
   if (!wanted) return [];
   const words = wanted.split(' ');
   const exact = known.filter((k) => k.names.some((n) => fold(n) === wanted));
   const held = exact.length ? exact : known.filter((k) => k.names.some((n) => { const have = fold(n).split(' '); return words.every((w) => have.includes(w)); }));
   return [...new Map(held.map((k) => [k.id, k])).values()];
-}
-
-function known(id: string | undefined, ...names: (string | null | undefined)[]): Known[] {
-  const kept = names.filter((n): n is string => Boolean(n));
-  return id && kept.length ? [{ id, names: kept }] : [];
-}
-
-function bagPlayers(bag: GaffaContextBag): Known[] {
-  return [
-    ...(bag.roster ?? []).flatMap((p) => known(p.player_id, p.name, p.display_name)),
-    ...(bag.free_agents ?? []).flatMap((p) => known(p.player_id, p.name, p.display_name)),
-    ...(bag.open_listings ?? []).flatMap((p) => known(p.player_id, p.name)),
-    ...(bag.open_auctions ?? []).flatMap((p) => known(p.player_id, p.name)),
-  ];
 }
 
 /** How long a player's card may hold up his scores before they go without it. */
@@ -192,23 +173,15 @@ export type GaffaPointsReader = (args: Record<string, unknown>) => Promise<Gaffa
 
 /**
  * One turn's `gaffa_points`. Names are resolved against the bag, and against the other clubs' squads
- * only when a name isn't in it; those squads are read once a turn.
+ * only when a name isn't in it; those squads are read once a turn, by `otherSquads` when the turn
+ * shares one.
  */
-export function createGaffaPointsReader(bag: GaffaContextBag, reads: GaffaLeagueReads | null | undefined, cards?: CardLookup | null): GaffaPointsReader {
-  let others: Promise<Known[]> | null = null;
-  const otherClubPlayers = (leagueId: string, read: GaffaLeagueReads): Promise<Known[]> => {
-    others ??= Promise.all(
-      (bag.other_clubs ?? []).slice(0, MAX_CLUBS_SEARCHED).map(async (club) => {
-        const res = await read('club', { leagueId, teamId: club.club_id }).catch(() => null);
-        const roster = (res?.status === 200 ? (res.body as { roster?: unknown } | null)?.roster : null) as
-          | { player_id: string; name: string; display_name?: string }[]
-          | null;
-        return Array.isArray(roster) ? roster.flatMap((p) => known(p.player_id, p.name, p.display_name)) : [];
-      }),
-    ).then((lists) => lists.flat());
-    return others;
-  };
-
+export function createGaffaPointsReader(
+  bag: GaffaContextBag,
+  reads: GaffaLeagueReads | null | undefined,
+  cards?: CardLookup | null,
+  otherSquads: () => Promise<LeaguePlayer[]> = createOtherSquads(bag, reads),
+): GaffaPointsReader {
   return async (args) => {
     const leagueId = bag.league_id;
     if (!reads || !leagueId) return refused('not_run', "This conversation can't read the league from Gaffa. Answer from what you have.");
@@ -218,8 +191,8 @@ export function createGaffaPointsReader(bag: GaffaContextBag, reads: GaffaLeague
       .slice(0, MAX_PLAYERS_PER_CALL);
     if (!asked.length) return refused('not_run', 'Missing argument.');
 
-    let pool = bagPlayers(bag);
-    if (asked.some((name) => matching(name, pool).length === 0)) pool = [...pool, ...(await otherClubPlayers(leagueId, reads))];
+    let pool = [...squadPlayers(bag), ...marketPlayers(bag)];
+    if (asked.some((name) => matching(name, pool).length === 0)) pool = [...pool, ...(await otherSquads())];
     const ids: string[] = [];
     const notes: string[] = [];
     for (const name of asked) {

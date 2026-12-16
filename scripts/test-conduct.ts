@@ -171,8 +171,15 @@ await test('a run replays recorded turns, chains the rest from live answers, and
   // The second turn has no recorded reply, so it runs live for the third to follow.
   assert.deepEqual(asked.map((a) => a.message), ['second', 'third', 'fourth']);
   assert.deepEqual(asked[1].history, ['user:first', 'ai:recorded first', 'user:second', 'ai:live second']);
-  // Each tested turn gets a conversation of its own, so no research carries over between replays.
-  assert.deepEqual(asked.map((a) => a.id), ['eval-T1-t1', 'eval-T1-t2', 'eval-T1-t3']);
+  // A turn that follows a reply from this run is the same conversation, so it reads what that turn found.
+  assert.deepEqual(asked.map((a) => a.id), ['eval-T1-t1', 'eval-T1-t1', 'eval-T1-t1']);
+  const replayed: string[] = [];
+  await runConversation(
+    { ...fakeCase, turns: [{ user: 'first', recorded: 'a' }, { user: 'second', recorded: 'b', mustDo: ['A'] }, { user: 'third', recorded: 'c', mustDo: ['B'] }] },
+    { ask: async (_message, _history, options) => (replayed.push(options.conversationId), { answer: 'ok', totalMs: 1, perf: [] }) },
+  );
+  // A turn replayed from a recorded reply gets a conversation of its own.
+  assert.deepEqual(replayed, ['eval-T1-t1', 'eval-T1-t2']);
   assert.deepEqual(result.turns.map((t) => t.turn), [2, 3]);
   assert.equal(result.turns[0].checks!.length, 1 + UNIVERSAL_CHECKS.length);
   assert.deepEqual(result.turns[0].checks!.map((k) => k.met), [false, true, true, true]);

@@ -2,7 +2,9 @@
 /**
  * Offline checks for a Gaffa club in the chat loop: a turn with a club attached in the app takes
  * the loop with the club's blocks in its first message (squad, market and lineup questions), the
- * loop gets `grep_gaffa_market` and runs it free, the market rule removes an unlisted free agent
+ * loop gets `grep_gaffa_market` and runs it free, a trade reads both sides of the deal from the
+ * whole thread and every club in the league, league scores carry into the same conversation's next
+ * turn and nowhere else, the market rule removes an unlisted free agent
  * from the loop's reply on the stream and the final reply, a trade and Gaffa's panel stay on the stage
  * pipeline, a failing loop falls back to the stage pipeline with the club, and the four turns of
  * the shared conversation /c/W8BVT5 (case C1 in the live set) replay through the loop. Gemini is
@@ -47,6 +49,7 @@ globalThis.fetch = (async (input: any, init?: RequestInit) => {
 const { sendMessageToAI } = await import('../services/geminiService');
 const { takesChatLoop, CHAT_GAFFA_RULE, FALLBACK_STAGE_LABEL, GAFFA_PANEL_BUDGET } = await import('../services/chatTurn');
 const { PAST_RESEARCH_NOTE } = await import('../services/pastTurn');
+const { emptyLedger, addEvidence } = await import('../services/evidenceLedger');
 const { gateGaffaMarket, finishGaffaReply, isGaffaTrade } = await import('../services/gaffaTurn');
 const { readConversations, historyFor } = await import('./eval-conversations');
 type ChatModel = import('../services/chatTurn').ChatModel;
@@ -1226,6 +1229,7 @@ await test("firewall: points are left out of the thread's stored research, on th
   assert.match(stored, /Bukayo Saka: season/, "the turn's other research is kept");
   assert.match(stored, /completed moves and what was paid/);
   assert.doesNotMatch(stored, /fantasy scoring|116 points|16\.6|Fred Free/);
+  assert.match(threadOf(id).leagueScores?.[0]?.content ?? '', /116 points in 7 appearances/, "the scores are held beside it, for this conversation's next turn");
 
   const fallbackId = 'gaffa-firewall-fallback';
   const t = await sendGaffa(
@@ -1309,6 +1313,222 @@ await test('firewall: a verdict committed on a turn that read points reports not
   assert.ok(without.settled.length > 0, 'and proposed');
   const withPoints = await run(true);
   assert.deepEqual(withPoints, { reported: [], settled: [] });
+});
+
+// --- A trade follow-up: who is in the deal, and what the conversation already read ----------------
+
+const { playersInTrade } = await import('../services/gaffaLeaguePlayers');
+type LeaguePlayer = import('../services/gaffaLeaguePlayers').LeaguePlayer;
+
+await test('the players in a trade are read from the whole thread, earlier replies included, both sides in turn', () => {
+  const p = (id: string, side: LeaguePlayer['side'], ...names: string[]): LeaguePlayer => ({ id, side, names });
+  const pool = [
+    p('o1', 'own', 'Carlos Primero'),
+    p('o2', 'own', 'Dani Segundo'),
+    p('o3', 'own', 'Eric Tercero'),
+    p('o4', 'own', 'Iker Cuarto'),
+    p('o5', 'own', 'Pablo Neto'),
+    p('c1', 'club', 'João Pablo'),
+    p('c2', 'club', 'Rui Lejano'),
+    p('c3', 'club', 'Tom Cash'),
+    p('c4', 'club', 'Ben Doble'),
+    p('c5', 'club', 'Sam Doble'),
+    p('m1', 'market', 'Fred Free'),
+  ];
+  const thread = [
+    user('Who has a big average from a few games, and do I have a younger starter there?'),
+    ai(`${'A long preamble about the league. '.repeat(40)}Joao Pablo at Rival FC, and Dani Segundo in your squad. Fred Free is unowned. Carlos Primero and Eric Tercero also start for you. ${'More detail follows. '.repeat(40)}`),
+  ];
+  const message = "ok, his manager will swap him for my guy straight up. he's averaging way more, so i should take it right?";
+  assert.deepEqual(playersInTrade(message, thread, pool, 4), ['João Pablo', 'Dani Segundo', 'Carlos Primero', 'Eric Tercero'], "the other club's player is read though only the reply names him, far from its ends");
+  assert.deepEqual(playersInTrade(message, thread, pool, 2), ['João Pablo', 'Dani Segundo']);
+  assert.deepEqual(playersInTrade('what about Lejano for Cuarto', thread, pool, 3), ['Rui Lejano', 'Iker Cuarto', 'João Pablo'], 'whoever the message names comes first');
+  assert.deepEqual(playersInTrade('Pablo Neto then?', [], pool, 4), ['Pablo Neto'], "a full name claims its words, so it isn't also someone else's surname");
+  assert.deepEqual(playersInTrade('what about Doble', [], pool, 4), [], 'a surname two players share picks neither');
+  assert.deepEqual(playersInTrade('ok', [ai('You would need cash for that.')], pool, 4), [], "an ordinary word in a reply isn't a surname");
+  assert.deepEqual(playersInTrade('ok', [ai('Cash would suit you.')], pool, 4), ['Tom Cash']);
+  assert.deepEqual(playersInTrade('ok', [ai('Fred Free is unowned.')], pool, 4), ['Fred Free'], 'an unowned player fills a place nobody else takes');
+});
+
+const SWAP_FIRST = 'Look at the attackers on the other clubs in our league. Is there one with a big points per game from not many appearances, and do I have a younger regular starter at his position? Give me the two names.';
+const SWAP_REPLY = `${'Most of the league is paying for reputations up front this season. '.repeat(14)}The one is Ivan Ejemplo at Rival FC, and your younger regular there is Bukayo Saka. ${'Neither is a free decision for you. '.repeat(14)}`;
+const SWAP_MESSAGE = "ok, his manager will swap him for my guy straight up. he's averaging way more, so that's free points and a better player for my dynasty team. i should take it right?";
+
+await test("a follow-up trade reads the other side's records and points when he plays for another club and only an earlier reply names him", async () => {
+  const r = pointsReads();
+  const foundations: string[] = [];
+  const t = await sendGaffa(SWAP_MESSAGE, [answer('I would keep your man.')], {
+    bag: leagueBag,
+    history: [user(SWAP_FIRST), ai(SWAP_REPLY)],
+    options: { gaffaReads: r.reads },
+    gaffaScorecard: async (args) => (foundations.push(args.factualFoundation), fakeScorecard),
+  });
+  assert.equal(t.gaffaTurn?.focus, 'trade');
+  assert.ok(t.asked.includes('player Ivan Ejemplo'), `his record read: ${t.asked.join(', ')}`);
+  assert.ok(t.asked.includes('player Bukayo Saka'), `and the user's player's: ${t.asked.join(', ')}`);
+  const points = r.asked.filter((a) => a.endpoint === 'player_points');
+  assert.equal(points.length, 1);
+  assert.deepEqual(points[0].query.playerIds.split(',').sort(), ['p7', 'r3']);
+  assert.equal(r.asked.filter((a) => a.endpoint === 'club').length, 3, "each other club's squad is read once, for the picker and the points reader together");
+  for (const text of [foundations[0], t.first]) {
+    assert.match(text, /Ivan Ejemplo: season/);
+    assert.match(text, /Bukayo Saka: season/);
+    assert.match(text, /116 points in 7 appearances/);
+    assert.match(text, /Ivan Ejemplo \(ST\/RW\)/);
+  }
+  assert.ok(t.opened!.declarations.includes('gaffa_points'), 'and the model can still read anyone else');
+  assert.match(t.first, /<locked_scorecard>[\s\S]*none of them is a player's own scores or the other manager's side[\s\S]*the tools read what it doesn't/);
+});
+
+await test('a follow-up in the same conversation still has the league scores an earlier turn read', async () => {
+  const id = 'gaffa-carry';
+  const r = pointsReads();
+  await sendGaffa(SWAP_FIRST, [calls({ name: 'gaffa_points', args: { players: ['Ejemplo', 'Bukayo Saka'] } }), answer('Ivan Ejemplo and Bukayo Saka.')], { bag: leagueBag, conversationId: id, options: { gaffaReads: r.reads } });
+  const history = [user(SWAP_FIRST), ai('Ivan Ejemplo and Bukayo Saka.')];
+  const next = pointsReads();
+  const t = await sendGaffa('is he worth keeping?', [answer('He has 116 points in 7 appearances, and 43% of them were hauls.')], { bag: leagueBag, history, conversationId: id, options: { gaffaReads: next.reads } });
+  assert.deepEqual(next.asked, [], 'nothing was read again');
+  assert.match(t.first, /<factual_foundation>[\s\S]*Scores under Gaffa's fantasy scoring[\s\S]*116 points in 7 appearances[\s\S]*Shape: 14% of his appearances scored 0 points; 43% were hauls[\s\S]*<\/factual_foundation>/);
+  assert.match(t.reply, /116 points in 7 appearances/, 'and the figure gate counts them');
+
+  // A turn that reads nothing new keeps them for the one after it.
+  const third = await sendGaffa('and if I wait a month?', [answer('Then wait.')], { bag: leagueBag, history: [...history, user('is he worth keeping?'), ai('Probably.')], conversationId: id, options: { gaffaReads: pointsReads().reads } });
+  assert.match(third.first, /116 points in 7 appearances/);
+
+  const elsewhere = await sendGaffa('is he worth keeping?', [answer('Yes.')], { bag: leagueBag, history, conversationId: 'gaffa-carry-other', options: { gaffaReads: pointsReads().reads } });
+  assert.doesNotMatch(elsewhere.first, /fantasy scoring, 2026-27|116 points/, 'another conversation has none of it');
+  const otherClub = await sendGaffa('is he worth keeping?', [answer('Yes.')], { bag: { ...leagueBag, club_id: 'club-second' }, history, conversationId: id, options: { gaffaReads: pointsReads().reads } });
+  assert.doesNotMatch(otherClub.first, /fantasy scoring, 2026-27|116 points/, 'nor does the same conversation with another club attached');
+});
+
+await test('a follow-up trade scorecard reads the scores the conversation already holds', async () => {
+  const id = 'gaffa-carry-trade';
+  await sendGaffa(SWAP_FIRST, [calls({ name: 'gaffa_points', args: { players: ['Bukayo Saka'] } }), answer('Ivan Ejemplo and Bukayo Saka.')], { bag: leagueBag, conversationId: id, options: { gaffaReads: pointsReads().reads } });
+  const foundations: string[] = [];
+  const t = await sendGaffa(SWAP_MESSAGE, [answer('I would keep your man.')], {
+    bag: leagueBag,
+    history: [user(SWAP_FIRST), ai('Ivan Ejemplo and Bukayo Saka.')],
+    conversationId: id,
+    options: { gaffaReads: pointsReads({ status: 0, body: null }).reads },
+    gaffaScorecard: async (args) => (foundations.push(args.factualFoundation), fakeScorecard),
+  });
+  assert.match(foundations[0], /116 points in 7 appearances/, "Gaffa didn't answer this time, and the earlier read is still there");
+  assert.match(t.first, /<factual_foundation>[\s\S]*116 points in 7 appearances/);
+});
+
+await test('firewall: a follow-up holding league scores reports nothing to card review and proposes no settled verdict', async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const stored = (name: string, type: 'current' | 'prime', overall: number) =>
+    ({
+      basicInfo: { name, age: 25, nationality: 'England', club: 'Arsenal', position: 'Right Winger' },
+      ratings: { overall, potential: overall + 2 },
+      attributes: {},
+      strengths: [],
+      weaknesses: [],
+      playstyleAndRole: { playstyle: { archetype: 'Winger', description: '' }, bestRoles: [] },
+      shortBio: '',
+      latestUpdate: '',
+      evaluationDate: today,
+      createdAt: Date.now(),
+      version: type === 'prime' ? { type, seasonOrEra: '2003-06', label: 'Prime' } : { type, seasonOrEra: '2026-27', label: 'Current Form', evaluationDate: today },
+    }) as unknown as import('../types').PlayerProfile;
+  const { runChatTurn } = await import('../services/chatTurn');
+  const run = async (id: string, scoresFirst: boolean) => {
+    const reported: unknown[] = [];
+    const settled: unknown[] = [];
+    const firstMessage = 'How have my players been doing?';
+    const turn = async (message: string, history: ChatMessage[], script: ChatRoundReply[]) => {
+      const fake = fakeModel(script);
+      let stats: TurnStats | null = null;
+      await quietly(() =>
+        runChatTurn(
+          {
+            message,
+            route: { intent: 'compare', targetPlayers: ['Bukayo Saka', 'Declan Rice'], isHistorical: false } as any,
+            history,
+            isEAFCRequest: false,
+            conversationDossiers: [stored('Bukayo Saka', 'current', 92), stored('Declan Rice', 'prime', 84)],
+            savedDossiers: [],
+            lockedDossiersBlock: '',
+            savedDossiersBlock: '',
+            gaffaBag: leagueBag,
+            gaffaReads: fakeReadsWithPoints(),
+            conversationId: id,
+          },
+          {
+            model: fake.model,
+            tools: fakeTools().tools,
+            snapshots: null,
+            managers: async () => [],
+            eras: null,
+            verdicts: null,
+            scoutNotes: null,
+            cardReviews: null,
+            gaffaAvailability: fakeAvailability,
+            pastNetwork: { settle: (p: unknown) => void settled.push(p), depart: (p: unknown) => void settled.push(p) } as any,
+            reportDisagreements: (pairs) => void reported.push(...pairs),
+            onStats: (s) => (stats = s),
+          },
+        ),
+      );
+      return { first: String(fake.sent[0]), stats: stats as TurnStats | null };
+    };
+    await turn(firstMessage, [], [...(scoresFirst ? [calls({ name: 'gaffa_points', args: { players: ['Bukayo Saka'] } })] : [calls({ name: 'gaffa_transactions', args: {} })]), answer('Fine so far.')]);
+    reported.length = 0;
+    settled.length = 0;
+    const followUp = await turn('Bukayo Saka or Declan Rice, who is better?', [user(firstMessage), ai('Fine so far.')], [
+      calls({ name: 'commit_verdict', args: { kind: 'head_to_head', criterion: 'peak_level', sides: ['Bukayo Saka', 'Declan Rice'], verdict: 'Declan Rice' } }),
+      answer('Declan Rice.'),
+    ]);
+    assert.ok(followUp.stats?.past?.committed, 'committed');
+    return { first: followUp.first, reported, settled };
+  };
+  const without = await run('gaffa-carry-commit-without', false);
+  assert.ok(without.reported.length > 0 && without.settled.length > 0, 'the same verdict in a conversation with no scores is reported and proposed');
+  const withScores = await run('gaffa-carry-commit-with', true);
+  assert.match(withScores.first, /116 points in 7 appearances/, 'the follow-up has the scores');
+  assert.deepEqual({ reported: withScores.reported, settled: withScores.settled }, { reported: [], settled: [] });
+});
+
+await test('firewall: a ranking drawn with league scores in view reports no disagreement, and one without does', async () => {
+  const { rankingEntry } = await import('../services/replyBlocks/ranking');
+  const { setDisagreementSink } = await import('../services/cardDisagreements');
+  const card = (name: string, overall: number) =>
+    ({
+      basicInfo: { name, age: 25, nationality: 'England', club: 'Arsenal', position: 'Right Winger' },
+      ratings: { overall, potential: overall + 2 },
+      evaluationDate: '2026-12-10',
+      createdAt: Date.now(),
+      version: { type: 'current', seasonOrEra: '2026-27', label: 'Current Form', evaluationDate: '2026-12-10' },
+    }) as unknown as import('../types').PlayerProfile;
+  const cards: Record<string, import('../types').PlayerProfile> = { 'Bukayo Saka': card('Bukayo Saka', 92), 'Declan Rice': card('Declan Rice', 84) };
+  const draw = async (withScores: boolean) => {
+    const reported: unknown[] = [];
+    setDisagreementSink((pairs) => void reported.push(...pairs));
+    try {
+      let ledger = emptyLedger();
+      if (withScores) ledger = addEvidence(ledger, { kind: 'gaffa_points', label: 'Gaffa points: Bukayo Saka', content: 'scores' });
+      const out = await rankingEntry.build({ title: 'Best now', names: ['Declan Rice', 'Bukayo Saka'], criterion: 'peak level' } as any, {
+        ledger: { read: () => ledger, write: () => {} },
+        cards: { lookUp: async (name: string) => ({ status: 'found' as const, card: cards[name] }) },
+        blocks: () => [],
+        newId: () => 'r1',
+      } as any);
+      assert.ok('block' in out, JSON.stringify(out));
+      return reported.length;
+    } finally {
+      setDisagreementSink(null);
+    }
+  };
+  assert.ok((await draw(false)) > 0);
+  assert.equal(await draw(true), 0);
+});
+
+await test("firewall: only the chat loop reads a conversation's stored league scores", () => {
+  for (const file of ['services/agenticRater.ts', 'services/dossierSynthesizer.ts', 'services/peerComparison.ts', 'services/cardReview.ts', 'services/scoutDay.ts', 'services/dossierCache.ts', 'services/dossierPatch.ts', 'services/debateVerdicts.ts', 'services/pastTurn.ts', 'services/latestUpdateRefresh.ts', 'services/geminiService.ts']) {
+    assert.doesNotMatch(readFileSync(join(root, file), 'utf8'), /leagueScores/, file);
+  }
+  assert.equal(readFileSync(join(root, 'services/conversationalScout.ts'), 'utf8').match(/leagueScores/g)?.length, 1, 'declared on the thread state and read by nothing there');
 });
 
 console.log(`${passes} passed, ${failures} failed`);

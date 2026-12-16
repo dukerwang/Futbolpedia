@@ -110,8 +110,9 @@ export const rankingEntry: BlockEntry<'ranking'> = {
           orderKey(b.data.entries) === targetOrder,
       );
     if (existing) return { unchanged: { ...rankingEntry.toolResult(existing), alreadyShown: true } };
-    // Each pair the cards turned round is recorded for card review; the answer follows the cards.
-    if (swaps.length) reportCardDisagreements(disagreementsFromSwaps(swaps, 'ranking'));
+    // Each pair the cards turned round is recorded for card review; the answer follows the cards. An
+    // order proposed with a manager's fantasy points in view is no signal about the cards.
+    if (swaps.length && !ctx.ledger.read().entries.some((e) => e.kind === 'gaffa_points')) reportCardDisagreements(disagreementsFromSwaps(swaps, 'ranking'));
     return { block: rankingBlock(ctx.newId(), { title: title.trim(), criterion: kind, entries: ordered, moves }) };
   },
 

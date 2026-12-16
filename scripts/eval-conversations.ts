@@ -142,7 +142,11 @@ export interface ConversationResult {
 }
 
 export interface RunDeps {
-  /** One live turn through the pipeline. `conversationId` is new for each tested turn. */
+  /**
+   * One live turn through the pipeline. `conversationId` is new for each tested turn, except one that
+   * follows a turn answered in this run: that is the same conversation, as in the app, so it reads
+   * what the earlier turn found.
+   */
   ask: (message: string, history: ChatMessage[], options: { conversationId: string }) => Promise<TurnRun>;
   /** One grader call (no search): the prompt in, its raw text out. Left out (no `--grade`), the turns run and their answers are saved, ungraded. */
   grade?: (prompt: string) => Promise<string>;
@@ -164,6 +168,7 @@ export async function runConversation(c: ConversationCase, deps: RunDeps): Promi
   const tested = testedTurns(c).filter((i) => !deps.only || deps.only.includes(i));
   const last = Math.max(-1, ...tested);
   const live = new Map<number, string>();
+  const ids = new Map<number, string>();
   const facts = deps.facts && deps.grade ? await deps.facts(c.subjects).catch(() => '') : '';
   const turns: TurnResult[] = [];
   let stoppedEarly: string | undefined;
@@ -181,7 +186,9 @@ export async function runConversation(c: ConversationCase, deps: RunDeps): Promi
       if (isTested) turns.push({ turn: i, user: c.turns[i].user, run: null, skipped: 'an earlier turn has no reply to follow', checks: null, graderRaw: '' });
       continue;
     }
-    const run = await deps.ask(c.turns[i].user, history, { conversationId: `eval-${c.id}-t${i}` });
+    const conversationId = (i > 0 && !c.turns[i - 1].recorded && ids.get(i - 1)) || `eval-${c.id}-t${i}`;
+    ids.set(i, conversationId);
+    const run = await deps.ask(c.turns[i].user, history, { conversationId });
     if (run.answer) live.set(i, run.answer);
     const hit = isSpendLimit(run.error) ? run.error : deps.stopReason?.();
     if (hit) {
