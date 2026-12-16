@@ -72,13 +72,19 @@ export function normalizeRouteFields(route: TurnRoute): RecordedRouterFixture['c
   };
 }
 
+/**
+ * The conversation cases the baseline was recorded on. A case added to the live set since isn't a
+ * router case until the fixture is recorded again, which spends model calls.
+ */
+const ROUTER_CONVERSATIONS = new Set(['C1', 'C2', 'C3', 'C4', 'C5']);
+
 /** Loads all 38 eval turns: 14 live, 14 historical, and 10 conversation turns (C1–C5). */
 export function loadRouterEvalCases(root: string): RouterEvalCase[] {
   const liveMdPath = join(root, 'docs/superpowers/evals/live-questions.md');
   const histMdPath = join(root, 'docs/superpowers/evals/historical-questions.md');
   const liveQs = readLiveQuestionsFile(liveMdPath);
   const histQs = readLiveQuestionsFile(histMdPath);
-  const convs = readConversations(readFileSync(liveMdPath, 'utf8'));
+  const convs = readConversations(readFileSync(liveMdPath, 'utf8')).filter((c) => ROUTER_CONVERSATIONS.has(c.id));
 
   const out: RouterEvalCase[] = [];
   for (const q of liveQs) {

@@ -108,8 +108,14 @@ const liveSet = readFileSync(join(root, 'docs/superpowers/evals/live-questions.m
 const cases = readConversations(liveSet);
 
 await test('the live set carries the conversation cases, the shared conversation first', () => {
-  assert.deepEqual(cases.map((c) => c.id), ['C1', 'C2', 'C3', 'C4', 'C5']);
+  assert.deepEqual(cases.map((c) => c.id), ['C1', 'C2', 'C3', 'C4', 'C5', 'C6']);
   assert.equal(cases[4].gaffaClub, true, 'the market case needs the club too');
+  const trade = cases[5];
+  assert.equal(trade.gaffaClub, true, 'so does the dynasty trade');
+  assert.deepEqual(testedTurns(trade), [1], 'its pair is found live, and the trade is judged on the turn after');
+  assert.deepEqual(trade.turns.map((t) => Boolean(t.recorded)), [false, false]);
+  const trades = trade.turns[1].mustDo!.join(' ');
+  for (const asked of [/sample/, /shape/, /selection/, /replacement/, /both horizons for both sides/, /Never treats points as evidence of how good a footballer/]) assert.match(trades, asked);
   const c1 = cases[0];
   assert.equal(c1.gaffaClub, true);
   assert.equal(c1.turns.length, 4);

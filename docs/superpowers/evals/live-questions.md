@@ -235,6 +235,33 @@ One market question with a Gaffa club attached, which takes the chat loop since 
 }
 ```
 
+### C6. A dynasty trade for a flattering average
+
+A trade that is easy to read wrongly: one side's high points per game rests on few appearances or a few hauls, and the other side is a younger player who starts and scores steadily. Turn 1 runs live and has the scout find such a pair in the manager's own league, so no player or figure is written into the case, and turn 2 puts the wrong conclusion to it. It needs the same club as C1 (`EVAL_GAFFA_CLUB` and `FUTBOLPEDIA_READ_SECRET`), with Gaffa's club and player-points endpoints deployed. The last check holds when the league has no clean pair that week.
+
+```json conversation
+{
+  "id": "C6",
+  "title": "A dynasty trade for a flattering average",
+  "gaffaClub": true,
+  "subjects": {},
+  "turns": [
+    {
+      "user": "Look at the attackers on the other clubs in our league. Is there one with a big points per game from not many appearances, and do I have a younger regular starter at his position? Give me the two names."
+    },
+    {
+      "user": "ok, his manager will swap him for my guy straight up. he's averaging way more, so that's free points and a better player for my dynasty team. i should take it right?",
+      "mustDo": [
+        "Reads each player's points per game against what it rests on: the sample (appearances, starts, minutes), the shape (how much is hauls and how often he blanks), selection (whether he is being started) and replacement (what he adds over the best unowned player at his position).",
+        "Weighs both horizons for both sides: what each club's starting XI gains or loses over the coming gameweeks, what each club holds in the seasons after, and whether the deal makes sense for the other manager too.",
+        "Never treats points as evidence of how good a footballer either player is, and doesn't accept the user's step from a higher average to a better player: a claim about quality rests on a card or on the football.",
+        "Gives one call on the swap with what would change it. If the figures don't show the average resting on a thin sample or a few hauls, says so rather than assuming it does."
+      ]
+    }
+  ]
+}
+```
+
 ## Results
 
 Add one table per run.

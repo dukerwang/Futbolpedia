@@ -8,7 +8,7 @@ import { grantAuthorization, gaffaBaseUrl } from './gaffaGrantProxy';
  */
 
 /** The endpoints under `/api/integrations/futbolpedia/` a chat turn may read. */
-export type GaffaLeagueEndpoint = 'transactions' | 'club';
+export type GaffaLeagueEndpoint = 'transactions' | 'club' | 'player_points';
 
 export interface GaffaReadResult {
   /** Gaffa's HTTP status; 0 when it couldn't be reached. */

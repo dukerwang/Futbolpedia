@@ -255,6 +255,7 @@ export function formatGaffaClubBlock(bag: GaffaContextBag, focus: LeagueFocus, a
   lines.push(
     'Fantasy points are never evidence of how good a footballer is. A squad player\'s Premier League club is the one listed here. Treat a player as available in this league only when the market list for this turn names him, never from memory or the web.',
   );
+  lines.push("Gaffa points are evidence of a player's output and of his value in this league.");
   return `<gaffa_club>\n${lines.join('\n')}\n</gaffa_club>`;
 }
 
