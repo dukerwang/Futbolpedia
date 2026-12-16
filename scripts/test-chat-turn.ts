@@ -1622,6 +1622,10 @@ await test('S3-2 freshness rules: webFreshnessWarning on parallel news + club lo
 
   // 4) look_up_dossier includes evaluatedOn / latestUpdateAsOf and sets staleForLiveFacts only on aged current cards (never prime).
   const { CALIBRATION_EPOCH_MS } = await import('../services/dossierCache');
+  // Relative to today: a current card is served only inside its 30-day window, which reads the real clock.
+  const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+  const ratedOn = daysAgo(23);
+  const updatedOn = daysAgo(2);
   const agedCurrent = {
     basicInfo: { name: 'Aged Current', age: 25, nationality: 'England', club: 'Northside', position: 'Central Midfielder' },
     ratings: { overall: 86, potential: 88 },
@@ -1631,15 +1635,15 @@ await test('S3-2 freshness rules: webFreshnessWarning on parallel news + club lo
     playstyleAndRole: { playstyle: { archetype: 'Controller', description: 'Controls tempo.' }, bestRoles: ['CM'] },
     shortBio: 'Midfielder.',
     latestUpdate: 'Started regularly.',
-    evaluationDate: '2026-11-10',
+    evaluationDate: ratedOn,
     createdAt: CALIBRATION_EPOCH_MS + 1000,
-    version: { id: 'aged-current-current-2026-11-10', type: 'current' as const, label: 'Current Form (Nov 2026)', evaluationDate: '2026-11-10', seasonOrEra: '2026-27' },
+    version: { id: `aged-current-current-${ratedOn}`, type: 'current' as const, label: 'Current Form', evaluationDate: ratedOn, seasonOrEra: '2026-27' },
   } as any;
   const freshUpdated = {
     ...agedCurrent,
     basicInfo: { ...agedCurrent.basicInfo, name: 'Fresh Updated' },
-    latestUpdateAsOf: '2026-12-01',
-    version: { ...agedCurrent.version, id: 'fresh-updated-current-2026-11-10' },
+    latestUpdateAsOf: updatedOn,
+    version: { ...agedCurrent.version, id: `fresh-updated-current-${ratedOn}` },
   } as any;
   const primeCard = {
     ...agedCurrent,
@@ -1661,16 +1665,16 @@ await test('S3-2 freshness rules: webFreshnessWarning on parallel news + club lo
   await quietly(() =>
     runChatTurn(
       { ...baseParams('Check those cards'), savedDossiers: [agedCurrent, freshUpdated, primeCard] },
-      { model: fakeCards.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, managers: async () => [], scoutNotes: null, cardReviews: null, now: () => Date.parse('2026-12-03T12:00:00Z') },
+      { model: fakeCards.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, managers: async () => [], scoutNotes: null, cardReviews: null },
     ),
   );
   const [agedResp, freshResp, primeResp] = (fakeCards.sent[1].message as ChatToolResponse[]).map((r) => r.response);
   assert.equal(agedResp.found, true);
-  assert.equal(agedResp.evaluatedOn, '2026-11-10');
+  assert.equal(agedResp.evaluatedOn, ratedOn);
   assert.equal(agedResp.staleForLiveFacts, true);
   assert.equal(freshResp.found, true);
-  assert.equal(freshResp.evaluatedOn, '2026-11-10');
-  assert.equal(freshResp.latestUpdateAsOf, '2026-12-01');
+  assert.equal(freshResp.evaluatedOn, ratedOn);
+  assert.equal(freshResp.latestUpdateAsOf, updatedOn);
   assert.equal(freshResp.staleForLiveFacts, undefined, 'recently refreshed latestUpdateAsOf is not stale');
   assert.equal(primeResp.found, true);
   assert.equal(primeResp.evaluatedOn, '2005-05-25');

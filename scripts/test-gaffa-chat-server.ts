@@ -116,6 +116,24 @@ await test('a turn streams its events, returns card links, and asks to continue 
   assert.equal(seen.history.length, 1, 'malformed history turns are dropped');
 });
 
+await test("a turn's league tools get the server's reader, beside the bag and not inside it", async () => {
+  let seen: any = null;
+  const reads = async () => ({ status: 200, body: null });
+  await quietly(() =>
+    runGaffaChatTurn({ message: 'What has my league paid?', leagueId: LEAGUE, clubId: CLUB, userId: 'u-reads' }, () => {}, {
+      budget: createTurnBudget(10),
+      fetchContext: async () => context,
+      leagueReads: () => reads,
+      send: (async (_m: string, _h: unknown, _i: unknown, _c: unknown, _s: unknown, options: any) => {
+        seen = options;
+        return 'An answer.';
+      }) as any,
+    }),
+  );
+  assert.equal(seen.gaffaReads, reads);
+  assert.ok(!JSON.stringify(seen.gaffaBag).includes('secret'));
+});
+
 await test('refused turns: bad ids, a used-up day, and a missing club that costs nothing', async () => {
   const budget = createTurnBudget(1);
   const deps = { budget, fetchContext: async () => null, send: (async () => 'x') as any };

@@ -21,6 +21,7 @@ import {
   type ChatTurnParams,
   type PathInfo,
 } from './chatTurn';
+import type { GaffaLeagueReads } from './gaffaLeagueReads';
 import {
   CALIBRATION_EPOCH_MS,
   buildHistoryContents,
@@ -173,6 +174,8 @@ export interface SendMessageOptions {
   onStageChange?: (stageLabel: string) => void;
   /** The conversation's attached Gaffa club. Chat turns read it; ratings ignore it. */
   gaffaBag?: GaffaContextBag;
+  /** Reads the club's league from Gaffa for its chat tools, on the credential the bag was read with. Server-side only. */
+  gaffaReads?: GaffaLeagueReads | null;
   /** Called with a Gaffa trade scorecard before the reply streams. */
   onGaffaScorecard?: (scorecard: GaffaTradeScorecard) => void;
   /** Keys the turn's follow-up state, so conversations never share each other's research. */
@@ -1237,6 +1240,7 @@ export const sendMessageToAI = async (
     imageData,
     // A thread about the past runs without the club.
     gaffaBag: historicalThread ? undefined : options?.gaffaBag,
+    gaffaReads: historicalThread ? undefined : options?.gaffaReads,
     onGaffaScorecard,
     noRating: options?.noRating,
     views: !options?.noRating,

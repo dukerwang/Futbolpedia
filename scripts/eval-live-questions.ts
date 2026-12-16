@@ -459,7 +459,7 @@ function researchOf(
   };
 }
 
-type AskContext = { history?: import('../types').ChatMessage[]; conversationId?: string; gaffaBag?: import('../types').GaffaContextBag };
+type AskContext = { history?: import('../types').ChatMessage[]; conversationId?: string; gaffaBag?: import('../types').GaffaContextBag; gaffaReads?: import('../services/gaffaLeagueReads').GaffaLeagueReads | null };
 
 /**
  * One turn through the pipeline, with what it cost. A 429 or spending-cap error that stopped the run
@@ -489,6 +489,7 @@ async function askInner(question: string, context: AskContext = {}): Promise<Run
     const reply = await sendMessageToAI(question, context.history ?? [], undefined, [], [], {
       ...(context.conversationId ? { conversationId: context.conversationId } : {}),
       ...(context.gaffaBag ? { gaffaBag: context.gaffaBag } : {}),
+      ...(context.gaffaReads ? { gaffaReads: context.gaffaReads } : {}),
       onStreamChunk: () => {
         firstTokenMs ??= Date.now() - start;
       },
@@ -651,6 +652,7 @@ if (args.includes('--conversations')) {
   const onlyCases = argValue('--only')?.split(',').map((x) => x.trim().toUpperCase());
   const { fetchClubContextWithSecret } = await import('../services/gaffaChatApi');
   const { mapResponseToBag } = await import('../services/gaffaContext');
+  const { secretLeagueReads } = await import('../services/gaffaLeagueReads');
   const results: import('./eval-conversations').ConversationResult[] = [];
   const stamp = stampOf('conversations-');
   const answersOf = () => results.flatMap((r) => r.turns.map((t) => ({ label: `${r.id}, turn ${t.turn + 1}`, usage: t.run?.usage })));
@@ -671,7 +673,7 @@ if (args.includes('--conversations')) {
     process.stdout.write(`${c.id}: ${c.title} ... `);
     const result = await conv.runConversation(c, {
       ask: async (message, hist, options) => {
-        const r = await ask(message, { history: hist, conversationId: options.conversationId, gaffaBag });
+        const r = await ask(message, { history: hist, conversationId: options.conversationId, gaffaBag, gaffaReads: gaffaBag ? secretLeagueReads() : null });
         return { answer: r.answer, error: r.error, totalMs: r.totalMs, perf: r.perf, usage: r.usage };
       },
       ...(flags.grade

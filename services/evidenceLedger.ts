@@ -24,7 +24,9 @@ export type EvidenceKind =
   | 'match_record'
   | 'percentiles'
   | 'observation'
-  | 'timeline';
+  | 'timeline'
+  | 'gaffa_transactions'
+  | 'gaffa_club';
 
 /** Facts are the present (who plays, results, transfers, dates); analysis is read against them. */
 export type ResearchStage = 'facts' | 'analysis';
@@ -266,6 +268,8 @@ const KIND_NAMES: Record<EvidenceKind, string> = {
   percentiles: 'Position percentiles (computed by code from stored box scores)',
   observation: "Observation (a journalist's or analyst's own words about how he plays, verbatim; paraphrase it)",
   timeline: "Player timeline (dated moves and awards from Wikidata, FPL availability changes, recorded coach changes)",
+  gaffa_transactions: "The user's Gaffa league, completed moves and what was paid (Gaffa)",
+  gaffa_club: "A club in the user's Gaffa league (Gaffa)",
 };
 
 const GAP_HEADINGS: Record<GapStatus, string> = {

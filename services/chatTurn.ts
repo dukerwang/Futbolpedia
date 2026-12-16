@@ -59,6 +59,8 @@ import { expandTables, type FigureClaim } from './figureGate';
 import type { AvailabilityFetcher } from './gaffaAvailability';
 import { buildGaffaTurn, finishGaffaReply, formatGaffaClubBlock, leagueFocusOf, type GaffaTurn } from './gaffaTurn';
 import { inferInvolvedGaffaPlayers } from './gaffaLineupAudit';
+import type { GaffaLeagueReads } from './gaffaLeagueReads';
+import { GAFFA_CLUB_DECLARATION, GAFFA_TRANSACTIONS_DECLARATION, runGaffaClub, runGaffaTransactions } from './gaffaValueTools';
 import { correctReply, formatGateFeedback, gateFeedbackEnabled, GATE_FEEDBACK_STAGE_LABEL, type CorrectionModel, type GateFeedbackStats } from './gateFeedback';
 import { createViewTools, gateSegments, joinSegments, makeCardLookup, MAX_REPLY_VIEWS, ReplyComposer, splitSegments, viewToolDeclarations } from './replyBlocks';
 import type { VerdictDb } from './debateVerdicts';
@@ -171,6 +173,13 @@ export const MAX_RECORD_READS = 15;
  * only stops a loop that asks forever.
  */
 export const MAX_TIMELINE_READS = 10;
+/**
+ * Reads of a Gaffa league's completed moves (`gaffa_transactions`) and of its clubs (`gaffa_club`) a
+ * turn may make, each. They cost no model call and no lookup; these ceilings only stop a loop that
+ * asks forever.
+ */
+export const MAX_GAFFA_TRANSACTION_READS = 8;
+export const MAX_GAFFA_CLUB_READS = 8;
 /** Clubs whose stored snapshot comes free with the first round. */
 const MAX_CONTEXT_CLUBS = 3;
 
@@ -500,13 +509,16 @@ const whoIsKey = (name: string, hint?: string): string | null => {
   return slug ? `who_is:${slug}:${normDedupText(hint)}` : null;
 };
 
+/** The tools that read a Gaffa league from Gaffa, offered only with a club attached. */
+const GAFFA_LEAGUE_DECLARATIONS: FunctionDeclaration[] = [GAFFA_TRANSACTIONS_DECLARATION, GAFFA_CLUB_DECLARATION];
+
 /** View tools offered when views are enabled (Gaffa's panel and trade scorecards turn them off). */
 const VIEW_TOOL_NAMES = new Set(viewToolDeclarations().map((d) => String(d.name)));
 
 /** The tools a turn offers: a club attached adds the market filter, a turn the cards anchor adds `commit_verdict`, and `views: false` drops the view tools while keeping `show_dossier`. */
 export const chatDeclarations = (gaffa: boolean, commit = false, views = true): FunctionDeclaration[] => {
   const core = views ? CHAT_DECLARATIONS : CHAT_DECLARATIONS.filter((d) => !VIEW_TOOL_NAMES.has(String(d.name)));
-  const base = gaffa ? [...core, GREP_GAFFA_MARKET_DECLARATION as FunctionDeclaration] : core;
+  const base = gaffa ? [...core, GREP_GAFFA_MARKET_DECLARATION as FunctionDeclaration, ...GAFFA_LEAGUE_DECLARATIONS] : core;
   return commit ? [...base, COMMIT_VERDICT_DECLARATION] : base;
 };
 
@@ -515,7 +527,8 @@ export const chatDeclarations = (gaffa: boolean, commit = false, views = true): 
  * (dossiers, the Gaffa market), card reads (up to `MAX_CARD_READS`), name lookups (`who_is`, up to
  * `MAX_IDENTITY_READS`), the stored team-strength ratings, the match records (up to
  * `MAX_RECORD_READS`), timelines (up to `MAX_TIMELINE_READS`), stored observations (up to
- * `MAX_OBSERVATION_READS`) and the presentation tools are free.
+ * `MAX_OBSERVATION_READS`), a Gaffa league's moves and clubs (up to `MAX_GAFFA_TRANSACTION_READS`
+ * and `MAX_GAFFA_CLUB_READS`) and the presentation tools are free.
  */
 const COUNTED = new Set(Object.keys(RESEARCH_FUNCTIONS));
 
@@ -556,6 +569,10 @@ export function stageLabel(call: ChatFunctionCall): string {
       return str(a.name) ? `Studying ${str(a.name)}` : 'Digging deeper';
     case 'grep_gaffa_market':
       return "Checking your league's market";
+    case 'gaffa_transactions':
+      return "Weighing your league's deals";
+    case 'gaffa_club':
+      return `Sizing up ${str(a.club) || 'the club'}`;
     case 'team_strength':
       return `Sizing up ${str(a.club) || 'the club'}`;
     case 'player_record':
@@ -611,7 +628,7 @@ const CHAT_FACT_SOURCES =
 
 /** The turn's rule when a Gaffa club is attached: where its facts are and which tools read the rest. */
 export const CHAT_GAFFA_RULE =
-  "The user's Gaffa club is in <gaffa_club> and the blocks after it: they are the source for its squad, saved lineup, Club Balance, league market and rules. grep_gaffa_market filters the league's free agents, squad, listings and auctions at no cost; get_player_season gives any Premier League player's FPL status, including a player who isn't in the squad.";
+  "The user's Gaffa club is in <gaffa_club> and the blocks after it: they are the source for its squad, saved lineup, Club Balance, league market and rules. grep_gaffa_market filters the league's free agents, squad, listings and auctions, gaffa_transactions lists the league's completed moves with what was paid, and gaffa_club reads any club in the league, all at no cost. get_player_season gives any Premier League player's FPL status, including a player who isn't in the squad.";
 
 /**
  * The loop's `<instructions>`: the answer guidance for the turn's mode with the loop's team rules,
@@ -755,6 +772,8 @@ export interface ChatTurnParams {
   imageData?: string;
   /** The Gaffa club attached in the app or Gaffa's panel. */
   gaffaBag?: GaffaContextBag;
+  /** Server-side reads of the club's league from Gaffa, on the credential the bag was read with. */
+  gaffaReads?: GaffaLeagueReads | null;
   /** Called with a Gaffa trade scorecard before round 1. */
   onGaffaScorecard?: (scorecard: GaffaTradeScorecard) => void;
   /** Gaffa's narrow in-app panel: uses the tighter panel budget and no views unless overridden. */
@@ -962,6 +981,7 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
       fetchAvailability: deps.gaffaAvailability,
       buildScorecard: deps.gaffaScorecard,
       scorecard: true,
+      reads: params.gaffaReads,
     });
     if (gaffaTurn.scorecard) params.onGaffaScorecard?.(gaffaTurn.scorecard);
     deps.onGaffaTurn?.(gaffaTurn);
@@ -1468,6 +1488,12 @@ ${
       if (call.name === 'player_timeline' && ++timelineReads > MAX_TIMELINE_READS) {
         return { response: { status: 'not_run', reason: `The timeline ceiling (${MAX_TIMELINE_READS} a turn) is reached.` } };
       }
+      if (call.name === 'gaffa_transactions' && ++gaffaTransactionReads > MAX_GAFFA_TRANSACTION_READS) {
+        return { response: { status: 'not_run', reason: `The league-moves ceiling (${MAX_GAFFA_TRANSACTION_READS} a turn) is reached.` } };
+      }
+      if (call.name === 'gaffa_club' && ++gaffaClubReads > MAX_GAFFA_CLUB_READS) {
+        return { response: { status: 'not_run', reason: `The league-club ceiling (${MAX_GAFFA_CLUB_READS} a turn) is reached.` } };
+      }
       if (COUNTED.has(call.name)) {
         if (calls >= budget.calls) return { response: { status: 'not_run', reason: 'The lookup budget is spent.' } };
         if (call.name === 'web_search' && searches >= budget.searches) return { response: { status: 'not_run', reason: 'The web search budget is spent.' } };
@@ -1529,6 +1555,13 @@ ${
           case 'grep_gaffa_market':
             if (!gaffaBag) return { response: { error: 'No Gaffa club is attached to this conversation.' } };
             return { response: grepGaffaBag(gaffaBag, args as GaffaMarketGrepParams, dossiersPool) as unknown as Record<string, unknown> };
+          case 'gaffa_transactions':
+          case 'gaffa_club': {
+            if (!gaffaBag) return { response: { error: 'No Gaffa club is attached to this conversation.' } };
+            const run = call.name === 'gaffa_transactions' ? runGaffaTransactions : runGaffaClub;
+            const read = await within(run(args, gaffaBag, params.gaffaReads), timeLeft);
+            return read ?? { response: { status: 'failed', reason: 'too slow: the time budget ran out' } };
+          }
           case 'team_strength': {
             const read = await within(runTeamStrength(args, deps.teamStrength ?? ((a) => lookUpTeamStrength(a, getLive))), timeLeft);
             return read ?? { response: { status: 'failed', reason: 'too slow: the time budget ran out' } };
@@ -1678,6 +1711,8 @@ ${
   let recordReads = 0;
   let observationReads = 0;
   let timelineReads = 0;
+  let gaffaTransactionReads = 0;
+  let gaffaClubReads = 0;
   let stop: TurnStats['stop'] = 'answered';
   let viewRounds = 0;
   let commitRounds = 0;
@@ -2037,6 +2072,7 @@ ${instructions}
 
 registerLeakCorpusSources([
   ...extractDeclarationTexts(CHAT_DECLARATIONS),
+  ...extractDeclarationTexts(GAFFA_LEAGUE_DECLARATIONS),
   researchRules(DEFAULT_RESEARCH_BUDGET),
   researchRules(PAST_BUDGET),
   researchRules(GAFFA_PANEL_BUDGET, false),

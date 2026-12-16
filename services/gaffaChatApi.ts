@@ -3,6 +3,7 @@ import type { ChatMessage, Conversation, GaffaClubContextResponse, GaffaContextB
 import { isUuid, mapResponseToBag } from './gaffaContext';
 import { cardLinkFor, type CardLink } from './cardLinks';
 import { createTurnBudget, GAFFA_CHAT_DAILY_TURNS, type AsyncTurnBudget, type TurnBudget } from './gaffaTurnBudget';
+import { secretLeagueReads, type GaffaLeagueReads } from './gaffaLeagueReads';
 
 /**
  * Gaffa's in-app Futbolpedia panel, on Futbolpedia's server. Gaffa's server checks the manager's
@@ -96,6 +97,8 @@ export interface GaffaChatDeps {
   fetchContext: (leagueId: string, clubId: string) => Promise<GaffaClubContextResponse | null>;
   /** The pipeline; injected in tests. */
   send?: typeof import('./geminiService').sendMessageToAI;
+  /** The reader for the league tools; defaults to the server's read secret. Injected in tests. */
+  leagueReads?: () => GaffaLeagueReads | null;
 }
 
 const defaultBudget = createTurnBudget();
@@ -150,6 +153,7 @@ export async function runGaffaChatTurn(
     const send = deps.send ?? (await import('./geminiService')).sendMessageToAI;
     const reply = await send(message, toHistory(input.history), undefined, [], [], {
       gaffaBag: bag,
+      gaffaReads: (deps.leagueReads ?? secretLeagueReads)(),
       conversationId: `gaffa:${who}:${conversationId}`,
       noRating: true,
       onRoute: (route) => {
