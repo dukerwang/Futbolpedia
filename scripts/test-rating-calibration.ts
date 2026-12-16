@@ -1,0 +1,282 @@
+import assert from 'node:assert/strict';
+import type { PlayerProfile } from '../types';
+import {
+  anchorsForGroup,
+  CALIBRATION_VERSION,
+  formatLadderForPrompt,
+  ladderPlacementNeighbours,
+  RATING_LADDERS,
+} from '../constants/ratingLadders';
+import { LADDER_GROUPS, positionGroups, primaryAndSecondaryGroups } from '../services/positionGroups';
+import {
+  applyCalibrationResult,
+  buildRatingContextBlock,
+  calibrateChallenge,
+  calibrateRatedCard,
+  combineCalibrationScores,
+  scrubRatingNumbers,
+  selectNewSystemLivePeers,
+  serializeCardForCalibration,
+  withoutMixedNote,
+} from '../services/ratingCalibration';
+import { toPublicCard } from '../services/publicCard';
+import { createDefaultProfile } from '../services/dossierSynthesizer';
+
+const makeCard = (
+  name: string,
+  position: string,
+  overall: number,
+  extra: Partial<PlayerProfile> = {},
+): PlayerProfile => {
+  const base = createDefaultProfile();
+  return {
+    ...base,
+    basicInfo: {
+      ...base.basicInfo,
+      name,
+      position,
+      club: extra.basicInfo?.club ?? 'Test FC',
+      age: extra.basicInfo?.age ?? 25,
+    },
+    ratings: { overall, potential: extra.ratings?.potential ?? overall },
+    strengths: ['Sharp first touch and vision (Vision 92)'],
+    weaknesses: ['Modest recovery burst in wide transitions'],
+    playstyleAndRole: {
+      playstyle: { archetype: 'Creator', description: 'Controls tempo at a 91 OVR World-Class level.' },
+      bestRoles: ['Advanced Playmaker'],
+    },
+    attributes: {
+      ...base.attributes,
+      vision: 90,
+      progressivePassing: 89,
+      finishing: 84,
+      tackling: 62,
+    },
+    signatureSpikes: ['vision', 'progressivePassing'],
+    genuineFlaws: ['tackling'],
+    createdAt: Date.now(),
+    ...extra,
+  };
+};
+
+async function run() {
+  // 1. All 8 ladders populated, strictly non-increasing, spanning 75-99
+  assert.equal(LADDER_GROUPS.length, 8);
+  for (const g of LADDER_GROUPS) {
+    const entries = RATING_LADDERS[g];
+    assert.ok(entries.length >= 14 && entries.length <= 18, `${g} has ${entries.length} rungs`);
+    for (let i = 1; i < entries.length; i++) {
+      assert.ok(
+        entries[i - 1].overall >= entries[i].overall,
+        `${g} ladder out of order at ${entries[i].name}`,
+      );
+    }
+    assert.ok(entries[0].overall >= 96, `${g} top rung >= 96`);
+    assert.ok(entries[entries.length - 1].overall <= 77, `${g} bottom rung <= 77`);
+  }
+
+  // 2. Position group parsing: 8 groups, dual-position, broad positions skip cleanly
+  assert.deepEqual([...positionGroups('Centre-Back')], ['cb']);
+  assert.deepEqual([...positionGroups('Libero')], ['cb']);
+  assert.deepEqual([...positionGroups('Left Back')], ['fb']);
+  assert.deepEqual(primaryAndSecondaryGroups('Attacking Midfielder/Right Winger'), {
+    primary: 'am',
+    secondary: 'wide',
+  });
+  assert.deepEqual(primaryAndSecondaryGroups('Left Back/Centre-Back'), {
+    primary: 'fb',
+    secondary: 'cb',
+  });
+  assert.deepEqual(primaryAndSecondaryGroups('Centre-Back/Libero'), {
+    primary: 'cb',
+    secondary: null,
+  });
+  assert.deepEqual(primaryAndSecondaryGroups('Midfielder'), {
+    primary: null,
+    secondary: null,
+  });
+
+  // 3. Self-exclusion on anchor ladders (rating a player who sits on a ladder never shows his own rung)
+  const cfWithoutLewa = anchorsForGroup('cf', new Set(['robert-lewandowski']));
+  assert.ok(!cfWithoutLewa.some((a) => a.name === 'Robert Lewandowski'));
+  const formatted = formatLadderForPrompt('am', 'wide', new Set(['lionel-messi', 'zinedine-zidane']));
+  assert.ok(!formatted.includes('Zinedine Zidane'));
+  assert.ok(formatted.includes('Secondary position reference'));
+
+  // 4. Number scrubbing keeps match stats, strips rating-scale numbers and tier labels
+  const scrubbed = scrubRatingNumbers(
+    'Scored 28 goals in 34 games; Vision 94 and 92 OVR World-Class Elite playmaker.',
+  );
+  assert.ok(scrubbed.includes('28 goals in 34 games'));
+  assert.ok(!scrubbed.includes('94'));
+  assert.ok(!scrubbed.includes('92'));
+  assert.ok(!scrubbed.includes('World-Class Elite'));
+  const serialized = serializeCardForCalibration(makeCard('Jude Bellingham', 'Attacking Midfielder', 93));
+  assert.ok(!serialized.includes('91'));
+  assert.ok(!serialized.includes('92'));
+  assert.ok(!serialized.includes('World-Class'));
+
+  // 5. Score combination: median of 3, 1-of-2 fallback, 0-of-2 fallback, spread flagging
+  assert.deepEqual(combineCalibrationScores(92, [91, 93]), {
+    finalOverall: 92,
+    runs: [92, 91, 93],
+    spread: 2,
+    needsReview: false,
+  });
+  // Anti-anchoring: noisy live peer pulls rater to 94, two locked-ladder calls say 91 & 91 -> median 91, flagged
+  assert.deepEqual(combineCalibrationScores(94, [91, 91]), {
+    finalOverall: 91,
+    runs: [94, 91, 91],
+    spread: 3,
+    needsReview: true,
+  });
+  // 1-of-2 fallback: within 1 point keeps rater; 2+ points takes midpoint
+  assert.equal(combineCalibrationScores(90, [91, null]).finalOverall, 90);
+  assert.equal(combineCalibrationScores(90, [88, null]).finalOverall, 89);
+  assert.equal(combineCalibrationScores(90, [null, null]).finalOverall, 90);
+
+  // 6. Guarded live peers: only CALIBRATION_VERSION cards qualify, never legacy cards or self
+  const legacyPeer = makeCard('Prime Hazard', 'Left Winger', 94);
+  const newPeer = makeCard('Lamine Yamal', 'Right Winger', 93, {
+    calibrationVersion: CALIBRATION_VERSION,
+    evaluationDate: new Date().toISOString().slice(0, 10),
+  });
+  const selfPeer = makeCard('Bukayo Saka', 'Right Winger', 91, {
+    calibrationVersion: CALIBRATION_VERSION,
+    evaluationDate: new Date().toISOString().slice(0, 10),
+  });
+  const picked = selectNewSystemLivePeers([legacyPeer, newPeer, selfPeer], 'wide', null, new Set(['bukayo-saka']));
+  assert.deepEqual(
+    picked.map((p) => p.basicInfo.name),
+    ['Lamine Yamal'],
+  );
+
+  // Batch mode (`includeLivePeers: false`) hides all live peers
+  const ctxOff = buildRatingContextBlock({
+    position: 'Right Winger',
+    pool: [newPeer],
+    excludeBaseSlugs: new Set(['bukayo-saka']),
+    includeLivePeers: false,
+  });
+  assert.equal(ctxOff.livePeersShown, 0);
+  assert.ok(!ctxOff.text.includes('Lamine Yamal'));
+  assert.ok(ctxOff.text.includes('Arjen Robben'));
+
+  // Live mode shows locked ladder primary + new-system live peer secondary
+  const ctxOn = buildRatingContextBlock({
+    position: 'Right Winger',
+    pool: [legacyPeer, newPeer],
+    excludeBaseSlugs: new Set(['bukayo-saka']),
+    includeLivePeers: true,
+  });
+  assert.equal(ctxOn.livePeersShown, 1);
+  assert.ok(ctxOn.text.includes('<secondary_live_peers>'));
+  assert.ok(ctxOn.text.includes('Lamine Yamal'));
+  assert.ok(!ctxOn.text.includes('Prime Hazard'));
+
+  // 7. End-to-end calibrateRatedCard: verifies 2 parallel calls see NO live peer and NO rater Overall
+  const promptsSeen: string[] = [];
+  const draft = makeCard('Bukayo Saka', 'Right Winger', 90, {
+    basicInfo: { name: 'Bukayo Saka', age: 24, nationality: 'England', club: 'Arsenal', position: 'Right Winger' },
+    ratings: { overall: 90, potential: 93 },
+    peerComparisons: [{ peer: 'Willian (2015-18)', judgment: 'better', reason: 'Legacy' }],
+    confidence: {
+      grade: 'A',
+      sampleSize: 'Full season',
+      dataGaps: [],
+      verdict: 'Strong sample. His head-to-head comparisons with the closest peers were mixed: dropped 1.',
+    },
+  });
+  const calResult = await calibrateRatedCard(draft, {
+    isHistorical: false,
+    evidenceBrief: ['Age 24, Arsenal (Premier League & Champions League)', '16 goals, 12 assists in 38 starts'],
+    raterRationale: 'World-Class wide creator alongside Son and Mahrez.',
+    liveCards: [newPeer],
+    generate: async ({ prompt }) => {
+      promptsSeen.push(prompt);
+      return {
+        overall: 91,
+        tier_band: 'World-Class',
+        above_anchor: 'Riyad Mahrez',
+        level_with_anchor: 'Son Heung-min',
+        below_anchor: 'Robert Pirès',
+        reason: 'Matches Son Heung-min in World-Class band on Premier League and UCL output.',
+      } as any;
+    },
+  });
+  assert.equal(promptsSeen.length, 2);
+  // Calibration reads must NEVER see non-anchor live peers or rater's Overall
+  for (const p of promptsSeen) {
+    assert.ok(!p.includes('Lamine Yamal'), 'calibration read must not see non-anchor live peer');
+    assert.ok(p.includes('16 goals, 12 assists in 38 starts'), 'calibration read must see evidence brief');
+  }
+  assert.equal(calResult.skipped, false);
+  assert.equal(calResult.profile.ratings.overall, 91);
+  assert.equal(calResult.profile.ratings.potential, 94); // preserved +3 gap
+  assert.equal(calResult.profile.calibrationVersion, CALIBRATION_VERSION);
+  assert.equal(calResult.profile.peerComparisons, undefined);
+  assert.equal(calResult.profile.confidence?.verdict, 'Strong sample.');
+  assert.ok(calResult.profile.peerPlacement?.levelWith.some((x) => x.includes('Son Heung-min')));
+  // Public projection strips internal `calibration` and `calibrationVersion`
+  const pub = toPublicCard(calResult.profile);
+  assert.equal(pub.calibration, undefined);
+  assert.equal(pub.calibrationVersion, undefined);
+
+  // 8. Broad position skips calibration cleanly
+  const broad = makeCard('Generic Player', 'Midfielder', 82);
+  const broadRes = await calibrateRatedCard(broad, {
+    isHistorical: false,
+    generate: async () => {
+      throw new Error('should not call model for broad position');
+    },
+  });
+  assert.equal(broadRes.skipped, true);
+  assert.equal(broadRes.profile.ratings.overall, 82);
+
+  // 9. Challenge calibration runs 3 calls and takes median
+  let challengeCalls = 0;
+  const ch = await calibrateChallenge(calResult.profile, {
+    challengeContext: 'User argues Saka deserves 92 after carrying Arsenal in UCL knockouts.',
+    liveCards: [newPeer],
+    generate: async ({ prompt }) => {
+      challengeCalls++;
+      assert.ok(prompt.includes('User argues Saka deserves 92'));
+      return {
+        overall: challengeCalls === 1 ? 91 : 92,
+        tier_band: 'World-Class',
+        above_anchor: 'Son Heung-min',
+        level_with_anchor: 'Robert Pirès',
+        below_anchor: 'Ángel Di María',
+        reason: 'Sustained UCL knockout end product places him at 92.',
+      } as any;
+    },
+  });
+  assert.equal(challengeCalls, 3);
+  assert.equal(ch?.overall, 92);
+
+  // 10. Placement neighbours helper and legacy mixed-note stripper
+  const neighbours = ladderPlacementNeighbours(91, 'wide', [newPeer], new Set(['bukayo-saka']));
+  assert.ok(neighbours.levelWith.some((s) => s.includes('Son Heung-min')));
+  assert.ok(neighbours.notAsGoodAs.some((s) => s.includes('Robert Pirès')));
+  assert.ok(neighbours.betterThan.some((s) => s.includes('Riyad Mahrez')));
+  assert.equal(withoutMixedNote('Clean verdict.'), 'Clean verdict.');
+
+  // Apply result on veteran 28+ keeps potential === overall
+  const vet = makeCard('Veteran Messi', 'Attacking Midfielder', 87, {
+    basicInfo: { name: 'Veteran Messi', age: 39, nationality: 'Argentina', club: 'Inter Miami', position: 'Attacking Midfielder' },
+    ratings: { overall: 87, potential: 87 },
+  });
+  const vetApplied = applyCalibrationResult(vet, { finalOverall: 88, runs: [87, 88, 88], spread: 1, needsReview: false }, {
+    isHistorical: false,
+    primary: 'am',
+  });
+  assert.equal(vetApplied.ratings.overall, 88);
+  assert.equal(vetApplied.ratings.potential, 88);
+
+  console.log('test-rating-calibration: all checks passed');
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

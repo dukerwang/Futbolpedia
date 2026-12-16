@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import type { PlayerProfile } from '../types';
 import { ATTRIBUTE_KEYS } from '../constants/ratingTiers';
-import { blindReply, isBlindComparisonPrompt } from './fixtures/blindComparison';
+import { CALIBRATION_VERSION } from '../constants/ratingLadders';
 
 process.env.API_KEY = 'offline-test-key';
 import type { ClubManagerServer } from '../services/clubManagerServer';
@@ -25,8 +25,8 @@ interface Scenario {
   window?: (prompt: string) => { startSeason: string; endSeason: string };
   /** The model's peer placement on the synthesized card. */
   placement?: { betterThan: string[]; levelWith: string[]; notAsGoodAs: string[] };
-  /** What the head-to-head comparison call answers, by peer name; a peer not named is not compared. */
-  comparisons?: Record<string, { judgment: string; reason: string }>;
+  /** What the locked-ladder calibration panel returns as Overall; defaults to 91. */
+  calibrationOverall?: number;
   /** The name and club the model puts on the card. */
   name?: string;
   club?: string;
@@ -121,19 +121,22 @@ let raterBodies: any[] = [];
 
 const responseIn = (content: any, name: string) => content?.parts?.find((p: any) => p.functionResponse?.name === name)?.functionResponse?.response;
 
-/** A scripted rater: the peers, then a judgment for each (by `scenario.comparisons`, else level), then the card. */
+const isCalibrationPrompt = (prompt: string) => prompt.includes('<anchor_ladder>') && prompt.includes('<player_card>');
+
+/** A scripted rater: fetches rating_context (locked ladder + guarded live peers), then submits the card. */
 function scriptedRater(body: any): Array<{ name: string; args: Record<string, unknown> }> {
   raterBodies.push(body);
   const last = body.contents?.at(-1);
-  const card = { name: 'submit_card', args: { card: fakeProfile(textOf(body)) } };
-  const peers = responseIn(last, 'peer_cards');
-  if (peers) {
-    if (peers.status !== 'found') return [card];
-    // He is drafted as a card; the blind comparison step answers by `scenario.comparisons`, else level.
-    return [{ name: 'compare_peers', args: { card: fakeProfile(textOf(body)) } }];
-  }
-  if (responseIn(last, 'compare_peers') || responseIn(last, 'submit_card')) return [card];
-  return [{ name: 'peer_cards', args: {} }];
+  const card = {
+    name: 'submit_card',
+    args: {
+      card: fakeProfile(textOf(body)),
+      evidenceBrief: ['Verified test season record'],
+      ratingRationale: 'Aligned with the locked ladder.',
+    },
+  };
+  if (responseIn(last, 'rating_context') || responseIn(last, 'submit_card')) return [card];
+  return [{ name: 'rating_context', args: { position: 'Central Midfielder' } }];
 }
 
 function geminiReply(body: any): string {
@@ -162,10 +165,16 @@ function geminiReply(body: any): string {
     });
   }
   if (structured && prompt.includes('synthesis_instructions')) return JSON.stringify(fakeProfile(prompt));
-  if (structured && isBlindComparisonPrompt(prompt)) {
-    // The rater's loop leaves a peer the scenario doesn't name level; the fixed pipeline leaves him out.
-    const otherwise = raterBodies.length ? { judgment: 'level', reason: 'Neither was clearly the better footballer on the pitch.' } : undefined;
-    return JSON.stringify(blindReply(prompt, scenario.comparisons ?? {}, { otherwise }));
+  if (structured && isCalibrationPrompt(prompt)) {
+    const ovr = scenario.calibrationOverall ?? 91;
+    return JSON.stringify({
+      overall: ovr,
+      tier_band: 'World-Class',
+      above_anchor: 'İlkay Gündoğan',
+      level_with_anchor: 'Yaya Touré',
+      below_anchor: 'Michael Ballack',
+      reason: 'Calibrated on the locked anchor ladder.',
+    });
   }
   if (structured && prompt.includes('<active_dossier>')) return JSON.stringify({ replyProse: 'The rating holds.', revisedDossier: false });
   if (structured && prompt.includes('Rewrite the Latest Update')) {
@@ -250,7 +259,7 @@ async function test(name: string, fn: () => Promise<void>): Promise<void> {
 const synthesisCalls = () => calls.filter((c) => c.structured && c.prompt.includes('synthesis_instructions'));
 /** The card's synthesis: the last one, after the draft the comparison reads. */
 const synthesisPrompt = () => synthesisCalls().at(-1)?.prompt ?? '';
-const comparisonCalls = () => calls.filter((c) => c.structured && isBlindComparisonPrompt(c.prompt));
+const calibrationCalls = () => calls.filter((c) => c.structured && isCalibrationPrompt(c.prompt));
 const statusCalls = () => calls.filter((c) => c.prompt.includes('still playing professionally'));
 const managerCalls = () => calls.filter((c) => c.prompt.includes('first-team head coach'));
 
@@ -576,14 +585,16 @@ async function main() {
       version: { id: `${name}-prime`, type: 'prime', label: `Prime Zenith (${window})`, evaluationDate: '2010-05-27', seasonOrEra: window },
     });
     const own = prime('Andrés Iniesta', 'Central Midfielder', 95, '2010-12');
+    const calibratedConductor = { ...prime('Peer Conductor', 'Central Midfielder', 94, '2008-10'), calibrationVersion: CALIBRATION_VERSION };
+    const calibratedKeeper = { ...prime('Peer Keeper', 'Goalkeeper', 95, '2008-10'), calibrationVersion: CALIBRATION_VERSION };
     scenario = { status: 'RETIRED', search: () => '- Summary of the player.' };
     calls = [];
-    await rate('rerate prime Andrés Iniesta', [own, prime('Peer Conductor', 'Central Midfielder', 94, '2008-10'), prime('Peer Keeper', 'Goalkeeper', 95, '2008-10')]);
+    await rate('rerate prime Andrés Iniesta', [own, calibratedConductor, calibratedKeeper]);
     const prompt = synthesisPrompt();
-    assert.match(prompt, /<closest_peers>[\s\S]*Peer Conductor[\s\S]*Weakness of Peer Conductor[\s\S]*<\/closest_peers>/);
-    assert.doesNotMatch(prompt.slice(prompt.indexOf('<closest_peers>')), /Peer Keeper[\s\S]*<\/closest_peers>/);
+    assert.match(prompt, /<calibrated_anchor_ladder>[\s\S]*Xavi Hernández[\s\S]*<\/calibrated_anchor_ladder>/);
+    assert.match(prompt, /<secondary_live_peers>[\s\S]*Peer Conductor[\s\S]*<\/secondary_live_peers>/);
+    assert.doesNotMatch(prompt.slice(prompt.indexOf('<secondary_live_peers>')), /Peer Keeper[\s\S]*<\/secondary_live_peers>/);
     assert.doesNotMatch(prompt, /Weakness of Andrés Iniesta/);
-    assert.match(prompt, /their ratings stay as they are/);
   });
 
   // The rating ledger and the closest peers, as the synthesis or challenge prompt carries them.
@@ -617,14 +628,13 @@ async function main() {
   await test('a current card from before the current form rules is no peer of any rating, and chat still reads it', async () => {
     const { superseded, fresh, primePeer, rerated } = await seeded();
     const { selectPositionalPeerLedger, selectClosestPeers, mergeAllCalibratedDossiers, isQuarantinedCurrentCard } = await import('../services/dossierStore');
-    scenario = { status: 'ACTIVE', search: () => '- [2026-10-20] Recent form digest.', name: 'Ruben Akinde', apiPlayer: { name: 'Ruben Akinde', currentClub: 'FC Barcelona', position: 'Midfielder' } };
-    await rate('Rate Ruben Akinde right now', [superseded, fresh, primePeer]);
+    const stamped = (p: PlayerProfile) => ({ ...p, calibrationVersion: CALIBRATION_VERSION });
+    scenario = { status: 'ACTIVE', search: () => '- [2026-10-20] Recent form digest.', name: 'Ruben Akinde', apiPlayer: { name: 'Ruben Akinde', currentClub: 'FC Barcelona', position: 'Central Midfielder' } };
+    await rate('Rate Ruben Akinde right now', [stamped(superseded), stamped(fresh), stamped(primePeer)]);
     const prompt = synthesisPrompt();
-    for (const tag of ['calibrated_peer_ledger', 'closest_peers']) {
-      assert.match(blockOf(prompt, tag), /Fresh Current/, tag);
-      assert.match(blockOf(prompt, tag), /Peer Prime/, tag);
-      assert.doesNotMatch(blockOf(prompt, tag), /Stale Current/, tag);
-    }
+    assert.match(blockOf(prompt, 'secondary_live_peers'), /Fresh Current/);
+    assert.match(blockOf(prompt, 'secondary_live_peers'), /Peer Prime/);
+    assert.doesNotMatch(blockOf(prompt, 'secondary_live_peers'), /Stale Current/);
     // Chat's cards and its sample keep it.
     const saved = [superseded, fresh, primePeer];
     const has = (cards: PlayerProfile[]) => cards.some((p) => p.basicInfo.name === 'Stale Current');
@@ -638,29 +648,20 @@ async function main() {
     assert.ok(has(selectPositionalPeerLedger([superseded, rerated], [], { wholeLibrary: true })));
   });
 
-  await test('a prime rating reads only historical cards, and fewer closest peers rather than a current one', async () => {
+  await test('a prime rating reads only historical live peers behind the locked ladder', async () => {
     const { superseded, fresh, primePeer, eraPeer, ownPrime } = await seeded();
+    const stamped = (p: PlayerProfile) => ({ ...p, calibrationVersion: CALIBRATION_VERSION });
     scenario = {
       status: 'RETIRED',
       search: () => '- Summary of the player.',
-      // A current card named in the placement isn't in the ledger, so it holds the card to nothing.
-      placement: { betterThan: [], levelWith: ['Fresh Current'], notAsGoodAs: ['Peer Prime [Prime 2008-10]'] },
     };
-    const card = await rate('Rate prime Andrés Iniesta', [ownPrime, superseded, fresh, primePeer, eraPeer]);
+    const card = await rate('Rate prime Andrés Iniesta', [ownPrime, stamped(superseded), stamped(fresh), stamped(primePeer), stamped(eraPeer)]);
     const prompt = synthesisPrompt();
-    assert.match(blockOf(prompt, 'calibrated_peer_ledger'), /Peer Prime/);
-    assert.match(blockOf(prompt, 'calibrated_peer_ledger'), /Peer Era/);
-    assert.match(blockOf(prompt, 'closest_peers'), /Peer Prime/);
-    for (const tag of ['calibrated_peer_ledger', 'closest_peers']) {
-      assert.doesNotMatch(blockOf(prompt, tag), /Stale Current|Fresh Current|Current Form/, tag);
-    }
-    // Every ledger line is a historical card, whatever earlier tests left in the shared pool.
-    const lines = blockOf(prompt, 'calibrated_peer_ledger').split('\\n').filter((l) => l.startsWith('- '));
-    assert.ok(lines.length >= 2 && lines.every((l) => /\[(?:Prime|Era|Season) /.test(l)), lines.join('\n'));
+    assert.match(blockOf(prompt, 'calibrated_anchor_ladder'), /Xavi Hernández/);
+    assert.match(blockOf(prompt, 'secondary_live_peers'), /Peer Prime/);
+    assert.doesNotMatch(blockOf(prompt, 'secondary_live_peers'), /Stale Current|Fresh Current|Current Form/);
     assert.equal(card.ratings.overall, 91);
-    assert.deepEqual(card.peerPlacement?.levelWith, []);
 
-    // With too few historical peers at his position it reads fewer, never a current card instead.
     const { ratingPeers, selectClosestPeers, CLOSEST_PEER_CARDS } = await import('../services/dossierStore');
     const few = selectClosestPeers(ratingPeers([superseded, fresh, primePeer, eraPeer], true), { position: 'Central Midfielder', centre: 86 });
     assert.ok(few.length < CLOSEST_PEER_CARDS);
@@ -668,24 +669,25 @@ async function main() {
     assert.deepEqual(ratingPeers([superseded, fresh], true), []);
   });
 
-  await test('a challenge on a prime places it against historical cards only', async () => {
+  await test('a challenge on a prime sees the locked ladder and historical live peers only', async () => {
     const { superseded, fresh, primePeer, eraPeer } = await seeded();
+    const stamped = (p: PlayerProfile) => ({ ...p, calibrationVersion: CALIBRATION_VERSION });
     const { getCardKey } = await import('../services/dossierStore');
     const target: PlayerProfile = { ...primePeer, basicInfo: { ...primePeer.basicInfo, name: 'Challenged Prime' } };
     scenario = { status: 'RETIRED', search: () => '- Summary.', route: { intent: 'challenge_or_revise', targetPlayers: ['Challenged Prime'] } };
     quiet();
     try {
-      await sendMessageToAI('I think he is rated too low', [], undefined, [target], [superseded, fresh, eraPeer], { challengeCardKey: getCardKey(target) });
+      await sendMessageToAI('I think he is rated too low', [], undefined, [target], [stamped(superseded), stamped(fresh), stamped(eraPeer)], { challengeCardKey: getCardKey(target) });
     } finally {
       loud();
     }
     const prompt = calls.find((c) => c.structured && c.prompt.includes('<active_dossier>'))?.prompt ?? '';
-    assert.match(blockOf(prompt, 'calibrated_peer_ledger'), /Peer Era/);
-    assert.doesNotMatch(blockOf(prompt, 'calibrated_peer_ledger'), /Stale Current|Fresh Current/);
-    assert.doesNotMatch(blockOf(prompt, 'closest_peers'), /Stale Current|Fresh Current/);
+    assert.match(blockOf(prompt, 'calibrated_anchor_ladder'), /Xavi Hernández/);
+    assert.ok(blockOf(prompt, 'secondary_live_peers').length > 0);
+    assert.doesNotMatch(blockOf(prompt, 'secondary_live_peers'), /Stale Current|Fresh Current|Current Form/);
   });
 
-  await test("a prime card's Overall agrees with its peer placement", async () => {
+  await test("a prime card's Overall and peerPlacement are settled by the locked-ladder calibration panel", async () => {
     const { sanitizeProfileData } = await import('../services/dossierSynthesizer');
     const { CALIBRATION_EPOCH_MS } = await import('../services/dossierStore');
     const peer: PlayerProfile = {
@@ -695,20 +697,20 @@ async function main() {
       }),
       evaluationDate: '2009-05-27',
       createdAt: CALIBRATION_EPOCH_MS + 1,
+      calibrationVersion: CALIBRATION_VERSION,
       version: { id: 'peer-maestro-prime-2009-05-27', type: 'prime', label: 'Prime Zenith (2008-09)', evaluationDate: '2009-05-27', seasonOrEra: '2008-09' },
     };
-    // The fake rates every card 91; the model says this one was the better footballer.
     scenario = {
       status: 'RETIRED',
       search: () => '- Summary of the player.',
-      placement: { betterThan: ['Peer Maestro [Prime 2008-09]'], levelWith: [], notAsGoodAs: [] },
+      calibrationOverall: 92,
     };
     const card = await rate('Rate Andrés Iniesta', [peer]);
-    assert.match(synthesisPrompt(), /calibrated_peer_ledger[\s\S]*Peer Maestro \[Prime 2008-09\][^\n]*91 OVR/);
-    assert.match(synthesisPrompt(), /peerPlacement/);
     assert.equal(card.ratings.overall, 92);
     assert.equal(card.ratings.potential, 92);
-    assert.deepEqual(card.peerPlacement?.betterThan, ['Peer Maestro (2008-09)']);
+    assert.ok((card.peerPlacement?.betterThan.length ?? 0) > 0);
+    assert.ok(card.peerPlacement?.levelWith.some((p) => p.includes('Michael Ballack')));
+    assert.ok(card.peerPlacement?.notAsGoodAs.some((p) => p.includes('Frank Lampard')));
   });
 
   const peerPrime = async (name: string, overall: number, window: string): Promise<PlayerProfile> => {
@@ -728,92 +730,26 @@ async function main() {
   // His own earlier prime gives the position the closest peers are chosen at, and never joins them.
   const ownPrime = () => peerPrime('Andrés Iniesta', 92, '2009-11');
 
-  await test('a rating compares him head to head before any number, and the card is written inside the range', async () => {
-    const peers = [await peerPrime('Peer Maestro', 92, '2008-10'), await peerPrime('Peer Pivot', 94, '2011-13')];
+  await test('a rating calibrates against the locked ladder with 2 independent panel calls', async () => {
+    const peers = [
+      await peerPrime('Peer Maestro', 92, '2008-10'),
+      await peerPrime('Peer Pivot', 94, '2011-13'),
+    ];
     scenario = {
       status: 'RETIRED',
       search: () => '- Summary of the player.',
-      // The model's own placement says otherwise; the comparisons decide.
-      placement: { betterThan: ['Peer Pivot [Prime 2011-13]'], levelWith: [], notAsGoodAs: [] },
-      comparisons: {
-        'Peer Maestro': { judgment: 'better', reason: 'He found the pass between the lines a beat earlier.' },
-        'Peer Pivot': { judgment: 'not_as_good', reason: 'The peer controlled tempo against any press.' },
-      },
+      calibrationOverall: 93,
     };
     const card = await rate('rerate prime Andrés Iniesta', [await ownPrime(), ...peers]);
-    // A draft card with no peer or rating in view, then one comparison, then the card, with no
-    // number in view during the comparison.
-    assert.equal(comparisonCalls().length, 1);
-    const compare = comparisonCalls()[0].prompt;
-    const [draft, final] = synthesisCalls();
-    assert.equal(synthesisCalls().length, 2);
-    assert.ok(calls.indexOf(draft) < calls.indexOf(comparisonCalls()[0]));
-    assert.ok(calls.indexOf(comparisonCalls()[0]) < calls.indexOf(final));
-    assert.doesNotMatch(draft.prompt.slice(0, draft.prompt.indexOf('synthesis_instructions')), /Peer Maestro|Peer Pivot|OVR/, 'no peer or rating in the draft');
-    assert.match(compare, /Peer Maestro[\s\S]*Strength of Peer Maestro/);
-    // He is shown once, as his draft card; his own earlier card is never a peer.
-    assert.equal(compare.match(/\] Andrés Iniesta \|/g)?.length, 1);
-    assert.doesNotMatch(compare, /Strength of Andrés Iniesta/, 'his own card is never a peer');
-    assert.doesNotMatch(compare, /\b9[24]\b|OVR|Overall/);
-    // Synthesis is told the range: above the 92, below the 94.
-    assert.match(synthesisPrompt(), /<peer_comparisons>[\s\S]*allow an Overall from 93 to 93 exactly/);
-    assert.match(synthesisPrompt(), /better than Peer Maestro \(2008-10\): He found the pass/);
-    // The fake rates every card 91: the card is held inside the range, and the comparisons are its placement.
+    // Fixed synthesis runs once with the locked ladder, then 2 calibration calls settle median(91, 93, 93) = 93.
+    assert.equal(synthesisCalls().length, 1);
+    assert.equal(calibrationCalls().length, 2);
+    assert.match(synthesisPrompt(), /calibrated_anchor_ladder/);
     assert.equal(card.ratings.overall, 93);
     assert.equal(card.ratings.potential, 93);
-    assert.deepEqual(card.peerPlacement, { betterThan: ['Peer Maestro (2008-10)'], levelWith: [], notAsGoodAs: ['Peer Pivot (2011-13)'] });
-    assert.deepEqual(
-      card.peerComparisons?.map((c) => [c.peer, c.judgment, c.reason]),
-      [
-        ['Peer Pivot (2011-13)', 'not_as_good', 'The peer controlled tempo against any press.'],
-        ['Peer Maestro (2008-10)', 'better', 'He found the pass between the lines a beat earlier.'],
-      ],
-    );
-    assert.doesNotMatch(card.confidence?.verdict ?? '', /mixed/);
-  });
-
-  await test('comparisons that contradict each other are written at the best fit, and the verdict names the one it breaks', async () => {
-    const peers = [await peerPrime('Peer Maestro', 92, '2008-10'), await peerPrime('Peer Pivot', 90, '2011-13')];
-    scenario = {
-      status: 'RETIRED',
-      search: () => '- Summary of the player.',
-      placement: { betterThan: ['Peer Pivot [Prime 2011-13]'], levelWith: [], notAsGoodAs: [] },
-      comparisons: {
-        'Peer Maestro': { judgment: 'better', reason: 'He found the pass between the lines a beat earlier.' },
-        'Peer Pivot': { judgment: 'not_as_good', reason: 'The peer controlled tempo against any press.' },
-      },
-    };
-    const card = await rate('rerate prime Andrés Iniesta', [await ownPrime(), ...peers]);
-    // Better than a 92 and not as good as a 90: 89 and 93 each keep one and miss by as much, so the lower.
-    assert.match(synthesisPrompt(), /<peer_comparisons>[\s\S]*leave no single range[\s\S]*Write the card at 89 exactly/);
-    assert.doesNotMatch(synthesisPrompt(), /by your own judgment/);
-    // Neither the fake's 91 nor the model's own placement (better than the 90) has a say.
-    assert.deepEqual(card.ratings, { overall: 89, potential: 89 });
-    assert.deepEqual(card.peerPlacement, { betterThan: [], levelWith: [], notAsGoodAs: ['Peer Pivot (2011-13)'] });
-    assert.deepEqual(
-      card.peerComparisons?.map((c) => [c.peer, c.kept]),
-      [['Peer Maestro (2008-10)', false], ['Peer Pivot (2011-13)', undefined]],
-    );
-    assert.equal(
-      card.confidence?.verdict,
-      "The sample is deep. His head-to-head comparisons with the closest peers were mixed: this Overall doesn't honour 1 of the 2, the one with Peer Maestro (2008-10).",
-    );
-  });
-
-  await test('a reason that rests on an injury is sent back, and a pair still flagged is not counted', async () => {
-    const peers = [await peerPrime('Peer Maestro', 92, '2008-10')];
-    scenario = {
-      status: 'RETIRED',
-      search: () => '- Summary of the player.',
-      comparisons: { 'Peer Maestro': { judgment: 'not_as_good', reason: 'He missed half a season with a muscle injury.' } },
-    };
-    const card = await rate('rerate prime Andrés Iniesta', [await ownPrime(), ...peers]);
-    // The fake gives the same reason twice: one follow-up, then the pair is dropped.
-    assert.equal(comparisonCalls().length, 2);
-    assert.match(comparisonCalls()[1].prompt, /<reason_check>[\s\S]*rests on availability/);
-    assert.doesNotMatch(synthesisPrompt(), /head-to-head comparisons were made/);
+    assert.equal(card.calibrationVersion, CALIBRATION_VERSION);
+    assert.deepEqual(card.calibration?.runs, [91, 93, 93]);
     assert.equal(card.peerComparisons, undefined);
-    assert.equal(card.ratings.overall, 91);
   });
 
   await test("a current card is rated from his live season record, with the gaps the lookups left", async () => {
@@ -837,11 +773,11 @@ async function main() {
     assert.match(prompt, /never a formula for it/);
   });
 
-  await test("the bridge check's season draft is rated afresh with none of his own cards in view", async () => {
-    const { draftBlindSeason } = await import('../services/geminiService');
+  await test("draftLadderRating rates a past season afresh with none of his own cards in view", async () => {
+    const { draftLadderRating } = await import('../services/geminiService');
     const { sanitizeProfileData } = await import('../services/dossierSynthesizer');
     const { CALIBRATION_EPOCH_MS } = await import('../services/dossierStore');
-    const saved = (name: string, overall: number, version: PlayerProfile['version']): PlayerProfile => ({
+    const saved = (name: string, overall: number, version: PlayerProfile['version'], calVer?: string): PlayerProfile => ({
       ...sanitizeProfileData({
         basicInfo: { name, age: 25, nationality: 'Spain', club: 'FC Barcelona', position: 'Central Midfielder' },
         ratings: { overall, potential: overall },
@@ -850,17 +786,18 @@ async function main() {
       evaluationDate: version!.evaluationDate,
       createdAt: CALIBRATION_EPOCH_MS + 1,
       version,
+      ...(calVer ? { calibrationVersion: calVer } : {}),
     });
     const own = [
-      saved('Ilan Moreau', 88, { id: 'a', type: 'current', label: 'Current Form', evaluationDate: '2026-10-25', seasonOrEra: '2026-27' }),
-      saved('Ilan Moreau', 87, { id: 'b', type: 'season_snapshot', label: 'Season (2025-26)', evaluationDate: '2026-05-20', seasonOrEra: '2025-26' }),
+      saved('Ilan Moreau', 88, { id: 'a', type: 'current', label: 'Current Form', evaluationDate: '2026-10-25', seasonOrEra: '2026-27' }, CALIBRATION_VERSION),
+      saved('Ilan Moreau', 87, { id: 'b', type: 'season_snapshot', label: 'Season (2025-26)', evaluationDate: '2026-05-20', seasonOrEra: '2025-26' }, CALIBRATION_VERSION),
     ];
-    const peer = saved('Peer Pivot', 89, { id: 'c', type: 'prime', label: 'Prime Zenith (2018-20)', evaluationDate: '2020-05-20', seasonOrEra: '2018-20' });
+    const peer = saved('Peer Pivot', 89, { id: 'c', type: 'prime', label: 'Prime Zenith (2018-20)', evaluationDate: '2020-05-20', seasonOrEra: '2018-20' }, CALIBRATION_VERSION);
     scenario = { status: 'ACTIVE', search: () => '- That season in summary.', name: 'Ilan Moreau' };
     quiet();
     let card: PlayerProfile;
     try {
-      card = (await draftBlindSeason('Ilan Moreau', '2025-26', [...own, peer])) as PlayerProfile;
+      card = (await draftLadderRating({ name: 'Ilan Moreau', edition: 'season', season: '2025-26' }, { savedDossiers: [...own, peer] })) as PlayerProfile;
     } finally {
       loud();
     }
@@ -869,7 +806,6 @@ async function main() {
     assert.match(prompt, /Peer Pivot/);
     assert.doesNotMatch(prompt, /prior_authored_dossiers/);
     assert.doesNotMatch(prompt, /Ilan Moreau \[(?:Current|Season|Prime)|Weakness of Ilan Moreau/);
-    // The season's saved card isn't served in place of a fresh draft.
     assert.equal(card.ratings.overall, 91);
     assert.equal(card.version?.type, 'season_snapshot');
   });
@@ -966,7 +902,8 @@ async function main() {
     scenario = {
       status: 'RETIRED',
       search: () => '- Summary of the player.',
-      comparisons: { 'Peer Maestro': { judgment: 'better', reason: 'He found the pass between the lines a beat earlier.' } },
+      name: 'Andrés Iniesta',
+      calibrationOverall: 92,
     };
     calls = [];
     quiet();
@@ -976,9 +913,9 @@ async function main() {
       loud();
       useServerSupabase(null);
     }
-    assert.equal(comparisonCalls().length, 1);
-    assert.match(comparisonCalls()[0].prompt, /Andrés Iniesta/);
-    assert.doesNotMatch(comparisonCalls()[0].prompt, /This rating reviews|Newer cards judged/);
+    assert.equal(calibrationCalls().length, 2);
+    assert.match(calibrationCalls()[0].prompt, /Andrés Iniesta/);
+    assert.doesNotMatch(calibrationCalls()[0].prompt, /This rating reviews|Newer cards judged/);
     assert.match(synthesisPrompt(), /This rating reviews the published card\. Newer cards judged him/);
   });
 
@@ -1123,12 +1060,9 @@ async function main() {
   });
 
   // The loop path: the same rules, with the rater scripted instead of falling back.
-  const raterPeersShown = () => raterBodies.flatMap((b) => (b.contents ?? []).map((c: any) => responseIn(c, 'peer_cards')?.peers).filter(Boolean)).join('\n');
-  const raterFinal = () => raterBodies.flatMap((b) => (b.contents ?? []).map((c: any) => responseIn(c, 'compare_peers'))).find((r) => r?.status === 'final');
+  const raterContextShown = () => raterBodies.flatMap((b) => (b.contents ?? []).map((c: any) => responseIn(c, 'rating_context')?.context).filter(Boolean)).join('\n');
   const noFixedPipeline = () => {
     assert.equal(synthesisPrompt(), '', 'no synthesis call');
-    // The loop's own blind comparison of its draft is the only one: the fixed pipeline writes none.
-    assert.ok(comparisonCalls().length <= 1, 'no comparison call of the fixed pipeline');
   };
 
   await test('on the loop path, a name from Wikidata never renames his cards', async () => {
@@ -1169,23 +1103,23 @@ async function main() {
     noFixedPipeline();
   });
 
-  await test('on the loop path, a prime rating is shown only historical peers', async () => {
+  await test('on the loop path, a prime rating only sees new-system historical live peers behind the locked ladder', async () => {
     const { superseded, fresh, primePeer, eraPeer, ownPrime } = await seeded();
+    const withVersion = (p: PlayerProfile) => ({ ...p, calibrationVersion: CALIBRATION_VERSION });
     scenario = { status: 'RETIRED', search: () => '- Summary of the player.', rater: true };
-    const card = await rate('Rate prime Andrés Iniesta', [ownPrime, superseded, fresh, primePeer, eraPeer]);
+    const card = await rate('Rate prime Andrés Iniesta', [ownPrime, superseded, fresh, withVersion(primePeer), withVersion(eraPeer)]);
     assert.equal(card.version?.type, 'prime');
-    const shown = raterPeersShown();
+    const shown = raterContextShown();
+    assert.match(shown, /calibrated_anchor_ladder/);
     assert.match(shown, /Peer Prime/);
     assert.match(shown, /Peer Era/);
-    assert.doesNotMatch(shown, /Stale Current|Fresh Current|\] Andrés Iniesta/);
-    const ledger = String(raterFinal()?.ratingLedger ?? '');
-    const lines = ledger.split('\n').filter((l) => l.startsWith('- '));
-    assert.ok(lines.length >= 2 && lines.every((l) => /\[(?:Prime|Era|Season) /.test(l)), lines.join('\n'));
+    assert.doesNotMatch(shown, /Stale Current|Fresh Current|Andrés Iniesta/);
     noFixedPipeline();
   });
 
   await test('on the loop path, a current card from before the current form rules is never shown', async () => {
     const { superseded, fresh, primePeer } = await seeded();
+    const withVersion = (p: PlayerProfile) => ({ ...p, calibrationVersion: CALIBRATION_VERSION });
     scenario = {
       status: 'ACTIVE',
       search: () => '- [2026-10-20] Recent form digest.',
@@ -1193,15 +1127,12 @@ async function main() {
       apiPlayer: { name: 'Ruben Akinde', currentClub: 'FC Barcelona', position: 'Midfielder' },
       rater: true,
     };
-    const card = await rate('Rate Ruben Akinde right now', [superseded, fresh, primePeer]);
+    const card = await rate('Rate Ruben Akinde right now', [withVersion(superseded), withVersion(fresh), withVersion(primePeer)]);
     assert.equal(card.version?.type, 'current');
-    const shown = raterPeersShown();
+    const shown = raterContextShown();
     assert.match(shown, /Fresh Current/);
     assert.match(shown, /Peer Prime/);
     assert.doesNotMatch(shown, /Stale Current/);
-    const final = raterFinal();
-    assert.ok(final, 'the comparisons were made');
-    for (const key of ['ratingLedger', 'closestPeers']) assert.doesNotMatch(String(final[key]), /Stale Current/, key);
     noFixedPipeline();
   });
 

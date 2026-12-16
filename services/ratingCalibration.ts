@@ -1,0 +1,647 @@
+import { Type } from '@google/genai';
+import type { Attributes, CardCalibrationMeta, PeerPlacement, PlayerProfile } from '../types';
+import {
+  CALIBRATION_VERSION,
+  formatLadderForPrompt,
+  ladderPlacementNeighbours,
+} from '../constants/ratingLadders';
+import {
+  ATTRIBUTE_LABELS,
+  formatRatingScaleForPrompt,
+  GK_ATTRIBUTE_LABELS,
+  RATING_TIERS,
+} from '../constants/ratingTiers';
+import { MASTERY_AND_IMPACT_RULE } from '../prompts/scoutCore';
+import { generateStructured } from './aiClient';
+import { isPrimeCard, toBasePlayerSlug } from './dossierCards';
+import { isQuarantinedCurrentCard } from './dossierLedger';
+import { positionGroups, primaryAndSecondaryGroups, type LadderGroup } from './positionGroups';
+import { registerLeakCorpusSources } from './promptLeakGate';
+import { describePeer } from './ratingPlacement';
+
+/**
+ * Calibrated Anchor Ladders & Evidence-Aware Calibration Panel
+ * (`docs/superpowers/specs/2026-12-16-calibrated-anchor-ladders-design.md`).
+ *
+ * Every rating combines three inputs: the 1-99 tier definitions, the player's gathered football
+ * evidence, and the owner-vetted, locked anchor ladder for his position group. After the rater
+ * submits a card (having seen the locked ladder plus optional soft live peers from the same
+ * `CALIBRATION_VERSION`), two parallel independent calibration calls score the scrubbed card plus
+ * its factual `evidenceBrief` strictly against the tier scale and locked ladder (with zero live
+ * peer numbers and without seeing the rater's Overall). Taking the median of the three scores
+ * kills single-call noise and neutralizes live-peer anchoring without ignoring evidence.
+ */
+
+export const CALIBRATION_PANEL_CALLS = 2;
+export const CHALLENGE_PANEL_CALLS = 3;
+export const CALIBRATION_TIMEOUT_MS = 45_000;
+export const MAX_SOFT_LIVE_PEERS = 5;
+
+export type StructuredCall = <T>(args: {
+  task: 'synthesis';
+  prompt: string;
+  schema: Record<string, unknown>;
+}) => Promise<T>;
+
+export const CALIBRATION_JUDGE_RULES =
+  `Judge what he does (or did, for a past version) on the pitch: technique, decisions, movement, physical and mental qualities, competition level, and how his strengths and weaknesses weigh together. ${MASTERY_AND_IMPACT_RULE} Normalize raw statistical output against league tempo and defensive density: ask whether his traits scale to elite knockout football or rely on extra time and space in a weaker league. Matches or minutes missed, injuries, durability, appearance totals, the trophies and results his team won, and fame are not reasons: judge the football he played when he played.`;
+
+// ---------------------------------------------------------------------------------------------
+// Scrubbing and serializing cards for blind calibration reads
+
+const ATTRIBUTE_NAMES = [...Object.values(ATTRIBUTE_LABELS), ...Object.values(GK_ATTRIBUTE_LABELS)];
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const ATTRIBUTE_VALUE_RE = new RegExp(
+  `\\b(${ATTRIBUTE_NAMES.map(escapeRe).join('|')})\\s*(?:\\(\\s*\\d{1,2}\\s*\\)|\\d{1,2}\\b)`,
+  'gi',
+);
+const VALUE_ATTRIBUTE_RE = new RegExp(`\\b\\d{1,2}\\s+(${ATTRIBUTE_NAMES.map(escapeRe).join('|')})\\b`, 'gi');
+const RATING_AFTER_RE = /\b\d{2}\s*(?:OVR|overall)\b/gi;
+const RATING_BEFORE_RE = /\b(?:OVR|overall|rating|rated(?: at)?)\s*(?:of\s*)?\d{2}\b/gi;
+const OVR_RE = /\bOVR\b/g;
+// "Squad Depth" is also an ordinary football phrase, so keep it.
+const TIER_RE = new RegExp(
+  `\\b(${RATING_TIERS.filter((t) => t.label !== 'Squad Depth')
+    .map((t) => escapeRe(t.label))
+    .join('|')})\\b`,
+  'gi',
+);
+
+/**
+ * Strips rating-scale numbers and tier labels from prose ("Vision 94" -> "Vision", "91 OVR" -> "")
+ * while keeping real match figures (goals, assists, minutes, seasons, ages).
+ */
+export function scrubRatingNumbers(text: string): string {
+  return text
+    .replace(ATTRIBUTE_VALUE_RE, '$1')
+    .replace(VALUE_ATTRIBUTE_RE, '$1')
+    .replace(RATING_AFTER_RE, '')
+    .replace(RATING_BEFORE_RE, '')
+    .replace(OVR_RE, '')
+    .replace(TIER_RE, '')
+    .replace(/\(\s*\)/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+([,.;:])/g, '$1')
+    .trim();
+}
+
+/**
+ * Serializes a drafted or stored card for calibration with all rating numbers and tier names
+ * stripped out: name, version/window, age, position, club, archetype, roles, playstyle, strengths,
+ * and weaknesses.
+ */
+export function serializeCardForCalibration(p: PlayerProfile): string {
+  const bi = p.basicInfo;
+  const version = p.version
+    ? `${p.version.label}${p.version.seasonOrEra && !p.version.label.includes(p.version.seasonOrEra) ? ` (${p.version.seasonOrEra})` : ''}`
+    : 'Current Form';
+  const agePart = typeof bi.age === 'number' && bi.age > 0 ? `Age ${bi.age}` : '';
+  const header = [bi.name, version, bi.position, bi.club, agePart].filter(Boolean).join(' | ');
+  const lines = [
+    header,
+    p.version?.peakContext ? `Version context: ${p.version.peakContext}` : '',
+    `Archetype: ${p.playstyleAndRole?.playstyle?.archetype ?? 'N/A'} | Best roles: ${(p.playstyleAndRole?.bestRoles ?? []).join(', ') || 'N/A'}`,
+    p.playstyleAndRole?.playstyle?.description ? `Playstyle: ${p.playstyleAndRole.playstyle.description}` : '',
+    p.strengths?.length ? `Strengths: ${p.strengths.join(' ')}` : '',
+    p.weaknesses?.length ? `Weaknesses: ${p.weaknesses.join(' ')}` : '',
+  ];
+  return lines.filter(Boolean).map(scrubRatingNumbers).join('\n');
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rating context (locked anchor ladder + guarded secondary live peers)
+
+/**
+ * Picks up to `limit` live library cards matching the current `CALIBRATION_VERSION` at the player's
+ * position group(s), excluding the player's own cards and quarantined current cards.
+ * Never returns legacy cards rated under earlier systems.
+ */
+export function selectNewSystemLivePeers(
+  pool: PlayerProfile[],
+  primary: LadderGroup,
+  secondary: LadderGroup | null,
+  excludeBaseSlugs: Set<string>,
+  options: { limit?: number; centre?: number | null } = {},
+): PlayerProfile[] {
+  const limit = options.limit ?? MAX_SOFT_LIVE_PEERS;
+  if (limit <= 0 || pool.length === 0) return [];
+  const wanted = new Set<string>([primary, ...(secondary ? [secondary] : [])]);
+  const onePerPlayer = new Map<string, PlayerProfile>();
+
+  for (const card of pool) {
+    if (card.calibrationVersion !== CALIBRATION_VERSION) continue;
+    if (isQuarantinedCurrentCard(card)) continue;
+    const base = toBasePlayerSlug(card.basicInfo?.name ?? '');
+    if (!base || excludeBaseSlugs.has(base)) continue;
+    const groups = positionGroups(card.basicInfo?.position);
+    if (![...groups].some((g) => wanted.has(g))) continue;
+    const held = onePerPlayer.get(base);
+    if (!held || (isPrimeCard(card) && !isPrimeCard(held))) onePerPlayer.set(base, card);
+  }
+
+  const all = [...onePerPlayer.values()].sort(
+    (a, b) => b.ratings.overall - a.ratings.overall || a.basicInfo.name.localeCompare(b.basicInfo.name),
+  );
+  if (all.length <= limit) return all;
+
+  if (typeof options.centre === 'number' && Number.isFinite(options.centre)) {
+    const c = options.centre;
+    return [...all]
+      .sort((a, b) => Math.abs(a.ratings.overall - c) - Math.abs(b.ratings.overall - c) || b.ratings.overall - a.ratings.overall)
+      .slice(0, limit)
+      .sort((a, b) => b.ratings.overall - a.ratings.overall);
+  }
+
+  // Even spread across the available Overall range
+  const step = (all.length - 1) / (limit - 1);
+  const idxs = new Set<number>();
+  for (let i = 0; i < limit; i++) idxs.add(Math.round(i * step));
+  return [...idxs].map((i) => all[i]);
+}
+
+/**
+ * Formats the rater's calibration context: the locked curated anchor ladder (primary + optional
+ * secondary group, excluding the player's own rungs), followed by up to 5 compact one-line
+ * secondary live-peer references when `includeLivePeers` is true and matching-version cards exist.
+ */
+export function buildRatingContextBlock(params: {
+  position: string | null | undefined;
+  secondaryPosition?: string | null;
+  pool?: PlayerProfile[];
+  excludeBaseSlugs?: Set<string>;
+  includeLivePeers?: boolean;
+  centre?: number | null;
+}): { primary: LadderGroup | null; secondary: LadderGroup | null; text: string; livePeersShown: number } {
+  const { primary, secondary } = primaryAndSecondaryGroups(params.position, params.secondaryPosition);
+  if (!primary) {
+    return { primary: null, secondary: null, text: '', livePeersShown: 0 };
+  }
+  const exclude = params.excludeBaseSlugs ?? new Set<string>();
+  const parts: string[] = [
+    '<calibrated_anchor_ladder>',
+    'Use the 1-99 tier definitions together with this locked anchor ladder to calibrate the player\'s Overall. Each rung is a vetted, timeless benchmark.',
+    formatLadderForPrompt(primary, secondary, exclude),
+    '</calibrated_anchor_ladder>',
+  ];
+
+  let livePeersShown = 0;
+  if (params.includeLivePeers !== false && params.pool && params.pool.length > 0) {
+    const livePeers = selectNewSystemLivePeers(params.pool, primary, secondary, exclude, {
+      limit: MAX_SOFT_LIVE_PEERS,
+      centre: params.centre,
+    });
+    livePeersShown = livePeers.length;
+    if (livePeers.length > 0) {
+      parts.push(
+        '<secondary_live_peers>',
+        'Secondary reference only (already rated under this same ladder version). The tier definitions and locked anchor ladder above are the primary ruler; use these only to stay coherent with close contemporaries:',
+        ...livePeers.map((p) => {
+          const role = p.playstyleAndRole?.playstyle?.archetype ?? p.basicInfo.position;
+          return `- ${p.ratings.overall} | ${describePeer(p)} | ${p.basicInfo.position} | ${role}`;
+        }),
+        '</secondary_live_peers>',
+      );
+    }
+  }
+
+  return { primary, secondary, text: parts.join('\n'), livePeersShown };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Calibration panel prompt, schema, and score combination
+
+export const CALIBRATION_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    overall: {
+      type: Type.INTEGER,
+      description: 'Whole-number Overall rating (1 to 99) judged from the tier scale, evidence brief, and locked anchor ladder.',
+    },
+    tier_band: {
+      type: Type.STRING,
+      description: 'The exact tier band label from the scale that matches `overall` (for example "World-Class" or "Borderline World-Class").',
+    },
+    above_anchor: {
+      type: Type.STRING,
+      description: 'Nearest anchor name he sits above, or empty string if below the ladder.',
+    },
+    level_with_anchor: {
+      type: Type.STRING,
+      description: 'Anchor name he is level with, or empty string if between two anchors.',
+    },
+    below_anchor: {
+      type: Type.STRING,
+      description: 'Nearest anchor name he sits below, or empty string if above the ladder.',
+    },
+    reason: {
+      type: Type.STRING,
+      description: 'One to two concise sentences explaining the rating in football terms against both the tier band and nearest ladder anchors.',
+    },
+  },
+  required: ['overall', 'tier_band', 'above_anchor', 'level_with_anchor', 'below_anchor', 'reason'],
+};
+
+export interface RawCalibrationCall {
+  overall?: number;
+  tier_band?: string;
+  above_anchor?: string;
+  level_with_anchor?: string;
+  below_anchor?: string;
+  reason?: string;
+}
+
+export function buildCalibrationPrompt(params: {
+  ladderText: string;
+  card: PlayerProfile;
+  evidenceBrief: string[];
+  challengeContext?: string;
+}): string {
+  const cleanBrief = params.evidenceBrief
+    .map((line) => scrubRatingNumbers(line.trim()))
+    .filter(Boolean);
+  const briefSection = cleanBrief.length
+    ? `<evidence_brief>\nVerified factual context gathered during scouting:\n${cleanBrief.map((b) => `- ${b}`).join('\n')}\n</evidence_brief>\n`
+    : '';
+  const challengeSection = params.challengeContext?.trim()
+    ? `<challenge_context>\nA user challenged this card's rating. Weigh the argument and any new evidence strictly on football merits:\n${scrubRatingNumbers(params.challengeContext.trim())}\n</challenge_context>\n`
+    : '';
+
+  return `<scale>
+${formatRatingScaleForPrompt()}
+</scale>
+<anchor_ladder>
+${params.ladderText}
+</anchor_ladder>
+<player_card>
+${serializeCardForCalibration(params.card)}
+</player_card>
+${briefSection}${challengeSection}<instructions>
+Rate the player version shown in <player_card> on the 1-99 scale. ${CALIBRATION_JUDGE_RULES}
+Decide first which tier band his football belongs in according to <scale>, using both <player_card> and <evidence_brief>. Then calibrate his exact whole-number Overall against the vetted benchmarks in <anchor_ladder>. Do not squeeze him down to a lower anchor if his football sits cleanly above it, and do not inflate him past a higher anchor without clear football grounds. Return his Overall, the matching tier band label, the nearest anchor names, and 1-2 sentences of football reasoning.
+</instructions>`;
+}
+
+// Keep internal calibration instructions out of public chat replies.
+registerLeakCorpusSources([CALIBRATION_JUDGE_RULES]);
+
+export const median = (xs: number[]): number => {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+export interface CombinedScores {
+  finalOverall: number;
+  runs: Array<number | null>;
+  spread: number;
+  needsReview: boolean;
+}
+
+/**
+ * Combines the rater's score with the two independent locked-ladder calibration reads:
+ * - 2 calibration reads succeed: exact median of `[raterOverall, cal1, cal2]`.
+ * - 1 calibration read succeeds: keep `raterOverall` if within 1 point, else midpoint rounded.
+ * - 0 calibration reads succeed: keep `raterOverall`.
+ * Spread >= 3 flags `needsReview: true`.
+ */
+export function combineCalibrationScores(
+  raterOverall: number,
+  calRuns: Array<number | null>,
+): CombinedScores {
+  const validCal = calRuns.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const runs: Array<number | null> = [raterOverall, ...calRuns];
+  const allValid = [raterOverall, ...validCal];
+  const spread = allValid.length >= 2 ? Math.max(...allValid) - Math.min(...allValid) : 0;
+
+  let finalOverall = raterOverall;
+  if (validCal.length >= 2) {
+    finalOverall = Math.round(median([raterOverall, validCal[0], validCal[1]]));
+  } else if (validCal.length === 1) {
+    finalOverall =
+      Math.abs(raterOverall - validCal[0]) <= 1
+        ? raterOverall
+        : Math.round((raterOverall + validCal[0]) / 2);
+  }
+
+  return {
+    finalOverall: Math.max(1, Math.min(99, finalOverall)),
+    runs,
+    spread,
+    needsReview: spread >= 3,
+  };
+}
+
+/** How every legacy mixed-comparison note opened on pre-ladder cards. */
+const MIXED_NOTE_OPENING = 'His head-to-head comparisons with the closest peers were mixed';
+
+export const withoutMixedNote = (verdict: string): string => {
+  const at = verdict.indexOf(MIXED_NOTE_OPENING);
+  return at >= 0 ? verdict.slice(0, at).trim() : verdict;
+};
+
+/** Reconciles outfield attribute spikes/flaws when calibration shifts Overall so the card stays consistent. */
+function reconcileAttributesForOverall(profile: PlayerProfile, finalOverall: number): Attributes {
+  const attrs: Attributes = { ...profile.attributes };
+  const isGK = profile.basicInfo.position.toLowerCase().includes('goalkeeper');
+  if (isGK || finalOverall < 60) return attrs;
+  const vals = Object.values(attrs).filter((v): v is number => typeof v === 'number');
+  if (vals.length === 0 || vals.some((v) => v <= 0)) return attrs;
+
+  const spikes = (profile.signatureSpikes ?? []).filter((k): k is keyof Attributes => k in attrs);
+  const spikeSet = new Set<keyof Attributes>(spikes);
+  const flaws = (profile.genuineFlaws ?? []).filter((k): k is keyof Attributes => k in attrs && !spikeSet.has(k as keyof Attributes));
+
+  for (const key of spikes) {
+    if (typeof attrs[key] === 'number' && attrs[key] < finalOverall - 2) {
+      attrs[key] = Math.min(99, Math.max(finalOverall - 1, attrs[key]));
+    }
+  }
+  const currentMax = Math.max(...Object.values(attrs));
+  if (finalOverall >= 88 && currentMax < finalOverall - 1) {
+    const primarySpike =
+      spikes[0] ?? (Object.entries(attrs).sort((a, b) => b[1] - a[1])[0]?.[0] as keyof Attributes);
+    if (primarySpike) attrs[primarySpike] = Math.min(99, finalOverall);
+  }
+  const flawCeiling = Math.max(82, finalOverall - 2) - 2;
+  for (const key of flaws) {
+    if (typeof attrs[key] === 'number' && attrs[key] >= Math.max(82, finalOverall - 2)) {
+      attrs[key] = Math.max(45, Math.min(78, flawCeiling));
+    }
+  }
+  return attrs;
+}
+
+/**
+ * Applies the settled Overall to a card: updates `ratings.overall`, preserves `potential` rules,
+ * reconciles attributes if Overall moved, computes `peerPlacement` from the locked ladder plus
+ * same-version live cards, stamps `calibrationVersion` and internal `calibration` audit metadata,
+ * and drops legacy `peerComparisons`.
+ */
+export function applyCalibrationResult(
+  profile: PlayerProfile,
+  combined: CombinedScores,
+  options: {
+    isHistorical: boolean;
+    primary: LadderGroup | null;
+    liveCards?: PlayerProfile[];
+    excludeBaseSlugs?: Set<string>;
+    evidenceBrief?: string[];
+    reasons?: string[];
+  },
+): PlayerProfile {
+  const prevOverall = profile.ratings.overall;
+  const prevPotential = profile.ratings.potential ?? prevOverall;
+  const gap = Math.max(0, prevPotential - prevOverall);
+  const age = Number(profile.basicInfo?.age ?? 0);
+
+  let potential = combined.finalOverall;
+  if (!options.isHistorical) {
+    if (age >= 28) {
+      potential = combined.finalOverall;
+    } else {
+      potential = Math.min(99, combined.finalOverall + gap);
+      // Protocol A: Young World-Class stars (U25 & 90+) project at least into the next band above current standing
+      if (age > 0 && age < 25 && combined.finalOverall >= 90 && potential <= combined.finalOverall) {
+        potential = Math.min(99, combined.finalOverall + 2);
+      }
+    }
+  }
+
+  const attributes =
+    combined.finalOverall !== prevOverall
+      ? reconcileAttributesForOverall(profile, combined.finalOverall)
+      : { ...profile.attributes };
+
+  const exclude = new Set<string>(options.excludeBaseSlugs ?? []);
+  const selfBase = toBasePlayerSlug(profile.basicInfo?.name ?? '');
+  if (selfBase) exclude.add(selfBase);
+
+  const placement = ladderPlacementNeighbours(
+    combined.finalOverall,
+    options.primary,
+    options.liveCards ?? [],
+    exclude,
+  );
+
+  const calibration: CardCalibrationMeta = {
+    runs: combined.runs,
+    spread: combined.spread,
+    needsReview: combined.needsReview,
+    evidenceBrief: (options.evidenceBrief ?? []).map((b) => b.trim()).filter(Boolean),
+    reasons: (options.reasons ?? []).map((r) => r.trim()).filter(Boolean),
+  };
+
+  const { peerComparisons: _oldComparisons, ...rest } = profile;
+  return {
+    ...rest,
+    ratings: { overall: combined.finalOverall, potential },
+    attributes,
+    peerPlacement: placement,
+    calibrationVersion: CALIBRATION_VERSION,
+    calibration,
+    ...(profile.confidence
+      ? { confidence: { ...profile.confidence, verdict: withoutMixedNote(profile.confidence.verdict ?? '') } }
+      : {}),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Live panel execution
+
+const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T | null> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), ms);
+    }),
+  ]);
+};
+
+async function runPanelCalls(
+  prompt: string,
+  count: number,
+  subjectName: string,
+  generate: StructuredCall,
+  timeoutMs: number,
+): Promise<Array<{ overall: number | null; reason: string }>> {
+  const one = async (): Promise<{ overall: number | null; reason: string }> => {
+    try {
+      const raw = await generate<RawCalibrationCall>({
+        task: 'synthesis',
+        prompt,
+        schema: CALIBRATION_SCHEMA,
+      });
+      const n = Math.round(Number(raw?.overall));
+      const overall = Number.isFinite(n) && n >= 1 && n <= 99 ? n : null;
+      return { overall, reason: (raw?.reason ?? '').trim() };
+    } catch (e) {
+      console.warn(`[Calibration] panel call failed for ${subjectName}:`, (e as Error)?.message ?? e);
+      return { overall: null, reason: '' };
+    }
+  };
+  return (await withTimeout(Promise.all(Array.from({ length: count }, one)), timeoutMs)) ?? [];
+}
+
+/**
+ * Calibrates a newly drafted card by running 2 parallel locked-ladder calibration reads (without
+ * non-anchor live peers and without the rater's Overall) and taking the median of the 3 scores.
+ */
+export async function calibrateRatedCard(
+  profile: PlayerProfile,
+  options: {
+    isHistorical: boolean;
+    evidenceBrief?: string[];
+    raterRationale?: string;
+    liveCards?: PlayerProfile[];
+    ownSlugs?: Set<string>;
+    generate?: StructuredCall;
+    timeoutMs?: number;
+  },
+): Promise<{ profile: PlayerProfile; combined: CombinedScores; skipped: boolean }> {
+  const { primary, secondary } = primaryAndSecondaryGroups(profile.basicInfo?.position);
+  const exclude = new Set<string>(options.ownSlugs ?? []);
+  const selfBase = toBasePlayerSlug(profile.basicInfo?.name ?? '');
+  if (selfBase) exclude.add(selfBase);
+
+  const evidenceBrief = options.evidenceBrief ?? [];
+  const raterOverall = profile.ratings.overall;
+
+  if (!primary) {
+    console.log(
+      `[Calibration] skipped for ${profile.basicInfo.name}: no single ladder for "${profile.basicInfo.position}"`,
+    );
+    const combined: CombinedScores = {
+      finalOverall: raterOverall,
+      runs: [raterOverall],
+      spread: 0,
+      needsReview: false,
+    };
+    return {
+      profile: applyCalibrationResult(profile, combined, {
+        isHistorical: options.isHistorical,
+        primary: null,
+        liveCards: options.liveCards,
+        excludeBaseSlugs: exclude,
+        evidenceBrief,
+        reasons: options.raterRationale ? [options.raterRationale] : [],
+      }),
+      combined,
+      skipped: true,
+    };
+  }
+
+  const ladderText = formatLadderForPrompt(primary, secondary, exclude);
+  const prompt = buildCalibrationPrompt({
+    ladderText,
+    card: profile,
+    evidenceBrief,
+  });
+
+  const started = Date.now();
+  const generate = options.generate ?? (generateStructured as StructuredCall);
+  const results = await runPanelCalls(
+    prompt,
+    CALIBRATION_PANEL_CALLS,
+    profile.basicInfo.name,
+    generate,
+    options.timeoutMs ?? CALIBRATION_TIMEOUT_MS,
+  );
+  const calRuns = results.map((r) => r.overall);
+  const combined = combineCalibrationScores(raterOverall, calRuns);
+  if (calRuns.every((v) => v === null)) {
+    console.warn(`[Calibration] panel failed for ${profile.basicInfo.name} (${Date.now() - started}ms); keeping ${raterOverall}`);
+  } else {
+    console.log(
+      `[Calibration] ${profile.basicInfo.name} (${primary}${secondary ? `/${secondary}` : ''}): ${raterOverall} -> ${combined.finalOverall} (runs ${combined.runs.map((r) => r ?? '–').join(', ')}, spread ${combined.spread}, ${Date.now() - started}ms)`,
+    );
+  }
+
+  const reasons = [
+    ...(options.raterRationale ? [options.raterRationale] : []),
+    ...results.map((r) => r.reason).filter(Boolean),
+  ];
+
+  return {
+    profile: applyCalibrationResult(profile, combined, {
+      isHistorical: options.isHistorical,
+      primary,
+      liveCards: options.liveCards,
+      excludeBaseSlugs: exclude,
+      evidenceBrief,
+      reasons,
+    }),
+    combined,
+    skipped: false,
+  };
+}
+
+export interface ChallengeCalibrationResult {
+  overall: number;
+  runs: Array<number | null>;
+  spread: number;
+  needsReview: boolean;
+  reasons: string[];
+  placement: PeerPlacement;
+  primary: LadderGroup | null;
+}
+
+/**
+ * Runs 3 parallel evidence-aware locked-ladder calibration reads for a challenged card, weighing
+ * the user's argument and any new evidence against the tier scale and locked ladder.
+ * Returns null if the card's position maps to no ladder or all 3 calls fail.
+ */
+export async function calibrateChallenge(
+  card: PlayerProfile,
+  options: {
+    challengeContext: string;
+    evidenceBrief?: string[];
+    liveCards?: PlayerProfile[];
+    ownSlugs?: Set<string>;
+    generate?: StructuredCall;
+    timeoutMs?: number;
+  },
+): Promise<ChallengeCalibrationResult | null> {
+  const { primary, secondary } = primaryAndSecondaryGroups(card.basicInfo?.position);
+  if (!primary) return null;
+
+  const exclude = new Set<string>(options.ownSlugs ?? []);
+  const selfBase = toBasePlayerSlug(card.basicInfo?.name ?? '');
+  if (selfBase) exclude.add(selfBase);
+
+  const brief = options.evidenceBrief?.length
+    ? options.evidenceBrief
+    : card.calibration?.evidenceBrief ?? [];
+  const ladderText = formatLadderForPrompt(primary, secondary, exclude);
+  const prompt = buildCalibrationPrompt({
+    ladderText,
+    card,
+    evidenceBrief: brief,
+    challengeContext: options.challengeContext,
+  });
+
+  const generate = options.generate ?? (generateStructured as StructuredCall);
+  const results = await runPanelCalls(
+    prompt,
+    CHALLENGE_PANEL_CALLS,
+    card.basicInfo.name,
+    generate,
+    options.timeoutMs ?? CALIBRATION_TIMEOUT_MS,
+  );
+  const runs = results.map((r) => r.overall);
+  const valid = runs.filter((v): v is number => v !== null);
+  if (valid.length === 0) return null;
+
+  const overall = Math.max(1, Math.min(99, Math.round(median(valid))));
+  const spread = valid.length >= 2 ? Math.max(...valid) - Math.min(...valid) : 0;
+  const placement = ladderPlacementNeighbours(overall, primary, options.liveCards ?? [], exclude);
+  return {
+    overall,
+    runs,
+    spread,
+    needsReview: spread >= 3,
+    reasons: results.map((r) => r.reason).filter(Boolean),
+    placement,
+    primary,
+  };
+}

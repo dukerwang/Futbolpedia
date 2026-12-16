@@ -51,14 +51,12 @@ import type { Sanitized } from './gateFeedback';
 import { gateFigureFindings, gateUnsupportedFigures, type FigureClaim, type FigureGateOptions } from './figureGate';
 import { placeRevisedOverall } from './ratingPlacement';
 import {
-  comparePeers,
-  fitComparisons,
-  formatComparisonLines,
-  holdToComparisons,
-  toStoredComparisons,
-  type ComparedPeer,
-  type ComparisonFit,
-} from './peerComparison';
+  applyCalibrationResult,
+  buildRatingContextBlock,
+  calibrateChallenge,
+  type ChallengeCalibrationResult,
+} from './ratingCalibration';
+import { formatComparisonLines } from './peerComparisonText';
 
 /**
  * What a conversation's last turn found, so a follow-up ("Which full-back is tucking in?") keeps
@@ -579,34 +577,25 @@ The user is challenging, questioning, or requesting an adjustment to the dossier
 2. Check your own earlier replies in <ongoing_thread>. If they ranked these players differently from what the dossiers' Overall ratings show, say so in your opening paragraph before anything else.
 3. If the current dossier rating/attribute is justified, set \`revisedDossier: false\` and explain why with concrete tactical/statistical reasoning in \`replyProse\`, addressing the user's specific argument.
 4. If the user makes a valid evidence-backed point (or explicitly asks to adjust a rating/attribute), set \`revisedDossier: true\`, populate \`dossierPatch\` with the exact updated values so the UI card updates live, and explain the revision clearly in \`replyProse\`.
-   The Overall is your judgment of how good a footballer this version was against his peers, never a sum of attributes: correcting an attribute does not by itself move it, and the Overall is never explained as the result of one attribute. Change the Overall only when you now judge him a better or worse footballer than the card says. \`dossierPatch.peerPlacement\` is always filled: when the Overall moves, with the ledger peers he is now better than, level with, and not as good as, so the new Overall sits above, level with and below them and the reply says where he now stands among them; when it doesn't, with empty arrays. A moved Overall is then judged head to head against his closest peers, and the card shows the Overall those comparisons allow.
+   The Overall is your judgment of how good a footballer this version was against the Section III tier definitions and the locked anchor ladder, never a sum of attributes: correcting an attribute does not by itself move it, and the Overall is never explained as the result of one attribute. Change the Overall only when you now judge him a better or worse footballer than the card says. \`dossierPatch.peerPlacement\` is always filled: when the Overall moves, with the ladder/peer benchmarks he is now better than, level with, and not as good as, so the new Overall sits above, level with and below them and the reply says where he now stands among them; when it doesn't, with empty arrays. A moved Overall is then checked by an independent evidence-aware calibration panel against the locked anchor ladder, and the card shows that settled Overall.
 5. Ensure every number you mention in \`replyProse\` matches the dossiers above (the active one and any in <locked_dossiers>) or your \`dossierPatch\`, and never state an Overall for him other than the one in your patch. Quote another player's attributes only from his dossier.
 </instructions>`;
 
 /**
- * What a challenge's second round is told when the Overall it proposed isn't one its head-to-head
- * comparisons allow: the comparisons with their reasons, the range (or the best fit, when they
- * contradict each other), and the Overall the card will show, so the reply is written for that
- * number.
+ * What a challenge's second round is told when the Overall it proposed differs from the locked
+ * anchor-ladder calibration panel's settled Overall, so the reply is written for the number the
+ * card will actually show.
  */
-export function comparisonCheckBlock(
-  compared: ComparedPeer[],
-  fit: ComparisonFit,
+export function calibrationCheckBlock(
+  cal: ChallengeCalibrationResult,
   proposed: number,
-  placed: number,
 ): string {
-  const mixed = fit.broken.length > 0;
-  const allowed = mixed
-    ? `No single Overall agrees with all of those comparisons; ${fit.min} agrees with the most, and doesn't honour the ones marked.`
-    : `Those comparisons allow an Overall from ${fit.min} to ${fit.max}.`;
-  const lines = formatComparisonLines(toStoredComparisons(compared, fit.broken))
-    .map((l, i) => `- ${l} (${compared[i].peer.ratings.overall} Overall)`)
-    .join('\n');
-  return `<peer_comparisons>
-Judged head to head against his closest peers, with the user's argument in view and no rating shown, he was:
-${lines}
-${allowed} Your dossierPatch set ${proposed}; the card will show ${placed}. Answer again in full: set \`dossierPatch.overall\` to ${placed} and \`dossierPatch.peerPlacement\` to ${mixed ? 'the comparisons that Overall honours' : 'these comparisons'}, and write \`replyProse\` for ${placed}, explaining where he now stands from these comparisons${mixed ? " and saying plainly where one doesn't fit that number" : ''}. It states no other Overall for him.
-</peer_comparisons>`;
+  const reasons = cal.reasons.map((r) => `- ${r}`).join('\n');
+  return `<ladder_calibration>
+Checked against the Section III tier scale and the locked anchor ladder with the user's argument and evidence in view, the independent calibration panel settled on ${cal.overall} Overall:
+${reasons}
+Your dossierPatch set ${proposed}; the card will show ${cal.overall}. Answer again in full: set \`dossierPatch.overall\` to ${cal.overall} and write \`replyProse\` for ${cal.overall}, explaining where he now stands against the tier band and ladder benchmarks. State no other Overall for him.
+</ladder_calibration>`;
 }
 
 /**
@@ -631,11 +620,13 @@ const challengeContext = (message: string, card: PlayerProfile, groundingNotes: 
   [
     `The user's argument: ${message}`,
     groundingNotes ? `New evidence:\n${groundingNotes}` : '',
-    card.peerComparisons?.length
-      ? `His card's earlier comparisons:\n${formatComparisonLines(card.peerComparisons.map(({ kept: _kept, ...c }) => c))
-          .map((l) => `- ${l}`)
-          .join('\n')}`
-      : '',
+    card.calibration?.reasons?.length
+      ? `Earlier calibration notes:\n${card.calibration.reasons.map((r) => `- ${r}`).join('\n')}`
+      : card.peerComparisons?.length
+        ? `Earlier peer notes:\n${formatComparisonLines(card.peerComparisons.map(({ kept: _kept, ...c }) => c))
+            .map((l) => `- ${l}`)
+            .join('\n')}`
+        : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -731,11 +722,15 @@ export async function runChallengeTurn(
     const libraryOptions = { wholeLibrary: true, historical: isPrimeCard(targetDossier), exclude: (p: PlayerProfile) => toBasePlayerSlug(p.basicInfo.name) === targetSlug };
     const library = selectPositionalPeerLedger(savedDossiers, conversationDossiers, libraryOptions);
     const placementLedger = ratingPeers([...otherCards, ...library], isPrimeCard(targetDossier));
-    const closestPeers = selectClosestPeers(library, { position: targetDossier.basicInfo.position, centre: targetDossier.ratings.overall });
-    const challengeLedgerBlock = library.length
-      ? buildPositionalPeerLedgerBlock(savedDossiers, conversationDossiers, libraryOptions, library) +
-        buildClosestPeersBlock(closestPeers)
-      : '';
+    const ratingCtx = buildRatingContextBlock({
+      position: targetDossier.basicInfo.position,
+      pool: library,
+      excludeBaseSlugs: new Set([targetSlug]),
+      centre: targetDossier.ratings.overall,
+    });
+    const challengeLedgerBlock = ratingCtx.text || (library.length
+      ? buildPositionalPeerLedgerBlock(savedDossiers, conversationDossiers, libraryOptions, library)
+      : '');
     const challengePrompt = `<context>System Date: ${month} ${year}. Season: ${currentSeason}</context>
 ${challengeThread}
 ${formatVerifiedManagersBlock(challengeManagers)}
@@ -764,27 +759,21 @@ ${challengeInstructions()}
     let reply = result.replyProse;
     const proposed = revisedTarget.ratings.overall;
     if (revisedTarget !== targetDossier && proposed !== targetDossier.ratings.overall) {
-      // A moved Overall is judged head to head against the closest peers, with the user's
-      // argument in view and no number shown, and the card shows the Overall those comparisons
-      // allow, or the best fit when they contradict each other (services/peerComparison.ts).
-      const comparison = await comparePeers({
-        subjectName: targetDossier.basicInfo.name,
-        subjectCard: targetDossier,
-        peers: closestPeers,
-        context: challengeContext(message, targetDossier, groundingNotes),
+      // A moved Overall is checked by 3 independent locked-ladder calibration reads with the
+      // user's argument, any new evidence, and the card's evidence brief in view.
+      const cal = await calibrateChallenge(targetDossier, {
+        challengeContext: challengeContext(message, targetDossier, groundingNotes),
+        liveCards: placementLedger,
+        ownSlugs: new Set([targetSlug]),
       });
-      const fit = fitComparisons(comparison.compared);
-      if (fit) {
-        const nearest = (n: number) => Math.min(fit.max, Math.max(fit.min, n));
-        const placed = nearest(proposed);
+      if (cal) {
+        const placed = cal.overall;
         if (placed !== proposed) {
-          // The reply argued for a number the comparisons don't allow. One more round writes it
-          // for the number the card will show, so the reply and the card agree.
           console.warn(
-            `[ChallengePlacement] ${targetDossier.basicInfo.name}: proposed ${proposed}, comparisons allow ${fit.min}-${fit.max}${fit.broken.length ? ' (best fit)' : ''}; asking again for ${placed}`,
+            `[ChallengeCalibration] ${targetDossier.basicInfo.name}: proposed ${proposed}, ladder panel settled on ${placed} (runs ${cal.runs.join(', ')}); asking again for ${placed}`,
           );
           try {
-            const retry = await askChallenge(`${challengePrompt}\n${comparisonCheckBlock(comparison.compared, fit, proposed, placed)}`);
+            const retry = await askChallenge(`${challengePrompt}\n${calibrationCheckBlock(cal, proposed)}`);
             const again = patchOf(retry);
             if (again !== targetDossier && retry.replyProse?.trim()) {
               result = retry;
@@ -792,19 +781,24 @@ ${challengeInstructions()}
               reply = retry.replyProse;
             }
           } catch (e) {
-            console.warn('[ChallengePlacement] second round failed:', e);
+            console.warn('[ChallengeCalibration] second round failed:', e);
           }
           reply = alignStatedOverall(alignStatedOverall(reply, revisedTarget.ratings.overall, placed), proposed, placed);
         }
-        const held = holdToComparisons(
-          { ...revisedTarget, ratings: { ...revisedTarget.ratings, overall: placed } },
-          comparison.compared,
-          isPrimeCard(targetDossier),
+        revisedTarget = applyCalibrationResult(
+          revisedTarget,
+          { finalOverall: placed, runs: cal.runs, spread: cal.spread, needsReview: cal.needsReview },
+          {
+            isHistorical: isPrimeCard(targetDossier),
+            primary: cal.primary,
+            liveCards: placementLedger,
+            excludeBaseSlugs: new Set([targetSlug]),
+            evidenceBrief: targetDossier.calibration?.evidenceBrief ?? [],
+            reasons: cal.reasons,
+          },
         );
-        if (held) revisedTarget = held;
       } else {
-        // No comparison stood: the model's own placement places the Overall, as a rating's
-        // does (`ratingPlacement.ts`).
+        // Broad position with no single ladder or panel unavailable: fall back to model placement.
         const placement = placeRevisedOverall(targetDossier, revisedTarget, result.dossierPatch?.peerPlacement, placementLedger);
         revisedTarget = placement.profile;
         reply = alignStatedOverall(reply, placement.proposed, placement.placed);

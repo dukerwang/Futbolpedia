@@ -168,8 +168,8 @@ const PINS: Record<string, string> = {
   "chat debate_or_verdict": 'bfb7d737d756393656eb4bf1ac51291daa331588f85b6334d104c37b7f398371',
   "chat dossier": 'b793cf5f4dd78ce357ee255f680832bb6c9ee53935d09ab1b5dd0e9fc0448ff0',
   "chat gaffa": 'e7e09f9465d7c4b92aef4f9e4b71f604115bfec4f1a36457269737635d55ea9a', // 2026-12-15: the league tools: moves, clubs and scores
-  // 2026-11-28: the placement is always filled, and a moved Overall is checked head to head.
-  "challenge": '1377d084a4818c3887835a8b1e06314eec96823220824f0caba264b7ec5604e6',
+  // 2026-12-16: a moved Overall is checked by the locked-ladder calibration panel.
+  "challenge": '1c82f0482f1e32bd4f5eb426519444e6b3ea61383c5a37347df85d0ddcd63b03',
   "researchRules": '3a51b3274adab09eff4f17655786e371920c8028883ad375595fbdc0a53b6e3d', // 2026-11-30: views are drawn before the text that refers to them
   "lockedDossiers": '3ffe99ef18557cdb462c8ba157a36603189bd3f41db0476f8a20db8cbe37992f',
   "savedDossiers": '97c351563c4a3e9f56e9f25df0be73f1876c69dab353401289bc837383d491ee',
@@ -177,10 +177,9 @@ const PINS: Record<string, string> = {
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
   "gaffaReasoning": 'cfa2be2077619ba41ada9bc5d010d02b211cc819d24deff8ac1e273ae4850540', // 2026-12-15: value against the league's fees, points in context, a trade on both horizons
   "chatTools": '317496ee28da170b14717bfa1f4296374428594aae38b58ff50ef0365c754d75', // 2026-11-30: views are drawn before the text that refers to them
-  // 2026-11-29: the agentic rater's tools and budget, observations among its free tools (phases 4 and 5 of 2026-11-27-football-knowledge-base-design.md).
-  // 2026-12-04: compare_peers takes his draft card and code compares it with the peers blind.
-  "raterRules": '15c2c63d084d78770427bf63a1c43947fec98862175ece81c2ecfe123392319e',
-  "raterTools": '23c467c3f4ab84731798b7118244f548a266d298ee57da266fc3cb21879151d2',
+  // 2026-12-16: rating_context (locked anchor ladder + guarded live peers) and submit_card evidenceBrief/ratingRationale replace peer_cards/compare_peers.
+  "raterRules": '90c8a65fce5f68bdfa240460e36d84093582338e34d256a5c8135454fd652ff5',
+  "raterTools": '424572ee6d4bdcdf12e39a7f2c1a97421bec00bb4512d28d0e27b188bc36b1fd',
 };
 
 await test('every path builds the instructions it always did', () => {

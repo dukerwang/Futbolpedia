@@ -353,7 +353,7 @@ export async function gatherSignals(sources: ScoutSources, nowMs: number = Date.
 export const describeSignals = (s: ScoutSignals): string =>
   `demand ${s.demand.clubs.length} clubs, ${s.demand.players.length} players, ${s.demand.seasons.length} seasons; ${s.staleStories.length} stale stories; ${s.fixtures.length} fixtures (${s.fixtures.filter((f) => f.snapshotOlderThanDay).length} with a snapshot over a day old); cards ${s.cards.nearingRefresh.length} nearing refresh, ${s.cards.staleLatestUpdate.length} with an old Latest Update; ${s.gaps.length} gaps${
     s.cardReview
-      ? `; card review ${s.cardReview.expiredCurrent.length} past their window, ${s.cardReview.situationMoved.length} moved, ${s.cardReview.historicalGaps.length} with covered gaps, ${s.cardReview.coherence.pairs.length} two-way pairs, ${s.cardReview.coherence.cycles.length} circles, ${s.cardReview.supersededPlacements?.length ?? 0} placed against superseded cards, ${s.cardReview.disagreements?.length ?? 0} disagreement pairs, ${s.cardReview.contradictedPeers?.length ?? 0} cards broken by newer comparisons, ${s.cardReview.calibrationGaps?.length ?? 0} calibration gaps`
+      ? `; card review ${s.cardReview.expiredCurrent.length} past their window, ${s.cardReview.situationMoved.length} moved, ${s.cardReview.historicalGaps.length} with covered gaps, ${s.cardReview.coherence.pairs.length} two-way pairs, ${s.cardReview.coherence.cycles.length} circles, ${s.cardReview.supersededPlacements?.length ?? 0} placed against superseded cards, ${s.cardReview.disagreements?.length ?? 0} disagreement pairs, ${s.cardReview.calibrationGaps?.length ?? 0} calibration gaps`
       : ''
   }${s.unread.length ? `; unread: ${s.unread.join(', ')}` : ''}`;
 

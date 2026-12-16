@@ -50,7 +50,6 @@ import {
   toBasePlayerSlug,
 } from './dossierCards';
 import { applyPeerPlacement } from './ratingPlacement';
-import { buildComparisonsBlock, holdToComparisons, type ComparedPeer } from './peerComparison';
 import { cardFigureIssues, checkCardFigures } from './cardFigures';
 
 const OUTFIELD_ATTRIBUTES_SCHEMA = {
@@ -1047,13 +1046,8 @@ export interface SynthesizeDossierParams {
   peerLedgerBlock?: string;
   /** The cards behind peerLedgerBlock, which the model's peer placement is checked against. */
   peerLedgerCards?: PlayerProfile[];
-  /**
-   * The head-to-head comparisons with the closest peers, made before any number was in view
-   * (services/peerComparison.ts). When they allow a range, the card is written within it and they
-   * are its placement; when they contradict each other, it is written at the Overall that agrees
-   * with the most of them, and the ones that Overall honours are its placement.
-   */
-  peerComparisons?: ComparedPeer[];
+  /** Calibrated anchor ladder + optional secondary live peers for the fixed-pipeline fallback. */
+  ratingContextBlock?: string;
   priorTrajectoryBlock?: string;
   /** A past season to rate instead of the player's prime ("2005-06" or a bare "2006"). */
   requestedSeason?: string | null;
@@ -1115,9 +1109,9 @@ export function buildTemporalRules(params: RatingVersionParams): string {
     - Never write a stat-based qualifier in latestUpdate without a specific verified number from the grounding data.`;
 }
 
-/** What a draft is finished against: its version, its name, the comparisons and the facts that hold it. */
+/** What a draft is finished against: its version, its name, and the facts that hold it. */
 export type FinishDraftParams = RatingVersionParams &
-  Pick<SynthesizeDossierParams, 'cardName' | 'apiPlayer' | 'peerComparisons' | 'peerLedgerCards' | 'verifiedFacts' | 'foundationText'>;
+  Pick<SynthesizeDossierParams, 'cardName' | 'apiPlayer' | 'peerLedgerCards' | 'verifiedFacts' | 'foundationText'>;
 
 /**
  * Turns a model's draft into a card under the code rules, in 0ms: the name, the version rules, the
@@ -1165,11 +1159,9 @@ export function finishSynthesisDraft(
 
   // Enforce calibration invariants deterministically in 0ms
   profile = enforceCalibrationInvariants(raw, profile, params.isHistorical);
-  // The Overall agrees with who was the better footballer: the head-to-head comparisons when
-  // any stand, else the model's own placement.
-  profile =
-    holdToComparisons(profile, params.peerComparisons ?? [], params.isHistorical) ??
-    applyPeerPlacement(profile, raw.calibration?.peerPlacement, params.peerLedgerCards ?? [], params.isHistorical);
+  if ((params.peerLedgerCards ?? []).length > 0) {
+    profile = applyPeerPlacement(profile, raw.calibration?.peerPlacement, params.peerLedgerCards ?? [], params.isHistorical);
+  }
 
   const effectiveVerifiedFacts = resolveEffectiveVerifiedFacts(
     raw,
@@ -1208,14 +1200,15 @@ ${params.foundationText}
 </factual_foundation>
 ${params.verifiedFactsBlock}
 ${params.priorTrajectoryBlock ?? ''}
-${params.peerLedgerBlock ?? ''}${buildComparisonsBlock(params.peerComparisons ?? [])}
+${params.ratingContextBlock ?? ''}${params.peerLedgerBlock ?? ''}
 ${params.lockedDossiersBlock}
 ${params.savedDossiersBlock}
 <synthesis_instructions>
 ${temporalRules}
 - In <factual_foundation>, the live feed entries (his live season record, his club's live data and the club situation worked out from it) and his career record settle the facts they cover: his club, how often and where he has played, his numbers and his honours. A web entry that contradicts them describes another time. Lookups listed as not found, not covered or failed are unknowns: never fill them from memory, and list the ones the rating depends on in \`confidence.dataGaps\`.
 - Those records settle facts, not how good he is. The tier, Overall, peer placement and every attribute are your scouting judgment of his football: his technique, decisions, movement, physical and mental qualities, and how he shapes matches, as an expert watching him play would judge them. Numbers and honours are evidence for that judgment, read against his role, team, league and minutes, never a formula for it, and a fuller record is no reason to lean on figures more. Where the figures and the football point different ways, the football decides, and the card says why. For a prime or era window, the record shows when he played and what he produced; choose the seasons when he played his best football, which his output may or may not track.
-- Complete the \`calibration\` block first: choose the exact \`tierBand\` from Section III by how good a footballer this version of the player is (positional rank and honours are evidence, not the criterion), name 1-2 positional peers in \`peerBenchmark\`, fill \`peerPlacement\` (from <peer_comparisons> when it is there, otherwise against <calibrated_peer_ledger>), and identify \`signatureSpikes\` and \`genuineFlaws\`.
+- Complete the \`calibration\` block first: choose the exact \`tierBand\` from Section III by how good a footballer this version of the player is (positional rank and honours are evidence, not the criterion), calibrated against <calibrated_anchor_ladder> when present, name 1-2 positional peers in \`peerBenchmark\`, fill \`peerPlacement\`, and identify \`signatureSpikes\` and \`genuineFlaws\`.
+- Both \`weaknesses\` entries must describe genuine on-pitch football limitations (tactical, technical, physical, or decision-making trade-offs when he plays); never spend a weakness slot on injury history or availability.
 - Ensure \`ratings.overall\` sits inside the integer range of your chosen \`calibration.tierBand\` and agrees with \`calibration.peerPlacement\`.
 - \`scoutingDebate\`, \`version.peakContext\` and \`confidence.verdict\` argue his football. Matches or minutes missed, injuries, durability, the trophies and results his team won, and fame are never a case for a higher or lower rating; a thin sample belongs in \`confidence.grade\` and \`confidence.sampleSize\`.
 - Make the 25 attributes reflect a realistic, spiky scouting profile where \`signatureSpikes\` are high and \`genuineFlaws\` stay low.${

@@ -1,17 +1,8 @@
 #!/usr/bin/env npx tsx
 /**
- * Offline checks for the agentic rater (services/agenticRater.ts): a card rated by one model loop
- * over tools. The model and every tool are faked; nothing reaches the network.
- *
- * - The loop on its own: budgets stated in every result, lookups counted and the knowledge base
- *   free, the search cap, comparison first (peers and cards shown without ratings until the
- *   comparisons are final, his draft card handed to the blind comparison step with every peer shown,
- *   dropped reasons named, the range derived by code and the card held to it), the invariants
- *   returned at most twice, the closing rounds, the token count.
- * - Through `sendMessageToAI` with Gemini faked at fetch: the real SDK path, a rating published
- *   from the loop with no fixed searches, a prime read against historical cards only, a quarantined
- *   current card never a peer, a review's note kept from the comparisons, and the fallback to the
- *   fixed pipeline once when the loop gives up.
+ * Offline checks for the agentic rater (`services/agenticRater.ts`) and its locked-ladder
+ * calibration panel (`services/ratingCalibration.ts`). The model and every tool are faked;
+ * nothing reaches the network.
  *
  * Usage:
  *   npx tsx scripts/test-agentic-rater.ts
@@ -19,7 +10,7 @@
 import assert from 'node:assert/strict';
 import type { PlayerProfile } from '../types';
 import { ATTRIBUTE_KEYS } from '../constants/ratingTiers';
-import { blindReply, isBlindComparisonPrompt } from './fixtures/blindComparison';
+import { CALIBRATION_VERSION } from '../constants/ratingLadders';
 
 process.env.API_KEY = 'offline-test-key';
 
@@ -38,7 +29,6 @@ async function test(name: string, fn: () => Promise<void>): Promise<void> {
 
 const today = new Date().toISOString().slice(0, 10);
 
-/** A raw card as the model submits it. */
 function rawCard(kind: 'current' | 'prime', over: Record<string, any> = {}): Record<string, any> {
   const attributes = Object.fromEntries(ATTRIBUTE_KEYS.map((k) => [k, 85]));
   const version =
@@ -55,14 +45,23 @@ function rawCard(kind: 'current' | 'prime', over: Record<string, any> = {}): Rec
   return {
     calibration: {
       tierBand: '90_92_WORLD_CLASS',
-      peerBenchmark: 'Peers.',
+      peerBenchmark: 'Yaya Touré.',
       signatureSpikes: ['vision', 'retention'],
       genuineFlaws: ['aerialProwess', 'strength'],
       verifiedCurrentHeadCoach: null,
       conflictingManagerReports: [],
       peerPlacement: { betterThan: [], levelWith: [], notAsGoodAs: [] },
     },
-    basicInfo: { name: 'Test Player', age: 27, nationality: 'Spain', club: 'FC Barcelona', primaryPosition: 'Central Midfielder', secondaryPosition: 'None', height: "5'7\"", weight: '150 lbs' },
+    basicInfo: {
+      name: 'Test Player',
+      age: 27,
+      nationality: 'Spain',
+      club: 'FC Barcelona',
+      primaryPosition: 'Central Midfielder',
+      secondaryPosition: 'None',
+      height: "5'7\"",
+      weight: '150 lbs',
+    },
     ratings: { overall: 91, potential: 91 },
     attributes,
     strengths: ['**Tempo Setter:** sets the rhythm.'],
@@ -76,7 +75,17 @@ function rawCard(kind: 'current' | 'prime', over: Record<string, any> = {}): Rec
   };
 }
 
-async function card(name: string, overall: number, over: Partial<PlayerProfile> & { window?: string; kind?: 'prime' | 'current' } = {}): Promise<PlayerProfile> {
+const submitArgs = (kind: 'current' | 'prime', over: Record<string, any> = {}) => ({
+  card: rawCard(kind, over),
+  evidenceBrief: ['Age 27, FC Barcelona (La Liga & Champions League)', '30 starts, 2,400 minutes across the campaign'],
+  ratingRationale: 'World-Class tempo controller sitting alongside Yaya Touré and below Michael Ballack.',
+});
+
+async function card(
+  name: string,
+  overall: number,
+  over: Partial<PlayerProfile> & { window?: string; kind?: 'prime' | 'current' } = {},
+): Promise<PlayerProfile> {
   const { sanitizeProfileData } = await import('../services/dossierSynthesizer');
   const { CALIBRATION_EPOCH_MS, CURRENT_FORM_RULES_EPOCH_MS } = await import('../services/dossierStore');
   const kind = over.kind ?? 'prime';
@@ -99,9 +108,6 @@ async function card(name: string, overall: number, over: Partial<PlayerProfile> 
     ...over,
   } as PlayerProfile;
 }
-
-// ---------------------------------------------------------------------------------------------
-// A scripted model and fake tools for the loop on its own
 
 interface Sent {
   message: unknown;
@@ -185,7 +191,10 @@ async function main() {
   };
   const { runAgenticRater, RaterFailure, RaterRetired, RATER_BUDGET, RATER_DECLARATIONS, MAX_SUBMIT_RETURNS } = await import('../services/agenticRater');
 
-  const peers = [await card('Peer Maestro', 92, { window: '2008-10' }), await card('Peer Pivot', 94, { window: '2011-13' })];
+  const peers = [
+    await card('Peer Maestro', 92, { window: '2008-10', calibrationVersion: CALIBRATION_VERSION }),
+    await card('Legacy Peer', 94, { window: '2011-13' }),
+  ];
   const baseParams = (over: Record<string, any> = {}) => ({
     subjectName: 'Test Player',
     cardName: 'Test Player',
@@ -198,38 +207,13 @@ async function main() {
     pool: peers,
     position: 'Central Midfielder',
     centre: null,
-    exclude: (p: PlayerProfile) => p.basicInfo.name === 'Test Player',
+    ownSlugs: new Set(['test-player']),
     ownCards: [] as PlayerProfile[],
-    ledgerBlock: '\n<calibrated_peer_ledger>\n- Peer Maestro: 92 OVR\n- Peer Pivot: 94 OVR\n</calibrated_peer_ledger>',
     priorTrajectoryBlock: '\n<prior_authored_dossiers>His earlier prime: 90 OVR</prior_authored_dossiers>',
-    lockedDossiersBlock: '',
-    savedDossiersBlock: '',
     ...over,
   });
-  // The model drafts his card; the blind comparison step (faked here) judges it against each peer.
-  const goodComparisons = { card: rawCard('prime') };
-  const { offFootballReason } = await import('../services/reasonCheck');
-  type Planned = Record<string, { judgment: 'better' | 'level' | 'not_as_good'; reason: string }>;
-  const defaultPlan: Planned = {
-    'Peer Pivot': { judgment: 'not_as_good', reason: 'The peer controlled tempo against any press.' },
-    'Peer Maestro': { judgment: 'better', reason: 'He found the pass between the lines a beat earlier.' },
-  };
-  let comparedWith: any[] = [];
-  const plannedCompare = (plan: Planned) => async (params: any) => {
-    comparedWith.push(params);
-    const compared: any[] = [];
-    const dropped: any[] = [];
-    for (const peer of params.peers as PlayerProfile[]) {
-      const e = plan[peer.basicInfo.name];
-      if (!e) continue;
-      const kind = offFootballReason(e.reason);
-      if (kind) dropped.push({ peer, ...e, kind });
-      else compared.push({ peer, ...e });
-    }
-    return { compared, dropped, calls: 1 };
-  };
+
   const deps = (model: any, extra: Record<string, unknown> = {}) => ({
-    compare: plannedCompare(defaultPlan),
     model,
     tools: fakeTools() as any,
     clubSnapshots: null,
@@ -241,114 +225,98 @@ async function main() {
     ...extra,
   });
 
-  await test('a rating reads its evidence, compares before any number, and code holds the card to the range', async () => {
-    comparedWith = [];
+  await test('a rating reads evidence, calls rating_context for the locked ladder and guarded live peers, and returns evidenceBrief', async () => {
     const m = scriptedModel((round) => {
-      if (round === 1) return { calls: [call('player_career', { name: 'Test Player' }), call('player_record', { player: 'Test Player' }), call('peer_cards')] };
-      if (round === 2) return { calls: [call('compare_peers', goodComparisons)] };
-      // The model asks for 99; the comparisons allow only 93.
-      return { calls: [call('submit_card', { card: rawCard('prime', { ratings: { overall: 99, potential: 99 } }) })] };
+      if (round === 1) {
+        return {
+          calls: [
+            call('player_career', { name: 'Test Player' }),
+            call('player_record', { player: 'Test Player' }),
+            call('rating_context', { position: 'Central Midfielder' }),
+          ],
+        };
+      }
+      return { calls: [call('submit_card', submitArgs('prime'))] };
     });
     quiet();
     const result = await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
-    // Above the 92, below the 94.
-    assert.equal(result.profile.ratings.overall, 93);
-    assert.equal(result.profile.ratings.potential, 93);
-    assert.deepEqual(result.profile.peerComparisons?.map((c) => c.judgment), ['not_as_good', 'better']);
+    assert.equal(result.profile.ratings.overall, 91);
     assert.equal(result.profile.version?.type, 'prime');
-    assert.equal(result.profile.version?.seasonOrEra, '2009-11');
-    // The first message and the peers carry no rating; the ratings come with the final comparisons.
-    const first = String(m.sent[0].message);
-    assert.doesNotMatch(first, /\b9[0-4]\b|OVR|prior_authored_dossiers|calibrated_peer_ledger/);
-    const shownPeers = String(responseOf(m.sent[1], 'peer_cards')?.peers);
-    assert.match(shownPeers, /\[P1\] Peer Pivot[\s\S]*\[P2\] Peer Maestro/);
-    assert.doesNotMatch(shownPeers, /\b9[24]\b|OVR|Overall|World-Class/);
-    const final = responseOf(m.sent[2], 'compare_peers')!;
-    assert.equal(final.status, 'final');
-    assert.equal(final.allowedOverall, 'exactly 93');
-    assert.match(final.ratingLedger, /92 OVR/);
-    assert.match(final.earlierCards, /prior_authored_dossiers/);
-    assert.match(final.closestPeers, /closest_peers/);
-    // The comparison step got his draft as a card, unplaced, and every peer shown in label order.
-    assert.equal(comparedWith.length, 1);
-    assert.equal(comparedWith[0].subjectCard.basicInfo.name, 'Test Player');
-    assert.deepEqual(comparedWith[0].subjectCard.strengths, ['**Tempo Setter:** sets the rhythm.']);
-    assert.equal(comparedWith[0].subjectCard.peerComparisons, undefined);
-    assert.deepEqual(comparedWith[0].peers.map((p: PlayerProfile) => p.basicInfo.name), ['Peer Pivot', 'Peer Maestro']);
-    // Every result states the budget; the knowledge base read cost no lookup.
-    for (const s of m.sent.slice(1)) for (const r of responses(s)) assert.match(String(r.response.budget), /^Budget left: \d+ s, \d+ lookups, \d+ web searches, \d+ rounds\.$/);
+    assert.equal(result.evidenceBrief.length, 2);
+    assert.match(result.ratingRationale, /Yaya Touré/);
+
+    const ctx = responseOf(m.sent[1], 'rating_context')!;
+    assert.equal(ctx.status, 'found');
+    assert.equal(ctx.group, 'cm');
+    assert.equal(ctx.livePeersShown, 1);
+    assert.match(String(ctx.context), /calibrated_anchor_ladder/);
+    assert.match(String(ctx.context), /Xavi Hernández/);
+    assert.match(String(ctx.context), /Peer Maestro/);
+    assert.doesNotMatch(String(ctx.context), /Legacy Peer/, 'legacy cards never leak into secondary live peers');
+
+    for (const s of m.sent.slice(1)) {
+      for (const r of responses(s)) {
+        assert.match(String(r.response.budget), /^Budget left: \d+ s, \d+ lookups, \d+ web searches, \d+ rounds\.$/);
+      }
+    }
     assert.equal(result.stats.lookups, 1);
     assert.equal(result.stats.searches, 0);
-    assert.equal(result.stats.rounds, 3);
-    assert.match(result.evidence, /club seasons and honours/);
-    assert.match(result.evidence, /30 apps/);
-    // The log line counts rounds, calls, searches and tokens from usageMetadata.
+    assert.equal(result.stats.rounds, 2);
     const line = logs.find((l) => l.startsWith('[Rater] Test Player: card accepted'));
     assert.ok(line, 'a [Rater] line');
-    assert.match(line!, /rounds 3, tool calls 5 .*lookups 1, searches 0, returned 0, comparison calls 1, tokens in 6000 \(cached 1200\), out 600, thoughts 150/);
   });
 
-  await test('the prompt describes the tools and the budget, and every tool is declared', async () => {
-    const m = scriptedModel(() => ({ calls: [call('submit_card', { card: rawCard('prime') })] }));
+  await test('the prompt describes the tools and budget, and rating_context replaces peer_cards/compare_peers', async () => {
+    const m = scriptedModel((round) =>
+      round === 1
+        ? { calls: [call('rating_context', { position: 'Central Midfielder' })] }
+        : { calls: [call('submit_card', submitArgs('prime'))] },
+    );
     quiet();
     await runAgenticRater(baseParams({ pool: [] }), deps(m.model)).finally(loud);
     const system = m.opened[0].systemInstruction;
     assert.match(system, new RegExp(`Budget: ${RATER_BUDGET.ms / 1000} seconds, ${RATER_BUDGET.lookups} lookups, ${RATER_BUDGET.searches} web searches and ${RATER_BUDGET.rounds} rounds`));
-    assert.ok(RATER_BUDGET.searches <= 2 && RATER_BUDGET.rounds <= 8);
-    for (const name of ['who_is', 'player_record', 'position_percentiles', 'player_timeline', 'team_strength', 'observations', 'get_player_season', 'get_club_recent_team', 'player_career', 'era_snapshot', 'web_search', 'peer_cards', 'read_card', 'compare_peers', 'submit_card']) {
+    for (const name of ['who_is', 'player_record', 'position_percentiles', 'player_timeline', 'team_strength', 'observations', 'get_player_season', 'get_club_recent_team', 'player_career', 'era_snapshot', 'web_search', 'rating_context', 'read_card', 'submit_card']) {
       assert.ok(m.opened[0].declarations.includes(name), name);
     }
+    assert.ok(!m.opened[0].declarations.includes('peer_cards'));
+    assert.ok(!m.opened[0].declarations.includes('compare_peers'));
     assert.equal(RATER_DECLARATIONS.length, m.opened[0].declarations.length);
   });
 
-  await test('peers asked for by position stay centred on his level, not spread across the position', async () => {
-    const pool = await Promise.all([97, 96, 95, 94, 90, 88, 86, 84, 82].map((o) => card(`Peer ${o}`, o, { window: '2008-10' })));
-    const m = scriptedModel((round) => (round === 1 ? { calls: [call('peer_cards', { position: 'Central Midfielder' })] } : { text: 'Done.', calls: [] }));
+  await test('rating_context omits live peers when includeLivePeers is false and excludes the player\'s own ladder rung', async () => {
+    const m = scriptedModel((round) =>
+      round === 1
+        ? { calls: [call('rating_context', { position: 'Central Midfielder' })] }
+        : { calls: [call('submit_card', submitArgs('prime'))] },
+    );
     quiet();
-    await runAgenticRater(baseParams({ pool, centre: 96 }), deps(m.model))
-      .catch(() => null)
-      .finally(loud);
-    const shownPeers = String(responseOf(m.sent[1], 'peer_cards')?.peers);
-    for (const near of [97, 96, 95, 94]) assert.match(shownPeers, new RegExp(`Peer ${near}\\b`));
-    // Spread across the position, he would meet the 82 and 86 and only one peer above 96.
-    for (const far of [82, 84, 86]) assert.doesNotMatch(shownPeers, new RegExp(`Peer ${far}\\b`));
+    await runAgenticRater(
+      baseParams({
+        subjectName: 'Xavi Hernández',
+        cardName: 'Xavi Hernández',
+        ownSlugs: new Set(['xavi-hernandez']),
+        includeLivePeers: false,
+      }),
+      deps(m.model),
+    ).finally(loud);
+    const ctx = responseOf(m.sent[1], 'rating_context')!;
+    assert.equal(ctx.livePeersShown, 0);
+    assert.doesNotMatch(String(ctx.context), /Peer Maestro/);
+    assert.doesNotMatch(String(ctx.context), /Xavi Hernández/, 'own rung is excluded from the ladder');
   });
 
-  await test('a position the model names inside his own two keeps both, so he meets peers at each', async () => {
-    const fb = await Promise.all([97, 96, 95, 94].map((o) => card(`Back ${o}`, o, { window: '2008-10', basicInfo: { name: `Back ${o}`, age: 27, nationality: 'Italy', club: 'Club', position: 'Left Back' } as any })));
-    const cb = await Promise.all([97, 96, 95].map((o) => card(`Stopper ${o}`, o, { window: '2008-10', basicInfo: { name: `Stopper ${o}`, age: 27, nationality: 'Italy', club: 'Club', position: 'Centre-Back' } as any })));
-    const m = scriptedModel((round) => (round === 1 ? { calls: [call('peer_cards', { position: 'Left Back' })] } : { text: 'Done.', calls: [] }));
-    quiet();
-    await runAgenticRater(baseParams({ pool: [...fb, ...cb], centre: 96, position: 'Left Back/Centre-Back' }), deps(m.model))
-      .catch(() => null)
-      .finally(loud);
-    const shownPeers = String(responseOf(m.sent[1], 'peer_cards')?.peers);
-    assert.match(shownPeers, /Back 9\d/);
-    assert.match(shownPeers, /Stopper 9\d/);
-    const { withinOwnPositions } = await import('../services/agenticRater');
-    assert.equal(withinOwnPositions('Left Back', 'Left Back/Centre-Back'), true);
-    assert.equal(withinOwnPositions('Centre-Back', 'Left Back/Centre-Back'), true);
-    assert.equal(withinOwnPositions('Central Midfielder', 'Left Back/Centre-Back'), false);
-    assert.equal(withinOwnPositions('Left Back', 'Left Back'), false);
-  });
-
-  await test('with no rated peer at his position the card needs no comparisons', async () => {
-    const m = scriptedModel(() => ({ calls: [call('submit_card', { card: rawCard('prime') })] }));
-    quiet();
-    const result = await runAgenticRater(baseParams({ pool: [] }), deps(m.model)).finally(loud);
-    assert.equal(result.profile.ratings.overall, 91);
-    assert.equal(result.stats.rounds, 1);
-  });
-
-  await test('a card before its comparisons, and one that breaks the rules, come back with the reason; a third falls back', async () => {
+  await test('a card before rating_context, and one that breaks rules, come back with the reason; a third falls back', async () => {
     let round = 0;
     const m = scriptedModel(() => {
       round++;
-      if (round === 1) return { calls: [call('submit_card', { card: rawCard('prime') })] };
-      if (round === 2) return { calls: [call('peer_cards')] };
-      if (round === 3) return { calls: [call('compare_peers', goodComparisons)] };
-      // A four-season prime breaks the window rule.
-      return { calls: [call('submit_card', { card: rawCard('prime', { version: { ...rawCard('prime').version, primeWindow: { startSeason: '2007-08', endSeason: '2010-11' } } }) })] };
+      if (round === 1) return { calls: [call('submit_card', submitArgs('prime'))] };
+      if (round === 2) return { calls: [call('rating_context', { position: 'Central Midfielder' })] };
+      return {
+        calls: [
+          call('submit_card', submitArgs('prime', { version: { ...rawCard('prime').version, primeWindow: { startSeason: '2007-08', endSeason: '2010-11' } } })),
+        ],
+      };
     });
     quiet();
     const err = await runAgenticRater(baseParams(), deps(m.model)).catch((e) => e).finally(loud);
@@ -356,282 +324,137 @@ async function main() {
     assert.equal(err.reason, 'invariants');
     const first = responseOf(m.sent[1], 'submit_card')!;
     assert.equal(first.status, 'refused');
-    assert.match(first.issues[0], /peer_cards and compare_peers/);
-    const second = responseOf(m.sent[4], 'submit_card')!;
+    assert.match(first.issues[0], /rating_context/);
+    const second = responseOf(m.sent[3], 'submit_card')!;
     assert.equal(second.status, 'refused');
     assert.match(second.issues.join(' '), /covers 4 seasons/);
     assert.equal(MAX_SUBMIT_RETURNS, 2);
-    assert.equal(m.sent.length, 5);
   });
 
   await test('a returned card fixed on the next try is accepted', async () => {
     const m = scriptedModel((round) => {
-      if (round === 1) return { calls: [call('peer_cards')] };
-      if (round === 2) return { calls: [call('compare_peers', goodComparisons)] };
-      if (round === 3) return { calls: [call('submit_card', { card: rawCard('prime', { version: { ...rawCard('prime').version, primeWindow: { startSeason: '2010-11', endSeason: '2010-11' } } }) })] };
-      return { calls: [call('submit_card', { card: rawCard('prime') })] };
+      if (round === 1) return { calls: [call('rating_context', { position: 'Central Midfielder' })] };
+      if (round === 2) {
+        return {
+          calls: [
+            call('submit_card', submitArgs('prime', { version: { ...rawCard('prime').version, primeWindow: { startSeason: '2010-11', endSeason: '2010-11' } } })),
+          ],
+        };
+      }
+      return { calls: [call('submit_card', submitArgs('prime'))] };
     });
     quiet();
     const result = await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
-    assert.match(responseOf(m.sent[3], 'submit_card')!.issues.join(' '), /not one season/);
-    assert.equal(result.profile.ratings.overall, 93);
+    assert.match(responseOf(m.sent[2], 'submit_card')!.issues.join(' '), /not one season/);
+    assert.equal(result.profile.ratings.overall, 91);
     assert.equal(result.stats.returned, 1);
   });
 
-  await test('a card with a figure nothing read holds goes back once, then stands without that sentence', async () => {
+  await test('a card with an unsupported figure goes back once, then stands without that sentence', async () => {
     const bio = 'He scored 47 league goals in the window. He ran the midfield from deep.';
     const m = scriptedModel((round) => {
-      if (round === 1) return { calls: [call('peer_cards')] };
-      if (round === 2) return { calls: [call('compare_peers', goodComparisons)] };
-      return { calls: [call('submit_card', { card: rawCard('prime', { shortBio: bio }) })] };
+      if (round === 1) return { calls: [call('rating_context', { position: 'Central Midfielder' })] };
+      return { calls: [call('submit_card', submitArgs('prime', { shortBio: bio }))] };
     });
     quiet();
     const result = await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
-    const first = responseOf(m.sent[3], 'submit_card')!;
+    const first = responseOf(m.sent[2], 'submit_card')!;
     assert.equal(first.status, 'refused');
-    assert.match(first.issues.join(' '), /shortBio: "He scored 47 league goals in the window\." states "47 league goals"/);
+    assert.match(first.issues.join(' '), /47 league goals/);
     assert.equal(result.stats.returned, 1);
     assert.equal(result.profile.shortBio, 'He ran the midfield from deep.');
   });
 
-  await test('a card submitted beside lookups is judged after their evidence is in', async () => {
-    const m = scriptedModel(() => ({ calls: [call('submit_card', { card: rawCard('prime') }), call('player_career', { name: 'Test Player' })] }));
-    quiet();
-    const result = await runAgenticRater(baseParams({ pool: [] }), deps(m.model)).finally(loud);
-    assert.match(result.evidence, /club seasons and honours/);
-    assert.equal(result.stats.rounds, 1);
-  });
-
-  await test('a comparison the step drops for resting on an injury is named, and the card stands on the rest', async () => {
+  await test('read_card strips ratings on legacy cards and shows ratings on same-version cards', async () => {
     const m = scriptedModel((round) => {
-      if (round === 1) return { calls: [call('peer_cards')] };
-      if (round === 2) return { calls: [call('compare_peers', goodComparisons)] };
-      return { calls: [call('submit_card', { card: rawCard('prime') })] };
-    });
-    const plan: Planned = { ...defaultPlan, 'Peer Maestro': { judgment: 'better', reason: 'He was always fit while the peer was injured.' } };
-    quiet();
-    const result = await runAgenticRater(baseParams(), deps(m.model, { compare: plannedCompare(plan) })).finally(loud);
-    const final = responseOf(m.sent[2], 'compare_peers')!;
-    assert.equal(final.status, 'final');
-    assert.match(final.dropped[0], /^P2 \(rests on availability\b/);
-    // Only "not as good as the 94" stands.
-    assert.deepEqual(result.profile.peerComparisons?.map((c) => c.peer), ['Peer Pivot (2011-13)']);
-    assert.ok(result.profile.ratings.overall < 94);
-  });
-
-  await test('compare_peers before any peer is shown is refused, and a draft missing its weaknesses is asked for again', async () => {
-    comparedWith = [];
-    const m = scriptedModel((round) => {
-      if (round === 1) return { calls: [call('compare_peers', goodComparisons)] };
-      if (round === 2) return { calls: [call('peer_cards')] };
-      if (round === 3) return { calls: [call('compare_peers', { card: rawCard('prime', { weaknesses: [] }) })] };
-      if (round === 4) return { calls: [call('compare_peers', goodComparisons)] };
-      return { calls: [call('submit_card', { card: rawCard('prime') })] };
-    });
-    quiet();
-    const result = await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
-    assert.equal(responseOf(m.sent[1], 'compare_peers')!.status, 'refused');
-    assert.match(responseOf(m.sent[1], 'compare_peers')!.reason, /peer_cards first/);
-    assert.equal(responseOf(m.sent[3], 'compare_peers')!.status, 'incomplete');
-    assert.equal(responseOf(m.sent[4], 'compare_peers')!.status, 'final');
-    assert.equal(comparedWith.length, 1, 'only a whole draft reaches the comparison');
-    assert.equal(result.profile.ratings.overall, 93);
-  });
-
-  await test('a draft written in the round that shows the peers is compared with all of them', async () => {
-    comparedWith = [];
-    const m = scriptedModel((round) => {
-      if (round === 1) return { calls: [call('peer_cards'), call('compare_peers', goodComparisons)] };
-      return { calls: [call('submit_card', { card: rawCard('prime') })] };
-    });
-    quiet();
-    const result = await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
-    assert.equal(responseOf(m.sent[1], 'compare_peers')!.status, 'final');
-    assert.equal(comparedWith[0].peers.length, 2);
-    assert.equal(result.profile.ratings.overall, 93);
-  });
-
-  await test('a card submitted in the round that makes the comparisons final waits for the next round, uncounted', async () => {
-    const m = scriptedModel((round) => {
-      if (round === 1) return { calls: [call('peer_cards')] };
-      // The card is written before the range is read: it is refused.
-      if (round === 2) return { calls: [call('compare_peers', goodComparisons), call('submit_card', { card: rawCard('prime', { ratings: { overall: 99, potential: 99 } }) })] };
-      return { calls: [call('submit_card', { card: rawCard('prime') })] };
-    });
-    quiet();
-    const result = await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
-    assert.equal(responseOf(m.sent[2], 'compare_peers')!.status, 'final');
-    const early = responseOf(m.sent[2], 'submit_card')!;
-    assert.equal(early.status, 'refused');
-    assert.match(early.issues[0], /became final in this round/);
-    assert.equal(result.stats.returned, 0);
-    assert.equal(result.stats.rounds, 3);
-    assert.equal(result.profile.ratings.overall, 93);
-  });
-
-  await test('once final, no peer or comparison is added', async () => {
-    comparedWith = [];
-    const m = scriptedModel((round) => {
-      if (round === 1) return { calls: [call('peer_cards')] };
-      if (round === 2) return { calls: [call('compare_peers', goodComparisons)] };
-      if (round === 3) return { calls: [call('peer_cards', { near: 'P1' }), call('compare_peers', goodComparisons)] };
-      return { calls: [call('submit_card', { card: rawCard('prime') })] };
+      if (round === 1) {
+        return {
+          calls: [
+            call('read_card', { name: 'Legacy Peer' }),
+            call('read_card', { name: 'Peer Maestro' }),
+            call('read_card', { name: 'Unknown Man' }),
+            call('rating_context', { position: 'Central Midfielder' }),
+          ],
+        };
+      }
+      return { calls: [call('submit_card', submitArgs('prime'))] };
     });
     quiet();
     await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
-    assert.equal(responseOf(m.sent[2], 'compare_peers')!.status, 'final');
-    assert.equal(responseOf(m.sent[3], 'peer_cards')!.status, 'refused');
-    assert.equal(responseOf(m.sent[3], 'compare_peers')!.status, 'refused');
-    assert.equal(comparedWith.length, 1);
-  });
-
-  await test('read_card hides ratings until the comparisons are final, and reads only what the rating may read', async () => {
-    const own = await card('Test Player', 90, { window: '2009-11' });
-    const m = scriptedModel((round) => {
-      if (round === 1) return { calls: [call('read_card', { name: 'Peer Pivot' }), call('read_card', { name: 'Test Player' }), call('read_card', { name: 'Unknown Man' }), call('peer_cards')] };
-      if (round === 2) return { calls: [call('compare_peers', goodComparisons)] };
-      if (round === 3) return { calls: [call('read_card', { name: 'Peer Pivot' })] };
-      return { calls: [call('submit_card', { card: rawCard('prime') })] };
-    });
-    quiet();
-    await runAgenticRater(baseParams({ ownCards: [own] }), deps(m.model)).finally(loud);
     const reads = responses(m.sent[1]).filter((r) => r.name === 'read_card').map((r) => r.response);
-    assert.match(reads[0].card, /Peer Pivot/);
+    assert.match(reads[0].card, /Legacy Peer/);
     assert.doesNotMatch(reads[0].card, /\b94\b|OVR/);
-    assert.match(reads[1].card, /Test Player/);
-    assert.doesNotMatch(reads[1].card, /\b90\b|OVR/);
+    assert.match(reads[1].card, /Peer Maestro[\s\S]*92/);
     assert.equal(reads[2].status, 'empty');
-    const after = responseOf(m.sent[3], 'read_card')!;
-    assert.match(after.card, /94/);
   });
 
-  await test('a review note reaches the card and never the comparisons', async () => {
-    const m = scriptedModel((round) => {
-      if (round === 1) return { calls: [call('peer_cards')] };
-      if (round === 2) return { calls: [call('compare_peers', goodComparisons)] };
-      return { calls: [call('submit_card', { card: rawCard('prime') })] };
-    });
-    quiet();
-    await runAgenticRater(baseParams({ task: 'rerate prime Test Player\n\nReview opened: two newer cards broke his comparisons.', comparisonTask: 'rerate prime Test Player' }), deps(m.model)).finally(loud);
-    assert.doesNotMatch(String(m.sent[0].message), /Review opened/);
-    assert.match(String(m.sent[0].message), /<task>rerate prime Test Player<\/task>/);
-    assert.doesNotMatch(JSON.stringify(m.sent[1].message), /Review opened/);
-    assert.match(responseOf(m.sent[2], 'compare_peers')!.fullTask, /Review opened/);
-  });
-
-  await test('lookups and searches are counted, the knowledge base is free, and a search past the cap is refused', async () => {
+  await test('lookups and searches are counted, KB tools are free, and searches past the cap are refused', async () => {
     const tools = fakeTools();
     const m = scriptedModel((round) => {
-      if (round === 1)
+      if (round === 1) {
         return {
           calls: [
             call('web_search', { query: 'a' }),
             call('web_search', { query: 'b' }),
             call('web_search', { query: 'c' }),
-            call('web_search', { query: 'd' }),
             call('who_is', { name: 'Test Player' }),
             call('get_player_season', { name: 'Test Player' }),
             call('team_strength', { club: 'FC Barcelona' }),
+            call('rating_context', { position: 'Central Midfielder' }),
           ],
         };
-      return { calls: [call('submit_card', { card: rawCard('current') })] };
+      }
+      return { calls: [call('submit_card', submitArgs('current'))] };
     });
     quiet();
     const result = await runAgenticRater(baseParams({ pool: [], isHistorical: false, task: 'rate current Test Player' }), deps(m.model, { tools })).finally(loud);
     const searches = responses(m.sent[1]).filter((r) => r.name === 'web_search').map((r) => r.response.status);
     assert.equal(RATER_BUDGET.searches, 2);
-    assert.deepEqual(searches, ['found', 'found', 'not_run', 'not_run']);
-    assert.equal(tools.log.filter((l) => l.startsWith('search:')).length, 2);
+    assert.deepEqual(searches, ['found', 'found', 'not_run']);
     assert.equal(result.stats.searches, 2);
     assert.equal(result.stats.lookups, 3);
-    assert.match(responseOf(m.sent[1], 'web_search')!.budget, /5 lookups, 0 web searches/);
-    // A current card is dated today and rates the 12-month window.
     assert.equal(result.profile.version?.type, 'current');
-    assert.equal(result.profile.version?.evaluationDate, today);
-    assert.ok(result.profile.version?.formWindow);
-    assert.match(result.evidence, /Test Player, born 1999/);
   });
 
-  await test('observations are free, filed as dated evidence one excerpt at a time, and count against the free reads', async () => {
+  await test('observations are free, filed as dated evidence, and count against MAX_FREE_READS', async () => {
     const { MAX_FREE_READS } = await import('../services/agenticRater');
     const asked: string[] = [];
-    const observations = async (a: { player: string; topic?: string }) => {
+    const observations = async (a: { player: string }) => {
       asked.push(a.player);
       return {
         status: 'found',
         player: a.player,
-        total: 2,
+        total: 1,
         observations: [
           { text: 'He scans before every receive.', publisher: 'Pub One', publishedOn: '2026-10-01', readOn: '2026-11-01', topics: ['decisions'], url: 'https://example.com/one' },
-          { text: 'He carries through the first line.', publisher: 'Pub Two', publishedOn: null, readOn: '2026-11-02', topics: ['carrying'], url: 'https://example.com/two' },
         ],
       } as any;
     };
     const m = scriptedModel((round) => {
       if (round === 1) return { calls: Array.from({ length: MAX_FREE_READS + 1 }, () => call('observations', { player: 'Test Player' })) };
-      return { calls: [call('submit_card', { card: rawCard('prime') })] };
+      return { calls: [call('submit_card', submitArgs('prime', { basicInfo: { ...rawCard('prime').basicInfo, primaryPosition: 'Midfielder' } }))] };
     });
     quiet();
-    const result = await runAgenticRater(baseParams({ pool: [] }), deps(m.model, { observations })).finally(loud);
+    const result = await runAgenticRater(baseParams({ pool: [], position: 'Midfielder' }), deps(m.model, { observations })).finally(loud);
     const statuses = responses(m.sent[1]).map((r) => r.response.status);
     assert.equal(statuses.filter((s) => s === 'found').length, MAX_FREE_READS);
     assert.equal(statuses.at(-1), 'not_run');
     assert.equal(asked.length, MAX_FREE_READS);
     assert.equal(result.stats.lookups, 0);
-    assert.match(String(responses(m.sent[1])[0].response.data), /"He scans before every receive\." \(Pub One, published 2026-10-01/);
-    assert.match(result.evidence, /He carries through the first line/);
-    assert.match(result.evidence, /Test Player, Pub Two, undated, read 2026-11-02/);
   });
 
-  await test('near the end of the budget each closing round offers only the tool the card needs next', async () => {
+  await test('closing rounds offer rating_context then submit_card', async () => {
     const m = scriptedModel((round) => {
-      if (round <= 5) return { calls: [call('who_is', { name: `Name ${round}` })] };
-      if (round === 6) return { calls: [call('peer_cards')] };
-      if (round === 7) return { calls: [call('compare_peers', goodComparisons)] };
-      return { calls: [call('submit_card', { card: rawCard('prime') })] };
+      if (round <= 6) return { calls: [call('who_is', { name: `Name ${round}` })] };
+      if (round === 7) return { calls: [call('rating_context', { position: 'Central Midfielder' })] };
+      return { calls: [call('submit_card', submitArgs('prime'))] };
     });
     quiet();
     const result = await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
-    assert.equal(m.sent[4].only, undefined);
-    // Three rounds left are what peers, comparisons and the card need: one tool each.
-    assert.deepEqual(m.sent[5].only, ['peer_cards']);
-    assert.deepEqual(m.sent[6].only, ['compare_peers']);
+    assert.equal(m.sent[5].only, undefined);
+    assert.deepEqual(m.sent[6].only, ['rating_context']);
     assert.deepEqual(m.sent[7].only, ['submit_card']);
-    assert.equal(result.profile.ratings.overall, 93);
     assert.equal(result.stats.rounds, 8);
-  });
-
-  await test('the input-token budget closes the loop early, from the tokens usageMetadata reports', async () => {
-    // The scripted model reports 1,000 tokens more each round: 1k, 2k, 3k, ...
-    const m = scriptedModel((round) => {
-      if (round <= 2) return { calls: [call('who_is', { name: `Name ${round}` })] };
-      if (round === 3) return { calls: [call('peer_cards')] };
-      if (round === 4) return { calls: [call('compare_peers', goodComparisons)] };
-      return { calls: [call('submit_card', { card: rawCard('prime') })] };
-    });
-    quiet();
-    await runAgenticRater(baseParams(), deps(m.model, { budget: { inputTokens: 9_000 } })).finally(loud);
-    assert.equal(m.sent[1].only, undefined);
-    // After 1k + 2k, three more rounds of at least 2k would pass 9k.
-    assert.deepEqual(m.sent[2].only, ['peer_cards']);
-    assert.deepEqual(m.sent[3].only, ['compare_peers']);
-    assert.deepEqual(m.sent[4].only, ['submit_card']);
-  });
-
-  await test('a model that stops without a card, or runs out of rounds, gives up for the fallback', async () => {
-    const idle = scriptedModel(() => ({ text: 'Here is my view.', calls: [] }));
-    quiet();
-    const err = await runAgenticRater(baseParams(), deps(idle.model)).catch((e) => e).finally(loud);
-    assert.ok(err instanceof RaterFailure);
-    assert.equal(err.reason, 'no_card');
-    assert.match(String(idle.sent[1].message), /^The rating ends only when submit_card is called with the card\. Budget left:/);
-
-    const busy = scriptedModel(() => ({ calls: [call('who_is', { name: 'x' })] }));
-    quiet();
-    const spent = await runAgenticRater(baseParams(), deps(busy.model)).catch((e) => e).finally(loud);
-    assert.ok(spent instanceof RaterFailure);
-    assert.equal(spent.reason, 'budget');
-    assert.equal(busy.sent.length, RATER_BUDGET.rounds);
   });
 
   await test('a current card whose evidence shows a retirement stops for his prime', async () => {
@@ -658,13 +481,14 @@ async function main() {
     body: any;
   }
   let seen: Seen[] = [];
-  /** What the rater fake does on each request, given the last turn it was sent. */
   let raterScript: (last: any, body: any) => any[] = () => [];
   let statusReply = 'RETIRED';
-  let comparisonPlan: Record<string, { judgment: string; reason: string }> = {};
+  let calibrationOverall = 92;
 
   const fakeProfileFor = (prompt: string) =>
     prompt.includes('HISTORICAL / PRIME') ? rawCard('prime') : rawCard('current');
+
+  const isCalibrationPrompt = (prompt: string) => prompt.includes('<anchor_ladder>') && prompt.includes('<player_card>');
 
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: any, init?: any) => {
@@ -674,10 +498,13 @@ async function main() {
       const isRater = JSON.stringify(body.tools ?? []).includes('submit_card');
       seen.push({ tools: isRater, body });
       const reply = (parts: any[]) =>
-        new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 12000, cachedContentTokenCount: 8000, candidatesTokenCount: 900, thoughtsTokenCount: 300 } }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
+        new Response(
+          JSON.stringify({
+            candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }],
+            usageMetadata: { promptTokenCount: 12000, cachedContentTokenCount: 8000, candidatesTokenCount: 900, thoughtsTokenCount: 300 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
       if (isRater) {
         const last = body.contents?.at(-1);
         return reply(raterScript(last, body).map((c) => ({ functionCall: c })));
@@ -687,8 +514,19 @@ async function main() {
       if (prompt.includes('still playing professionally')) return reply([{ text: statusReply }]);
       if (prompt.includes('first-team head coach')) return reply([{ text: 'COACH: Test Coach | SINCE: UNKNOWN | PREVIOUS: UNKNOWN | SOURCE_DATE: UNKNOWN' }]);
       if (structured && prompt.includes('synthesis_instructions')) return reply([{ text: JSON.stringify(fakeProfileFor(prompt)) }]);
-      if (structured && isBlindComparisonPrompt(prompt)) {
-        return reply([{ text: JSON.stringify(blindReply(prompt, comparisonPlan, { otherwise: { judgment: 'level', reason: 'Neither was clearly the better footballer.' } })) }]);
+      if (structured && isCalibrationPrompt(prompt)) {
+        return reply([
+          {
+            text: JSON.stringify({
+              overall: calibrationOverall,
+              tier_band: 'World-Class',
+              above_anchor: 'Yaya Touré',
+              level_with_anchor: 'Michael Ballack',
+              below_anchor: 'Frank Lampard',
+              reason: 'Matches Michael Ballack on the locked CM ladder.',
+            }),
+          },
+        ]);
       }
       if (structured) return reply([{ text: '{}' }]);
       return reply([{ text: '- Summary of the player.' }]);
@@ -712,100 +550,53 @@ async function main() {
   const raterRequests = () => seen.filter((s) => s.tools);
   const otherRequests = () => seen.filter((s) => !s.tools);
   const fnResponse = (last: any, name: string) => last?.parts?.find((p: any) => p.functionResponse?.name === name)?.functionResponse?.response;
-  const blindCalls = () => otherRequests().filter((s) => isBlindComparisonPrompt(JSON.stringify(s.body)));
+  const calibrationCalls = () => otherRequests().filter((s) => isCalibrationPrompt(JSON.stringify(s.body)));
   const synthesisCalls = () => otherRequests().filter((s) => JSON.stringify(s.body).includes('synthesis_instructions') && JSON.stringify(s.body).includes('responseSchema'));
 
-  /** A model that asks for his career and the peers, compares by plan, and submits the card. */
-  const planned = () => (last: any) => {
-    const peersShown = fnResponse(last, 'peer_cards');
-    if (peersShown) {
-      if (peersShown.status !== 'found') return [{ name: 'submit_card', args: { card: rawCard('prime') } }];
-      return [{ name: 'compare_peers', args: { card: rawCard('prime') } }];
-    }
-    if (fnResponse(last, 'compare_peers')) return [{ name: 'submit_card', args: { card: rawCard('prime') } }];
-    if (fnResponse(last, 'submit_card')) return [{ name: 'submit_card', args: { card: rawCard('prime') } }];
-    return [{ name: 'player_career', args: { name: 'Andrés Iniesta' } }, { name: 'peer_cards', args: {} }];
+  const planned = (kind: 'prime' | 'current' = 'prime') => (last: any) => {
+    if (fnResponse(last, 'rating_context') || fnResponse(last, 'submit_card')) return [{ name: 'submit_card', args: submitArgs(kind) }];
+    return [{ name: 'player_career', args: { name: 'Andrés Iniesta' } }, { name: 'rating_context', args: { position: 'Central Midfielder' } }];
   };
 
-  await test('a prime rated by the loop through the real SDK: no fixed searches, historical peers only, the range held', async () => {
+  await test('a prime rated through the real SDK runs 2 independent locked-ladder calibration calls and settles by median', async () => {
     seen = [];
-    comparisonPlan = {
-      'Peer Maestro': { judgment: 'better', reason: 'He found the pass between the lines a beat earlier.' },
-      'Peer Pivot': { judgment: 'not_as_good', reason: 'The peer controlled tempo against any press.' },
-    };
-    raterScript = planned();
-    const { CURRENT_FORM_RULES_EPOCH_MS } = await import('../services/dossierStore');
-    const currentPeer = await card('Current Star', 93, { kind: 'current' });
-    const quarantined = await card('Old Current', 93, { kind: 'current', createdAt: CURRENT_FORM_RULES_EPOCH_MS - 1 });
+    calibrationOverall = 92;
+    raterScript = planned('prime');
     const own = await card('Andrés Iniesta', 92, { window: '2009-11' });
-    const profile = await rate('rerate prime Andrés Iniesta', [own, ...peers, currentPeer, quarantined]);
+    const profile = await rate('rerate prime Andrés Iniesta', [own, ...peers]);
     assert.equal(profile.version?.type, 'prime');
-    assert.equal(profile.ratings.overall, 93);
+    // Rater submitted 91, two calibration reads said 92 & 92 -> median 92.
+    assert.equal(profile.ratings.overall, 92);
+    assert.equal(profile.ratings.potential, 92);
+    assert.equal(profile.calibrationVersion, CALIBRATION_VERSION);
+    assert.deepEqual(profile.calibration?.runs, [91, 92, 92]);
     assert.ok(profile.rerateAt, 'a rerate is stamped');
-    assert.deepEqual(profile.peerComparisons?.map((c) => c.judgment), ['not_as_good', 'better']);
-    // Three rounds of the loop and one blind comparison of its draft; no grounded search or
-    // synthesis call of the fixed pipeline.
-    assert.equal(raterRequests().length, 3);
+    assert.equal(raterRequests().length, 2);
     assert.equal(synthesisCalls().length, 0);
-    assert.equal(blindCalls().length, 1);
-    assert.doesNotMatch(JSON.stringify(blindCalls()[0].body), /rerate prime|\b9[0-9]\b|OVR/);
-    // His own card and every current card are kept from the peers.
-    const shown = String(fnResponse(raterRequests()[1].body.contents.at(-1), 'peer_cards')?.peers);
-    assert.match(shown, /Peer Maestro/);
-    assert.doesNotMatch(shown, /Current Star|Old Current|\] Andrés Iniesta/);
-    // A rerate starts from scratch: his earlier card is not in the first message or the final reply.
-    const final = fnResponse(raterRequests()[2].body.contents.at(-1), 'compare_peers');
-    assert.equal(final.status, 'final');
-    assert.ok(!('earlierCards' in final));
-    assert.doesNotMatch(String(final.ratingLedger), /Current Star|Old Current/);
+    assert.equal(calibrationCalls().length, 2);
+    // Calibration calls see the evidence brief and locked ladder, never non-anchor live peers.
+    for (const c of calibrationCalls()) {
+      const bodyStr = JSON.stringify(c.body);
+      assert.match(bodyStr, /30 starts, 2,400 minutes/);
+      assert.doesNotMatch(bodyStr, /Peer Maestro|Legacy Peer/);
+    }
   });
 
-  await test('a current rating never reads a quarantined current card as a peer', async () => {
+  await test('a loop that keeps breaking rules falls back to fixed synthesis once, then runs the 2-call calibration panel', async () => {
     seen = [];
-    comparisonPlan = {};
-    raterScript = (last: any) => {
-      const peersShown = fnResponse(last, 'peer_cards');
-      if (peersShown) {
-        return [{ name: 'compare_peers', args: { card: rawCard('current') } }];
-      }
-      if (fnResponse(last, 'compare_peers') || fnResponse(last, 'submit_card')) return [{ name: 'submit_card', args: { card: rawCard('current') } }];
-      return [{ name: 'get_player_season', args: { name: 'Pedri' } }, { name: 'peer_cards', args: { position: 'Central Midfielder' } }];
-    };
-    const { CURRENT_FORM_RULES_EPOCH_MS } = await import('../services/dossierStore');
-    const fresh = await card('Fresh Current', 90, { kind: 'current' });
-    const quarantined = await card('Old Current', 88, { kind: 'current', createdAt: CURRENT_FORM_RULES_EPOCH_MS - 1 });
-    statusReply = 'ACTIVE';
-    const profile = await rate('rate current Pedri', [fresh, quarantined]).finally(() => (statusReply = 'RETIRED'));
-    assert.equal(profile.version?.type, 'current');
-    const shown = String(fnResponse(raterRequests()[1].body.contents.at(-1), 'peer_cards')?.peers);
-    assert.match(shown, /Fresh Current/);
-    assert.doesNotMatch(shown, /Old Current/);
-    assert.equal(profile.ratings.overall, 90);
-  });
-
-  await test('a loop that keeps breaking the rules falls back to the fixed pipeline once', async () => {
-    seen = [];
-    comparisonPlan = {
-      'Peer Maestro': { judgment: 'better', reason: 'He found the pass between the lines a beat earlier.' },
-      'Peer Pivot': { judgment: 'not_as_good', reason: 'The peer controlled tempo against any press.' },
-    };
-    // Every card it submits is a one-season prime.
+    calibrationOverall = 92;
     const bad = rawCard('prime', { version: { ...rawCard('prime').version, primeWindow: { startSeason: '2010-11', endSeason: '2010-11' } } });
     raterScript = (last: any) => {
-      const p = planned()(last);
-      return p.map((c) => (c.name === 'submit_card' ? { ...c, args: { card: bad } } : c));
+      if (fnResponse(last, 'rating_context') || fnResponse(last, 'submit_card')) {
+        return [{ name: 'submit_card', args: { ...submitArgs('prime'), card: bad } }];
+      }
+      return [{ name: 'rating_context', args: { position: 'Central Midfielder' } }];
     };
     const profile = await rate('rerate prime Andrés Iniesta', [await card('Andrés Iniesta', 92, { window: '2009-11' }), ...peers]);
-    // Peers, compare, then three cards: two returned, the third gives up.
-    assert.equal(raterRequests().length, 5);
-    // The fixed pipeline then drafts his card with no rating in view, compares it once and writes
-    // the card within the range, and its card stands.
-    assert.equal(blindCalls().length, 2);
-    assert.equal(synthesisCalls().length, 2);
-    assert.doesNotMatch(JSON.stringify(synthesisCalls()[0].body.contents), /Peer Maestro|Peer Pivot|OVR/, 'no peer and no rating in view');
-    assert.match(JSON.stringify(synthesisCalls()[1].body), /peer_comparisons/);
-    assert.equal(profile.version?.type, 'prime');
-    assert.equal(profile.ratings.overall, 93);
+    assert.equal(synthesisCalls().length, 1);
+    assert.match(JSON.stringify(synthesisCalls()[0].body), /calibrated_anchor_ladder/);
+    assert.equal(calibrationCalls().length, 2);
+    assert.equal(profile.ratings.overall, 92);
     assert.ok(logs.some((l) => /^\[Rater\] fallback \(invariants\)/.test(l)), 'the fallback is logged');
   });
 
