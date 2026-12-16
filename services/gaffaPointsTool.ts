@@ -1,21 +1,23 @@
 import { Type, type FunctionDeclaration } from '@google/genai';
+import { describeCardEdition } from '../components/pills';
 import type { GaffaContextBag } from '../types';
+import type { DossierLookup } from './dossierLookup';
 import { foldPlayerName } from './dossierStore';
-import { gateUnsupportedFigures, segmentReply } from './figureGate';
 import type { GaffaLeagueReads } from './gaffaLeagueReads';
 import type { GaffaToolOutcome } from './gaffaValueTools';
 
 /**
  * `gaffa_points`, the chat loop's tool over what players have scored under Gaffa's fantasy scoring.
  * It is the league layer only: offered on turns with a Gaffa club, filed under its own evidence kind,
- * kept out of thread state, and never read by rating, challenges or card review. `gateGaffaPoints`
- * holds the other side of that line in replies.
+ * kept out of thread state, and never read by rating, challenges or card review. Each player's
+ * scores come laid out with what they have to be read against, his card included: cards flow into a
+ * Gaffa turn, and points never flow back.
  */
 
 export const GAFFA_POINTS_DECLARATION: FunctionDeclaration = {
   name: 'gaffa_points',
   description:
-    "What players in the user's Gaffa league have scored this season under Gaffa's fantasy scoring: squad players, players at the league's other clubs and free agents. Points measure this season's output under Gaffa's scoring in the matches a player played. They don't measure how good a footballer he is, which is his card's job, and they aren't what he'll score next. An appearance is graded against what his position is expected to do, a strong match scores far more than two average ones, and a week he doesn't play scores nothing, so a season total also folds in how much he played. For each player it gives the sample (points, appearances, starts, minutes, points per appearance) and Gaffa's effective points per game with what that figure rests on, from recent form to a stand-in from market value for a player with no history; the shape (how often he scored nothing and how often he had a haul, since a few big matches can carry an average); selection (how often he has started lately, leaving out weeks he was unavailable, and points per start apart from points per substitute appearance); his recent gameweeks one by one; Gaffa's projection for the next gameweek where one exists; and replacement level (the best unowned players at each position he can fill, since his worth is what he adds over them). It has no fixtures, no explanation of a run of scores, and nothing on whether the returns will last, which his card, match record, timeline and club bear on. Points are at his own position, before any out-of-position or substitute adjustment in a matchup. Free.",
+    "What players in the user's Gaffa league have scored this season under Gaffa's fantasy scoring: squad players, players at the league's other clubs and free agents. Points measure this season's output under Gaffa's scoring in the matches a player played. They don't measure how good a footballer he is, and they aren't what he'll score next. An appearance is graded against what his position is expected to do, a strong match scores far more than two average ones, and a week he doesn't play scores nothing, so a season total also folds in how much he played. Each player comes with what his average has to be read against. The sample is how many appearances, starts and minutes it rests on, and the effective points per game is Gaffa's figure adjusted for a thin sample, with what it rests on, from recent form to a stand-in from market value for a player with no history. The shape is how often he scored nothing and how often he had a haul, since a few big matches can carry an average. Selection is how often he has started lately, leaving out weeks he was unavailable, with points per start apart from points per substitute appearance, since who is picked changes faster than how he plays. Recent gameweeks show where the points came from. A projection is Gaffa's own estimate for the next gameweek, present only when it has one. Against replacement is what he adds over the best unowned player at each position he can fill, which is nearer to his worth to a manager than his raw average. Where he has a shared card, its edition and Overall are given: the card is the judgment of how good a footballer he is, made without these points. It has no fixtures, no explanation of a run of scores, and nothing on whether the returns will last, which his match record, timeline and club bear on. Points are at his own position, before any out-of-position or substitute adjustment in a matchup. Free.",
   parameters: {
     type: Type.OBJECT,
     properties: {
@@ -77,17 +79,39 @@ const num = (n: number): string => String(Math.round(n * 10) / 10);
 const share = (s: number): string => `${Math.round(s * 100)}%`;
 const count = (n: number, one: string, many = `${one}s`): string => `${num(n)} ${n === 1 ? one : many}`;
 
-function playerLines(p: PointsPlayer, haulPoints: number): string[] {
+/** A card read for a player: the card, or that nobody has rated him. Null when it couldn't be read. */
+type CardRead = DossierLookup | null;
+
+function cardLine(read: CardRead): string | null {
+  if (read?.status === 'missing') return '- Card: nobody has rated him yet.';
+  if (read?.status !== 'found' || typeof read.card.ratings?.overall !== 'number') return null;
+  return `- Card: ${read.card.basicInfo.name}, ${describeCardEdition(read.card).label}, Overall ${read.card.ratings.overall}. How good a footballer that version of him is, rated without these points.`;
+}
+
+function replacementLines(p: PointsPlayer): string[] {
+  const standIn = p.effective_ppg_basis === 'market_value';
+  return (p.replacement ?? []).map((r) => {
+    const unowned = r.players.filter((x) => fold(x.name) !== fold(p.name));
+    const [best, ...rest] = unowned;
+    if (!best) return `- Against replacement at ${r.position}: no unowned player with scores to compare.`;
+    const margin = Math.round((p.effective_ppg - best.effective_ppg) * 10) / 10;
+    const gap = margin > 0 ? `adds ${num(margin)} effective points per game over` : margin < 0 ? `scores ${num(-margin)} effective points per game less than` : 'is level on effective points per game with';
+    const described = (x: typeof best) => `${x.name} (${num(x.effective_ppg)}, ${count(x.appearances, 'appearance')}, ${BASIS[x.effective_ppg_basis] ?? 'basis not stated'})`;
+    return `- Against replacement at ${r.position}: he ${gap} the best unowned player there, ${described(best)}.${rest.length ? ` Next best unowned: ${rest.map(described).join('; ')}.` : ''}${standIn ? ' His own figure is a stand-in, so this margin compares no output of his.' : ''}`;
+  });
+}
+
+function playerLines(p: PointsPlayer, haulPoints: number, card: CardRead): string[] {
   const pos = [p.primary_position, ...(p.secondary_positions ?? [])].filter(Boolean).join('/');
   const lines = [`${p.name}${pos ? ` (${pos})` : ''}`];
   lines.push(
     p.appearances > 0
-      ? `- Sample: ${count(p.points, 'point')} in ${count(p.appearances, 'appearance')} (${count(p.starts, 'start')}, ${count(p.sub_appearances, 'substitute appearance')}), ${count(p.minutes, 'minute')}.${p.ppg != null ? ` ${num(p.ppg)} points per game.` : ''}`
-      : '- Sample: no appearances this season.',
+      ? `- Points per game:${p.ppg != null ? ` ${num(p.ppg)},` : ''} from ${count(p.points, 'point')} in ${count(p.appearances, 'appearance')} (${count(p.starts, 'start')}, ${count(p.sub_appearances, 'substitute appearance')}) and ${count(p.minutes, 'minute')}.`
+      : '- Points per game: none, he has no appearances this season.',
   );
   lines.push(`- Effective points per game: ${p.effective_ppg.toFixed(1)}, ${BASIS[p.effective_ppg_basis] ?? 'basis not stated'}.${p.effective_ppg <= 3 ? " This is Gaffa's floor, so it can mean less." : ''}`);
   const shape = [
-    p.blank_share != null ? `${share(p.blank_share)} of appearances scored 0 points` : null,
+    p.blank_share != null ? `${share(p.blank_share)} of his appearances scored 0 points` : null,
     p.haul_share != null ? `${share(p.haul_share)} were hauls of ${haulPoints} points or more` : null,
   ].filter(Boolean);
   if (shape.length) lines.push(`- Shape: ${shape.join('; ')}.`);
@@ -106,13 +130,9 @@ function playerLines(p: PointsPlayer, haulPoints: number): string[] {
   });
   if (recent.length) lines.push(`- Recent gameweeks, newest first: ${recent.join('; ')}.`);
   lines.push(p.projection ? `- Gaffa's projection: ${num(p.projection.points)} points in gameweek ${p.projection.gameweek}.` : '- Gaffa has no projection for him for the next gameweek.');
-  for (const r of p.replacement ?? []) {
-    lines.push(
-      r.players.length
-        ? `- Replacement at ${r.position}, the best unowned: ${r.players.map((x) => `${x.name} ${num(x.effective_ppg)} effective points per game (${count(x.appearances, 'appearance')}${x.effective_ppg_basis === 'form_weighted' || x.effective_ppg_basis === 'this_season' ? '' : `, ${BASIS[x.effective_ppg_basis] ?? 'basis not stated'}`})`).join('; ')}.`
-        : `- Replacement at ${r.position}: no unowned player with scores to compare.`,
-    );
-  }
+  lines.push(...replacementLines(p));
+  const rated = cardLine(card);
+  if (rated) lines.push(rated);
   return lines;
 }
 
@@ -147,6 +167,25 @@ function bagPlayers(bag: GaffaContextBag): Known[] {
   ];
 }
 
+/** How long a player's card may hold up his scores before they go without it. */
+const CARD_WAIT_MS = 3000;
+
+async function readCard(name: string, cards: CardLookup | null | undefined): Promise<CardRead> {
+  if (!cards) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), CARD_WAIT_MS);
+  });
+  try {
+    return await Promise.race([cards.lookUp(name, 'current').catch(() => null), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The turn's card lookup, as the view tools read cards. */
+type CardLookup = { lookUp(name: string, edition?: 'current' | 'prime'): Promise<DossierLookup> };
+
 const refused = (status: 'failed' | 'not_run', reason: string): GaffaToolOutcome => ({ response: { status, reason }, evidence: null });
 
 export type GaffaPointsReader = (args: Record<string, unknown>) => Promise<GaffaToolOutcome>;
@@ -155,7 +194,7 @@ export type GaffaPointsReader = (args: Record<string, unknown>) => Promise<Gaffa
  * One turn's `gaffa_points`. Names are resolved against the bag, and against the other clubs' squads
  * only when a name isn't in it; those squads are read once a turn.
  */
-export function createGaffaPointsReader(bag: GaffaContextBag, reads: GaffaLeagueReads | null | undefined): GaffaPointsReader {
+export function createGaffaPointsReader(bag: GaffaContextBag, reads: GaffaLeagueReads | null | undefined, cards?: CardLookup | null): GaffaPointsReader {
   let others: Promise<Known[]> | null = null;
   const otherClubPlayers = (leagueId: string, read: GaffaLeagueReads): Promise<Known[]> => {
     others ??= Promise.all(
@@ -200,67 +239,11 @@ export function createGaffaPointsReader(bag: GaffaContextBag, reads: GaffaLeague
 
     const haul = body.thresholds?.haul_points ?? 20;
     const head = `Scores under Gaffa's fantasy scoring${body.season ? `, ${body.season}` : ''}${body.synced_at ? `, read ${body.synced_at.slice(0, 10)}` : ''}. Output in this league this season, not how good a footballer a player is.`;
-    const text = [head, ...body.players.map((p) => playerLines(p, haul).join('\n')), ...notes].join('\n\n');
+    const read = await Promise.all(body.players.map((p) => readCard(p.name, cards)));
+    const text = [head, ...body.players.map((p, i) => playerLines(p, haul, read[i]).join('\n')), ...notes].join('\n\n');
     return {
       response: { status: 'found', data: text },
       evidence: { kind: 'gaffa_points', label: `Gaffa points: ${body.players.map((p) => p.name).join(', ')}`, content: text },
     };
   };
-}
-
-// ---------------------------------------------------------------------------------------------
-// The other side of the line, in replies
-
-/** Words that cite a player's fantasy scoring. */
-const POINTS = /\b(?:PPG|points per (?:game|appearance|start|match|week|gameweek)|(?:fantasy|Gaffa) (?:points|scores?|scoring|output|returns)|\d+(?:\.\d+)?[- ]?(?:points?|pts)|(?:his|their|the) (?:points|hauls?|returns)|haul (?:rate|share))\b/i;
-/** League-table points, which are about a team's results. */
-const TABLE_POINTS = /\b(?:\d+[- ]?points? (?:clear|behind|ahead|adrift|off|from)|in the table|top of the (?:table|league)|title race|relegation)\b/i;
-/** Words that judge him as a footballer. */
-const QUALITY = new RegExp(
-  [
-    String.raw`\bworld[- ]class\b`,
-    String.raw`\b(?:elite|better|best|great|good|top|superior|worse|poor|bad|finest|complete|quality|special|exceptional)[- ](?:(?:[a-z-]+ ){0,1}(?:footballer|talent)|player)s?\b`,
-    String.raw`\bone of the (?:best|finest|greatest)\b`,
-    String.raw`\bhow (?:good|great|talented) (?:he|she|they|a (?:player|footballer))\b`,
-    String.raw`\b(?:he|she)(?:'s|’s| is) (?:clearly |simply |genuinely |obviously |just )?(?:better|that good|this good|elite|a star|top class|top-class)\b`,
-    String.raw`\b(?:his|her) (?:quality|class|ability|talent|level) as a (?:player|footballer)\b`,
-    String.raw`\b(?:his|her) (?:class|talent)\b`,
-    String.raw`\b(?:proves?|confirms?|shows?|underlines?) (?:his|her) (?:quality|class|ability|talent|pedigree)\b`,
-  ].join('|'),
-  'i',
-);
-/** A judgment about the game's format or this league, which points are evidence for. */
-const LEAGUE_VALUE = /\b(?:fantasy|Gaffa) (?:player|asset|option|pick|starter)\b|\b(?:player|asset|option|pick) (?:for|in) (?:your|this|the) (?:league|squad|team|XI|side|club|format)\b|\bin (?:fantasy|Gaffa|this format|this league)\b|\bfor fantasy\b/i;
-/** A sentence that says points are not that evidence. */
-const DISCLAIMED = /(?:\bnot\b|\bnever\b|n't\b|n’t\b|\bseparate from\b|\bregardless of\b|\bwhatever\b)/i;
-/** A sentence that draws the judgment from the sentence before it. */
-const FROM_THE_ABOVE = /^(?:\*\*|\*|_)?(?:that|this|those (?:numbers|figures|returns)|these (?:numbers|figures|returns))\b[^.!?]{0,40}\b(?:shows?|proves?|tells? you|says?|confirms?|makes? (?:him|her)|underlines?)\b/i;
-
-const usesPointsAsQuality = (sentence: string, previous: string): boolean => {
-  if (!QUALITY.test(sentence) || DISCLAIMED.test(sentence) || LEAGUE_VALUE.test(sentence)) return false;
-  if (POINTS.test(sentence) && !TABLE_POINTS.test(sentence)) return true;
-  return FROM_THE_ABOVE.test(sentence) && POINTS.test(previous) && !TABLE_POINTS.test(previous);
-};
-
-/**
- * Removes a sentence that uses fantasy points as evidence of how good a footballer is: points (or a
- * reference back to them) together with a judgment of him as a player. A sentence about his value
- * in the league, or one that says points aren't that evidence, stays. Cuts go through the figure
- * gate's `drop`, so a list item or label is never left as a fragment. Pure.
- */
-export function gateGaffaPoints(text: string): { text: string; removed: string[] } {
-  if (!text.trim()) return { text, removed: [] };
-  const drop: string[] = [];
-  for (const shape of segmentReply(text)) {
-    if (shape.kind !== 'prose') continue;
-    let previous = '';
-    for (const part of shape.parts) {
-      const sentence = part.text.trim();
-      if (!sentence) continue;
-      if (usesPointsAsQuality(sentence, previous)) drop.push(sentence);
-      previous = sentence;
-    }
-  }
-  if (!drop.length) return { text, removed: [] };
-  return { text: gateUnsupportedFigures(text, '', [], { drop, dropOnly: true }).text, removed: drop };
 }

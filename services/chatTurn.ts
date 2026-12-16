@@ -962,7 +962,15 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   let tradeCalls: ResearchCall[] = [];
   let tradeOutcomes: ToolOutcome[] = [];
   let tradePoints: GaffaToolOutcome | null = null;
-  const gaffaPoints = gaffaBag ? createGaffaPointsReader(gaffaBag, params.gaffaReads) : null;
+  // A player's card is read beside his scores, through a lookup of its own: a card read for that
+  // doesn't join the cards in play.
+  const gaffaPoints = gaffaBag
+    ? createGaffaPointsReader(
+        gaffaBag,
+        params.gaffaReads,
+        makeCardLookup({ pool: () => [...cardsInPlay, ...allCalibrated], inPlay: () => cardsInPlay, preferPrime: () => false, resolve: deps.lookUpDossier }),
+      )
+    : null;
   if (gaffaBag) {
     const focusHint = leagueFocusOf(message, history, gaffaBag);
     params.onStageChange?.(focusHint === 'trade' ? 'Scoring the trade...' : 'Reading your Gaffa club...');
