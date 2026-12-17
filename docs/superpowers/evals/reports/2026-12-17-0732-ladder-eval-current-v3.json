@@ -1,0 +1,85 @@
+{
+  "calibrationVersion": "ladder-v1",
+  "rows": [
+    {
+      "archetype": "current_stars",
+      "name": "Jude Bellingham",
+      "edition": "current",
+      "published": 93,
+      "overall": 91,
+      "potential": 94,
+      "tier": "World-Class",
+      "runs": [
+        91,
+        91,
+        91
+      ],
+      "spread": 0,
+      "needsReview": false,
+      "placement": ">Bruno Fernandes (2020–21 Season) =Mesut Özil (Prime (2010–13)) <Antoine Griezmann (Prime (2017–18))",
+      "reason": "Bellingham sits squarely in the World-Class (90-92) tier at 91. His 2026-27 resurgence as a central #10—producing 8 goals and 7 assists in 22 matches alongside relentless two-way pressing and big-game Champions League impact—places him level with Mesut Özil (91) and above Bruno Fernandes (90) and İlkay Gündoğan (90), while his 2025-26 dip keeps him just below Antoine Griezmann (92) and Michael Ballack (92).",
+      "reasons": [
+        "Bellingham sits squarely in the World-Class (90-92) tier at 91. His 2026-27 resurgence as a central #10—producing 8 goals and 7 assists in 22 matches alongside relentless two-way pressing and big-game Champions League impact—places him level with Mesut Özil (91) and above Bruno Fernandes (90) and İlkay Gündoğan (90), while his 2025-26 dip keeps him just below Antoine Griezmann (92) and Michael Ballack (92).",
+        "Bellingham's 2026-27 form—combining delayed penalty-box arrivals, contact-absorbing ball shielding, and big-match Champions League composure—places him squarely in the World-Class tier, above Bruno Fernandes's higher-turnover 2020-21 campaign. He sits level with prime Mesut Özil in overall match-deciding impact, just below Antoine Griezmann's peak two-way completeness due to his disciplinary edge and modest top-end sprint speed.",
+        "Bellingham is an undisputed World-Class attacking midfielder for Real Madrid, combining delayed penalty-box arrivals, contact-absorbing ball shielding, and big-match Champions League composure with 15 goal contributions in 22 appearances. He sits above Bruno Fernandes for his superior physicality and efficiency under pressure, level with Mesut Özil, and just below Antoine Griezmann due to his disciplinary edge and modest top-end sprint speed."
+      ]
+    },
+    {
+      "archetype": "current_wc_borderline",
+      "name": "Nuno Mendes",
+      "edition": "current",
+      "published": 90,
+      "overall": 91,
+      "potential": 93,
+      "tier": "World-Class",
+      "runs": [
+        91,
+        90,
+        91
+      ],
+      "spread": 1,
+      "needsReview": false,
+      "placement": ">Andy Robertson (Prime (2018–21)) <Marcelo (Prime (2015–18))",
+      "reason": "Nuno Mendes belongs in the World-Class (90-92) tier at 91 Overall. He sits just above 90-rated anchors Andy Robertson and Kyle Walker due to his superior 1v1 ball-carrying and two-way explosiveness, while trailing 92-rated Marcelo in pure playmaking and 93-rated Ashley Cole in defensive completeness.",
+      "reasons": [
+        "Nuno Mendes belongs in the World-Class (90-92) tier at 91 Overall. He sits just above 90-rated anchors Andy Robertson and Kyle Walker due to his superior 1v1 ball-carrying and two-way explosiveness, while trailing 92-rated Marcelo in pure playmaking and 93-rated Ashley Cole in defensive completeness.",
+        "Mendes combines elite recovery speed with explosive touchline ball-carrying and a relentless two-way engine, placing him in the World-Class tier alongside Andy Robertson and Kyle Walker. While aggressive positioning can leave space in transition, his ability to dominate both 1v1 duels and flank progression for an elite side puts him cleanly above César Azpilicueta and just behind prime Marcelo's playmaking.",
+        "Mendes performs at an undisputed World-Class level for PSG, pairing elite recovery speed that neutralizes top wide forwards with explosive 1v1 touchline carrying and a relentless overlapping engine. He edges past Andy Robertson's 90 benchmark through superior ball-carrying and press resistance, while sitting just below Marcelo's 92 level of transcendent final-third playmaking."
+      ]
+    },
+    {
+      "archetype": "prospects",
+      "name": "Estêvão",
+      "edition": "current",
+      "published": null,
+      "overall": 82,
+      "potential": 92,
+      "tier": "Quality Starter",
+      "runs": [
+        82,
+        82,
+        82
+      ],
+      "spread": 0,
+      "needsReview": false,
+      "placement": ">Brennan Johnson (2023–24 Season) <Jarrod Bowen (2023–24 Season)",
+      "reason": "Estêvão belongs in the 80–83 Quality Top-Flight Starter band at 82 Overall. His 1v1 dribbling, agility, and left-footed end product already outstrip rawer wide runners like Brennan Johnson (81), but his slight physical frame, raw off-ball defending, and limited 2026-27 starting minutes keep him below established high-end Premier League starters like Jarrod Bowen (85).",
+      "reasons": [
+        "Estêvão belongs in the 80–83 Quality Top-Flight Starter band at 82 Overall. His 1v1 dribbling, agility, and left-footed end product already outstrip rawer wide runners like Brennan Johnson (81), but his slight physical frame, raw off-ball defending, and limited 2026-27 starting minutes keep him below established high-end Premier League starters like Jarrod Bowen (85).",
+        "Estêvão's sharp 1v1 isolation, instant half-turn reception, and quick-release left-footed finishing give him higher technical quality in tight spaces than 81 Brennan Johnson, placing him firmly in the Quality Top-Flight Starter band despite his impact-sub role. However, his shot-first final-ball decisions and raw off-ball defensive tracking keep him below the more complete, relentless two-way output of 85 Jarrod Bowen.",
+        "Estêvão's sharp 1v1 isolation, instant half-turn reception, and quick-release left foot give him the intrinsic quality of a Quality Top-Flight Starter, sitting above Brennan Johnson's more linear, transition-reliant profile. However, his shot-first final ball and raw off-ball defensive tracking keep him below a proven, high-output 90-minute starter like Jarrod Bowen."
+      ]
+    }
+  ],
+  "stabilityRows": [],
+  "anchoringRows": [],
+  "usage": {
+    "calls": 29,
+    "inputTokens": 365543,
+    "outputTokens": 19528,
+    "thinkingTokens": 16619,
+    "cachedTokens": 234538,
+    "searches": 14,
+    "cacheHits": 0
+  }
+}

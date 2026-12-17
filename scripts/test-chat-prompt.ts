@@ -51,13 +51,13 @@ const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 /**
  * The hashes of the prompts as they stood before the core was split into sections. `chat` and
  * `chatWithEafc` changed on 2026-11-28 for one deliberate line (Explain the Cards' Order Honestly).
- * All four updated on 2026-12-16 for calibrated breakout-youth Potential guidance in `scoutCore.ts`.
+ * All four updated on 2026-12-17 so `Potential` explicitly models realistic high-end ceiling (not median outcome).
  */
 const PINNED = {
-  core: '2bc60328f133dc1a6bded0e4dc329cf96ad1d466072797b2ca8bf2c5ed725dbe',
-  synthesis: '3cd8b2bc4042fde58940128d571cf691a2e8db1b49c5b7970308c6e0e298cd9b',
-  chat: 'e138ce6d0f004b949e4a0132d38143201a0af35a2d873d1da26fedd6f5aaab36',
-  chatWithEafc: 'e3ae9894b356dd988e520f67779db19a2440776004f20a98aef038489895fd76',
+  core: '0d77705857c9945b22649ad492a7cde2c7fdb787153c370153ce35394a142067',
+  synthesis: '1d6d756c8e94882a120a9ebabb537e1eb43fee76b2c08c83571a9aacdb35ae68',
+  chat: '3c9c20b5aa263f3a2b5dd3b4e4c58ca439f6292513628a97e60c6b07a6401659',
+  chatWithEafc: '8740f2215a98391fa0bf8f2a69b0e8ad85aff9763da6b2e1df0f41f0cff35cbc',
 };
 
 await test('the scouting core is byte-identical to the single string it was', () => {

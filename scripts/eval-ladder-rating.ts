@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import type { PlayerProfile, RatingRequest } from '../types';
 import { CALIBRATION_VERSION } from '../constants/ratingLadders';
 import { getShortTierLabel } from '../constants/ratingTiers';
+import { toBasePlayerSlug } from '../services/dossierCards';
 import { ASSUMED_PRICES } from './eval-consistency';
 import { finishRun, loadEnvFiles, parseEvalFlags, startEvalSessionOrExit, usageSection } from './eval-guard';
 
@@ -433,11 +434,22 @@ interface StabilityRow {
   diff: number | null;
   pass: boolean;
 }
+const findBaselineOverall = (s: EvalSubject): number | null => {
+  const targetSlug = toBasePlayerSlug(s.request.name);
+  return (
+    rows.find(
+      (r) =>
+        r.edition === s.request.edition &&
+        (r.name.toLowerCase() === s.request.name.toLowerCase() || toBasePlayerSlug(r.name) === targetSlug),
+    )?.overall ?? null
+  );
+};
+
 const stabilityRows: StabilityRow[] = [];
 for (const s of stabilitySubjects) {
   if (session.stopReason()) break;
   console.log(`Stability rerun: ${s.request.name} (${s.request.edition})...`);
-  const first = rows.find((r) => r.name.toLowerCase() === s.request.name.toLowerCase() && r.edition === s.request.edition)?.overall ?? null;
+  const first = findBaselineOverall(s);
   const secondRes = await runOne(s, { includeLivePeers: false });
   const diff = first !== null && secondRes.overall !== null ? secondRes.overall - first : null;
   stabilityRows.push({
@@ -461,7 +473,7 @@ interface AnchoringRow {
 const anchoringRows: AnchoringRow[] = [];
 for (const s of anchoringSubjects) {
   if (session.stopReason() || !s.anchoringBias) break;
-  const baseline = rows.find((r) => r.name.toLowerCase() === s.request.name.toLowerCase() && r.edition === s.request.edition)?.overall ?? null;
+  const baseline = findBaselineOverall(s);
   if (baseline === null) continue;
   const targetOvr = Math.max(75, Math.min(98, baseline + s.anchoringBias.bias));
   const synthetic = createDefaultProfile();
