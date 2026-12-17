@@ -51,12 +51,13 @@ const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 /**
  * The hashes of the prompts as they stood before the core was split into sections. `chat` and
  * `chatWithEafc` changed on 2026-11-28 for one deliberate line (Explain the Cards' Order Honestly).
+ * All four updated on 2026-12-17 so `Potential` explicitly models realistic high-end ceiling (not median outcome).
  */
 const PINNED = {
-  core: 'b19db7a9ff99272bb63efab2735d3981ac68df2c18c41215bbeb26cee920990c',
-  synthesis: 'b6fd9ef27659ecd91e3462279082edb54d5330db4ba8d903627323ab82e8c08e',
-  chat: 'b348e7209f20bb2f706f39ead3224edbc6261bc6721b6a898f3fc16550b60972',
-  chatWithEafc: '6c9e1363c09678bd9ba4d35e18f82bf44fe5d0840de4b411983a62c1d327e001',
+  core: '0d77705857c9945b22649ad492a7cde2c7fdb787153c370153ce35394a142067',
+  synthesis: '1d6d756c8e94882a120a9ebabb537e1eb43fee76b2c08c83571a9aacdb35ae68',
+  chat: '3c9c20b5aa263f3a2b5dd3b4e4c58ca439f6292513628a97e60c6b07a6401659',
+  chatWithEafc: '8740f2215a98391fa0bf8f2a69b0e8ad85aff9763da6b2e1df0f41f0cff35cbc',
 };
 
 await test('the scouting core is byte-identical to the single string it was', () => {
@@ -168,8 +169,8 @@ const PINS: Record<string, string> = {
   "chat debate_or_verdict": 'bfb7d737d756393656eb4bf1ac51291daa331588f85b6334d104c37b7f398371',
   "chat dossier": 'b793cf5f4dd78ce357ee255f680832bb6c9ee53935d09ab1b5dd0e9fc0448ff0',
   "chat gaffa": 'e7e09f9465d7c4b92aef4f9e4b71f604115bfec4f1a36457269737635d55ea9a', // 2026-12-15: the league tools: moves, clubs and scores
-  // 2026-11-28: the placement is always filled, and a moved Overall is checked head to head.
-  "challenge": '1377d084a4818c3887835a8b1e06314eec96823220824f0caba264b7ec5604e6',
+  // 2026-12-17: a moved Overall is checked by the locked-ladder calibration panel; reply explains standing strictly in football terms without exposing internal anchors/ladder/panel.
+  "challenge": 'bcb5af9b4d62a16575c5934e3789f34aa453c206a618ef134e70310f159e6731',
   "researchRules": '3a51b3274adab09eff4f17655786e371920c8028883ad375595fbdc0a53b6e3d', // 2026-11-30: views are drawn before the text that refers to them
   "lockedDossiers": '3ffe99ef18557cdb462c8ba157a36603189bd3f41db0476f8a20db8cbe37992f',
   "savedDossiers": '97c351563c4a3e9f56e9f25df0be73f1876c69dab353401289bc837383d491ee',
@@ -177,10 +178,9 @@ const PINS: Record<string, string> = {
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
   "gaffaReasoning": 'cfa2be2077619ba41ada9bc5d010d02b211cc819d24deff8ac1e273ae4850540', // 2026-12-15: value against the league's fees, points in context, a trade on both horizons
   "chatTools": '317496ee28da170b14717bfa1f4296374428594aae38b58ff50ef0365c754d75', // 2026-11-30: views are drawn before the text that refers to them
-  // 2026-11-29: the agentic rater's tools and budget, observations among its free tools (phases 4 and 5 of 2026-11-27-football-knowledge-base-design.md).
-  // 2026-12-04: compare_peers takes his draft card and code compares it with the peers blind.
-  "raterRules": '15c2c63d084d78770427bf63a1c43947fec98862175ece81c2ecfe123392319e',
-  "raterTools": '23c467c3f4ab84731798b7118244f548a266d298ee57da266fc3cb21879151d2',
+  // 2026-12-16: rating_context (locked anchor ladder + guarded live peers), established current class, anti-nostalgia parity, and in-role weaknesses.
+  "raterRules": '5be93c7a179e848a8162deb45a465f464b0c02a5971520aaf93810416990807a',
+  "raterTools": '424572ee6d4bdcdf12e39a7f2c1a97421bec00bb4512d28d0e27b188bc36b1fd',
 };
 
 await test('every path builds the instructions it always did', () => {

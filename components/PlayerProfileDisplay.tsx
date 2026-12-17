@@ -243,14 +243,7 @@ export const PlayerProfileDisplay: React.FC<PlayerProfileDisplayProps> = ({ prof
           </div>
         </div>
 
-        {/* Peer Benchmark Annotation */}
-        {profile.peerBenchmark && (
-          <div className="mt-4 text-xs font-serif text-charcoal/70 dark:text-cream-300 italic">
-            Tier Benchmark: <span className="not-italic font-sans font-semibold">{profile.peerBenchmark}</span>
-          </div>
-        )}
-
-        {/* Where this version sits among calibrated peers */}
+        {/* Where this version sits among calibrated live peers */}
         {profile.peerPlacement &&
           ([
             ['Rated above', profile.peerPlacement.betterThan],
@@ -258,8 +251,8 @@ export const PlayerProfileDisplay: React.FC<PlayerProfileDisplayProps> = ({ prof
             ['Rated below', profile.peerPlacement.notAsGoodAs],
           ] as const)
             .filter(([, names]) => names.length > 0)
-            .map(([label, names]) => (
-              <div key={label} className="mt-1 text-xs font-serif text-charcoal/70 dark:text-cream-300 italic">
+            .map(([label, names], idx) => (
+              <div key={label} className={`${idx === 0 ? 'mt-4' : 'mt-1'} text-xs font-serif text-charcoal/70 dark:text-cream-300 italic`}>
                 {label}: <span className="not-italic font-sans font-semibold">{names.join(', ')}</span>
               </div>
             ))}

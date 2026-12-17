@@ -39,14 +39,14 @@ function test(name: string, fn: () => void): void {
   }
 }
 
-test('a card from the current pipeline is not legacy', () => {
+test('a card from the current pipeline is not legacy, including public cards without peerBenchmark', () => {
   assert.equal(isLegacyShape(card('John Terry', 'prime')), false);
+  assert.equal(isLegacyShape(card('John Terry', 'prime', { peerBenchmark: undefined })), false);
 });
 
-test('cards without an edition, evidence grade or benchmark, or rated before the recalibration, are legacy', () => {
+test('cards without an edition or evidence grade, or rated before the recalibration, are legacy', () => {
   assert.equal(isLegacyShape(card('A', 'current', { version: undefined })), true);
   assert.equal(isLegacyShape(card('A', 'current', { confidence: undefined })), true);
-  assert.equal(isLegacyShape(card('A', 'current', { peerBenchmark: undefined })), true);
   assert.equal(isLegacyShape(card('A', 'current', { createdAt: CALIBRATION_EPOCH_MS - 1 })), true);
   assert.equal(isLegacyShape(card('A', 'current', { createdAt: undefined })), true);
 });

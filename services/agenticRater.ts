@@ -1,14 +1,15 @@
 import { FunctionCallingConfigMode, Type, type FunctionDeclaration } from '@google/genai';
-import type { PeerJudgment, PlayerProfile } from '../types';
+import type { PlayerProfile } from '../types';
+import { CALIBRATION_VERSION } from '../constants/ratingLadders';
 import { resolveTaskModelConfig, samplingFor, type ThinkingTier } from '../constants/modelProfiles';
 import { DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION } from '../prompts/dossierPrompt';
 import { raterRules } from '../prompts/raterPrompt';
 import { extractDeclarationTexts, registerLeakCorpusSources } from './promptLeakGate';
 import { getAi, getCurrentSeasonInfo, THINKING_LEVEL_MAP } from './aiClient';
+import { cardFigureIssues, type CardFigureFinding } from './cardFigures';
 import { liveClubSnapshots, type SnapshotSource } from './clubSnapshots';
-import { cardEdition, formWindowFor, getCardKey, todayIso, toBasePlayerSlug } from './dossierCards';
+import { cardEdition, formWindowFor, todayIso, toBasePlayerSlug } from './dossierCards';
 import { serializePeerCard } from './dossierContext';
-import { buildClosestPeersBlock, positionGroups, selectClosestPeers } from './dossierLedger';
 import {
   buildTemporalRules,
   finishSynthesisDraft,
@@ -17,6 +18,7 @@ import {
 } from './dossierSynthesizer';
 import { eraEntry, liveEraSnapshots, type EraSnapshotSource } from './eraSnapshots';
 import { addEvidence, addGap, emptyLedger, formatLedger, logLookup, type EvidenceEntry, type EvidenceLedger } from './evidenceLedger';
+import { gateFigureFindings } from './figureGate';
 import { formatApiFootballFactSheetBlock, type ApiFootballPlayerFactSheet } from './groundingService';
 import { lookUpRecord, PLAYER_RECORD_DECLARATION, POSITION_PERCENTILES_DECLARATION, runRecordTool, type RecordLookUp } from './kb/recordsTool';
 import { lookUpTeamStrength, runTeamStrength, TEAM_STRENGTH_DECLARATION } from './kb/teamStrengthTool';
@@ -24,16 +26,8 @@ import { lookUpPlayerTimeline, PLAYER_TIMELINE_DECLARATION, runPlayerTimeline } 
 import type { TimelineResult } from './kb/timelineStore';
 import { lookUpObservations, OBSERVATIONS_DECLARATION, runObservations } from './kb/observationsTool';
 import type { ObservationsRead } from './kb/observationsStore';
-import {
-  buildComparisonsBlock,
-  comparePeers,
-  fitComparisons,
-  serializePeerForComparison,
-  type ComparedPeer,
-  type ComparisonParams,
-  type ComparisonResult,
-} from './peerComparison';
-import { OFF_FOOTBALL_LABEL } from './reasonCheck';
+import { primaryAndSecondaryGroups, type LadderGroup } from './positionGroups';
+import { buildRatingContextBlock, serializeCardForCalibration } from './ratingCalibration';
 import { executeCall, fileOutcomes, getLive, liveToolset, type ResearchCall, type ResearchToolset, type ToolOutcome } from './researchTools';
 import { applyStory, deriveClubCore, formatClubSituation, formatFactContext, type ClubCore } from './situationSnapshot';
 
@@ -41,21 +35,15 @@ import { applyStory, deriveClubCore, formatClubSituation, formatFactContext, typ
  * The agentic rater: a card is rated by one model loop over tools, the way the chat loop answers a
  * question (`chatTurn.ts`), instead of code gathering a fixed set of evidence and one schema call
  * writing the card. The model decides what to read: the live and history routes, the knowledge
- * base, stored era snapshots, at most three web searches, and the closest peers on demand. Code
- * enforces only budgets, schemas and the card rules:
+ * base, stored era snapshots, at most two web searches, and the locked anchor ladder on demand
+ * (`rating_context`). Code enforces only budgets, schemas and the card rules:
  *
- * - Comparison first. Peers come without their ratings (`serializePeerForComparison`), and so does
- *   every card until the comparisons are made. The model doesn't judge them: `compare_peers` takes
- *   its draft card of him, written before any rating is in view, and code runs the blind comparison
- *   step (`comparePeers`), which shows his card and the peers' alike, numbers stripped, under
- *   shuffled labels, never says which is being rated, and checks the reasons. The model, holding
- *   all it read about him and asked to rate him, judged him the better of two in both directions;
- *   a short portrait written for the comparison judged him the worse of two in both. A card against
- *   cards, written the same way, leaves neither side reading warmer. Code derives the range (`fitComparisons`) and
- *   holds `submit_card` to it (`finishSynthesisDraft`, the same post-processing synthesis runs).
- *   The comparisons are final once made, and no peer can be added after the ratings are in view.
- * - What a rating may read: the pool it is given is the rating's ledger (`ratingPeers`), so a
- *   historical rating reads only historical cards and no quarantined current card is a peer.
+ * - Calibrated anchor ladders (`constants/ratingLadders.ts`, `services/ratingCalibration.ts`).
+ *   `rating_context` shows the locked curated anchor ladder for his position (plus optional
+ *   secondary live peers already rated under `CALIBRATION_VERSION`). `submit_card` takes the card
+ *   plus a factual `evidenceBrief` and `ratingRationale`; after `runAgenticRater` returns, the
+ *   caller runs two independent locked-ladder calibration reads (without live peers or the rater's
+ *   Overall) and settles the final Overall by median of three.
  * - A card that breaks an invariant comes back with the reason, at most `MAX_SUBMIT_RETURNS` times;
  *   after that, or when the loop ends with no card, the rating throws `RaterFailure` and the
  *   caller runs the fixed pipeline once in its place.
@@ -84,15 +72,13 @@ export interface RaterBudget {
 export const RATER_BUDGET: RaterBudget = { ms: 150_000, lookups: 8, searches: 2, rounds: 8, inputTokens: 120_000 };
 /** Times a card that breaks an invariant is returned before the rating falls back. */
 export const MAX_SUBMIT_RETURNS = 2;
-/** Free reads (the knowledge base tools and `read_card`) a rating may make; only stops a loop that asks forever. */
+/** Free reads (the knowledge base tools, `rating_context`, and `read_card`) a rating may make; only stops a loop that asks forever. */
 export const MAX_FREE_READS = 20;
-/** Peers a rating may be shown in all. */
-export const MAX_SHOWN_PEERS = 12;
 /** Tool replies with no call the loop takes before it gives up. */
 const MAX_IDLE_ROUNDS = 1;
 
 const COUNTED = new Set(['get_player_season', 'get_club_recent_team', 'player_career', 'club_season', 'era_snapshot', 'web_search']);
-const FREE_READS = new Set(['who_is', 'player_record', 'position_percentiles', 'player_timeline', 'team_strength', 'observations', 'read_card']);
+const FREE_READS = new Set(['who_is', 'player_record', 'position_percentiles', 'player_timeline', 'team_strength', 'observations', 'rating_context', 'read_card']);
 
 // ---------------------------------------------------------------------------------------------
 // The model
@@ -260,21 +246,28 @@ const evidenceDeclarations: FunctionDeclaration[] = [
 
 const ratingDeclarations: FunctionDeclaration[] = [
   {
-    name: 'peer_cards',
+    name: 'rating_context',
     description:
-      "The rated cards closest to him at a position, one per player, labelled P1, P2 and so on, with name, version and window, position, roles, archetype, playstyle, strengths and weaknesses, and no rating. With no position, his own; with `near`, the cards nearest a peer already shown. Labels stay the same across calls. Refused once the comparisons are accepted. Free.",
+      'Returns the locked curated anchor ladder for the player\'s position (plus compact anchors for an optional secondary position) and up to 5 secondary live-peer references already rated under the same ladder version. Call this once you know his position from evidence, before calling submit_card. Free.',
     parameters: {
       type: Type.OBJECT,
       properties: {
-        position: { type: Type.STRING, description: 'A position, when his peers at another one are wanted (one he also played).' },
-        near: { type: Type.STRING, description: 'A peer label already shown (P1, P2, ...): the cards nearest him.' },
+        position: {
+          type: Type.STRING,
+          description: 'His primary position (for example "Centre-Back", "Left Back", "Right Winger", "Attacking Midfielder", "Centre Forward").',
+        },
+        secondary_position: {
+          type: Type.STRING,
+          description: 'Optional secondary position when he regularly plays two roles across different groups.',
+        },
       },
+      required: ['position'],
     },
   },
   {
     name: 'read_card',
     description:
-      'One rated card the rating may read, his own earlier cards included, by player name and optionally edition. Until the comparisons are accepted it is shown without ratings. Free.',
+      'One rated card the rating may read, his own earlier cards included, by player name and optionally edition. Free.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -285,34 +278,29 @@ const ratingDeclarations: FunctionDeclaration[] = [
     },
   },
   {
-    name: 'compare_peers',
-    description:
-      'Takes your draft of his card, written as the finished card would be, and has every peer shown compared with him. The comparison is made blind: it sees his card beside the peers\' cards with every number stripped, all under shuffled labels, without being told which is being rated. A reason that rests on availability, team success or fame is judged again once and dropped if it still does. The comparisons are then final: the answer gives them, the Overall range they allow, the peers\' ratings, the rating ledger and his earlier cards. Free.',
-    parameters: {
-      type: Type.OBJECT,
-      properties: { card: PLAYER_PROFILE_SYNTHESIS_SCHEMA },
-      required: ['card'],
-    } as FunctionDeclaration['parameters'],
-  },
-  {
     name: 'submit_card',
-    description: 'Submits the finished card. Code holds it to the comparisons and the card rules; a card that breaks one comes back with the reason.',
+    description:
+      'Submits the finished card along with a short factual evidence brief and rating rationale. Code checks the card rules and then runs two independent locked-ladder calibration reads; a card that breaks a rule comes back with the reason.',
     parameters: {
       type: Type.OBJECT,
-      properties: { card: PLAYER_PROFILE_SYNTHESIS_SCHEMA },
-      required: ['card'],
+      properties: {
+        card: PLAYER_PROFILE_SYNTHESIS_SCHEMA,
+        evidenceBrief: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description:
+            '4 to 6 short factual bullets from your tool results (age or version window, club and competition level, minutes and key output or per-90 figures, tactical role, and confirmed trajectory facts). No ratings.',
+        },
+        ratingRationale: {
+          type: Type.STRING,
+          description:
+            '2 to 3 sentences stating which tier band his football belongs in, why, and how he sits relative to the nearest ladder anchors.',
+        },
+      },
+      required: ['card', 'evidenceBrief', 'ratingRationale'],
     } as FunctionDeclaration['parameters'],
   },
 ];
-
-/** Whether a named position's groups all lie within a two-position card's own positions. */
-export function withinOwnPositions(named: string, own: string | null | undefined): boolean {
-  const parts = (own ?? '').split('/').map((p) => p.trim()).filter(Boolean);
-  if (parts.length < 2) return false;
-  const ownGroups = new Set(parts.flatMap((p) => [...positionGroups(p)]));
-  const groups = [...positionGroups(named)];
-  return groups.length > 0 && groups.every((g) => ownGroups.has(g));
-}
 
 /** Every tool the rater offers. */
 export const RATER_DECLARATIONS: FunctionDeclaration[] = [...evidenceDeclarations, ...ratingDeclarations];
@@ -327,11 +315,6 @@ export interface RaterParams {
   cardName?: string | null;
   /** The rating task as the card is written to it. */
   task: string;
-  /**
-   * What the model reads as its task until the comparisons are accepted, when `task` carries more
-   * than the version (a card review's reason and evidence): those reach the card, never the comparisons.
-   */
-  comparisonTask?: string;
   isHistorical: boolean;
   requestedSeason?: string | null;
   requestedEra?: string | null;
@@ -341,18 +324,16 @@ export interface RaterParams {
   verifiedFactsBlock: string;
   /** The cards the rating may read: its ledger, under `ratingPeers`. */
   pool: PlayerProfile[];
-  /** Where his closest peers are found with no position given, and the Overall they centre on. */
+  /** Known position hint (if any) and optional Overall centre for selecting secondary live peers. */
   position: string | null;
   centre: number | null;
-  /** His own cards, never a peer. */
-  exclude: (p: PlayerProfile) => boolean;
+  /** Slugs belonging to the player being rated, excluded from anchor rungs and live peers. */
+  ownSlugs?: Set<string>;
   /** His earlier cards `read_card` may read; empty on a re-rating or a blind draft. */
   ownCards: PlayerProfile[];
-  /** Shown once the comparisons are accepted: blocks that carry ratings. */
-  ledgerBlock: string;
-  priorTrajectoryBlock: string;
-  lockedDossiersBlock: string;
-  savedDossiersBlock: string;
+  /** When false (batch recalibration or anti-anchoring eval), `rating_context` omits live peers. */
+  includeLivePeers?: boolean;
+  priorTrajectoryBlock?: string;
   /**
    * For a current card whose career status is unknown: whether what the loop has read shows he has
    * retired. When it does, the loop stops with `RaterRetired` and the caller rates his prime.
@@ -371,8 +352,6 @@ export interface RaterDeps {
   positionPercentiles?: RecordLookUp;
   playerTimeline?: (args: { player: string; hint?: string; from?: string; to?: string }) => Promise<TimelineResult>;
   observations?: (args: { player: string; topic?: string }) => Promise<ObservationsRead>;
-  /** The blind comparison step (`comparePeers`); tests fake it. */
-  compare?: (params: ComparisonParams) => Promise<ComparisonResult>;
   budget?: Partial<RaterBudget>;
   now?: () => number;
   thinkingLevel?: ThinkingTier;
@@ -386,8 +365,6 @@ export interface RaterStats {
   searches: number;
   /** Cards returned for breaking an invariant. */
   returned: number;
-  /** Calls the blind comparison step made (outside the loop's token count). */
-  comparisonCalls: number;
   usage: RaterUsage;
   ms: number;
 }
@@ -396,7 +373,10 @@ export interface RaterResult {
   profile: PlayerProfile;
   /** What the loop read, as the trait check reads a card's evidence. */
   evidence: string;
-  compared: ComparedPeer[];
+  /** Factual bullets submitted alongside the card for the independent calibration panel. */
+  evidenceBrief: string[];
+  /** The rater's 2-3 sentence rationale against the tier scale and ladder. */
+  ratingRationale: string;
   stats: RaterStats;
 }
 
@@ -440,10 +420,9 @@ export function raterStageLabel(call: RaterCall, subject: string): string {
       return `Going back to ${str(a.club) || 'his club'} in ${str(a.season) || 'that season'}`;
     case 'team_strength':
       return `Weighing the level he faced`;
-    case 'peer_cards':
+    case 'rating_context':
     case 'read_card':
-    case 'compare_peers':
-      return `Weighing ${subject} against his peers`;
+      return `Calibrating ${subject} against the ladder`;
     case 'submit_card':
       return `Writing ${subject}'s dossier`;
     default:
@@ -469,8 +448,6 @@ function findCard(cards: PlayerProfile[], name: string, edition: string): Player
   return loose.find((c) => !wanted || cardEdition(c) === wanted) ?? (wanted ? null : loose[0]);
 }
 
-const labelOrder = (a: string, b: string) => Number(a.slice(1)) - Number(b.slice(1));
-
 export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {}): Promise<RaterResult> {
   const model = deps.model ?? liveRaterModel;
   const now = deps.now ?? Date.now;
@@ -483,20 +460,21 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
   const { year, month, currentSeason } = getCurrentSeasonInfo();
   const today = todayIso();
 
+  const excludeSlugs = new Set<string>(params.ownSlugs ?? []);
+  const subjectBase = toBasePlayerSlug(subject);
+  if (subjectBase) excludeSlugs.add(subjectBase);
+  const nameBase = toBasePlayerSlug(params.subjectName);
+  if (nameBase) excludeSlugs.add(nameBase);
+
   // ---- State
   let ledger: EvidenceLedger = emptyLedger();
   const situations: string[] = [];
   const cores: ClubCore[] = [];
   const careers = new Map<string, Promise<ToolOutcome>>();
-  const shown = new Map<string, PlayerProfile>();
-  let comparisons: 'none' | 'final' = 'none';
-  let compared: ComparedPeer[] = [];
-  const stats: RaterStats = { rounds: 0, toolCalls: [], lookups: 0, searches: 0, returned: 0, comparisonCalls: 0, usage: { ...ZERO }, ms: 0 };
+  let ladderRead = false;
+  const ladderGroupsRead = new Set<LadderGroup>();
+  const stats: RaterStats = { rounds: 0, toolCalls: [], lookups: 0, searches: 0, returned: 0, usage: { ...ZERO }, ms: 0 };
   let freeReads = 0;
-  // The round the comparisons became final: the card is written only after the range is read.
-  let finalRound = -1;
-  // Whether any peer at his position is rated: then a card needs its comparisons.
-  const defaultPeers = selectClosestPeers(params.pool, { position: params.position, centre: params.centre, exclude: params.exclude });
 
   const left = () => ({
     ms: start + budget.ms - now(),
@@ -509,10 +487,9 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     return `Budget left: ${Math.max(0, Math.round(l.ms / 1000))} s, ${Math.max(0, l.lookups)} lookups, ${Math.max(0, l.searches)} web searches, ${Math.max(0, l.rounds)} rounds.`;
   };
   /** The one tool the card needs next, for the closing rounds. */
-  const closingTools = (): readonly string[] =>
-    comparisons === 'final' ? ['submit_card'] : shown.size > 0 ? ['compare_peers'] : defaultPeers.length > 0 ? ['peer_cards'] : ['submit_card'];
-  // Rounds the card still needs: peers, comparisons, the card.
-  const roundsNeeded = () => (comparisons === 'final' ? 1 : shown.size > 0 ? 2 : defaultPeers.length > 0 ? 3 : 1);
+  const closingTools = (): readonly string[] => (ladderRead ? ['submit_card'] : ['rating_context']);
+  // Rounds the card still needs: rating_context (if not yet read), then submit_card.
+  const roundsNeeded = () => (ladderRead ? 1 : 2);
 
   const evidenceText = (withCareer = true): string => {
     const shownLedger = withCareer ? ledger : { ...ledger, entries: ledger.entries.filter((e) => e.kind !== 'career_record') };
@@ -539,92 +516,34 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     return careers.get(key)!;
   };
 
-  /** The comparisons that stand become final: flagged reasons dropped, the range derived, the ratings shown. */
-  const finalize = (result: ComparisonResult): Record<string, unknown> => {
-    const labelOf = new Map([...shown].map(([label, p]) => [p, label]));
-    const stand = result.compared;
-    const dropped = result.dropped.map((d) => `${labelOf.get(d.peer) ?? d.peer.basicInfo.name} (rests on ${OFF_FOOTBALL_LABEL[d.kind]})`);
-    compared = stand;
-    comparisons = 'final';
-    finalRound = stats.rounds;
-    const fit = fitComparisons(compared);
-    const task = params.comparisonTask && params.comparisonTask !== params.task ? params.task : '';
-    console.log(`[Rater] ${subject}: ${compared.length} of ${shown.size} compared blind${dropped.length ? `, ${dropped.length} dropped` : ''}`);
+  const ratingContext = (args: Record<string, unknown>): Record<string, unknown> => {
+    const pos = str(args.position) || params.position || '';
+    const secondary = str(args.secondary_position) || null;
+    const block = buildRatingContextBlock({
+      position: pos,
+      secondaryPosition: secondary,
+      pool: params.pool,
+      excludeBaseSlugs: excludeSlugs,
+      includeLivePeers: params.includeLivePeers,
+      centre: params.centre,
+    });
+    ladderRead = true;
+    if (block.primary) ladderGroupsRead.add(block.primary);
+    if (block.secondary) ladderGroupsRead.add(block.secondary);
+    if (!block.primary) {
+      return {
+        status: 'no_ladder',
+        reason: `No single position ladder matches "${pos}". Rate strictly against the Section III tier definitions.`,
+      };
+    }
     return {
-      status: 'final',
-      ...(result.compared.length === 0 && shown.size > 0 && result.calls > 0 && result.dropped.length === 0
-        ? { note: 'The comparison did not come back: place him against the rating ledger and the peers below.' }
-        : {}),
-      allowedOverall: fit
-        ? fit.min === fit.max
-          ? `exactly ${fit.min}`
-          : `${fit.min} to ${fit.max}`
-        : 'no comparison stands: place him against the rating ledger',
-      ...(dropped.length ? { dropped } : {}),
-      comparisons: buildComparisonsBlock(compared).trim(),
-      closestPeers: buildClosestPeersBlock([...shown.values()]).trim(),
-      ...(params.ledgerBlock.trim() ? { ratingLedger: params.ledgerBlock.trim() } : {}),
-      ...(params.priorTrajectoryBlock.trim() ? { earlierCards: params.priorTrajectoryBlock.trim() } : {}),
-      ...(params.lockedDossiersBlock.trim() ? { lockedCards: params.lockedDossiersBlock.trim() } : {}),
-      ...(params.savedDossiersBlock.trim() ? { savedCards: params.savedDossiersBlock.trim() } : {}),
-      ...(task ? { fullTask: task } : {}),
+      status: 'found',
+      group: block.primary,
+      ...(block.secondary ? { secondaryGroup: block.secondary } : {}),
+      livePeersShown: block.livePeersShown,
+      context: block.text,
+      ...(params.priorTrajectoryBlock?.trim() ? { earlierCards: params.priorTrajectoryBlock.trim() } : {}),
     };
-  };
-
-  const peerCards = (args: Record<string, unknown>): Record<string, unknown> => {
-    if (comparisons === 'final') return { status: 'refused', reason: 'The comparisons are made: no peer can be added once the ratings are in view.' };
-    const near = str(args.near).toUpperCase();
-    // A position the model names inside his own two (one half of "Left Back/Centre-Back") keeps
-    // both: the model tends to name the first, and he would meet only half his peers.
-    const named = str(args.position);
-    const position = named && !withinOwnPositions(named, params.position) ? named : params.position;
-    const nearCard = near ? shown.get(near) : null;
-    if (near && !nearCard) return { status: 'refused', reason: `${near} is not a peer already shown.` };
-    // A position the model names still centres on his level: spread across a whole position, one
-    // top peer beaten would carry him past every peer he never met.
-    const centre = nearCard ? nearCard.ratings.overall : params.centre;
-    const picked = selectClosestPeers(params.pool, { position, centre, exclude: params.exclude });
-    const keyToLabel = new Map([...shown].map(([label, p]) => [getCardKey(p), label]));
-    const lines: string[] = [];
-    for (const p of picked) {
-      let label = keyToLabel.get(getCardKey(p));
-      if (!label) {
-        if (shown.size >= MAX_SHOWN_PEERS) continue;
-        label = `P${shown.size + 1}`;
-        shown.set(label, p);
-      }
-      lines.push(serializePeerForComparison(p, label));
-    }
-    if (lines.length === 0) return { status: 'empty', reason: `No rated card the rating may read is at ${position || 'that position'}.` };
-    return { status: 'found', note: 'Shown without ratings. compare_peers compares him with every peer shown.', peers: lines.join('\n\n') };
-  };
-
-  const comparePeersTool = async (args: Record<string, unknown>): Promise<Record<string, unknown>> => {
-    if (comparisons === 'final') return { status: 'refused', reason: 'The comparisons are final.' };
-    if (shown.size === 0) return { status: 'refused', reason: 'No peer is shown yet: call peer_cards first.' };
-    const raw = (args.card && typeof args.card === 'object' ? args.card : null) as RawSynthesizedProfile | null;
-    // The draft as a card: the same post-processing a submitted card gets, with no comparisons or
-    // ledger, so nothing is placed. Only what a peer is shown with reaches the comparison.
-    const card = raw
-      ? finishSynthesisDraft(raw, {
-          isHistorical: params.isHistorical,
-          requestedSeason: params.requestedSeason,
-          requestedEra: params.requestedEra,
-          cardName: params.cardName,
-          apiPlayer: params.apiPlayer,
-          peerComparisons: [],
-          peerLedgerCards: [],
-          verifiedFacts: null,
-          foundationText: evidenceText(),
-        }).profile
-      : null;
-    if (!card?.playstyleAndRole?.playstyle?.description?.trim() || !card.strengths?.length || !card.weaknesses?.length) {
-      return { status: 'incomplete', reason: 'Pass the whole draft card as `card`: how he played, his strengths and his weaknesses among it.' };
-    }
-    const peers = [...shown].sort((a, b) => labelOrder(a[0], b[0])).map(([, p]) => p);
-    const result = await (deps.compare ?? comparePeers)({ subjectName: subject, subjectCard: card, peers });
-    stats.comparisonCalls += result.calls;
-    return finalize(result);
   };
 
   const readCard = (args: Record<string, unknown>): Record<string, unknown> => {
@@ -632,11 +551,19 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     if (!name) return { status: 'not_run', reason: 'Missing argument.' };
     const card = findCard([...params.ownCards, ...params.pool], name, str(args.edition));
     if (!card) return { status: 'empty', reason: `No card the rating may read matches ${name}${args.edition ? ` (${str(args.edition)})` : ''}.` };
-    const text = comparisons === 'final' ? serializePeerCard(card) : serializePeerForComparison(card, card.basicInfo.name);
+    // Legacy cards rated under earlier systems are shown without ratings so old numbers never anchor new ones.
+    const text =
+      card.calibrationVersion === CALIBRATION_VERSION
+        ? serializePeerCard(card)
+        : serializeCardForCalibration(card);
     return { status: 'found', card: text };
   };
 
-  const result: { card: PlayerProfile | null } = { card: null };
+  const result: { card: PlayerProfile | null; evidenceBrief: string[]; ratingRationale: string } = {
+    card: null,
+    evidenceBrief: [],
+    ratingRationale: '',
+  };
   let figuresReturned = false;
   const submitCard = (args: Record<string, unknown>): Record<string, unknown> => {
     const refuse = (issues: string[], extra: Record<string, unknown> = {}): Record<string, unknown> => {
@@ -647,34 +574,69 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
       console.warn(`[Rater] ${subject}: card returned (${stats.returned} of ${MAX_SUBMIT_RETURNS}):`, issues);
       return { status: 'refused', issues, ...extra };
     };
-    if (finalRound === stats.rounds) {
-      return { status: 'refused', issues: ['The comparisons became final in this round: read the range and the ratings in their answer first, then submit the card.'] };
-    }
-    if (comparisons === 'none' && (defaultPeers.length > 0 || shown.size > 0)) {
-      return refuse(['Rated peers stand at his position: call peer_cards and compare_peers before the card.']);
-    }
     const raw = (args.card && typeof args.card === 'object' ? args.card : null) as RawSynthesizedProfile | null;
     if (!raw) return refuse(['submit_card needs the card as its `card` argument.']);
+    const draftPosition =
+      (raw.basicInfo as { primaryPosition?: string; position?: string } | undefined)?.primaryPosition ??
+      raw.basicInfo?.position ??
+      params.position;
+    const submittedPrimary = primaryAndSecondaryGroups(draftPosition).primary;
+    if (submittedPrimary && !ladderRead) {
+      return refuse(['Call rating_context with his position first so you see the locked anchor ladder before submitting the card.']);
+    }
+    if (submittedPrimary && ladderGroupsRead.size > 0 && !ladderGroupsRead.has(submittedPrimary)) {
+      return refuse([
+        `You read the anchor ladder for ${[...ladderGroupsRead].join('/')}, not ${submittedPrimary}. Call rating_context with "${draftPosition}" so you calibrate against the right ladder before submitting.`,
+      ]);
+    }
+    const rawBrief = Array.isArray(args.evidenceBrief) ? args.evidenceBrief : [];
+    const cleanedBrief = rawBrief
+      .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+      .map((x) => x.trim())
+      .slice(0, 8);
+    const evidenceForCheck = evidenceText();
     const finished = finishSynthesisDraft(raw, {
       isHistorical: params.isHistorical,
       requestedSeason: params.requestedSeason,
       requestedEra: params.requestedEra,
       cardName: params.cardName,
       apiPlayer: params.apiPlayer,
-      peerComparisons: compared,
-      peerLedgerCards: params.pool,
+      peerLedgerCards: [],
       verifiedFacts: null,
-      foundationText: evidenceText(),
+      foundationText: evidenceForCheck,
     });
     const issues = [...finished.issues];
     if (!(finished.profile.ratings.overall > 0)) issues.push('ratings.overall is missing: set a whole number from 1 to 99.');
-    if (issues.length) return refuse([...issues, ...finished.figureIssues]);
-    // Unsupported figures alone send the card back once, while a return and a round are left;
-    // otherwise the card stands with those sentences removed.
-    if (finished.figureIssues.length && !figuresReturned && stats.returned < MAX_SUBMIT_RETURNS && left().rounds >= 1) {
-      figuresReturned = true;
-      return refuse(finished.figureIssues);
+    if (cleanedBrief.length < 4) {
+      issues.push(
+        `evidenceBrief has ${cleanedBrief.length} bullet${cleanedBrief.length === 1 ? '' : 's'}; provide 4 to 6 short factual bullets from your tool results (age or window, club and competition level, minutes and output, tactical role, and trajectory).`,
+      );
     }
+    const briefFindings: CardFigureFinding[] = [];
+    const gatedBrief: string[] = [];
+    for (let i = 0; i < cleanedBrief.length; i++) {
+      const gated = gateFigureFindings(cleanedBrief[i], evidenceForCheck, [], { scoped: params.isHistorical });
+      for (const f of gated.findings) {
+        briefFindings.push({ field: `evidenceBrief[${i}]`, sentence: f.sentence.trim(), figure: f.claim.text });
+      }
+      const next = gated.text.trim();
+      if (next) gatedBrief.push(next);
+    }
+    const allFigureIssues = [...finished.figureIssues, ...cardFigureIssues(briefFindings)];
+    if (issues.length) return refuse([...issues, ...allFigureIssues]);
+    // Unsupported figures alone send the card back once, while a return and a round are left;
+    // otherwise the card and brief stand with those sentences removed.
+    if (allFigureIssues.length && !figuresReturned && stats.returned < MAX_SUBMIT_RETURNS && left().rounds >= 1) {
+      figuresReturned = true;
+      return refuse(allFigureIssues);
+    }
+    if (gatedBrief.length < 4) {
+      console.warn(
+        `[Rater] ${subject}: evidenceBrief dropped to ${gatedBrief.length} bullet${gatedBrief.length === 1 ? '' : 's'} after figure gating`,
+      );
+    }
+    result.evidenceBrief = gatedBrief;
+    result.ratingRationale = str(args.ratingRationale);
     result.card = finished.profile;
     return { status: 'accepted' };
   };
@@ -779,12 +741,10 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
             if (!read) return { response: { status: 'failed', reason: 'too slow: the time budget ran out' } };
             return { response: read.response, observed: read.evidence };
           }
-          case 'peer_cards':
-            return { response: peerCards(args) };
+          case 'rating_context':
+            return { response: ratingContext(args) };
           case 'read_card':
             return { response: readCard(args) };
-          case 'compare_peers':
-            return { response: await comparePeersTool(args) };
           case 'submit_card':
             return { response: submitCard(args) };
           default:
@@ -827,15 +787,14 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
   };
 
   // ---- The first message
-  const firstTask = params.comparisonTask ?? params.task;
   const prompt = `<context>System Date: ${month} ${year} (${today}). Season: ${currentSeason}</context>
 <player>${params.subjectName}${params.cardName && params.cardName !== params.subjectName ? ` (the card goes under the name ${params.cardName})` : ''}</player>
 ${params.isHistorical ? '' : [formatApiFootballFactSheetBlock(params.apiPlayer), params.verifiedFactsBlock].filter(Boolean).join('\n')}
 <rating_instructions>
 ${buildTemporalRules(params).trim()}${params.cardName ? `\n- Set \`basicInfo.name\` = "${params.cardName}", the name football coverage commonly calls him by.` : ''}
-- A rated peer's card and his earlier cards show their ratings only once the comparisons are accepted.
+- Call \`rating_context\` once you know his position from evidence so you can calibrate against his position's locked anchor ladder before calling \`submit_card\`.
 </rating_instructions>
-<task>${firstTask}</task>`;
+<task>${params.task}</task>`;
 
   const conversation = model.open({
     systemInstruction: `${DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION}\n\n${raterRules({ seconds: Math.round(budget.ms / 1000), lookups: budget.lookups, searches: budget.searches, rounds: budget.rounds })}`,
@@ -847,7 +806,7 @@ ${buildTemporalRules(params).trim()}${params.cardName ? `\n- Set \`basicInfo.nam
     stats.ms = now() - start;
     const u = stats.usage;
     console.log(
-      `[Rater] ${subject}: ${outcome}, rounds ${stats.rounds}, tool calls ${stats.toolCalls.length}${stats.toolCalls.length ? ` (${stats.toolCalls.join(', ')})` : ''}, lookups ${stats.lookups}, searches ${stats.searches}, returned ${stats.returned}, comparison calls ${stats.comparisonCalls}, tokens in ${u.prompt} (cached ${u.cached}), out ${u.output}, thoughts ${u.thoughts} (${stats.ms}ms)`,
+      `[Rater] ${subject}: ${outcome}, rounds ${stats.rounds}, tool calls ${stats.toolCalls.length}${stats.toolCalls.length ? ` (${stats.toolCalls.join(', ')})` : ''}, lookups ${stats.lookups}, searches ${stats.searches}, returned ${stats.returned}, tokens in ${u.prompt} (cached ${u.cached}), out ${u.output}, thoughts ${u.thoughts} (${stats.ms}ms)`,
     );
   };
 
@@ -887,7 +846,13 @@ ${buildTemporalRules(params).trim()}${params.cardName ? `\n- Set \`basicInfo.nam
     throw failure;
   }
   finish('card accepted');
-  return { profile: result.card!, evidence: evidenceText(), compared, stats };
+  return {
+    profile: result.card!,
+    evidence: evidenceText(),
+    evidenceBrief: result.evidenceBrief,
+    ratingRationale: result.ratingRationale,
+    stats,
+  };
 }
 
 registerLeakCorpusSources(extractDeclarationTexts(RATER_DECLARATIONS));

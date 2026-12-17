@@ -199,6 +199,7 @@ export interface GenerateStructuredParams {
   temperatureOverride?: number;
   thinkingLevelOverride?: ThinkingTier;
   modelOverride?: string;
+  abortSignal?: AbortSignal;
 }
 
 export async function generateStructured<T>(params: GenerateStructuredParams): Promise<T> {
@@ -213,6 +214,7 @@ export async function generateStructured<T>(params: GenerateStructuredParams): P
     contents: params.prompt,
     config: {
       ...(params.systemInstruction ? { systemInstruction: params.systemInstruction } : {}),
+      ...(params.abortSignal ? { abortSignal: params.abortSignal } : {}),
       ...samplingFor(resolved.model, resolved.temperature),
       responseMimeType: 'application/json',
       responseSchema: params.schema,

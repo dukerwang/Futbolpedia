@@ -66,6 +66,15 @@ await test('sanitizeScoutProse strips leaked prompt instructions from streamed a
   assert.equal(out, 'Bukayo Saka bends play off the right touchline.');
 });
 
+await test('gatePromptLeaks strips verbatim anchor name, role, and summary from RATING_LADDERS', async () => {
+  const { RATING_LADDERS } = await import('../constants/ratingLadders');
+  const anchor = RATING_LADDERS.fb[0];
+  const leaked = `${anchor.name} (${anchor.version}) | ${anchor.role}: ${anchor.summary}`;
+  const out = gatePromptLeaks(`Nuno Mendes dominates his flank. ${leaked}`, { log: false });
+  assert.ok(out.removed.length >= 1, 'anchor name + role + summary should be caught by leak gate');
+  assert.equal(out.text, 'Nuno Mendes dominates his flank.');
+});
+
 await test('gateCardPromptLeaks scrubs leaked prompt sentences from card prose fields', () => {
   const leaked =
     'A skill his role never asked of him is not a weakness. A low attribute he was never deployed to use already shows in the attributes.';

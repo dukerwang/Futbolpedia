@@ -160,6 +160,19 @@ export interface PeerComparison {
   kept?: false;
 }
 
+export interface CardCalibrationMeta {
+  /** Rater's initial Overall followed by the two independent locked-ladder calibration reads. */
+  runs: Array<number | null>;
+  /** Max minus min across successful runs; >= 3 sets `needsReview`. */
+  spread: number;
+  /** Recorded audit flag when spread >= 3 (used for evals/recalibration triage; no live queue consumer yet). */
+  needsReview: boolean;
+  /** Compact factual bullets gathered from tool results and shared with the calibration panel. */
+  evidenceBrief: string[];
+  /** Football reasons from the rater and calibration reads. */
+  reasons: string[];
+}
+
 export interface PlayerProfile {
   basicInfo: BasicInfo;
   ratings: Ratings;
@@ -195,11 +208,14 @@ export interface PlayerProfile {
   /** Calibrated peers this version was judged better than, level with, or below */
   peerPlacement?: PeerPlacement;
   /**
-   * The head-to-head comparisons the placement came from (services/peerComparison.ts), each with
-   * its reason, all of them also when they were mixed (see `kept`). Absent on cards rated before
-   * comparisons.
+   * Legacy head-to-head comparisons from pre-ladder cards. Kept optional so old cards remain
+   * readable; no longer written on new cards.
    */
   peerComparisons?: PeerComparison[];
+  /** Calibration ladder version this card was rated under (for example `ladder-v1`). */
+  calibrationVersion?: string;
+  /** Server-internal calibration audit trail (stripped from public card responses). */
+  calibration?: CardCalibrationMeta;
   /** Evidence grade and sample size evaluation */
   confidence?: DossierConfidence;
   /**

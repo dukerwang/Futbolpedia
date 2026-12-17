@@ -1,0 +1,177 @@
+{
+  "calibrationVersion": "ladder-v1",
+  "rows": [
+    {
+      "archetype": "current_stars",
+      "name": "Lamine Yamal",
+      "edition": "current",
+      "published": 93,
+      "overall": 94,
+      "potential": 97,
+      "tier": "World-Class Elite",
+      "runs": [
+        94,
+        93,
+        94
+      ],
+      "spread": 1,
+      "needsReview": false,
+      "placement": ">Sadio Mané (Prime (2018–20)) =Arjen Robben (Prime (2012–14)) <Mohamed Salah (Prime (2017–20))",
+      "reason": "Yamal's football over the 12-month window belongs in the 93–95 World-Class Elite tier, sitting at 94 alongside Prime Arjen Robben and Eden Hazard. His 30 goal contributions in 19 starts this season, combined with his 2025-26 La Liga Player of the Season and 2026 World Cup triumph, reflect match-deciding mastery on the right flank, just shy of Prime Salah (95) due to his lighter defensive tracking.",
+      "reasons": [
+        "Yamal's football over the 12-month window belongs in the 93–95 World-Class Elite tier, sitting at 94 alongside Prime Arjen Robben and Eden Hazard. His 30 goal contributions in 19 starts this season, combined with his 2025-26 La Liga Player of the Season and 2026 World Cup triumph, reflect match-deciding mastery on the right flank, just shy of Prime Salah (95) due to his lighter defensive tracking.",
+        "Yamal's 2026-27 form—combining elite touchline isolation dribbling, disguised half-space playmaking, and 30 goal contributions in 19 starts—places him in the World-Class Elite tier above Sadio Mané's all-around impact. However, his wasteful shot selection and frequent offside runs keep him just below the more clinical, unstoppable peak of Arjen Robben.",
+        "Yamal's combination of touchline isolation dribbling, disguised half-space playmaking, and inverted left-footed finishing produces match-deciding output at a World-Class Elite level, placing him level with prime Arjen Robben. While his wasteful shot selection and frequent offside runs keep him just below prime Mohamed Salah's clinical efficiency, his 30 goal contributions in 19 starts clearly separate him from Sadio Mané."
+      ]
+    },
+    {
+      "archetype": "current_stars",
+      "name": "Jude Bellingham",
+      "edition": "current",
+      "published": 93,
+      "overall": 91,
+      "potential": 94,
+      "tier": "World-Class",
+      "runs": [
+        91,
+        90,
+        91
+      ],
+      "spread": 1,
+      "needsReview": false,
+      "placement": ">Bruno Fernandes (2020–21 Season) =Mesut Özil (Prime (2010–13)) <Antoine Griezmann (Prime (2017–18))",
+      "reason": "Bellingham's football over the 12-month window sits squarely in the World-Class tier (90-92) at 91 overall. He combines elite off-ball box-crashing and half-turn reception with decisive Champions League and international output, placing him alongside Mesut Özil (91) and just below Antoine Griezmann (92) on the attacking midfielder ladder while ahead of Bruno Fernandes (90).",
+      "reasons": [
+        "Bellingham's football over the 12-month window sits squarely in the World-Class tier (90-92) at 91 overall. He combines elite off-ball box-crashing and half-turn reception with decisive Champions League and international output, placing him alongside Mesut Özil (91) and just below Antoine Griezmann (92) on the attacking midfielder ladder while ahead of Bruno Fernandes (90).",
+        "Bellingham's half-turn shielding, ghosting box arrivals, and big-match decisiveness for Real Madrid and England place him firmly in the World-Class tier, level with Bruno Fernandes. While his physicality and penalty-box instincts are elite, his quieter threat outside the box and transition recovery pace keep him just below Mesut Özil.",
+        "Bellingham's combination of half-turn shielding, ghosting box arrivals, and big-match decisiveness for Real Madrid and England places him firmly in the World-Class band. He sits above Bruno Fernandes's high-turnover profile and level with Mesut Özil's prime impact through superior physicality and goal-scoring instincts, while trailing Antoine Griezmann's more complete two-way creative peak."
+      ]
+    },
+    {
+      "archetype": "current_stars",
+      "name": "Kylian Mbappé",
+      "edition": "current",
+      "published": 95,
+      "overall": 95,
+      "potential": 95,
+      "tier": "World-Class Elite",
+      "runs": [
+        95,
+        95,
+        95
+      ],
+      "spread": 0,
+      "needsReview": false,
+      "placement": ">Karim Benzema (Prime (2020–22)) =Robert Lewandowski (Prime (2019–21)) <Luis Suárez (Prime (2013–16))",
+      "reason": "Mbappé's current form sits squarely in the 93_95_WC_ELITE band at 95, level with prime Robert Lewandowski (95) and ahead of Karim Benzema (94) and Sergio Agüero (93). His goal-a-game output across 44 appearances in 2025–26 and 23 appearances in 2026–27, combined with his match-breaking acceleration and two-footed finishing in the Champions League, places him just below the 96 Generational Icon threshold of Thierry Henry and Luis Suárez due to his minimal pressing and limited aerial presence.",
+      "reasons": [
+        "Mbappé's current form sits squarely in the 93_95_WC_ELITE band at 95, level with prime Robert Lewandowski (95) and ahead of Karim Benzema (94) and Sergio Agüero (93). His goal-a-game output across 44 appearances in 2025–26 and 23 appearances in 2026–27, combined with his match-breaking acceleration and two-footed finishing in the Champions League, places him just below the 96 Generational Icon threshold of Thierry Henry and Luis Suárez due to his minimal pressing and limited aerial presence.",
+        "Mbappé is delivering a goal-a-game return across La Liga and the Champions League with unmatched channel acceleration, 1v1 isolation dribbling, and clinical two-footed finishing, placing him level with prime Robert Lewandowski in the World-Class Elite band. His minimal pressing contribution and occasional offside-timing issues keep him just below generational icons like Thierry Henry and Luis Suárez.",
+        "Mbappé's blistering channel acceleration, half-space 1v1 isolation, and two-footed goal-a-game finishing across La Liga and the Champions League place him squarely in the World-Class Elite tier, level with prime Robert Lewandowski as a match-deciding focal scorer. His minimal pressing contribution and aggressive offside timing keep him just below the more complete all-round impact of 96-rated Thierry Henry, while his sheer verticality and clinical volume edge him ahead of 94-rated Karim Benzema."
+      ]
+    },
+    {
+      "archetype": "current_stars",
+      "name": "Erling Haaland",
+      "edition": "current",
+      "published": 94,
+      "overall": 94,
+      "potential": 95,
+      "tier": "World-Class Elite",
+      "runs": [
+        93,
+        94,
+        94
+      ],
+      "spread": 1,
+      "needsReview": false,
+      "placement": ">Sergio Agüero (Prime (2016–19)) =Karim Benzema (Prime (2020–22)) <Robert Lewandowski (Prime (2019–21))",
+      "reason": "Haaland's current form sits firmly in the World-Class Elite (93-95) tier, driven by his 38-goal 2025-26 campaign and 19 goals across Premier League and Champions League play in 2026-27 so far. At 93, he is level with Prime Sergio Agüero and Zlatan Ibrahimović, just below Karim Benzema (94) and Robert Lewandowski (95) due to his narrower tight-space dribbling and deep playmaking footprint.",
+      "reasons": [
+        "Haaland's current form sits firmly in the World-Class Elite (93-95) tier, driven by his 38-goal 2025-26 campaign and 19 goals across Premier League and Champions League play in 2026-27 so far. At 93, he is level with Prime Sergio Agüero and Zlatan Ibrahimović, just below Karim Benzema (94) and Robert Lewandowski (95) due to his narrower tight-space dribbling and deep playmaking footprint.",
+        "Haaland's unmatched penalty-box predation, explosive channel power, and aerial dominance make him a World-Class Elite match-decider, clearly above 93-rated anchors like Agüero in physical inevitability and level with Karim Benzema at 94. He sits just below Robert Lewandowski at 95 because his tight-space ball control and final-third link-up against compact low blocks remain more functional than complete.",
+        "Haaland's elite box predation, explosive channel speed, and aerial dominance make him a World-Class Elite match-winner on par with Karim Benzema, sitting above Sergio Agüero for sheer physicality and goal volume. However, his heavy tight-space control and limited final-third link-up keep him just below Robert Lewandowski's more complete focal-point game."
+      ]
+    },
+    {
+      "archetype": "current_wc_borderline",
+      "name": "Bukayo Saka",
+      "edition": "current",
+      "published": 90,
+      "overall": 90,
+      "potential": 92,
+      "tier": "World-Class",
+      "runs": [
+        90,
+        90,
+        90
+      ],
+      "spread": 0,
+      "needsReview": false,
+      "placement": ">Riyad Mahrez (2021–22 Season) <Ángel Di María (Prime (2013–14))",
+      "reason": "Saka's 12-month body of work belongs in the 90-92 World-Class tier at 90 overall. His touchline shielding, 1v1 isolation, and two-way pressing place him just above Riyad Mahrez (89), while his slightly lower raw goal-scoring volume and top-end sprint speed keep him just below Son Heung-min (91) and Sadio Mané (92).",
+      "reasons": [
+        "Saka's 12-month body of work belongs in the 90-92 World-Class tier at 90 overall. His touchline shielding, 1v1 isolation, and two-way pressing place him just above Riyad Mahrez (89), while his slightly lower raw goal-scoring volume and top-end sprint speed keep him just below Son Heung-min (91) and Sadio Mané (92).",
+        "Saka is an undisputed World-Class wide playmaker whose touchline shielding, tight-space triangle play, and disciplined two-way pressing drive Arsenal's right flank at the highest level, placing him above 89 Riyad Mahrez. Modest top-end sprint speed and occasional mistimed runs in behind keep him just below the 91-rated verticality and end-product of prime Ángel Di María and Son Heung-min.",
+        "Saka's press-resistant touchline shielding, right-flank triangle play, and disciplined two-way pressing make him an undisputed World-Class wide playmaker for an elite side, edging past Riyad Mahrez (2021–22) through superior defensive work rate and physical ball-retention. However, his modest top-end sprint speed and occasional mistimed runs in behind keep him just below the explosive transition threat of prime Son Heung-min."
+      ]
+    },
+    {
+      "archetype": "current_wc_borderline",
+      "name": "Nuno Mendes",
+      "edition": "current",
+      "published": 90,
+      "overall": 90,
+      "potential": 92,
+      "tier": "World-Class",
+      "runs": [
+        90,
+        90,
+        90
+      ],
+      "spread": 0,
+      "needsReview": false,
+      "placement": ">César Azpilicueta (Prime (2016–18)) =Andy Robertson (Prime (2018–21)) <Marcelo (Prime (2015–18))",
+      "reason": "Nuno Mendes belongs in the 90-92 World-Class tier band based on his dominant two-way execution across PSG's Champions League-winning 2025-26 campaign, his 2026 World Cup starts, and his sharp 2026-27 form. At 90 Overall, he sits level with Prime Andy Robertson (90) and Prime Kyle Walker (90), above Prime César Azpilicueta (88), and below Prime Marcelo (92).",
+      "reasons": [
+        "Nuno Mendes belongs in the 90-92 World-Class tier band based on his dominant two-way execution across PSG's Champions League-winning 2025-26 campaign, his 2026 World Cup starts, and his sharp 2026-27 form. At 90 Overall, he sits level with Prime Andy Robertson (90) and Prime Kyle Walker (90), above Prime César Azpilicueta (88), and below Prime Marcelo (92).",
+        "Nuno Mendes is an undisputed World-Class left-back whose blistering recovery speed, high-speed touchline carrying, and decisive overlapping cutbacks anchor both ends of the pitch at the highest level. He sits cleanly above César Azpilicueta and level with prime Andy Robertson, trading a degree of 1v1 composure and finishing precision for elite athletic recovery and press-breaking ball progression.",
+        "Nuno Mendes is an undisputed World-Class left-back whose blistering recovery speed, press-breaking touchline carries, and decisive cutbacks anchor PSG's high line and attack. While occasional 1v1 over-committing and blunt finishing keep him below Marcelo's peak playmaking, his two-way impact sits cleanly level with prime Andy Robertson and above César Azpilicueta."
+      ]
+    },
+    {
+      "archetype": "prospects",
+      "name": "Estêvão",
+      "edition": "current",
+      "published": null,
+      "overall": 79,
+      "potential": 90,
+      "tier": "Top-Flight Rotational",
+      "runs": [
+        81,
+        79,
+        79
+      ],
+      "spread": 2,
+      "needsReview": false,
+      "placement": ">Jacob Murphy (2023–24 Season) <Jack Harrison (2021–22 Season)",
+      "reason": "Estêvão's current form sits in the Quality Top-Flight Starter band (80–83) at 81, reflecting his elite 1v1 dribbling and high-impact per-90 output off the bench, balanced against his limited starting role (2 PL starts in 2026-27) and developing physicality. He sits level with Brennan Johnson (81) and clearly ahead of Jacob Murphy (78) on technical separation and box-creation threat.",
+      "reasons": [
+        "Estêvão's current form sits in the Quality Top-Flight Starter band (80–83) at 81, reflecting his elite 1v1 dribbling and high-impact per-90 output off the bench, balanced against his limited starting role (2 PL starts in 2026-27) and developing physicality. He sits level with Brennan Johnson (81) and clearly ahead of Jacob Murphy (78) on technical separation and box-creation threat.",
+        "Estêvão's sharp 1v1 separation, composure in the penalty area, and ability to tilt matches off the bench put him above a direct, functional crosser like Jacob Murphy. However, his inconsistent final-ball delivery and vulnerability when tracking runners in transition keep him just below proven, everyday Top 5 league starters like Jack Harrison.",
+        "Estêvão's sharp 1v1 separation, pocket dribbling, and composed penalty-area impact off the bench give him more incisive match-tilting quality than Jacob Murphy (78). However, inconsistent final-ball delivery and defensive lapses in transition keep him just below dependable top-flight starters like Jack Harrison (80), placing him at the top of the Rotational / Average Top-Flight band."
+      ]
+    }
+  ],
+  "stabilityRows": [],
+  "anchoringRows": [],
+  "usage": {
+    "calls": 69,
+    "inputTokens": 840719,
+    "outputTokens": 48293,
+    "thinkingTokens": 51898,
+    "cachedTokens": 532715,
+    "searches": 41,
+    "cacheHits": 0
+  }
+}
