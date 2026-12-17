@@ -1,0 +1,156 @@
+#!/usr/bin/env npx tsx
+/**
+ * Offline unit tests for Phase 2 library recalibration (`scripts/recalibrate-ladder.ts`).
+ * Verifies active-row filtering, batch sorting/slicing, zero-legacy-anchoring light calibration,
+ * pure-code live-peer placement refresh, and diff report rendering. Zero network or DB calls.
+ */
+import assert from 'node:assert/strict';
+import type { PlayerProfile } from '../types';
+import { CALIBRATION_VERSION } from '../constants/ratingLadders';
+import { createDefaultProfile } from '../services/dossierSynthesizer';
+import {
+  classifyEdition,
+  computePlacementUpdates,
+  isActiveRow,
+  lightCalibrateHistoricalCard,
+  renderDiffMarkdown,
+  selectBatchRows,
+  type ProfileRow,
+} from './recalibrate-ladder';
+
+const makeRow = (
+  slug: string,
+  name: string,
+  position: string,
+  overall: number,
+  edition: 'current' | 'prime' | 'era' = 'prime',
+  calibrationVersion?: string,
+): ProfileRow => {
+  const base = createDefaultProfile();
+  return {
+    player_slug: slug,
+    updated_at: '2026-12-01T00:00:00Z',
+    player_data: {
+      ...base,
+      basicInfo: { ...base.basicInfo, name, position, club: 'Test FC', age: 27 },
+      ratings: { overall, potential: overall },
+      version: { id: `${slug}-v1`, type: edition, label: edition === 'prime' ? 'Prime (2010–13)' : 'Current Form', evaluationDate: '2026-12-01', seasonOrEra: edition === 'prime' ? '2010-13' : '2026-27' },
+      strengths: ['Sharp first touch'],
+      weaknesses: ['Modest aerial reach'],
+      ...(calibrationVersion ? { calibrationVersion } : {}),
+    } as PlayerProfile,
+  };
+};
+
+async function run() {
+  const rows: ProfileRow[] = [
+    makeRow('prime-xavi', 'Xavi', 'Central Midfielder', 95, 'prime'),
+    makeRow('xavi--prime--2011-05-28', 'Xavi', 'Central Midfielder', 95, 'prime'),
+    makeRow('prime-kaka', 'Kaká', 'Attacking Midfielder', 94, 'prime'),
+    makeRow('edin-dzeko--era--2011-14', 'Edin Džeko', 'Centre Forward', 86, 'era'),
+    makeRow('prime-done', 'Done Legend', 'Central Midfielder', 92, 'prime', CALIBRATION_VERSION),
+    makeRow('prime-xavi--archive--2026-10-01', 'Xavi', 'Central Midfielder', 94, 'prime'),
+    makeRow('bukayo-saka', 'Bukayo Saka', 'Right Winger', 90, 'current'),
+    makeRow('bukayo-saka--current--2026-12-04', 'Bukayo Saka', 'Right Winger', 90, 'current'),
+    makeRow('bukayo-saka--rev-1', 'Bukayo Saka', 'Right Winger', 91, 'current'),
+    makeRow('lamine-yamal', 'Lamine Yamal', 'Right Winger', 93, 'current'),
+  ];
+
+  // 1. Active row filtering & edition classification (excludes dated archive copies, keeps standalone era/season cards)
+  assert.equal(rows.filter(isActiveRow).length, 6);
+  assert.equal(classifyEdition(rows[0]), 'prime');
+  assert.equal(classifyEdition(rows[3]), 'era');
+  assert.equal(classifyEdition(rows[6]), 'current');
+
+  // 2. Batch selection skips archived/dated-copy/rev/already-versioned rows and sorts highest Overall first
+  const hist = selectBatchRows(rows, 'historical');
+  assert.deepEqual(hist.map((r) => r.player_slug), ['prime-xavi', 'prime-kaka', 'edin-dzeko--era--2011-14']);
+  const cur = selectBatchRows(rows, 'current');
+  assert.deepEqual(cur.map((r) => r.player_slug), ['lamine-yamal', 'bukayo-saka']);
+  assert.deepEqual(selectBatchRows(rows, 'current', { limit: 1, offset: 1 }).map((r) => r.player_slug), ['bukayo-saka']);
+
+  // 3. Historical light calibration runs 3 blind locked-ladder calls with ZERO legacy Overall carry-over
+  let calls = 0;
+  const legacyCard = makeRow('prime-legacy-cf', 'Legacy Striker', 'Centre Forward', 98, 'prime').player_data;
+  legacyCard.strengths = ['Sharp first touch', 'Previously rated 98 overall in his prime'];
+  const light = await lightCalibrateHistoricalCard(legacyCard, {
+    generate: async ({ prompt }) => {
+      calls++;
+      const cardMatch = prompt.match(/<player_card>([\s\S]*?)<\/player_card>/);
+      assert.ok(cardMatch, 'prompt must contain <player_card>');
+      assert.ok(!cardMatch[1].includes('98'), 'scrubbed <player_card> must not leak legacy 98 Overall');
+      assert.ok(prompt.includes('<anchor_ladder>'));
+      return {
+        overall: calls === 1 ? 92 : 93,
+        tier_band: 'World-Class Elite',
+        above_anchor: 'Didier Drogba',
+        level_with_anchor: 'Sergio Agüero',
+        below_anchor: 'Karim Benzema',
+        reason: 'Matches 93-rated box finishers.',
+      } as any;
+    },
+  });
+  assert.equal(calls, 3);
+  assert.equal(light.updatedCard.ratings.overall, 93);
+  assert.equal(light.updatedCard.ratings.potential, 93);
+  assert.equal(light.updatedCard.calibrationVersion, CALIBRATION_VERSION);
+  assert.ok(typeof light.updatedCard.rerateAt === 'number' && light.updatedCard.rerateAt > 0);
+  assert.equal((light.updatedCard as any).peerBenchmark, undefined);
+  assert.deepEqual(light.runs, [92, 93, 93]);
+  assert.equal(light.spread, 1);
+  assert.equal(light.needsReview, false);
+  // Live-only peerPlacement is empty during batch pass (zero ladder anchors)
+  assert.deepEqual(light.updatedCard.peerPlacement, { betterThan: [], levelWith: [], notAsGoodAs: [] });
+
+  // 4. Pure-code placement refresh populates peerPlacement strictly from live same-version same-edition cards
+  const v1Rows: ProfileRow[] = [
+    makeRow('lamine-yamal', 'Lamine Yamal', 'Right Winger', 94, 'current', CALIBRATION_VERSION),
+    makeRow('michael-olise', 'Michael Olise', 'Right Winger', 92, 'current', CALIBRATION_VERSION),
+    makeRow('bukayo-saka', 'Bukayo Saka', 'Right Winger', 90, 'current', CALIBRATION_VERSION),
+    makeRow('prime-salah', 'Mohamed Salah', 'Right Winger', 95, 'prime', CALIBRATION_VERSION),
+    makeRow('legacy-rw', 'Legacy Winger', 'Right Winger', 91, 'current'), // pre-ladder, must be ignored
+  ];
+  const updates = computePlacementUpdates(v1Rows);
+  const oliseUpdate = updates.find((u) => u.slug === 'michael-olise');
+  assert.ok(oliseUpdate);
+  assert.deepEqual(oliseUpdate.updatedCard.peerPlacement, {
+    betterThan: ['Bukayo Saka'],
+    levelWith: [],
+    notAsGoodAs: ['Lamine Yamal'],
+  });
+
+  // 5. Diff report renders cleanly sorted by largest |delta|
+  const md = renderDiffMarkdown({
+    calibrationVersion: CALIBRATION_VERSION,
+    mode: 'historical',
+    backupFile: 'backup.json',
+    generatedAt: '2026-12-17T00:00:00Z',
+    entries: [
+      {
+        slug: 'prime-legacy-cf',
+        player: 'Legacy Striker',
+        edition: 'prime',
+        position: 'Centre Forward',
+        beforeOverall: 98,
+        beforePotential: 98,
+        afterOverall: 93,
+        afterPotential: 93,
+        delta: -5,
+        runs: [92, 93, 93],
+        spread: 1,
+        needsReview: false,
+        reason: 'Matches 93-rated box finishers.',
+        updatedCard: light.updatedCard,
+      },
+    ],
+    errors: [],
+  });
+  assert.match(md, /Legacy Striker.*98.*\*\*93\*\*.*-5/);
+
+  console.log('test-recalibrate-ladder: all checks passed');
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
