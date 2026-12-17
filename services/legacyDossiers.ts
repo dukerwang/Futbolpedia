@@ -8,12 +8,12 @@ import { cardEdition, getCardKey, isRatedOnCurrentScale, toBasePlayerSlug } from
 export const LEGACY_PURGE_KEY = 'futbolpedia-legacy-purge-v1';
 
 /**
- * A card the current pipeline couldn't have produced: no recorded edition, no evidence grade or
- * peer benchmark, or rated before the recalibration. Judge the card as stored, before load-time
- * dating fills in a version and a creation time.
+ * A card the current pipeline couldn't have produced: no recorded edition, no evidence grade, or
+ * rated before the recalibration. Judge the card as stored, before load-time dating fills in a
+ * version and a creation time.
  */
 export const isLegacyShape = (p: PlayerProfile): boolean =>
-  !p.version || !p.confidence || !p.peerBenchmark || !isRatedOnCurrentScale(p);
+  !p.version || !p.confidence || !isRatedOnCurrentScale(p);
 
 /**
  * A card whose player and edition the shared store has never held, such as a current-form card of
