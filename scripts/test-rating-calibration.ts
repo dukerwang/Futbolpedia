@@ -121,9 +121,17 @@ async function run() {
     'Overall 35 goals and assists across all competitions.',
   );
   assert.equal(
+    scrubRatingNumbers('Overall 55 goals and assists across all competitions.'),
+    'Overall 55 goals and assists across all competitions.',
+  );
+  assert.equal(
     scrubRatingNumbers('He scored 12 Finishing chances inside the six-yard box.'),
     'He scored 12 Finishing chances inside the six-yard box.',
   );
+  // Must still strip rating-context forms like "overall of 91", "overall 91", and "91 rated"
+  assert.ok(!scrubRatingNumbers('Rated an overall of 91 by scouts.').includes('91'));
+  assert.ok(!scrubRatingNumbers('His overall 91 reflects it.').includes('91'));
+  assert.ok(!scrubRatingNumbers('He is a 91 rated playmaker.').includes('91'));
   const serialized = serializeCardForCalibration(makeCard('Jude Bellingham', 'Attacking Midfielder', 93));
   assert.ok(!serialized.includes('91'));
   assert.ok(!serialized.includes('92'));

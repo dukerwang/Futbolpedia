@@ -65,10 +65,13 @@ const VALUE_ATTRIBUTE_RE = new RegExp(
   'gi',
 );
 const RATING_AFTER_RE = new RegExp(
-  `\\b[4-9]\\d\\s*(?:OVR\\b|overall\\b${STAT_NOUN_LOOKAHEAD})`,
+  `\\b[4-9]\\d\\s*(?:OVR\\b|overall\\b${STAT_NOUN_LOOKAHEAD}|-?rated\\b)`,
   'gi',
 );
-const RATING_BEFORE_RE = /\b(?:OVR|overall\s+rating|rating(?:\s+of)?|rated(?:\s+at)?)\s*:?\s*[4-9]\d\b|\b[4-9]\d-rated\b/gi;
+const RATING_BEFORE_RE = new RegExp(
+  `\\b(?:OVR|overall(?:\\s+rating|\\s+of)?|rating(?:\\s+of)?|rated(?:\\s+at)?)\\s*:?\\s*[4-9]\\d\\b${STAT_NOUN_LOOKAHEAD}`,
+  'gi',
+);
 const OVR_RE = /\bOVR\b/g;
 const TIER_CODE_RE = /\b\d{2}(?:_\d{2})?_[A-Z_]+\b/g;
 // Strip explicit tier labels, but keep ordinary football prose like "world-class finisher" unless

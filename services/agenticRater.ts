@@ -630,6 +630,11 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
       figuresReturned = true;
       return refuse(allFigureIssues);
     }
+    if (gatedBrief.length < 4) {
+      console.warn(
+        `[Rater] ${subject}: evidenceBrief dropped to ${gatedBrief.length} bullet${gatedBrief.length === 1 ? '' : 's'} after figure gating`,
+      );
+    }
     result.evidenceBrief = gatedBrief;
     result.ratingRationale = str(args.ratingRationale);
     result.card = finished.profile;

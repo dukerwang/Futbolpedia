@@ -951,12 +951,31 @@ const rateDossier = async (params: {
       ].filter(Boolean);
       if (parts.length) fallbackBrief.push(parts.join(' | '));
     }
+    const ledgerFactLines = (grounding.ledger?.entries ?? [])
+      .flatMap((e) => (e.content ?? '').split('\n'))
+      .map((l) => l.replace(/^[\s\-*•]+/, '').trim())
+      .filter(
+        (l) =>
+          l.length >= 20 &&
+          !l.startsWith('[') &&
+          !l.startsWith('<') &&
+          !l.startsWith('===') &&
+          !/^(?:no data|missing|not covered|failed|unknown)/i.test(l),
+      );
     const rawFactLines = [
       ...(grounding.verifiedFactsBlock ?? '').split('\n'),
+      ...ledgerFactLines,
       ...(grounding.foundationText ?? '').split('\n'),
     ]
       .map((l) => l.replace(/^[\s\-*•]+/, '').trim())
-      .filter((l) => l.length >= 20 && !l.startsWith('[') && !l.startsWith('<') && !l.startsWith('==='));
+      .filter(
+        (l) =>
+          l.length >= 20 &&
+          !l.startsWith('[') &&
+          !l.startsWith('<') &&
+          !l.startsWith('===') &&
+          !/^(?:no data|missing|not covered|failed|unknown|authoritative api-football record)/i.test(l),
+      );
     for (const line of rawFactLines) {
       if (fallbackBrief.length >= 6) break;
       const clipped = line.slice(0, 220);
