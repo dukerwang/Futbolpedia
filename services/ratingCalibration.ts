@@ -4,6 +4,7 @@ import {
   CALIBRATION_VERSION,
   formatLadderForPrompt,
   ladderPlacementNeighbours,
+  RATING_LADDERS,
 } from '../constants/ratingLadders';
 import {
   ATTRIBUTE_LABELS,
@@ -15,7 +16,8 @@ import { MASTERY_AND_IMPACT_RULE } from '../prompts/scoutCore';
 import { generateStructured } from './aiClient';
 import { isPrimeCard, toBasePlayerSlug } from './dossierCards';
 import { isQuarantinedCurrentCard } from './dossierLedger';
-import { positionGroups, primaryAndSecondaryGroups, type LadderGroup } from './positionGroups';
+import { reconcileOutfieldAttributes } from './dossierSynthesizer';
+import { LADDER_GROUP_NAMES, positionGroups, primaryAndSecondaryGroups, type LadderGroup } from './positionGroups';
 import { registerLeakCorpusSources } from './promptLeakGate';
 import { describePeer } from './ratingPlacement';
 
@@ -41,6 +43,7 @@ export type StructuredCall = <T>(args: {
   task: 'synthesis';
   prompt: string;
   schema: Record<string, unknown>;
+  abortSignal?: AbortSignal;
 }) => Promise<T>;
 
 export const CALIBRATION_JUDGE_RULES =
@@ -51,25 +54,35 @@ export const CALIBRATION_JUDGE_RULES =
 
 const ATTRIBUTE_NAMES = [...Object.values(ATTRIBUTE_LABELS), ...Object.values(GK_ATTRIBUTE_LABELS)];
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const STAT_NOUN_LOOKAHEAD =
+  '(?!\\s+(?:appearances|apps|games|matches|goals|assists|minutes|starts|caps|trophies|titles|seasons|contributions|chances|attempts|shots|passes|duels|tackles|crosses|dribbles|interceptions|clearances|blocks|saves|actions|clean\\s+sheets|wins|points))';
 const ATTRIBUTE_VALUE_RE = new RegExp(
-  `\\b(${ATTRIBUTE_NAMES.map(escapeRe).join('|')})\\s*(?:\\(\\s*\\d{1,2}\\s*\\)|\\d{1,2}\\b)`,
+  `\\b(${ATTRIBUTE_NAMES.map(escapeRe).join('|')})\\s*(?:\\(\\s*[4-9]\\d\\s*\\)|[4-9]\\d\\b)`,
   'gi',
 );
-const VALUE_ATTRIBUTE_RE = new RegExp(`\\b\\d{1,2}\\s+(${ATTRIBUTE_NAMES.map(escapeRe).join('|')})\\b`, 'gi');
-const RATING_AFTER_RE = /\b\d{2}\s*(?:OVR|overall)\b/gi;
-const RATING_BEFORE_RE = /\b(?:OVR|overall|rating|rated(?: at)?)\s*(?:of\s*)?\d{2}\b/gi;
+const VALUE_ATTRIBUTE_RE = new RegExp(
+  `\\b[6-9]\\d\\s+(${ATTRIBUTE_NAMES.map(escapeRe).join('|')})\\b${STAT_NOUN_LOOKAHEAD}`,
+  'gi',
+);
+const RATING_AFTER_RE = new RegExp(
+  `\\b[4-9]\\d\\s*(?:OVR\\b|overall\\b${STAT_NOUN_LOOKAHEAD})`,
+  'gi',
+);
+const RATING_BEFORE_RE = /\b(?:OVR|overall\s+rating|rating(?:\s+of)?|rated(?:\s+at)?)\s*:?\s*[4-9]\d\b|\b[4-9]\d-rated\b/gi;
 const OVR_RE = /\bOVR\b/g;
-// "Squad Depth" is also an ordinary football phrase, so keep it.
-const TIER_RE = new RegExp(
-  `\\b(${RATING_TIERS.filter((t) => t.label !== 'Squad Depth')
-    .map((t) => escapeRe(t.label))
-    .join('|')})\\b`,
-  'gi',
-);
+const TIER_CODE_RE = /\b\d{2}(?:_\d{2})?_[A-Z_]+\b/g;
+// Strip explicit tier labels, but keep ordinary football prose like "world-class finisher" unless
+// paired with tier/band/level/rating context.
+const ALWAYS_STRIP_TIERS = RATING_TIERS.filter(
+  (t) => t.label !== 'Squad Depth' && t.label !== 'World-Class',
+).map((t) => escapeRe(t.label));
+const TIER_RE = new RegExp(`\\b(?:${ALWAYS_STRIP_TIERS.join('|')})\\b`, 'gi');
+const WORLD_CLASS_TIER_RE = /\bWorld-Class\s+(?:tier|band|level|rating|status|bracket|threshold)\b|\b(?:tier|band|rated(?:\s+at)?)\s+World-Class\b/gi;
 
 /**
  * Strips rating-scale numbers and tier labels from prose ("Vision 94" -> "Vision", "91 OVR" -> "")
- * while keeping real match figures (goals, assists, minutes, seasons, ages).
+ * while keeping real match figures (goals, assists, appearances, minutes, seasons, ages) and
+ * ordinary football adjectives ("world-class finisher").
  */
 export function scrubRatingNumbers(text: string): string {
   return text
@@ -78,7 +91,9 @@ export function scrubRatingNumbers(text: string): string {
     .replace(RATING_AFTER_RE, '')
     .replace(RATING_BEFORE_RE, '')
     .replace(OVR_RE, '')
+    .replace(TIER_CODE_RE, '')
     .replace(TIER_RE, '')
+    .replace(WORLD_CLASS_TIER_RE, '')
     .replace(/\(\s*\)/g, '')
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/[ \t]+([,.;:])/g, '$1')
@@ -171,12 +186,31 @@ export function buildRatingContextBlock(params: {
   excludeBaseSlugs?: Set<string>;
   includeLivePeers?: boolean;
   centre?: number | null;
-}): { primary: LadderGroup | null; secondary: LadderGroup | null; text: string; livePeersShown: number } {
+  /** When true (fixed-pipeline fallback), render ladders for all groups matching a broad label like "Midfielder". */
+  allowBroad?: boolean;
+}): {
+  primary: LadderGroup | null;
+  secondary: LadderGroup | null;
+  matchedGroups: LadderGroup[];
+  text: string;
+  livePeersShown: number;
+} {
   const { primary, secondary } = primaryAndSecondaryGroups(params.position, params.secondaryPosition);
-  if (!primary) {
-    return { primary: null, secondary: null, text: '', livePeersShown: 0 };
-  }
   const exclude = params.excludeBaseSlugs ?? new Set<string>();
+  if (!primary) {
+    const broadGroups = (params.allowBroad ? [...positionGroups(params.position)] : []) as LadderGroup[];
+    if (broadGroups.length === 0) {
+      return { primary: null, secondary: null, matchedGroups: [], text: '', livePeersShown: 0 };
+    }
+    const ladderBlocks = broadGroups.map((g) => formatLadderForPrompt(g, null, exclude));
+    const text = [
+      '<calibrated_anchor_ladder>',
+      `Broad position "${params.position}" spans multiple position ladders (${broadGroups.map((g) => LADDER_GROUP_NAMES[g]).join(', ')}). Confirm his exact primary position from evidence and calibrate against the matching ladder below.`,
+      ...ladderBlocks,
+      '</calibrated_anchor_ladder>',
+    ].join('\n');
+    return { primary: null, secondary: null, matchedGroups: broadGroups, text, livePeersShown: 0 };
+  }
   const parts: string[] = [
     '<calibrated_anchor_ladder>',
     'Use the 1-99 tier definitions together with this locked anchor ladder to calibrate the player\'s Overall. Each rung is a vetted, timeless benchmark.',
@@ -204,7 +238,8 @@ export function buildRatingContextBlock(params: {
     }
   }
 
-  return { primary, secondary, text: parts.join('\n'), livePeersShown };
+  const matchedGroups: LadderGroup[] = secondary ? [primary, secondary] : [primary];
+  return { primary, secondary, matchedGroups, text: parts.join('\n'), livePeersShown };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -281,8 +316,14 @@ Decide first which tier band his football belongs in according to <scale>, using
 </instructions>`;
 }
 
-// Keep internal calibration instructions out of public chat replies.
-registerLeakCorpusSources([CALIBRATION_JUDGE_RULES]);
+// Keep internal calibration instructions and anchor ladder prose out of public chat replies.
+const LADDER_LEAK_SOURCES: string[] = [
+  CALIBRATION_JUDGE_RULES,
+  "Use the 1-99 tier definitions together with this locked anchor ladder to calibrate the player's Overall. Each rung is a vetted, timeless benchmark.",
+  'Secondary reference only (already rated under this same ladder version). The tier definitions and locked anchor ladder above are the primary ruler; use these only to stay coherent with close contemporaries:',
+  ...Object.values(RATING_LADDERS).flatMap((entries) => entries.map((a) => `${a.name} (${a.version}): ${a.summary}`)),
+];
+registerLeakCorpusSources(LADDER_LEAK_SOURCES);
 
 export const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b);
@@ -339,36 +380,16 @@ export const withoutMixedNote = (verdict: string): string => {
   return at >= 0 ? verdict.slice(0, at).trim() : verdict;
 };
 
-/** Reconciles outfield attribute spikes/flaws when calibration shifts Overall so the card stays consistent. */
+/** Reconciles outfield attribute spikes/flaws/spread when calibration shifts Overall so the card stays consistent. */
 function reconcileAttributesForOverall(profile: PlayerProfile, finalOverall: number): Attributes {
-  const attrs: Attributes = { ...profile.attributes };
   const isGK = profile.basicInfo.position.toLowerCase().includes('goalkeeper');
-  if (isGK || finalOverall < 60) return attrs;
-  const vals = Object.values(attrs).filter((v): v is number => typeof v === 'number');
-  if (vals.length === 0 || vals.some((v) => v <= 0)) return attrs;
-
-  const spikes = (profile.signatureSpikes ?? []).filter((k): k is keyof Attributes => k in attrs);
-  const spikeSet = new Set<keyof Attributes>(spikes);
-  const flaws = (profile.genuineFlaws ?? []).filter((k): k is keyof Attributes => k in attrs && !spikeSet.has(k as keyof Attributes));
-
-  for (const key of spikes) {
-    if (typeof attrs[key] === 'number' && attrs[key] < finalOverall - 2) {
-      attrs[key] = Math.min(99, Math.max(finalOverall - 1, attrs[key]));
-    }
-  }
-  const currentMax = Math.max(...Object.values(attrs));
-  if (finalOverall >= 88 && currentMax < finalOverall - 1) {
-    const primarySpike =
-      spikes[0] ?? (Object.entries(attrs).sort((a, b) => b[1] - a[1])[0]?.[0] as keyof Attributes);
-    if (primarySpike) attrs[primarySpike] = Math.min(99, finalOverall);
-  }
-  const flawCeiling = Math.max(82, finalOverall - 2) - 2;
-  for (const key of flaws) {
-    if (typeof attrs[key] === 'number' && attrs[key] >= Math.max(82, finalOverall - 2)) {
-      attrs[key] = Math.max(45, Math.min(78, flawCeiling));
-    }
-  }
-  return attrs;
+  if (isGK || finalOverall < 60) return { ...profile.attributes };
+  return reconcileOutfieldAttributes(
+    profile.attributes,
+    finalOverall,
+    profile.signatureSpikes,
+    profile.genuineFlaws,
+  );
 }
 
 /**
@@ -453,16 +474,6 @@ export function applyCalibrationResult(
 // ---------------------------------------------------------------------------------------------
 // Live panel execution
 
-const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T | null> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([
-    promise.finally(() => clearTimeout(timer)),
-    new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), ms);
-    }),
-  ]);
-};
-
 async function runPanelCalls(
   prompt: string,
   count: number,
@@ -470,22 +481,40 @@ async function runPanelCalls(
   generate: StructuredCall,
   timeoutMs: number,
 ): Promise<Array<{ overall: number | null; reason: string }>> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const one = async (): Promise<{ overall: number | null; reason: string }> => {
     try {
       const raw = await generate<RawCalibrationCall>({
         task: 'synthesis',
         prompt,
         schema: CALIBRATION_SCHEMA,
+        abortSignal: controller.signal,
       });
       const n = Math.round(Number(raw?.overall));
       const overall = Number.isFinite(n) && n >= 1 && n <= 99 ? n : null;
       return { overall, reason: (raw?.reason ?? '').trim() };
     } catch (e) {
-      console.warn(`[Calibration] panel call failed for ${subjectName}:`, (e as Error)?.message ?? e);
+      if (!controller.signal.aborted) {
+        console.warn(`[Calibration] panel call failed for ${subjectName}:`, (e as Error)?.message ?? e);
+      }
       return { overall: null, reason: '' };
     }
   };
-  return (await withTimeout(Promise.all(Array.from({ length: count }, one)), timeoutMs)) ?? [];
+  try {
+    const result = await Promise.race([
+      Promise.all(Array.from({ length: count }, one)),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve(null);
+        }, timeoutMs);
+      }),
+    ]);
+    return result ?? [];
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**

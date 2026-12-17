@@ -75,9 +75,14 @@ function rawCard(kind: 'current' | 'prime', over: Record<string, any> = {}): Rec
   };
 }
 
-const submitArgs = (kind: 'current' | 'prime', over: Record<string, any> = {}) => ({
+const submitArgs = (kind: 'current' | 'prime', over: Record<string, any> = {}, briefOverride?: string[]) => ({
   card: rawCard(kind, over),
-  evidenceBrief: ['Age 27, FC Barcelona (La Liga & Champions League)', '30 starts, 2,400 minutes across the campaign'],
+  evidenceBrief: briefOverride ?? [
+    'Central midfielder operating for FC Barcelona in La Liga and Champions League.',
+    'Primary tempo-controlling interior with press-resistant distribution.',
+    'Consistently starts and dictates rhythm across big domestic and European fixtures.',
+    'Established career trajectory verified from club and international records.',
+  ],
   ratingRationale: 'World-Class tempo controller sitting alongside Yaya Touré and below Michael Ballack.',
 });
 
@@ -242,7 +247,7 @@ async function main() {
     const result = await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
     assert.equal(result.profile.ratings.overall, 91);
     assert.equal(result.profile.version?.type, 'prime');
-    assert.equal(result.evidenceBrief.length, 2);
+    assert.equal(result.evidenceBrief.length, 4);
     assert.match(result.ratingRationale, /Yaya Touré/);
 
     const ctx = responseOf(m.sent[1], 'rating_context')!;
@@ -363,6 +368,42 @@ async function main() {
     assert.match(first.issues.join(' '), /47 league goals/);
     assert.equal(result.stats.returned, 1);
     assert.equal(result.profile.shortBio, 'He ran the midfield from deep.');
+  });
+
+  await test('evidenceBrief refuses fewer than 4 bullets and gates unsupported figures in bullets', async () => {
+    const shortBrief = ['Only one factual bullet.'];
+    const badFigureBrief = [
+      'Central midfielder operating for FC Barcelona in La Liga.',
+      'Scored 63 goals in the campaign. Controlled midfield tempo cleanly.',
+      'Primary tempo-controlling interior with press-resistant distribution.',
+      'Established trajectory verified from club records.',
+    ];
+    const m = scriptedModel((round) => {
+      if (round === 1) return { calls: [call('rating_context', { position: 'Central Midfielder' })] };
+      if (round === 2) return { calls: [call('submit_card', submitArgs('prime', {}, shortBrief))] };
+      return { calls: [call('submit_card', submitArgs('prime', {}, badFigureBrief))] };
+    });
+    quiet();
+    const result = await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
+    assert.match(responseOf(m.sent[2], 'submit_card')!.issues.join(' '), /provide 4 to 6 short factual bullets/);
+    assert.match(responseOf(m.sent[3], 'submit_card')!.issues.join(' '), /evidenceBrief\[1\].*63 goals/);
+    assert.ok(!result.evidenceBrief.join(' ').includes('63 goals'), 'unsupported figure sentence stripped from stored brief');
+    assert.ok(result.evidenceBrief.join(' ').includes('Controlled midfield tempo cleanly.'));
+  });
+
+  await test('mismatched rating_context ladder vs submitted position is refused until matching ladder is read', async () => {
+    const m = scriptedModel((round) => {
+      if (round === 1) return { calls: [call('rating_context', { position: 'Right Winger' })] };
+      if (round === 2) return { calls: [call('submit_card', submitArgs('prime'))] };
+      if (round === 3) return { calls: [call('rating_context', { position: 'Central Midfielder' })] };
+      return { calls: [call('submit_card', submitArgs('prime'))] };
+    });
+    quiet();
+    const result = await runAgenticRater(baseParams(), deps(m.model)).finally(loud);
+    const refused = responseOf(m.sent[2], 'submit_card')!;
+    assert.equal(refused.status, 'refused');
+    assert.match(refused.issues.join(' '), /not cm/);
+    assert.equal(result.profile.ratings.overall, 91);
   });
 
   await test('read_card strips ratings on legacy cards and shows ratings on same-version cards', async () => {
@@ -577,7 +618,7 @@ async function main() {
     // Calibration calls see the evidence brief and locked ladder, never non-anchor live peers.
     for (const c of calibrationCalls()) {
       const bodyStr = JSON.stringify(c.body);
-      assert.match(bodyStr, /30 starts, 2,400 minutes/);
+      assert.match(bodyStr, /Primary tempo-controlling interior/);
       assert.doesNotMatch(bodyStr, /Peer Maestro|Legacy Peer/);
     }
   });

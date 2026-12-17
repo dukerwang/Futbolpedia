@@ -381,16 +381,23 @@ await test('an attribute fix leaves the Overall where it was, with no calibratio
   assert.doesNotMatch(reply, /holds this version at/);
 });
 
-await test('a raised Overall the locked-ladder calibration panel agrees with is kept', async () => {
+await test('a raised Overall the locked-ladder calibration panel agrees with is kept and sees the patched card', async () => {
   calibrationOverall = 96;
   const { updated, reply } = await runChallenge(
-    { targetPlayerName: 'Ronaldinho', overall: 96, potential: 96, peerPlacement: { betterThan: ['Mohamed Salah'], levelWith: [], notAsGoodAs: [] } },
+    {
+      targetPlayerName: 'Ronaldinho',
+      overall: 96,
+      potential: 96,
+      weaknesses: ['**Selective Tracking:** conserved energy high up the left channel for counters.'],
+      peerPlacement: { betterThan: ['Mohamed Salah'], levelWith: [], notAsGoodAs: [] },
+    },
     'Fair point: he was the better footballer, so the card moves to **96**.',
   );
-  // Three independent locked-ladder calibration calls, seeing user argument and excluding his own rung.
+  // Three independent locked-ladder calibration calls, seeing user argument, patched weakness, and excluding his own rung.
   assert.equal(calibrationCalls().length, 3);
   const calPrompt = calibrationCalls()[0].prompt;
   assert.match(calPrompt, /near blasphemous/);
+  assert.match(calPrompt, /Selective Tracking/, 'panel must score the revised/patched card, not only the pre-patch card');
   assert.match(calPrompt, /Mohamed Salah/);
   assert.doesNotMatch(calPrompt, /- 96 \| Ronaldinho/, 'self-excluded from locked ladder');
   assert.equal(challengeCalls().length, 1, 'agreed the first time: no second round');

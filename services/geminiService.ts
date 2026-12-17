@@ -75,6 +75,7 @@ import {
   wantsSavedDossierAccess,
 } from './dossierStore';
 import { synthesizePlayerDossier } from './dossierSynthesizer';
+import { primaryAndSecondaryGroups } from './positionGroups';
 import {
   buildRatingContextBlock,
   calibrateRatedCard,
@@ -901,14 +902,25 @@ const rateDossier = async (params: {
     options?.onStageChange?.(
       `Writing ${grounding.apiPlayer?.name || subjectName || 'player'}'s dossier...`,
     );
-    const resolvedPosition = grounding.apiPlayer?.position ?? peerPosition;
+    // Prefer the canonical/replaced position over broad API-Football labels ("Defender", "Midfielder",
+    // "Attacker"); if only a broad label is available, show matching group ladders so synthesis is
+    // never left without a ladder.
+    const resolvedPosition = primaryAndSecondaryGroups(peerPosition).primary
+      ? peerPosition
+      : grounding.apiPlayer?.position ?? peerPosition;
     const ratingCtx = buildRatingContextBlock({
       position: resolvedPosition,
       pool: synthesisPeerLedger,
       excludeBaseSlugs: ownSlugs,
       includeLivePeers: params.includeLivePeers,
       centre: peerCentre,
+      allowBroad: true,
     });
+    if (!ratingCtx.primary && ratingCtx.matchedGroups.length > 0) {
+      console.log(
+        `[Rater] fallback: broad position "${resolvedPosition}" showing ladders for ${ratingCtx.matchedGroups.join(', ')}`,
+      );
+    }
 
     const synthesized = await synthesizePlayerDossier({
       rawMessage: message,
@@ -928,10 +940,32 @@ const rateDossier = async (params: {
       cardName,
     });
     perf('calibrated synthesis');
+    const fallbackBrief: string[] = [];
+    if (grounding.apiPlayer) {
+      const p = grounding.apiPlayer;
+      const parts = [
+        p.name,
+        p.age ? `Age ${p.age}` : '',
+        p.position || '',
+        p.currentClub ? `Club: ${p.currentClub}` : '',
+      ].filter(Boolean);
+      if (parts.length) fallbackBrief.push(parts.join(' | '));
+    }
+    const rawFactLines = [
+      ...(grounding.verifiedFactsBlock ?? '').split('\n'),
+      ...(grounding.foundationText ?? '').split('\n'),
+    ]
+      .map((l) => l.replace(/^[\s\-*•]+/, '').trim())
+      .filter((l) => l.length >= 20 && !l.startsWith('[') && !l.startsWith('<') && !l.startsWith('==='));
+    for (const line of rawFactLines) {
+      if (fallbackBrief.length >= 6) break;
+      const clipped = line.slice(0, 220);
+      if (!fallbackBrief.includes(clipped)) fallbackBrief.push(clipped);
+    }
     return {
       profile: synthesized,
       evidence: grounding.foundationText,
-      evidenceBrief: [],
+      evidenceBrief: fallbackBrief,
       ratingRationale: '',
       pool: synthesisPeerLedger,
     };

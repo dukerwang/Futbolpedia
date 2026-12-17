@@ -6,6 +6,7 @@ import { DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION } from '../prompts/dossierPrompt';
 import { raterRules } from '../prompts/raterPrompt';
 import { extractDeclarationTexts, registerLeakCorpusSources } from './promptLeakGate';
 import { getAi, getCurrentSeasonInfo, THINKING_LEVEL_MAP } from './aiClient';
+import { cardFigureIssues, type CardFigureFinding } from './cardFigures';
 import { liveClubSnapshots, type SnapshotSource } from './clubSnapshots';
 import { cardEdition, formWindowFor, todayIso, toBasePlayerSlug } from './dossierCards';
 import { serializePeerCard } from './dossierContext';
@@ -17,6 +18,7 @@ import {
 } from './dossierSynthesizer';
 import { eraEntry, liveEraSnapshots, type EraSnapshotSource } from './eraSnapshots';
 import { addEvidence, addGap, emptyLedger, formatLedger, logLookup, type EvidenceEntry, type EvidenceLedger } from './evidenceLedger';
+import { gateFigureFindings } from './figureGate';
 import { formatApiFootballFactSheetBlock, type ApiFootballPlayerFactSheet } from './groundingService';
 import { lookUpRecord, PLAYER_RECORD_DECLARATION, POSITION_PERCENTILES_DECLARATION, runRecordTool, type RecordLookUp } from './kb/recordsTool';
 import { lookUpTeamStrength, runTeamStrength, TEAM_STRENGTH_DECLARATION } from './kb/teamStrengthTool';
@@ -24,7 +26,7 @@ import { lookUpPlayerTimeline, PLAYER_TIMELINE_DECLARATION, runPlayerTimeline } 
 import type { TimelineResult } from './kb/timelineStore';
 import { lookUpObservations, OBSERVATIONS_DECLARATION, runObservations } from './kb/observationsTool';
 import type { ObservationsRead } from './kb/observationsStore';
-import { primaryAndSecondaryGroups } from './positionGroups';
+import { primaryAndSecondaryGroups, type LadderGroup } from './positionGroups';
 import { buildRatingContextBlock, serializeCardForCalibration } from './ratingCalibration';
 import { executeCall, fileOutcomes, getLive, liveToolset, type ResearchCall, type ResearchToolset, type ToolOutcome } from './researchTools';
 import { applyStory, deriveClubCore, formatClubSituation, formatFactContext, type ClubCore } from './situationSnapshot';
@@ -470,6 +472,7 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
   const cores: ClubCore[] = [];
   const careers = new Map<string, Promise<ToolOutcome>>();
   let ladderRead = false;
+  const ladderGroupsRead = new Set<LadderGroup>();
   const stats: RaterStats = { rounds: 0, toolCalls: [], lookups: 0, searches: 0, returned: 0, usage: { ...ZERO }, ms: 0 };
   let freeReads = 0;
 
@@ -525,6 +528,8 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
       centre: params.centre,
     });
     ladderRead = true;
+    if (block.primary) ladderGroupsRead.add(block.primary);
+    if (block.secondary) ladderGroupsRead.add(block.secondary);
     if (!block.primary) {
       return {
         status: 'no_ladder',
@@ -571,10 +576,25 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     };
     const raw = (args.card && typeof args.card === 'object' ? args.card : null) as RawSynthesizedProfile | null;
     if (!raw) return refuse(['submit_card needs the card as its `card` argument.']);
-    const draftPosition = raw.basicInfo?.position ?? params.position;
-    if (!ladderRead && primaryAndSecondaryGroups(draftPosition).primary) {
+    const draftPosition =
+      (raw.basicInfo as { primaryPosition?: string; position?: string } | undefined)?.primaryPosition ??
+      raw.basicInfo?.position ??
+      params.position;
+    const submittedPrimary = primaryAndSecondaryGroups(draftPosition).primary;
+    if (submittedPrimary && !ladderRead) {
       return refuse(['Call rating_context with his position first so you see the locked anchor ladder before submitting the card.']);
     }
+    if (submittedPrimary && ladderGroupsRead.size > 0 && !ladderGroupsRead.has(submittedPrimary)) {
+      return refuse([
+        `You read the anchor ladder for ${[...ladderGroupsRead].join('/')}, not ${submittedPrimary}. Call rating_context with "${draftPosition}" so you calibrate against the right ladder before submitting.`,
+      ]);
+    }
+    const rawBrief = Array.isArray(args.evidenceBrief) ? args.evidenceBrief : [];
+    const cleanedBrief = rawBrief
+      .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+      .map((x) => x.trim())
+      .slice(0, 8);
+    const evidenceForCheck = evidenceText();
     const finished = finishSynthesisDraft(raw, {
       isHistorical: params.isHistorical,
       requestedSeason: params.requestedSeason,
@@ -583,22 +603,34 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
       apiPlayer: params.apiPlayer,
       peerLedgerCards: [],
       verifiedFacts: null,
-      foundationText: evidenceText(),
+      foundationText: evidenceForCheck,
     });
     const issues = [...finished.issues];
     if (!(finished.profile.ratings.overall > 0)) issues.push('ratings.overall is missing: set a whole number from 1 to 99.');
-    if (issues.length) return refuse([...issues, ...finished.figureIssues]);
-    // Unsupported figures alone send the card back once, while a return and a round are left;
-    // otherwise the card stands with those sentences removed.
-    if (finished.figureIssues.length && !figuresReturned && stats.returned < MAX_SUBMIT_RETURNS && left().rounds >= 1) {
-      figuresReturned = true;
-      return refuse(finished.figureIssues);
+    if (cleanedBrief.length < 4) {
+      issues.push(
+        `evidenceBrief has ${cleanedBrief.length} bullet${cleanedBrief.length === 1 ? '' : 's'}; provide 4 to 6 short factual bullets from your tool results (age or window, club and competition level, minutes and output, tactical role, and trajectory).`,
+      );
     }
-    const rawBrief = Array.isArray(args.evidenceBrief) ? args.evidenceBrief : [];
-    result.evidenceBrief = rawBrief
-      .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
-      .map((x) => x.trim())
-      .slice(0, 8);
+    const briefFindings: CardFigureFinding[] = [];
+    const gatedBrief: string[] = [];
+    for (let i = 0; i < cleanedBrief.length; i++) {
+      const gated = gateFigureFindings(cleanedBrief[i], evidenceForCheck, [], { scoped: params.isHistorical });
+      for (const f of gated.findings) {
+        briefFindings.push({ field: `evidenceBrief[${i}]`, sentence: f.sentence.trim(), figure: f.claim.text });
+      }
+      const next = gated.text.trim();
+      if (next) gatedBrief.push(next);
+    }
+    const allFigureIssues = [...finished.figureIssues, ...cardFigureIssues(briefFindings)];
+    if (issues.length) return refuse([...issues, ...allFigureIssues]);
+    // Unsupported figures alone send the card back once, while a return and a round are left;
+    // otherwise the card and brief stand with those sentences removed.
+    if (allFigureIssues.length && !figuresReturned && stats.returned < MAX_SUBMIT_RETURNS && left().rounds >= 1) {
+      figuresReturned = true;
+      return refuse(allFigureIssues);
+    }
+    result.evidenceBrief = gatedBrief;
     result.ratingRationale = str(args.ratingRationale);
     result.card = finished.profile;
     return { status: 'accepted' };

@@ -752,6 +752,74 @@ function resolveEffectiveVerifiedFacts(
 }
 
 /**
+ * Reconciles outfield attributes against an Overall rating: enforces signature spike floors,
+ * elite 88+ max-spike parity, genuine flaw ceilings, and a spiky spread (max - min >= 12).
+ * Shared by synthesis (`enforceCalibrationInvariants`) and post-panel calibration (`applyCalibrationResult`).
+ */
+export function reconcileOutfieldAttributes(
+  inputAttrs: Attributes,
+  overall: number,
+  signatureSpikes: readonly string[] | undefined,
+  genuineFlaws: readonly string[] | undefined,
+): Attributes {
+  const attrs: Attributes = { ...inputAttrs };
+  if (overall < 60) return attrs;
+  const vals = Object.values(attrs).filter((v): v is number => typeof v === 'number');
+  if (vals.length === 0 || vals.some((v) => v <= 0)) return attrs;
+
+  const spikes = (signatureSpikes ?? []).filter((k): k is keyof Attributes => k in attrs);
+  const spikeSet = new Set<keyof Attributes>(spikes);
+  const flaws = (genuineFlaws ?? []).filter(
+    (k): k is keyof Attributes => k in attrs && !spikeSet.has(k as keyof Attributes),
+  );
+
+  // 1. Ensure every declared signature spike reaches at least overall - 2
+  for (const spikeKey of spikes) {
+    const val = attrs[spikeKey];
+    if (typeof val === 'number' && val < overall - 2) {
+      attrs[spikeKey] = Math.min(99, Math.max(overall - 1, val));
+    }
+  }
+
+  // 2. For elite cards (overall >= 88), ensure at least one attribute reaches overall
+  const currentMax = Math.max(...Object.values(attrs));
+  if (overall >= 88 && currentMax < overall - 1) {
+    const primarySpike =
+      spikes[0] ??
+      (Object.entries(attrs).sort((a, b) => b[1] - a[1])[0]?.[0] as keyof Attributes);
+    if (primarySpike) {
+      attrs[primarySpike] = Math.min(99, overall);
+    }
+  }
+
+  // 3. Ensure every declared genuine flaw stays below max(82, overall - 2)
+  const flawCeiling = Math.max(82, overall - 2) - 2;
+  for (const flawKey of flaws) {
+    const val = attrs[flawKey];
+    if (typeof val === 'number' && val >= Math.max(82, overall - 2)) {
+      attrs[flawKey] = Math.max(45, Math.min(78, flawCeiling));
+    }
+  }
+
+  // 4. Guarantee a spiky attribute spread (max - min >= 12)
+  const updatedVals = Object.values(attrs);
+  const maxAttr = Math.max(...updatedVals);
+  const minAttr = Math.min(...updatedVals);
+  if (maxAttr - minAttr < 12) {
+    const targetFlawKey =
+      flaws[0] ??
+      (Object.entries(attrs)
+        .filter(([k]) => !spikeSet.has(k as keyof Attributes))
+        .sort((a, b) => a[1] - b[1])[0]?.[0] as keyof Attributes);
+    if (targetFlawKey) {
+      attrs[targetFlawKey] = Math.max(40, maxAttr - 14);
+    }
+  }
+
+  return attrs;
+}
+
+/**
  * Deterministically enforces numerical calibration invariants in 0ms so minor model
  * boundary slips (tierBand vs Overall, spike floor, flaw ceiling, or attribute spread)
  * never trigger a 4-second retry LLM call.
@@ -779,62 +847,12 @@ function enforceCalibrationInvariants(
   const isGK = profile.basicInfo.position.toLowerCase().includes('goalkeeper');
 
   if (!isGK && overall >= 60) {
-    const attrs = profile.attributes;
-    const vals = Object.values(attrs).filter((v): v is number => typeof v === 'number');
-    const hasZeros = vals.some((v) => v <= 0);
-
-    if (!hasZeros && vals.length > 0) {
-      const spikes = (raw.calibration?.signatureSpikes ?? []).filter(
-        (k): k is keyof Attributes => k in attrs,
-      );
-      const spikeSet = new Set<keyof Attributes>(spikes);
-      const flaws = (raw.calibration?.genuineFlaws ?? []).filter(
-        (k): k is keyof Attributes => k in attrs && !spikeSet.has(k as keyof Attributes),
-      );
-
-      // 1. Ensure every declared signature spike reaches at least overall - 2
-      for (const spikeKey of spikes) {
-        const val = attrs[spikeKey];
-        if (typeof val === 'number' && val < overall - 2) {
-          attrs[spikeKey] = Math.min(99, Math.max(overall - 1, val));
-        }
-      }
-
-      // 2. For elite cards (overall >= 88), ensure at least one attribute reaches overall
-      const currentMax = Math.max(...Object.values(attrs));
-      if (overall >= 88 && currentMax < overall - 1) {
-        const primarySpike =
-          spikes[0] ??
-          (Object.entries(attrs).sort((a, b) => b[1] - a[1])[0]?.[0] as keyof Attributes);
-        if (primarySpike) {
-          attrs[primarySpike] = Math.min(99, overall);
-        }
-      }
-
-      // 3. Ensure every declared genuine flaw stays below max(82, overall - 2)
-      const flawCeiling = Math.max(82, overall - 2) - 2;
-      for (const flawKey of flaws) {
-        const val = attrs[flawKey];
-        if (typeof val === 'number' && val >= Math.max(82, overall - 2)) {
-          attrs[flawKey] = Math.max(45, Math.min(78, flawCeiling));
-        }
-      }
-
-      // 4. Guarantee a spiky attribute spread (max - min >= 12)
-      const updatedVals = Object.values(attrs);
-      const maxAttr = Math.max(...updatedVals);
-      const minAttr = Math.min(...updatedVals);
-      if (maxAttr - minAttr < 12) {
-        const targetFlawKey =
-          flaws[0] ??
-          (Object.entries(attrs)
-            .filter(([k]) => !spikeSet.has(k as keyof Attributes))
-            .sort((a, b) => a[1] - b[1])[0]?.[0] as keyof Attributes);
-        if (targetFlawKey) {
-          attrs[targetFlawKey] = Math.max(40, maxAttr - 14);
-        }
-      }
-    }
+    profile.attributes = reconcileOutfieldAttributes(
+      profile.attributes,
+      overall,
+      raw.calibration?.signatureSpikes,
+      raw.calibration?.genuineFlaws,
+    );
   }
 
   return profile;

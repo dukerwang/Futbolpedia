@@ -131,7 +131,12 @@ function scriptedRater(body: any): Array<{ name: string; args: Record<string, un
     name: 'submit_card',
     args: {
       card: fakeProfile(textOf(body)),
-      evidenceBrief: ['Verified test season record'],
+      evidenceBrief: [
+        'Central midfielder operating at top-flight European level.',
+        'Primary tempo controller and link-up midfielder.',
+        'Consistent starter across domestic and continental fixtures.',
+        'Confirmed career trajectory from club records.',
+      ],
       ratingRationale: 'Aligned with the locked ladder.',
     },
   };
@@ -1134,6 +1139,23 @@ async function main() {
     assert.match(shown, /Peer Prime/);
     assert.doesNotMatch(shown, /Stale Current/);
     noFixedPipeline();
+  });
+
+  await test('on the fixed-pipeline fallback, a broad API position still shows matching ladders and passes a non-empty evidenceBrief to calibration', async () => {
+    scenario = {
+      status: 'ACTIVE',
+      search: () => '- [2026-10-20] Mateo Silva has been a regular midfield starter for FC Barcelona in La Liga and Champions League.',
+      name: 'Mateo Silva',
+      apiPlayer: { name: 'Mateo Silva', currentClub: 'FC Barcelona', position: 'Midfielder' },
+    };
+    const card = await rate('Rate Mateo Silva right now', []);
+    assert.equal(card.version?.type, 'current');
+    const synthPrompt = calls.find((c) => c.structured && c.prompt.includes('<calibrated_anchor_ladder>'))?.prompt ?? '';
+    assert.match(synthPrompt, /Defensive Midfielders/, 'broad fallback renders matching group ladders');
+    assert.match(synthPrompt, /Central Midfielders/);
+    const calPrompt = calls.find((c) => c.structured && isCalibrationPrompt(c.prompt))?.prompt ?? '';
+    assert.match(calPrompt, /<evidence_brief>/, 'fallback passes extracted evidence brief to calibration panel');
+    assert.match(calPrompt, /FC Barcelona/);
   });
 
   console.log(`${passes} passed, ${failures} failed`);

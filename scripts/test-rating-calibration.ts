@@ -103,7 +103,7 @@ async function run() {
   assert.ok(!formatted.includes('Zinedine Zidane'));
   assert.ok(formatted.includes('Secondary position reference'));
 
-  // 4. Number scrubbing keeps match stats, strips rating-scale numbers and tier labels
+  // 4. Number scrubbing keeps match stats and ordinary prose, strips rating-scale numbers and tier labels
   const scrubbed = scrubRatingNumbers(
     'Scored 28 goals in 34 games; Vision 94 and 92 OVR World-Class Elite playmaker.',
   );
@@ -111,10 +111,32 @@ async function run() {
   assert.ok(!scrubbed.includes('94'));
   assert.ok(!scrubbed.includes('92'));
   assert.ok(!scrubbed.includes('World-Class Elite'));
+  // Must NOT over-strip real match stats or ordinary football adjectives
+  assert.equal(
+    scrubRatingNumbers('He made 34 overall appearances and was a world-class finisher.'),
+    'He made 34 overall appearances and was a world-class finisher.',
+  );
+  assert.equal(
+    scrubRatingNumbers('Overall 35 goals and assists across all competitions.'),
+    'Overall 35 goals and assists across all competitions.',
+  );
+  assert.equal(
+    scrubRatingNumbers('He scored 12 Finishing chances inside the six-yard box.'),
+    'He scored 12 Finishing chances inside the six-yard box.',
+  );
   const serialized = serializeCardForCalibration(makeCard('Jude Bellingham', 'Attacking Midfielder', 93));
   assert.ok(!serialized.includes('91'));
   assert.ok(!serialized.includes('92'));
-  assert.ok(!serialized.includes('World-Class'));
+  assert.ok(!serialized.includes('World-Class level'));
+
+  // Broad fallback context renders ladders for all matching groups when allowBroad is true
+  const broadCtx = buildRatingContextBlock({ position: 'Midfielder', allowBroad: true });
+  assert.equal(broadCtx.primary, null);
+  assert.deepEqual(broadCtx.matchedGroups, ['dm', 'cm', 'am', 'wide']);
+  assert.ok(broadCtx.text.includes('Defensive Midfielders'));
+  assert.ok(broadCtx.text.includes('Central Midfielders'));
+  assert.ok(broadCtx.text.includes('Attacking Midfielders'));
+  assert.ok(broadCtx.text.includes('Wide Players'));
 
   // 5. Score combination: median of 3, 1-of-2 fallback, 0-of-2 fallback, spread flagging
   assert.deepEqual(combineCalibrationScores(92, [91, 93]), {
@@ -284,6 +306,21 @@ async function run() {
   });
   assert.equal(youthApplied.ratings.overall, 79);
   assert.equal(youthApplied.ratings.potential, 92);
+
+  // Attribute reconciliation enforces spiky spread (max - min >= 12) when Overall shifts
+  const flatAttrs = Object.fromEntries(Object.keys(youth.attributes).map((k) => [k, 85])) as unknown as PlayerProfile['attributes'];
+  const flatCard = makeCard('Flat Mid', 'Central Midfielder', 86, {
+    attributes: flatAttrs,
+    signatureSpikes: ['vision'],
+    genuineFlaws: ['tackling'],
+  });
+  const reconciled = applyCalibrationResult(
+    flatCard,
+    { finalOverall: 88, runs: [86, 88, 88], spread: 2, needsReview: false },
+    { isHistorical: false, primary: 'cm' },
+  );
+  const vals = Object.values(reconciled.attributes);
+  assert.ok(Math.max(...vals) - Math.min(...vals) >= 12, 'reconciled attributes keep spiky spread >= 12');
 
   console.log('test-rating-calibration: all checks passed');
 }

@@ -566,7 +566,8 @@ await test('guard: a draft past the limit is refused, never trimmed, and the jou
   assert.deepEqual(t.reviews.rows[0].rounds.map((x) => [x.by, x.verdict]), [['reviewer', 'revise'], ['code', 'refuse']]);
 });
 
-await test('guard: a window of one season or over three, and an Overall outside its own placement are refused by code', () => {
+await test('guard: a window of one season or over three, and an Overall outside its own placement are refused by code', async () => {
+  const { CALIBRATION_VERSION } = await import('../constants/ratingLadders');
   const wide = fullPrime(91, { version: { ...fullPrime(91).version!, seasonOrEra: '2001-05', primeWindow: { startSeason: '2001-02', endSeason: '2004-05' } } });
   assert.match(guardDraft(fullPrime(90), wide, OPENED, [])!, /4 seasons/);
   const narrow = fullPrime(91, { version: { ...fullPrime(91).version!, seasonOrEra: '2003-04', primeWindow: { startSeason: '2003-04', endSeason: '2003-04' } } });
@@ -574,6 +575,13 @@ await test('guard: a window of one season or over three, and an Overall outside 
   const peer = prime('Zed Peer', 93, '2000-03');
   const above = fullPrime(91, { peerPlacement: P(['Zed Peer (2000-03)']) });
   assert.match(guardDraft(fullPrime(90), above, OPENED, [peer])!, /outside the range/);
+  // A ladder-v1 draft ignores legacy pre-ladder cards sharing a placement name, while still checking same-version cards.
+  const ladderDraft = fullPrime(91, { calibrationVersion: CALIBRATION_VERSION, peerPlacement: P(['Zed Peer (2000-03)']) });
+  assert.equal(guardDraft(fullPrime(90), ladderDraft, OPENED, [peer]), null);
+  assert.match(
+    guardDraft(fullPrime(90), ladderDraft, OPENED, [{ ...peer, calibrationVersion: CALIBRATION_VERSION }])!,
+    /outside the range/,
+  );
 });
 
 await test('reviewer: an accept with a failing check does not stand; unknown verdicts refuse', () => {

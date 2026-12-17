@@ -1,4 +1,5 @@
 import { Type } from '@google/genai';
+import { CALIBRATION_VERSION } from '../constants/ratingLadders';
 import { getTierDefinition, normalizePosition, RATING_TIERS } from '../constants/ratingTiers';
 import type { PeerPlacement, PlayerProfile } from '../types';
 import { generateStructured } from './aiClient';
@@ -1152,7 +1153,13 @@ export function guardDraft(old: PlayerProfile, draft: PlayerProfile, opened: Ope
     return `the Overall moves from ${before} to ${after}, across ${bandsCrossed(before, after)} tier bands, without a new record or a contradiction in its evidence`;
   }
   // The draft was placed on the historical scale, so it is held to that scale alone.
-  const resolved = resolvePlacement(draft.peerPlacement, ratingPeers(pool, true).filter((p) => getCardKey(p) !== getCardKey(old)), draft);
+  // For cards rated under the current ladder version, resolve placements only against same-version
+  // library cards so a legacy pre-ladder card sharing an anchor name never forces a stale range.
+  const versionMatchedPeers =
+    draft.calibrationVersion === CALIBRATION_VERSION
+      ? ratingPeers(pool, true).filter((p) => p.calibrationVersion === CALIBRATION_VERSION)
+      : ratingPeers(pool, true);
+  const resolved = resolvePlacement(draft.peerPlacement, versionMatchedPeers.filter((p) => getCardKey(p) !== getCardKey(old)), draft);
   if (resolved.betterThan.length + resolved.levelWith.length + resolved.notAsGoodAs.length > 0) {
     const range = placementRange(resolved);
     if (!range) return "the draft's own peer placement contradicts itself against today's cards";

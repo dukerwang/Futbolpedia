@@ -163,8 +163,9 @@ export interface PeerComparison {
 export interface CardCalibrationMeta {
   /** Rater's initial Overall followed by the two independent locked-ladder calibration reads. */
   runs: Array<number | null>;
-  /** Max minus min across successful runs; >= 3 triggers `needsReview`. */
+  /** Max minus min across successful runs; >= 3 sets `needsReview`. */
   spread: number;
+  /** Recorded audit flag when spread >= 3 (used for evals/recalibration triage; no live queue consumer yet). */
   needsReview: boolean;
   /** Compact factual bullets gathered from tool results and shared with the calibration panel. */
   evidenceBrief: string[];

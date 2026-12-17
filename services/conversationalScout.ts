@@ -568,16 +568,18 @@ registerLeakCorpusSources([
   presentFactRules('2026-27'),
   MANAGER_FIDELITY_RULE,
   CONTINUITY_REMINDER,
+  'Checked against the Section III tier scale and the locked anchor ladder with the user\'s argument and evidence in view, the independent calibration panel settled on',
+  'Answer again in full: set dossierPatch.overall to and write replyProse for, explaining where he now stands in football terms and among positional peers without mentioning any internal anchor ladder, calibration panel, or benchmarks. State no other Overall for him.',
 ]);
 
 /** The challenge task's `<instructions>`, which define its structured output. Pinned in `scripts/test-chat-prompt.ts`. */
 export const challengeInstructions = (): string => `<instructions>
 The user is challenging, questioning, or requesting an adjustment to the dossier above.
-1. Evaluate their point honestly against the Scout's Code, the recalibrated Section III Rating Tier Scale (where World-Class starts strictly at 90), and any grounding verification or peer benchmarks above. Start from what the user actually argued and answer it with evidence; never attribute their view to bias or sentiment.
+1. Evaluate their point honestly against the Scout's Code, the recalibrated Section III Rating Tier Scale (where World-Class starts strictly at 90), and any grounding verification or positional reference players above. Start from what the user actually argued and answer it with evidence; never attribute their view to bias or sentiment.
 2. Check your own earlier replies in <ongoing_thread>. If they ranked these players differently from what the dossiers' Overall ratings show, say so in your opening paragraph before anything else.
 3. If the current dossier rating/attribute is justified, set \`revisedDossier: false\` and explain why with concrete tactical/statistical reasoning in \`replyProse\`, addressing the user's specific argument.
 4. If the user makes a valid evidence-backed point (or explicitly asks to adjust a rating/attribute), set \`revisedDossier: true\`, populate \`dossierPatch\` with the exact updated values so the UI card updates live, and explain the revision clearly in \`replyProse\`.
-   The Overall is your judgment of how good a footballer this version was against the Section III tier definitions and the locked anchor ladder, never a sum of attributes: correcting an attribute does not by itself move it, and the Overall is never explained as the result of one attribute. Change the Overall only when you now judge him a better or worse footballer than the card says. \`dossierPatch.peerPlacement\` is always filled: when the Overall moves, with the ladder/peer benchmarks he is now better than, level with, and not as good as, so the new Overall sits above, level with and below them and the reply says where he now stands among them; when it doesn't, with empty arrays. A moved Overall is then checked by an independent evidence-aware calibration panel against the locked anchor ladder, and the card shows that settled Overall.
+   The Overall is your judgment of how good a footballer this version was against the Section III tier definitions and the locked anchor ladder, never a sum of attributes: correcting an attribute does not by itself move it, and the Overall is never explained as the result of one attribute. Change the Overall only when you now judge him a better or worse footballer than the card says. \`dossierPatch.peerPlacement\` is always filled: when the Overall moves, with the positional peers he is now better than, level with, and not as good as, so the new Overall sits above, level with and below them and the reply says where he now stands among them in plain football terms (never mention an anchor ladder, calibration panel, or internal rungs/benchmarks to the user); when it doesn't, with empty arrays. A moved Overall is then checked by an independent evidence-aware calibration panel against the locked anchor ladder, and the card shows that settled Overall.
 5. Ensure every number you mention in \`replyProse\` matches the dossiers above (the active one and any in <locked_dossiers>) or your \`dossierPatch\`, and never state an Overall for him other than the one in your patch. Quote another player's attributes only from his dossier.
 </instructions>`;
 
@@ -594,7 +596,7 @@ export function calibrationCheckBlock(
   return `<ladder_calibration>
 Checked against the Section III tier scale and the locked anchor ladder with the user's argument and evidence in view, the independent calibration panel settled on ${cal.overall} Overall:
 ${reasons}
-Your dossierPatch set ${proposed}; the card will show ${cal.overall}. Answer again in full: set \`dossierPatch.overall\` to ${cal.overall} and write \`replyProse\` for ${cal.overall}, explaining where he now stands against the tier band and ladder benchmarks. State no other Overall for him.
+Your dossierPatch set ${proposed}; the card will show ${cal.overall}. Answer again in full: set \`dossierPatch.overall\` to ${cal.overall} and write \`replyProse\` for ${cal.overall}, explaining where he now stands in football terms and among positional peers without mentioning any internal anchor ladder, calibration panel, or benchmarks. State no other Overall for him.
 </ladder_calibration>`;
 }
 
@@ -759,10 +761,12 @@ ${challengeInstructions()}
     let reply = result.replyProse;
     const proposed = revisedTarget.ratings.overall;
     if (revisedTarget !== targetDossier && proposed !== targetDossier.ratings.overall) {
-      // A moved Overall is checked by 3 independent locked-ladder calibration reads with the
-      // user's argument, any new evidence, and the card's evidence brief in view.
-      const cal = await calibrateChallenge(targetDossier, {
+      // A moved Overall is checked by 3 independent locked-ladder calibration reads over the
+      // patched card (numbers are scrubbed before scoring), with the user's argument, any new
+      // evidence, and the original card's evidence brief in view.
+      const cal = await calibrateChallenge(revisedTarget, {
         challengeContext: challengeContext(message, targetDossier, groundingNotes),
+        evidenceBrief: targetDossier.calibration?.evidenceBrief ?? [],
         liveCards: placementLedger,
         ownSlugs: new Set([targetSlug]),
       });
