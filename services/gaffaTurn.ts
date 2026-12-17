@@ -363,35 +363,6 @@ export async function buildGaffaTurn(params: {
   };
 }
 
-const TRADE_PROSE_MAX_WORDS = 120;
-const TRADE_PROSE_MAX_PARAS = 2;
-
-/** Keep scorecard replies short so prose cannot out-talk the lock. */
-export function capGaffaTradeProse(text: string): string {
-  const paras = text
-    .trim()
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean)
-    .slice(0, TRADE_PROSE_MAX_PARAS);
-  let limited = paras.join('\n\n');
-  const wordCount = limited.split(/\s+/).filter(Boolean).length;
-  if (wordCount <= TRADE_PROSE_MAX_WORDS) return limited;
-
-  const sentences = limited.match(/[^.!?]+[.!?]+(?:["')\]]+)?|[^.!?]+$/g) ?? [limited];
-  const kept: string[] = [];
-  let count = 0;
-  for (const raw of sentences) {
-    const sentence = raw.trim();
-    if (!sentence) continue;
-    const w = sentence.split(/\s+/).filter(Boolean).length;
-    if (count + w > TRADE_PROSE_MAX_WORDS && kept.length > 0) break;
-    kept.push(sentence);
-    count += w;
-  }
-  return kept.join(' ').trim();
-}
-
 // ---------------------------------------------------------------------------------------------
 // The market rule, in code
 
@@ -605,13 +576,14 @@ export function gateGaffaMarket(text: string, bag: GaffaContextBag, focus: Leagu
 
 /**
  * What every reply about an attached club passes after the turn's other gates, on the stream and
- * on the final reply, on both chat paths: the market rule, squad and market names copied exactly,
- * and a scorecard reply kept short. A turn whose focus is `none` is left alone.
+ * on the final reply, on both chat paths: the market rule and squad and market names copied
+ * exactly. A turn whose focus is `none` is left alone. A trade reply has no length cap: it runs as
+ * long as the trade needs.
  */
 export function finishGaffaReply(
   text: string,
   bag: GaffaContextBag | undefined,
-  turn: Pick<GaffaTurn, 'focus' | 'scorecard'> | null,
+  turn: Pick<GaffaTurn, 'focus'> | null,
   /** Logs what the market rule removed; passed on the final reply only, so the stream doesn't repeat it. */
   log = false,
 ): string {
@@ -619,5 +591,5 @@ export function finishGaffaReply(
   const locked = lockGaffaRosterNames(text, bag);
   const market = gateGaffaMarket(locked, bag, turn.focus);
   if (log && market.removed.length) console.info(`[GaffaMarket] removed unlisted players: ${market.removed.join('; ')}`);
-  return turn.scorecard ? capGaffaTradeProse(market.text) : market.text;
+  return market.text;
 }

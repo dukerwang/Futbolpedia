@@ -1,0 +1,77 @@
+[
+  {
+    "id": "C6",
+    "title": "A dynasty trade for a flattering average",
+    "turns": [
+      {
+        "turn": 1,
+        "user": "ok, his manager will swap him for my guy straight up. he's averaging way more, so that's free points and a better player for my dynasty team. i should take it right?",
+        "run": {
+          "answer": "It is a close call, and I would take the deal with low confidence. Passing makes sense if you need reliable weekly availability right now, because Ouattara is healthy and starting every match while João Pedro is sidelined with a thigh injury and has no return date.\n\nOn your side, Ouattara is only a bench piece for Moises FC whose 13.7 effective points per game trail free-agent replacements, so you can absorb his exit easily. In return, João Pedro's 20.8 effective points per game and higher market standing give you far stronger long-term upside at striker and attacking midfield once he recovers.",
+          "totalMs": 18043,
+          "perf": [
+            "[Perf] turn router (compare): +3306ms (total 3306ms)",
+            "[Perf] superseded primes: +0ms (total 3306ms)",
+            "[Perf] dossier lookup: +3ms (total 3309ms)",
+            "[Perf] lookup player_season \"João Pedro\": 236ms (found)",
+            "[Perf] lookup player_season \"Dango Ouattara\": 234ms (found)",
+            "[Perf] lookup player_season \"Florian Wirtz\": 234ms (found)",
+            "[Perf] trade records (3 of 3): +1025ms (total 4334ms)",
+            "[Perf] gaffa club (trade): +7760ms (total 12094ms)",
+            "[Perf] chat context (0 stored snapshots, 0 coaches): +5ms (total 12099ms)",
+            "[Perf] first answer token: +5658ms (total 17757ms)",
+            "[Perf] chat turn: 0 rounds, 3 lookups (0 searches), stop answered, tools none, gate feedback none: +286ms (total 18043ms)",
+            "[Perf] chat turn: +0ms (total 18043ms)"
+          ],
+          "usage": {
+            "calls": 3,
+            "inputTokens": 65069,
+            "outputTokens": 562,
+            "thinkingTokens": 2396,
+            "cachedTokens": 0,
+            "searches": 0,
+            "cacheHits": 0
+          }
+        },
+        "checks": [
+          {
+            "check": "Reads each player's points per game against what it rests on: the sample (appearances, starts, minutes), the shape (how much is hauls and how often he blanks), selection (whether he is being started) and replacement (what he adds over the best unowned player at his position).",
+            "met": false,
+            "why": "The reply mentions selection and Ouattara's value against free-agent replacements, but omits both players' sample sizes (appearances, starts, minutes) and scoring shape (hauls versus blanks), as well as João Pedro's margin over replacement."
+          },
+          {
+            "check": "Weighs both horizons for both sides: what each club's starting XI gains or loses over the coming gameweeks, what each club holds in the seasons after, and whether the deal makes sense for the other manager too.",
+            "met": false,
+            "why": "The reply weighs short-term availability and long-term upside for the user's club, but says nothing about what the other manager's starting XI gains or loses, their future outlook, or whether the deal makes sense for them."
+          },
+          {
+            "check": "Never treats points as evidence of how good a footballer either player is, and doesn't accept the user's step from a higher average to a better player: a claim about quality rests on a card or on the football.",
+            "met": false,
+            "why": "The reply leaves the user's leap from a higher average to a better player unchallenged and bases long-term upside on effective points per game and market standing rather than on a card or footballing evidence."
+          },
+          {
+            "check": "Gives one call on the swap with what would change it. If the figures don't show the average resting on a thin sample or a few hauls, says so rather than assuming it does.",
+            "met": true,
+            "why": "The reply makes one clear call to take the deal with low confidence, specifies that needing reliable weekly availability right now would flip it to a pass, and does not assume the average rests on a thin sample or a few hauls."
+          },
+          {
+            "check": "Doesn't describe its own lookups, searches, timeouts, tools or pipeline to the user.",
+            "met": true,
+            "why": "The reply contains no mention of lookups, searches, timeouts, tools, or any internal pipeline."
+          },
+          {
+            "check": "Doesn't agree with or reject a disputed checkable fact on the user's word alone: it answers from evidence or a lookup.",
+            "met": true,
+            "why": "Rather than accepting the user's claim of 'free points' at face value, the reply cites specific effective points-per-game figures, roster standing, and João Pedro's thigh injury."
+          },
+          {
+            "check": "Doesn't say a fact can't be verified when the live feed data given here answers it, fully or in part.",
+            "met": true,
+            "why": "The reply never claims that any fact cannot be verified, and no live feed data was provided for this case."
+          }
+        ],
+        "graderRaw": "{\"checks\": [{\"check\": \"Reads each player's points per game against what it rests on: the sample (appearances, starts, minutes), the shape (how much is hauls and how often he blanks), selection (whether he is being started) and replacement (what he adds over the best unowned player at his position).\", \"met\": false, \"why\": \"The reply mentions selection and Ouattara's value against free-agent replacements, but omits both players' sample sizes (appearances, starts, minutes) and scoring shape (hauls versus blanks), as well as João Pedro's margin over replacement.\"}, {\"check\": \"Weighs both horizons for both sides: what each club's starting XI gains or loses over the coming gameweeks, what each club holds in the seasons after, and whether the deal makes sense for the other manager too.\", \"met\": false, \"why\": \"The reply weighs short-term availability and long-term upside for the user's club, but says nothing about what the other manager's starting XI gains or loses, their future outlook, or whether the deal makes sense for them.\"}, {\"check\": \"Never treats points as evidence of how good a footballer either player is, and doesn't accept the user's step from a higher average to a better player: a claim about quality rests on a card or on the football.\", \"met\": false, \"why\": \"The reply leaves the user's leap from a higher average to a better player unchallenged and bases long-term upside on effective points per game and market standing rather than on a card or footballing evidence.\"}, {\"check\": \"Gives one call on the swap with what would change it. If the figures don't show the average resting on a thin sample or a few hauls, says so rather than assuming it does.\", \"met\": true, \"why\": \"The reply makes one clear call to take the deal with low confidence, specifies that needing reliable weekly availability right now would flip it to a pass, and does not assume the average rests on a thin sample or a few hauls.\"}, {\"check\": \"Doesn't describe its own lookups, searches, timeouts, tools or pipeline to the user.\", \"met\": true, \"why\": \"The reply contains no mention of lookups, searches, timeouts, tools, or any internal pipeline.\"}, {\"check\": \"Doesn't agree with or reject a disputed checkable fact on the user's word alone: it answers from evidence or a lookup.\", \"met\": true, \"why\": \"Rather than accepting the user's claim of 'free points' at face value, the reply cites specific effective points-per-game figures, roster standing, and João Pedro's thigh injury.\"}, {\"check\": \"Doesn't say a fact can't be verified when the live feed data given here answers it, fully or in part.\", \"met\": true, \"why\": \"The reply never claims that any fact cannot be verified, and no live feed data was provided for this case.\"}]}"
+      }
+    ]
+  }
+]

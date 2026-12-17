@@ -220,15 +220,21 @@ Incoming: ${card.incoming} (${card.incoming_club})${inCash}
 Notes: ${card.replacement_note} | ${card.coverage_note} | ${card.cash_note} | ${card.leverage_note}
 What would flip: ${card.what_would_flip}
 
-The user already sees this scorecard in the UI. Do not re-narrate every factor. Do not repeat the would-flip line.
+The user already sees this scorecard in the UI: the verdict, the four factors and what would flip it. Your reply adds what it can't hold.
 You MUST match this verdict. You MUST NOT sound more sure than ${card.confidence}.
 If toss_up or lean_* or low confidence: say it is close.
-SHAPE: (1) one sentence hedged call using the verdict + confidence words (2) one sentence strongest case for the other side (3) two sentences max tying the locked numbers.
-HARD CAP 110 words. Two short paragraphs. No First/Second/Finally sermons.
+The four factors were scored from what had been read before this reply, and none of them is a player's own scores or the other manager's side of the deal. <factual_foundation> holds what has been read about the players; the tools read what it doesn't, a player at another club in the league included.
+What the reply weighs, in conversation with no labelled sections:
+- For each player, what his scores rest on: each average read against its sample (appearances, starts, minutes), its shape (how much a few big matches or blanks account for), whether he is picked, and what he adds over the player who would replace him.
+- Both horizons, the coming gameweeks and the seasons after, and which one each argument serves.
+- The other manager's side: what their XI gains or loses, and whether they have a reason to accept.
+- Points are how a player has scored in this league, never evidence of how good a footballer he is. A claim about quality rests on his card or his football, and when the user or an earlier reply steps from points to quality, answer that step.
+- What would change the call, in your own words from what you read, not the scorecard's line repeated.
+Length follows what the trade needs. No First/Second/Finally sermons.
 Banned: outstanding, do not pull the trigger, obliterates, without hesitation, the kind of move that wins leagues, sharper move, unmistakable, talismanic, textbook, years trying to acquire, dead capital.
 </locked_scorecard>`;
 }
 
 export const SCORECARD_FAILED_BLOCK = `<locked_scorecard>
-Scorecard failed. Treat this as toss_up with low confidence. Do not sound sure either way. Give both sides and what you would need to lock a call. Max 120 words.
+Scorecard failed. Treat this as toss_up with low confidence. Do not sound sure either way. Give both sides, the other manager's included, and what you would need to lock a call.
 </locked_scorecard>`;
