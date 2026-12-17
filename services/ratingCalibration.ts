@@ -316,12 +316,17 @@ Decide first which tier band his football belongs in according to <scale>, using
 </instructions>`;
 }
 
-// Keep internal calibration instructions and anchor ladder prose out of public chat replies.
+// Keep internal calibration instructions and anchor ladder prose (name + role + summary) out of public replies.
 const LADDER_LEAK_SOURCES: string[] = [
   CALIBRATION_JUDGE_RULES,
   "Use the 1-99 tier definitions together with this locked anchor ladder to calibrate the player's Overall. Each rung is a vetted, timeless benchmark.",
   'Secondary reference only (already rated under this same ladder version). The tier definitions and locked anchor ladder above are the primary ruler; use these only to stay coherent with close contemporaries:',
-  ...Object.values(RATING_LADDERS).flatMap((entries) => entries.map((a) => `${a.name} (${a.version}): ${a.summary}`)),
+  ...Object.values(RATING_LADDERS).flatMap((entries) =>
+    entries.flatMap((a) => [
+      `${a.name} (${a.version}, ${a.clubOrLeague}) | ${a.role} — ${a.summary}`,
+      `${a.name} (${a.version}) | ${a.role}: ${a.summary}`,
+    ]),
+  ),
 ];
 registerLeakCorpusSources(LADDER_LEAK_SOURCES);
 
