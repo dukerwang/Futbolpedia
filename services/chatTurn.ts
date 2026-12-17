@@ -983,7 +983,7 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   const priorScores = gaffaBag && signature === thread.signature ? thread.leagueScores ?? [] : [];
 
   // A Gaffa club attached in the app or panel: its blocks, as the focus decides, before round 1.
-  // On a trade turn, build the trade scorecard before round 1 and emit it above the capped reply.
+  // On a trade turn, build the trade scorecard before round 1 and emit it above the reply.
   let gaffaTurn: GaffaTurn | null = null;
   // A trade's scorecard is scored before round 1, so it first reads the traded players' live season
   // records (their club, form and availability now), as research gave it on the stage pipeline.

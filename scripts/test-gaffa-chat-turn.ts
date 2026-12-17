@@ -396,7 +396,7 @@ await test('the market rule drops a table row that leads with an unlisted player
 await test('finishGaffaReply copies squad names exactly and leaves a turn about something else alone', () => {
   const turn = { focus: 'squad' as const, scorecard: null };
   assert.equal(finishGaffaReply('Start Antonin Kinský in goal.', bag, turn).includes('Antonín Kinský'), true);
-  assert.equal(finishGaffaReply('Sign Alisson Becker now.', bag, { focus: 'none', scorecard: null }), 'Sign Alisson Becker now.');
+  assert.equal(finishGaffaReply('Sign Alisson Becker now.', bag, { focus: 'none' }), 'Sign Alisson Becker now.');
   assert.equal(finishGaffaReply('Sign Alisson Becker now.', undefined, turn), 'Sign Alisson Becker now.');
 });
 
@@ -423,11 +423,12 @@ const fakeScorecard: import('../types').GaffaTradeScorecard = {
   net: 2,
 };
 
-await test('a Gaffa trade (and follow-up) takes the loop, builds the scorecard before round 1, disables view tools, and caps prose', async () => {
+await test('a Gaffa trade (and follow-up) takes the loop, builds the scorecard before round 1, disables view tools, and leaves the reply its length', async () => {
   const longProse = [
     'Hold Saka here because he is your premier starter at right wing and the drop to Rogers is meaningful across a full season.',
     'You already sit on a massive Club Balance so ten million in cash does nothing for your XI today and leaves a clear hole on the right flank.',
-    'A third paragraph that the trade prose cap must strip completely so the reply stays concise under the scorecard.',
+    'A third paragraph that a trade reply keeps, since its length follows what the trade needs and no cap trims it.',
+    ...Array.from({ length: 12 }, (_, i) => `Another sentence ${i + 1} that carries on well past the old hundred and twenty word limit without anything cutting it.`),
   ].join('\n\n');
   const t = await sendGaffa('Would you trade Saka and €10m for Morgan Rogers?', [answer(longProse)], {
     gaffaScorecard: async () => fakeScorecard,
@@ -440,7 +441,11 @@ await test('a Gaffa trade (and follow-up) takes the loop, builds the scorecard b
   assert.match(t.first, /<locked_scorecard>/);
   assert.ok(!t.opened!.declarations.includes('show_pitch'), 'view tools off when scorecard is shown');
   assert.ok(!t.opened!.declarations.includes('show_table'));
-  assert.ok(!t.reply.includes('third paragraph'), 'finishGaffaReply trade cap trimmed past 2 paragraphs');
+  assert.equal(t.reply.split(/\n{2,}/).length, 15, 'every paragraph of a trade reply stays: no paragraph or word cap');
+  assert.match(t.reply, /third paragraph that a trade reply keeps[\s\S]*Another sentence 12 /);
+  assert.ok(t.reply.split(/\s+/).length > 120 && t.reply.split(/\n{2,}/).length > 2);
+  assert.doesNotMatch(t.first, /HARD CAP|Two short paragraphs|Do not repeat the would-flip line|Do not re-narrate/);
+  assert.match(t.first, /<locked_scorecard>[\s\S]*each average read against its sample[\s\S]*Both horizons[\s\S]*The other manager's side[\s\S]*never evidence of how good a footballer he is[\s\S]*Length follows what the trade needs/);
 
   const followUp = await sendGaffa('and if I add Rice?', [answer('Still a hold.')], {
     history: [user('Would you trade Saka and €10m for Morgan Rogers?'), ai('Not at that price.')],
