@@ -1,0 +1,2193 @@
+{
+  "calibrationVersion": "ladder-v1",
+  "builtByGroup": {
+    "gk": [
+      {
+        "group": "gk",
+        "name": "Manuel Neuer",
+        "version": "Prime (2012–15)",
+        "clubOrLeague": "Bayern Munich / Germany",
+        "role": "Sweeper-Keeper",
+        "oldOverall": 97,
+        "runs": [
+          98,
+          97,
+          97
+        ],
+        "overall": 97,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Redefined goalkeeping through fearless sweeping, elite distribution, and commanding one-versus-one shot-stopping, dominating his entire defensive half."
+      },
+      {
+        "group": "gk",
+        "name": "Gianluigi Buffon",
+        "version": "Prime (2002–05)",
+        "clubOrLeague": "Juventus / Italy",
+        "role": "Complete Shot-Stopper",
+        "oldOverall": 96,
+        "runs": [
+          97,
+          96,
+          96
+        ],
+        "overall": 96,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Combined immaculate positioning, explosive reflexes, and commanding box presence with rare consistency, offering almost no genuine weaknesses."
+      },
+      {
+        "group": "gk",
+        "name": "Iker Casillas",
+        "version": "Prime (2007–10)",
+        "clubOrLeague": "Real Madrid / Spain",
+        "role": "Reflex Shot-Stopper",
+        "oldOverall": 93,
+        "runs": [
+          95,
+          94,
+          95
+        ],
+        "overall": 95,
+        "spread": 1,
+        "diffFromOld": 2,
+        "summary": "Possessed unmatched cat-like reflexes and one-on-one bravery, consistently producing match-winning saves despite occasional vulnerability on high crosses and basic distribution."
+      },
+      {
+        "group": "gk",
+        "name": "Oliver Kahn",
+        "version": "Prime (1999–02)",
+        "clubOrLeague": "Bayern Munich / Germany",
+        "role": "Reactive Shot-Stopper",
+        "oldOverall": 95,
+        "runs": [
+          95,
+          94,
+          94
+        ],
+        "overall": 94,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Dominated through ferocious reactive shot-stopping, fearless one-versus-one bravery, and relentless authority, though his distribution was limited."
+      },
+      {
+        "group": "gk",
+        "name": "Petr Čech",
+        "version": "Prime (2004–06)",
+        "clubOrLeague": "Chelsea / Premier League",
+        "role": "Commanding Box Keeper",
+        "oldOverall": 94,
+        "runs": [
+          94,
+          94,
+          94
+        ],
+        "overall": 94,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Commanded his six-yard box with towering reach, impeccable positioning, and reliable handling, offering a calm defensive anchor despite modest footwork."
+      },
+      {
+        "group": "gk",
+        "name": "Alisson Becker",
+        "version": "Prime (2018–20)",
+        "clubOrLeague": "Liverpool / Premier League",
+        "role": "Balanced Sweeper-Keeper",
+        "oldOverall": 91,
+        "runs": [
+          93,
+          93,
+          92
+        ],
+        "overall": 93,
+        "spread": 1,
+        "diffFromOld": 2,
+        "summary": "Balanced one-on-one shot-stopping with composed sweeping and accurate distribution, rarely showing any technical or tactical weakness."
+      },
+      {
+        "group": "gk",
+        "name": "Jan Oblak",
+        "version": "Prime (2017–19)",
+        "clubOrLeague": "Atlético Madrid / La Liga",
+        "role": "Low-Block Shot-Stopper",
+        "oldOverall": 90,
+        "runs": [
+          93,
+          93,
+          92
+        ],
+        "overall": 93,
+        "spread": 1,
+        "diffFromOld": 3,
+        "summary": "Combined elite positioning, clean handling, and impenetrable low-block shot-stopping, trading proactive sweeping and progressive passing for unmatched penalty-box security."
+      },
+      {
+        "group": "gk",
+        "name": "Thibaut Courtois",
+        "version": "2021–22 Season",
+        "clubOrLeague": "Real Madrid / La Liga",
+        "role": "Towering Shot-Stopper",
+        "oldOverall": 92,
+        "runs": [
+          94,
+          93,
+          93
+        ],
+        "overall": 93,
+        "spread": 1,
+        "diffFromOld": 1,
+        "summary": "Used his immense reach, calm positioning, and aerial dominance to decide knockout ties, despite being less proactive as a sweeper-keeper."
+      },
+      {
+        "group": "gk",
+        "name": "Marc-André ter Stegen",
+        "version": "2018–19 Season",
+        "clubOrLeague": "Barcelona / La Liga",
+        "role": "Ball-Playing Keeper",
+        "oldOverall": 89,
+        "runs": [
+          91,
+          91,
+          90
+        ],
+        "overall": 91,
+        "spread": 1,
+        "diffFromOld": 2,
+        "summary": "Dictated buildup play with elite press-resistant passing while delivering sharp reflex saves, though slightly less dominant when claiming crowded aerial crosses."
+      },
+      {
+        "group": "gk",
+        "name": "Emiliano Martínez",
+        "version": "2022–23 Season",
+        "clubOrLeague": "Aston Villa / Argentina",
+        "role": "Big-Moment Box Keeper",
+        "oldOverall": 87,
+        "runs": [
+          87,
+          87,
+          87
+        ],
+        "overall": 87,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Combined aggressive box claiming, penalty-saving mastery, and big-moment composure with solid distribution, though occasionally beaten by sharp low shots."
+      },
+      {
+        "group": "gk",
+        "name": "Jordan Pickford",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Everton / Premier League",
+        "role": "Agile Shot-Stopper",
+        "oldOverall": 85,
+        "runs": [
+          84,
+          84,
+          85
+        ],
+        "overall": 84,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Delivered agile, acrobatic reflex saves and incisive long-ball distribution, offset by occasional erratic decision-making when rushing off his line."
+      },
+      {
+        "group": "gk",
+        "name": "Bernd Leno",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Fulham / Premier League",
+        "role": "Reliable Line Keeper",
+        "oldOverall": 82,
+        "runs": [
+          83,
+          84,
+          83
+        ],
+        "overall": 83,
+        "spread": 1,
+        "diffFromOld": 1,
+        "summary": "Provided dependable, consistent shot-stopping and sound positioning on his line, though his sweeping range and progressive passing remained limited."
+      },
+      {
+        "group": "gk",
+        "name": "José Sá",
+        "version": "2022–23 Season",
+        "clubOrLeague": "Wolves / Premier League",
+        "role": "Aggressive Shot-Stopper",
+        "oldOverall": 80,
+        "runs": [
+          80,
+          81,
+          81
+        ],
+        "overall": 81,
+        "spread": 1,
+        "diffFromOld": 1,
+        "summary": "Brought aggressive sweeping and agile reaction saves, yet remained prone to occasional rash decisions and erratic distribution."
+      },
+      {
+        "group": "gk",
+        "name": "Mark Flekken",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Brentford / Premier League",
+        "role": "Distribution-First Keeper",
+        "oldOverall": 78,
+        "runs": [
+          81,
+          80,
+          79
+        ],
+        "overall": 80,
+        "spread": 2,
+        "diffFromOld": 2,
+        "summary": "Offered calm, accurate progression from the back, but his shot-stopping consistency and command of the six-yard box remained average."
+      },
+      {
+        "group": "gk",
+        "name": "Matt Turner",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Nottingham Forest / Premier League",
+        "role": "Traditional Line Backup",
+        "oldOverall": 75,
+        "runs": [
+          74,
+          75,
+          74
+        ],
+        "overall": 74,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Offered decent reaction saves on his goal line, but struggled significantly with ball-playing composure, distribution accuracy, and costly errors under pressing."
+      }
+    ],
+    "cb": [
+      {
+        "group": "cb",
+        "name": "Franz Beckenbauer",
+        "version": "Prime (1971–74)",
+        "clubOrLeague": "Bayern Munich / West Germany",
+        "role": "Attacking Libero",
+        "oldOverall": 98,
+        "runs": [
+          98,
+          97,
+          98
+        ],
+        "overall": 98,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Redefined defending by combining effortless ball-carrying, visionary passing, and supreme positional intelligence, though he relied on teammates for pure physical, attritional ball-winning."
+      },
+      {
+        "group": "cb",
+        "name": "Franco Baresi",
+        "version": "Prime (1988–90)",
+        "clubOrLeague": "AC Milan / Italy",
+        "role": "High-Line Sweeper",
+        "oldOverall": 97,
+        "runs": [
+          97,
+          96,
+          97
+        ],
+        "overall": 97,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Reads the game with unmatched anticipation, orchestrating high-line offside traps and executing razor-sharp tackles while initiating attacks, with his slight frame being his only physical limitation."
+      },
+      {
+        "group": "cb",
+        "name": "Alessandro Nesta",
+        "version": "Prime (2002–05)",
+        "clubOrLeague": "AC Milan / Italy",
+        "role": "Complete Marker",
+        "oldOverall": 96,
+        "runs": [
+          94,
+          94,
+          95
+        ],
+        "overall": 94,
+        "spread": 1,
+        "diffFromOld": -2,
+        "summary": "Combines supreme elegance, timing, and anticipation in one-on-one duels with strong aerial command, though he rarely drove play forward with expansive progressive passing."
+      },
+      {
+        "group": "cb",
+        "name": "Virgil van Dijk",
+        "version": "Prime (2018–20)",
+        "clubOrLeague": "Liverpool / Premier League",
+        "role": "Imperial High-Line Stopper",
+        "oldOverall": 95,
+        "runs": [
+          95,
+          94,
+          94
+        ],
+        "overall": 94,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Imperial defender combining dominant aerial power, rapid recovery pace, and effortless diagonal passing, making him virtually unbeatable in one-versus-one duels."
+      },
+      {
+        "group": "cb",
+        "name": "Sergio Ramos",
+        "version": "Prime (2015–18)",
+        "clubOrLeague": "Real Madrid / La Liga",
+        "role": "Front-Foot Leader",
+        "oldOverall": 94,
+        "runs": [
+          93,
+          93,
+          93
+        ],
+        "overall": 93,
+        "spread": 0,
+        "diffFromOld": -1,
+        "summary": "Combines aggressive front-foot defending, elite aerial threat in both boxes, and fearless leadership with strong distribution, though hisrashness occasionally invites disciplinary risks."
+      },
+      {
+        "group": "cb",
+        "name": "John Terry",
+        "version": "Prime (2004–06)",
+        "clubOrLeague": "Chelsea / Premier League",
+        "role": "Penalty-Box Marshal",
+        "oldOverall": 93,
+        "runs": [
+          92,
+          92,
+          93
+        ],
+        "overall": 92,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Commands the penalty box with supreme aerial dominance, two-footed passing, and fearless blocking, though his limited recovery pace makes him less suited to aggressive high lines."
+      },
+      {
+        "group": "cb",
+        "name": "Gerard Piqué",
+        "version": "Prime (2009–11)",
+        "clubOrLeague": "Barcelona / La Liga",
+        "role": "Ball-Playing Centre-Back",
+        "oldOverall": 92,
+        "runs": [
+          91,
+          91,
+          91
+        ],
+        "overall": 91,
+        "spread": 0,
+        "diffFromOld": -1,
+        "summary": "Pairs press-resistant passing and aerial command with sharp positional reading in a high line, though his lack of top-end recovery speed occasionally shows in open-field duels."
+      },
+      {
+        "group": "cb",
+        "name": "Vincent Kompany",
+        "version": "Prime (2010–13)",
+        "clubOrLeague": "Manchester City / Premier League",
+        "role": "Physical Front-Foot Stopper",
+        "oldOverall": 91,
+        "runs": [
+          90,
+          91,
+          91
+        ],
+        "overall": 91,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Powerful, aggressive front-foot stopper with strong recovery speed and leadership, consistently stepping into midfield to disrupt attacks while keeping distribution tidy."
+      },
+      {
+        "group": "cb",
+        "name": "Mats Hummels",
+        "version": "Prime (2011–14)",
+        "clubOrLeague": "Borussia Dortmund / Bundesliga",
+        "role": "Playmaking Centre-Back",
+        "oldOverall": 90,
+        "runs": [
+          90,
+          90,
+          90
+        ],
+        "overall": 90,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "An elite playmaking defender whose line-breaking passes, aerial dominance, and anticipation dictate tempo, though his lack of recovery pace leaves him vulnerable against rapid transitions."
+      },
+      {
+        "group": "cb",
+        "name": "Rúben Dias",
+        "version": "2020–21 Season",
+        "clubOrLeague": "Manchester City / Premier League",
+        "role": "Organizing Centre-Back",
+        "oldOverall": 89,
+        "runs": [
+          89,
+          90,
+          90
+        ],
+        "overall": 90,
+        "spread": 1,
+        "diffFromOld": 1,
+        "summary": "Vocal organizer who elevates defensive structure through sharp positioning, decisive blocks, and reliable passing, though less comfortable defending wide open spaces."
+      },
+      {
+        "group": "cb",
+        "name": "Gary Cahill",
+        "version": "Prime (2014–17)",
+        "clubOrLeague": "Chelsea / Premier League",
+        "role": "Deep-Block Stopper",
+        "oldOverall": 87,
+        "runs": [
+          85,
+          85,
+          85
+        ],
+        "overall": 85,
+        "spread": 0,
+        "diffFromOld": -2,
+        "summary": "A committed deep-block stopper who excels at shot-blocking, aerial clearances, and penalty-box organization, but struggles when exposed in high-line space or asked to break lines."
+      },
+      {
+        "group": "cb",
+        "name": "Ezri Konsa",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Aston Villa / Premier League",
+        "role": "High-Line Cover CB",
+        "oldOverall": 83,
+        "runs": [
+          84,
+          84,
+          84
+        ],
+        "overall": 84,
+        "spread": 0,
+        "diffFromOld": 1,
+        "summary": "Excels at covering high-line space with his recovery pace, calm one-on-one defending, and tidy passing, though he is less dominant in physical aerial battles."
+      },
+      {
+        "group": "cb",
+        "name": "Marc Guéhi",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Crystal Palace / England",
+        "role": "Composed Hybrid CB",
+        "oldOverall": 85,
+        "runs": [
+          84,
+          84,
+          84
+        ],
+        "overall": 84,
+        "spread": 0,
+        "diffFromOld": -1,
+        "summary": "Displays impressive composure in possession, sharp one-on-one defending, and strong recovery pace, though his slightly modest aerial reach can be tested by towering strikers."
+      },
+      {
+        "group": "cb",
+        "name": "Joachim Andersen",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Crystal Palace / Premier League",
+        "role": "Long-Passing Stopper",
+        "oldOverall": 81,
+        "runs": [
+          82,
+          81,
+          82
+        ],
+        "overall": 82,
+        "spread": 1,
+        "diffFromOld": 1,
+        "summary": "Delivers incisive long diagonal passes and strong aerial presence in a mid-block, though his modest recovery pace can be exposed when defending wide spaces."
+      },
+      {
+        "group": "cb",
+        "name": "Victor Lindelöf",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Manchester United / Premier League",
+        "role": "Rotational Ball-Player",
+        "oldOverall": 78,
+        "runs": [
+          78,
+          78,
+          78
+        ],
+        "overall": 78,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Offers tidy short passing and composure under light pressure, yet his lack of physicality, aerial dominance, and recovery speed limits his effectiveness against elite forwards."
+      },
+      {
+        "group": "cb",
+        "name": "Rob Holding",
+        "version": "2021–22 Season",
+        "clubOrLeague": "Arsenal / Premier League",
+        "role": "Deep-Block Backup",
+        "oldOverall": 76,
+        "runs": [
+          76,
+          76,
+          75
+        ],
+        "overall": 76,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "A committed deep-block defender who attacks aerial balls and blocks shots bravely, but lacks the recovery pace and progressive passing required for high-line possession football."
+      }
+    ],
+    "fb": [
+      {
+        "group": "fb",
+        "name": "Paolo Maldini",
+        "version": "Prime (1993–96)",
+        "clubOrLeague": "AC Milan / Italy",
+        "role": "Complete Shut-Down LB",
+        "oldOverall": 97,
+        "runs": [
+          97,
+          97,
+          97
+        ],
+        "overall": 97,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Impeccable positioning, effortless two-footed tackling, and aerial dominance shut down every type of winger while offering composed ball progression and overlapping support."
+      },
+      {
+        "group": "fb",
+        "name": "Philipp Lahm",
+        "version": "Prime (2011–14)",
+        "clubOrLeague": "Bayern Munich / Germany",
+        "role": "Inverted Spatial Full-Back",
+        "oldOverall": 94,
+        "runs": [
+          95,
+          95,
+          94
+        ],
+        "overall": 95,
+        "spread": 1,
+        "diffFromOld": 1,
+        "summary": "Extraordinary spatial intelligence, press-resistant ball control, and impeccably timed tackling allow him to dictate tempo from full-back or inverted midfield with virtually no weaknesses."
+      },
+      {
+        "group": "fb",
+        "name": "Dani Alves",
+        "version": "Prime (2009–12)",
+        "clubOrLeague": "Barcelona / La Liga",
+        "role": "Playmaking Wing-Back",
+        "oldOverall": 95,
+        "runs": [
+          94,
+          94,
+          95
+        ],
+        "overall": 94,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Relentless stamina, elite combination play, and decisive final-third creativity redefined the attacking right-back role, though his high positioning occasionally left space behind in transition."
+      },
+      {
+        "group": "fb",
+        "name": "Ashley Cole",
+        "version": "Prime (2003–06)",
+        "clubOrLeague": "Arsenal / Chelsea",
+        "role": "Two-Way Lock-Down LB",
+        "oldOverall": 93,
+        "runs": [
+          92,
+          93,
+          93
+        ],
+        "overall": 93,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "A complete two-way left-back who combined relentless overlapping runs and sharp combination play with elite 1v1 lock-down defending against the world's best wingers."
+      },
+      {
+        "group": "fb",
+        "name": "Marcelo",
+        "version": "Prime (2015–18)",
+        "clubOrLeague": "Real Madrid / La Liga",
+        "role": "Playmaking Attacking LB",
+        "oldOverall": 92,
+        "runs": [
+          93,
+          92,
+          92
+        ],
+        "overall": 92,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "A transcendent attacking full-back whose close control, flair, and playmaking consistently decided big matches, despite leaving space behind in defensive transitions."
+      },
+      {
+        "group": "fb",
+        "name": "Andy Robertson",
+        "version": "Prime (2018–21)",
+        "clubOrLeague": "Liverpool / Premier League",
+        "role": "Overlapping Engine LB",
+        "oldOverall": 91,
+        "runs": [
+          90,
+          91,
+          90
+        ],
+        "overall": 90,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Tireless overlapping runs, whipped early crossing, and aggressive pressing intensity drive his side's left flank, paired with reliable defensive recovery and competitive duel-winning."
+      },
+      {
+        "group": "fb",
+        "name": "Kyle Walker",
+        "version": "Prime (2018–21)",
+        "clubOrLeague": "Manchester City / Premier League",
+        "role": "Recovery Lock-Down RB",
+        "oldOverall": 90,
+        "runs": [
+          90,
+          90,
+          90
+        ],
+        "overall": 90,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Unmatched recovery speed and dominant one-on-one defending neutralize elite wide threats while tucking inside cleanly, trading off final-third creativity and incisive passing."
+      },
+      {
+        "group": "fb",
+        "name": "César Azpilicueta",
+        "version": "Prime (2016–18)",
+        "clubOrLeague": "Chelsea / Premier League",
+        "role": "Versatile Shut-Down Full-Back",
+        "oldOverall": 88,
+        "runs": [
+          88,
+          88,
+          88
+        ],
+        "overall": 88,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Relentless concentration, disciplined one-on-one defending, and tactical versatility across the back line provide immense stability, though he lacks explosive pace and dynamic attacking flair."
+      },
+      {
+        "group": "fb",
+        "name": "Kieran Trippier",
+        "version": "2022–23 Season",
+        "clubOrLeague": "Newcastle / Premier League",
+        "role": "Dead-Ball & Crossing RB",
+        "oldOverall": 87,
+        "runs": [
+          86,
+          86,
+          86
+        ],
+        "overall": 86,
+        "spread": 0,
+        "diffFromOld": -1,
+        "summary": "Pinpoint set-piece delivery, intelligent crossing, and organized defensive leadership anchor his flank, though a lack of recovery pace leaves him vulnerable against rapid counterattacks."
+      },
+      {
+        "group": "fb",
+        "name": "Pedro Porro",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Tottenham / Premier League",
+        "role": "Attacking Inverted RB",
+        "oldOverall": 85,
+        "runs": [
+          84,
+          84,
+          84
+        ],
+        "overall": 84,
+        "spread": 0,
+        "diffFromOld": -1,
+        "summary": "Incisive progressive passing, dangerous ball-striking, and inverted midfield comfort fuel his side's buildup, though he can be exposed defensively in wide one-on-one spaces."
+      },
+      {
+        "group": "fb",
+        "name": "Antonee Robinson",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Fulham / Premier League",
+        "role": "Athletic Touchline LB",
+        "oldOverall": 83,
+        "runs": [
+          82,
+          82,
+          82
+        ],
+        "overall": 82,
+        "spread": 0,
+        "diffFromOld": -1,
+        "summary": "Explosive recovery pace, relentless touchline stamina, and sharp one-on-one tackling make him a disruptive defender, though his final-third crossing and technical composure remain inconsistent."
+      },
+      {
+        "group": "fb",
+        "name": "Aaron Wan-Bissaka",
+        "version": "2020–21 Season",
+        "clubOrLeague": "Manchester United / Premier League",
+        "role": "1v1 Tackle Specialist RB",
+        "oldOverall": 81,
+        "runs": [
+          81,
+          81,
+          81
+        ],
+        "overall": 81,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Elite slide-tackling and recovery reach make him formidable in isolated one-on-one duels, yet limited ball progression and occasional back-post lapses cap his overall influence."
+      },
+      {
+        "group": "fb",
+        "name": "Matt Doherty",
+        "version": "2021–22 Season",
+        "clubOrLeague": "Tottenham / Premier League",
+        "role": "Functional Wing-Back Cover",
+        "oldOverall": 76,
+        "runs": [
+          77,
+          78,
+          78
+        ],
+        "overall": 78,
+        "spread": 1,
+        "diffFromOld": 2,
+        "summary": "A functional wing-back who offers smart off-ball box arrivals and tidy link-up play, but struggles in 1v1 defending and lacks recovery speed."
+      },
+      {
+        "group": "fb",
+        "name": "Emerson Royal",
+        "version": "2022–23 Season",
+        "clubOrLeague": "Tottenham / Premier League",
+        "role": "Defensive Squad RB",
+        "oldOverall": 78,
+        "runs": [
+          78,
+          77,
+          77
+        ],
+        "overall": 77,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "A physically solid defensive full-back who competes well in duels, but offers limited technical quality, ball progression, and final-third threat."
+      }
+    ],
+    "dm": [
+      {
+        "group": "dm",
+        "name": "Frank Rijkaard",
+        "version": "Prime (1988–90)",
+        "clubOrLeague": "AC Milan / Netherlands",
+        "role": "Complete Dominant Pivot",
+        "oldOverall": 96,
+        "runs": [
+          96,
+          96,
+          96
+        ],
+        "overall": 96,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Complete, physically dominant pivot who combined elite ball-winning, aerial power, and technical composure to dictate both defensive and attacking phases at the highest level."
+      },
+      {
+        "group": "dm",
+        "name": "Sergio Busquets",
+        "version": "Prime (2010–13)",
+        "clubOrLeague": "Barcelona / Spain",
+        "role": "Orchestrating Single Pivot",
+        "oldOverall": 95,
+        "runs": [
+          95,
+          96,
+          96
+        ],
+        "overall": 96,
+        "spread": 1,
+        "diffFromOld": 1,
+        "summary": "Generational single pivot with unmatched press resistance, spatial awareness, and one-touch tempo control, compensating for modest sprint speed."
+      },
+      {
+        "group": "dm",
+        "name": "N'Golo Kanté",
+        "version": "Prime (2015–17)",
+        "clubOrLeague": "Leicester City / Chelsea",
+        "role": "Relentless Ball-Winning Pivot",
+        "oldOverall": 94,
+        "runs": [
+          94,
+          94,
+          93
+        ],
+        "overall": 94,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Relentless ball-winning pivot with unmatched stamina, anticipation, and transition-stopping coverage, pairing elite defensive disruption with underrated ball-carrying."
+      },
+      {
+        "group": "dm",
+        "name": "Xabi Alonso",
+        "version": "Prime (2011–14)",
+        "clubOrLeague": "Real Madrid / Spain",
+        "role": "Deep-Lying Playmaker",
+        "oldOverall": 93,
+        "runs": [
+          93,
+          93,
+          92
+        ],
+        "overall": 93,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Masterful deep-lying playmaker whose long-range distribution, vision, and tactical intelligence dictated elite matches, offset only by modest mobility in open-field defending."
+      },
+      {
+        "group": "dm",
+        "name": "Casemiro",
+        "version": "Prime (2016–18)",
+        "clubOrLeague": "Real Madrid / La Liga",
+        "role": "Box-Protecting Anchor",
+        "oldOverall": 92,
+        "runs": [
+          92,
+          93,
+          92
+        ],
+        "overall": 92,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Dominant box-protecting anchor with elite timing in the tackle, aerial supremacy, and big-game mentality, though less comfortable under intense tight-space pressing."
+      },
+      {
+        "group": "dm",
+        "name": "Fabinho",
+        "version": "Prime (2018–21)",
+        "clubOrLeague": "Liverpool / Premier League",
+        "role": "Covering Anchor",
+        "oldOverall": 90,
+        "runs": [
+          90,
+          91,
+          91
+        ],
+        "overall": 91,
+        "spread": 1,
+        "diffFromOld": 1,
+        "summary": "Composed covering anchor with long-legged tackling, aerial strength, and clean vertical passing, though lacking a burst of pace over long distances."
+      },
+      {
+        "group": "dm",
+        "name": "Fernandinho",
+        "version": "Prime (2017–19)",
+        "clubOrLeague": "Manchester City / Premier League",
+        "role": "Tactical Single Pivot",
+        "oldOverall": 91,
+        "runs": [
+          90,
+          92,
+          90
+        ],
+        "overall": 90,
+        "spread": 2,
+        "diffFromOld": -1,
+        "summary": "Tactically astute single pivot who mastered tactical fouling, press resistance, and vertical distribution, anchoring high-possession football despite modest top-end speed."
+      },
+      {
+        "group": "dm",
+        "name": "Granit Xhaka",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Bayer Leverkusen / Bundesliga",
+        "role": "Tempo-Setting Double Pivot",
+        "oldOverall": 86,
+        "runs": [
+          89,
+          90,
+          88
+        ],
+        "overall": 89,
+        "spread": 2,
+        "diffFromOld": 3,
+        "summary": "Tempo-setting double pivot who controlled matches through progressive passing, spatial discipline, and leadership, despite limited recovery speed in wide defensive transitions."
+      },
+      {
+        "group": "dm",
+        "name": "Michael Carrick",
+        "version": "Prime (2011–13)",
+        "clubOrLeague": "Manchester United / Premier League",
+        "role": "Deep-Lying Distributor",
+        "oldOverall": 89,
+        "runs": [
+          88,
+          88,
+          89
+        ],
+        "overall": 88,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Composed deep-lying distributor who dictated tempo with incisive line-breaking passes and positional screening, though lacking elite recovery pace in open transitions."
+      },
+      {
+        "group": "dm",
+        "name": "João Palhinha",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Fulham / Premier League",
+        "role": "Ball-Winning Destroyer",
+        "oldOverall": 87,
+        "runs": [
+          87,
+          86,
+          85
+        ],
+        "overall": 86,
+        "spread": 2,
+        "diffFromOld": -1,
+        "summary": "Elite ball-winning destroyer with immense physicality and tackling volume, though his progressive passing and agility in tight possession are limited."
+      },
+      {
+        "group": "dm",
+        "name": "Manuel Ugarte",
+        "version": "2022–23 Season",
+        "clubOrLeague": "Sporting CP / Primeira Liga",
+        "role": "Aggressive Press-Breaker",
+        "oldOverall": 84,
+        "runs": [
+          84,
+          84,
+          83
+        ],
+        "overall": 84,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Aggressive press-breaker with high-volume ball-winning and energetic carrying under pressure, though still developing his long-range passing vision."
+      },
+      {
+        "group": "dm",
+        "name": "Edson Álvarez",
+        "version": "2023–24 Season",
+        "clubOrLeague": "West Ham / Premier League",
+        "role": "Physical Screening DM",
+        "oldOverall": 80,
+        "runs": [
+          83,
+          81,
+          82
+        ],
+        "overall": 82,
+        "spread": 2,
+        "diffFromOld": 2,
+        "summary": "Physical, aggressive ball-winner who screens the defense well and competes aerially, but can be rash in challenges with limited progressive passing."
+      },
+      {
+        "group": "dm",
+        "name": "Christian Nørgaard",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Brentford / Premier League",
+        "role": "Organizing Anchor",
+        "oldOverall": 82,
+        "runs": [
+          81,
+          80,
+          81
+        ],
+        "overall": 81,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Disciplined organizing anchor who provides reliable positional screening and aerial presence, though limited in athleticism and line-breaking passing."
+      },
+      {
+        "group": "dm",
+        "name": "Oriol Romeu",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Barcelona / La Liga",
+        "role": "Functional Holding Cover",
+        "oldOverall": 77,
+        "runs": [
+          76,
+          77,
+          76
+        ],
+        "overall": 76,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Functional holding cover offering simple distribution and physicality in settled blocks, but frequently exposed by high-line transitions and intense pressing."
+      },
+      {
+        "group": "dm",
+        "name": "Kalvin Phillips",
+        "version": "2023–24 Season",
+        "clubOrLeague": "West Ham / Man City",
+        "role": "Out-of-Rhythm Depth DM",
+        "oldOverall": 75,
+        "runs": [
+          73,
+          73,
+          73
+        ],
+        "overall": 73,
+        "spread": 0,
+        "diffFromOld": -2,
+        "summary": "Out-of-rhythm depth midfielder who struggled with match sharpness, positional awareness, and costly errors in limited top-flight minutes."
+      }
+    ],
+    "cm": [
+      {
+        "group": "cm",
+        "name": "Lothar Matthäus",
+        "version": "Prime (1988–91)",
+        "clubOrLeague": "Inter Milan / West Germany",
+        "role": "Complete Box-to-Box Engine",
+        "oldOverall": 97,
+        "runs": [
+          97,
+          96,
+          97
+        ],
+        "overall": 97,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Complete two-way powerhouse combining ferocious tackling, explosive driving runs, and thunderous long-range shooting with relentless leadership."
+      },
+      {
+        "group": "cm",
+        "name": "Xavi Hernández",
+        "version": "Prime (2008–11)",
+        "clubOrLeague": "Barcelona / Spain",
+        "role": "Tempo-Dictating Controller",
+        "oldOverall": 96,
+        "runs": [
+          97,
+          97,
+          96
+        ],
+        "overall": 97,
+        "spread": 1,
+        "diffFromOld": 1,
+        "summary": "Peerless tempo-dictating controller whose 360-degree scanning, press resistance, and incisive passing completely governed matches, despite modest athleticism."
+      },
+      {
+        "group": "cm",
+        "name": "Luka Modrić",
+        "version": "Prime (2016–18)",
+        "clubOrLeague": "Real Madrid / Croatia",
+        "role": "Press-Breaking Metronome",
+        "oldOverall": 94,
+        "runs": [
+          96,
+          96,
+          95
+        ],
+        "overall": 96,
+        "spread": 1,
+        "diffFromOld": 2,
+        "summary": "Press-breaking metronome with peerless spatial awareness, outside-of-the-boot passing, and tireless defensive workrate, lacking only imposing physical stature."
+      },
+      {
+        "group": "cm",
+        "name": "Kevin De Bruyne",
+        "version": "Prime (2019–22)",
+        "clubOrLeague": "Manchester City / Premier League",
+        "role": "High-Volume Creator CM",
+        "oldOverall": 95,
+        "runs": [
+          95,
+          95,
+          95
+        ],
+        "overall": 95,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Devastating high-volume creator with peerless vision, crossing, and ball-striking, whose high-risk passing occasionally sacrificed possession."
+      },
+      {
+        "group": "cm",
+        "name": "Frank Lampard",
+        "version": "Prime (2004–06)",
+        "clubOrLeague": "Chelsea / Premier League",
+        "role": "Goal-Scoring Box-to-Box CM",
+        "oldOverall": 93,
+        "runs": [
+          93,
+          93,
+          93
+        ],
+        "overall": 93,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Relentless box-to-box engine with unmatched late-arriving goal-scoring instincts and crisp passing, though he lacked elite tight-space dribbling."
+      },
+      {
+        "group": "cm",
+        "name": "Yaya Touré",
+        "version": "Prime (2011–14)",
+        "clubOrLeague": "Manchester City / Premier League",
+        "role": "Unstoppable Driving CM",
+        "oldOverall": 91,
+        "runs": [
+          93,
+          93,
+          92
+        ],
+        "overall": 93,
+        "spread": 1,
+        "diffFromOld": 2,
+        "summary": "Unstoppable driving force combining towering physicality, silky footwork, and lethal finishing, though his defensive tracking could be inconsistent."
+      },
+      {
+        "group": "cm",
+        "name": "Michael Ballack",
+        "version": "Prime (2001–04)",
+        "clubOrLeague": "Bayer Leverkusen / Bayern Munich",
+        "role": "Complete Two-Way Interior",
+        "oldOverall": 92,
+        "runs": [
+          91,
+          92,
+          92
+        ],
+        "overall": 92,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Complete two-way interior combining aerial dominance, fierce tackling, and powerful late runs into the box, with only slight stiffness in tight turns."
+      },
+      {
+        "group": "cm",
+        "name": "İlkay Gündoğan",
+        "version": "2022–23 Season",
+        "clubOrLeague": "Manchester City / Premier League",
+        "role": "Pocket-Arriving Controller",
+        "oldOverall": 90,
+        "runs": [
+          90,
+          90,
+          90
+        ],
+        "overall": 90,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Masterful tempo controller who combined elite press resistance with clutch pocket-arriving goals, trading raw physicality for cerebral positioning."
+      },
+      {
+        "group": "cm",
+        "name": "Mousa Dembélé",
+        "version": "Prime (2015–18)",
+        "clubOrLeague": "Tottenham / Premier League",
+        "role": "Press-Resistant Carrier",
+        "oldOverall": 88,
+        "runs": [
+          88,
+          87,
+          88
+        ],
+        "overall": 88,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Virtually unplayable press-resistant carrier combining immense upper-body strength with close control, offset by minimal final-third end product."
+      },
+      {
+        "group": "cm",
+        "name": "Jordan Henderson",
+        "version": "2019–20 Season",
+        "clubOrLeague": "Liverpool / Premier League",
+        "role": "Pressing Leader CM",
+        "oldOverall": 87,
+        "runs": [
+          86,
+          87,
+          87
+        ],
+        "overall": 87,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Relentless pressing leader who covered wide spaces, organized teammates, and delivered incisive switches, trading elite tight-space dribbling for tactical discipline."
+      },
+      {
+        "group": "cm",
+        "name": "Mateo Kovačić",
+        "version": "2021–22 Season",
+        "clubOrLeague": "Chelsea / Premier League",
+        "role": "Ball-Carrying Press-Breaker",
+        "oldOverall": 85,
+        "runs": [
+          87,
+          86,
+          85
+        ],
+        "overall": 86,
+        "spread": 2,
+        "diffFromOld": 1,
+        "summary": "Elite ball-carrying press-breaker who glided past midfielders and worked diligently defensively, though his final-third passing and goal-scoring output remained limited."
+      },
+      {
+        "group": "cm",
+        "name": "John McGinn",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Aston Villa / Premier League",
+        "role": "Combative Box-to-Box CM",
+        "oldOverall": 82,
+        "runs": [
+          84,
+          84,
+          84
+        ],
+        "overall": 84,
+        "spread": 0,
+        "diffFromOld": 2,
+        "summary": "Combative, high-tempo box-to-box midfielder who excelled at shielding the ball and driving forward, despite occasional lapses in tight-space precision."
+      },
+      {
+        "group": "cm",
+        "name": "James Ward-Prowse",
+        "version": "2022–23 Season",
+        "clubOrLeague": "Southampton / Premier League",
+        "role": "Dead-Ball Specialist CM",
+        "oldOverall": 81,
+        "runs": [
+          81,
+          81,
+          81
+        ],
+        "overall": 81,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Dead-ball specialist with relentless stamina and clean passing, though limited athleticism and open-play ball-carrying restricted his midfield impact."
+      },
+      {
+        "group": "cm",
+        "name": "Sean Longstaff",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Newcastle / Premier League",
+        "role": "High-Workrate Runner CM",
+        "oldOverall": 78,
+        "runs": [
+          79,
+          78,
+          78
+        ],
+        "overall": 78,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "High-workrate runner who pressed tirelessly and timed off-ball runs into the box well, though his technical security under pressure remained modest."
+      },
+      {
+        "group": "cm",
+        "name": "Oliver Skipp",
+        "version": "2022–23 Season",
+        "clubOrLeague": "Tottenham / Premier League",
+        "role": "Energetic Squad Runner",
+        "oldOverall": 75,
+        "runs": [
+          77,
+          76,
+          76
+        ],
+        "overall": 76,
+        "spread": 1,
+        "diffFromOld": 1,
+        "summary": "Energetic squad runner who broke up play with committed tackling and simple ball recycling, though lacking progressive passing range and attacking dynamism."
+      }
+    ],
+    "am": [
+      {
+        "group": "am",
+        "name": "Diego Maradona",
+        "version": "Prime (1985–88)",
+        "clubOrLeague": "Napoli / Argentina",
+        "role": "Singular Creative Genius",
+        "oldOverall": 98,
+        "runs": [
+          99,
+          99,
+          99
+        ],
+        "overall": 99,
+        "spread": 0,
+        "diffFromOld": 1,
+        "summary": "Singular creative genius with unmatched close-control dribbling, vision, and set-piece mastery, capable of dismantling elite defenses almost single-handedly."
+      },
+      {
+        "group": "am",
+        "name": "Pelé",
+        "version": "Prime (1961–63)",
+        "clubOrLeague": "Santos / Brazil",
+        "role": "Complete Attacking Force",
+        "oldOverall": 99,
+        "runs": [
+          99,
+          99,
+          99
+        ],
+        "overall": 99,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Complete attacking force combining explosive pace, two-footed finishing, aerial dominance, and effortless playmaking, with virtually no technical or physical weaknesses."
+      },
+      {
+        "group": "am",
+        "name": "Zinedine Zidane",
+        "version": "Prime (2000–03)",
+        "clubOrLeague": "Juventus / Real Madrid",
+        "role": "Complete Maestro #10",
+        "oldOverall": 97,
+        "runs": [
+          96,
+          97,
+          96
+        ],
+        "overall": 96,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Supreme maestro with velvety first touch, spatial control, and big-match poise, though his goal-scoring output trailed the most prolific forwards."
+      },
+      {
+        "group": "am",
+        "name": "Kaká",
+        "version": "Prime (2005–07)",
+        "clubOrLeague": "AC Milan / Brazil",
+        "role": "Unstoppable Transition #10",
+        "oldOverall": 96,
+        "runs": [
+          94,
+          95,
+          94
+        ],
+        "overall": 94,
+        "spread": 1,
+        "diffFromOld": -2,
+        "summary": "Unstoppable transition runner with devastating acceleration, clean ball-striking, and decisive Champions League impact, though less dominant in tight, slow-tempo spaces."
+      },
+      {
+        "group": "am",
+        "name": "Francesco Totti",
+        "version": "Prime (2005–08)",
+        "clubOrLeague": "AS Roma / Italy",
+        "role": "Complete Trequartista / False Nine",
+        "oldOverall": 95,
+        "runs": [
+          93,
+          94,
+          93
+        ],
+        "overall": 93,
+        "spread": 1,
+        "diffFromOld": -2,
+        "summary": "Complete trequartista boasting extraordinary first-time passing, physical hold-up play, and clinical finishing, balanced by low defensive pressing volume."
+      },
+      {
+        "group": "am",
+        "name": "Wayne Rooney",
+        "version": "Prime (2009–12)",
+        "clubOrLeague": "Manchester United / Premier League",
+        "role": "Complete Second Striker",
+        "oldOverall": 94,
+        "runs": [
+          92,
+          93,
+          93
+        ],
+        "overall": 93,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Ferocious two-way work rate, clinical finishing, and sweeping playmaking range, occasionally sacrificing positional discipline for involvement."
+      },
+      {
+        "group": "am",
+        "name": "David Silva",
+        "version": "Prime (2011–14)",
+        "clubOrLeague": "Manchester City / Spain",
+        "role": "Micro-Space Orchestrator",
+        "oldOverall": 93,
+        "runs": [
+          92,
+          92,
+          92
+        ],
+        "overall": 92,
+        "spread": 0,
+        "diffFromOld": -1,
+        "summary": "Peerless micro-space orchestrator with elite reception, tempo control, and incisive final balls, offset by modest goal-scoring volume and aerial presence."
+      },
+      {
+        "group": "am",
+        "name": "Antoine Griezmann",
+        "version": "Prime (2017–18)",
+        "clubOrLeague": "Atlético Madrid / France",
+        "role": "Two-Way Second Striker",
+        "oldOverall": 92,
+        "runs": [
+          91,
+          91,
+          91
+        ],
+        "overall": 91,
+        "spread": 0,
+        "diffFromOld": -1,
+        "summary": "Intelligent two-way second striker offering clinical finishing, clever link-up play, and relentless defensive work rate, though not a high-volume dribbler."
+      },
+      {
+        "group": "am",
+        "name": "Mesut Özil",
+        "version": "Prime (2010–13)",
+        "clubOrLeague": "Real Madrid / Germany",
+        "role": "Final-Pass Specialist #10",
+        "oldOverall": 91,
+        "runs": [
+          91,
+          92,
+          91
+        ],
+        "overall": 91,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Final-pass specialist with unmatched weight of pass, spatial awareness, and transition vision, balanced by low defensive intensity and physicality limits."
+      },
+      {
+        "group": "am",
+        "name": "Bruno Fernandes",
+        "version": "2020–21 Season",
+        "clubOrLeague": "Manchester United / Premier League",
+        "role": "High-Risk Creator #10",
+        "oldOverall": 90,
+        "runs": [
+          89,
+          90,
+          90
+        ],
+        "overall": 90,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Relentless chance creation, goal-scoring instincts, and pressing intensity, balanced by high turnover volume from ambitious risk-taking."
+      },
+      {
+        "group": "am",
+        "name": "Christian Eriksen",
+        "version": "2017–18 Season",
+        "clubOrLeague": "Tottenham / Premier League",
+        "role": "Tempo-Setting Creative #10",
+        "oldOverall": 87,
+        "runs": [
+          89,
+          89,
+          89
+        ],
+        "overall": 89,
+        "spread": 0,
+        "diffFromOld": 2,
+        "summary": "Two-footed tempo-setter with elite set-piece delivery, intelligent pocket movement, and high running volume, lacking only explosive one-versus-one burst."
+      },
+      {
+        "group": "am",
+        "name": "Philippe Coutinho",
+        "version": "Prime (2015–18)",
+        "clubOrLeague": "Liverpool / Premier League",
+        "role": "Cutting-In Creator",
+        "oldOverall": 88,
+        "runs": [
+          88,
+          88,
+          88
+        ],
+        "overall": 88,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Sharp cutting-in creator with deadly curlers from the left half-space and clever through-balls, though inconsistent defensively and physically."
+      },
+      {
+        "group": "am",
+        "name": "James Maddison",
+        "version": "2022–23 Season",
+        "clubOrLeague": "Leicester City / Premier League",
+        "role": "Creative Pocket #10",
+        "oldOverall": 85,
+        "runs": [
+          85,
+          85,
+          85
+        ],
+        "overall": 85,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Clever pocket creator with smooth half-turn reception, set-piece quality, and decisive final-third output, offset by modest defensive recovery."
+      },
+      {
+        "group": "am",
+        "name": "Emile Smith Rowe",
+        "version": "2021–22 Season",
+        "clubOrLeague": "Arsenal / Premier League",
+        "role": "Direct Carrying #10",
+        "oldOverall": 82,
+        "runs": [
+          81,
+          81,
+          81
+        ],
+        "overall": 81,
+        "spread": 0,
+        "diffFromOld": -1,
+        "summary": "Direct ball-carrier with intelligent late box runs and clean finishing, though limited in deep playmaking volume and sustained creative control."
+      },
+      {
+        "group": "am",
+        "name": "Andreas Pereira",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Fulham / Premier League",
+        "role": "Pressing & Set-Piece #10",
+        "oldOverall": 80,
+        "runs": [
+          79,
+          80,
+          80
+        ],
+        "overall": 80,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Relentless pressing energy and dangerous set-piece delivery, balanced by inconsistent open-play decision-making and final-third precision."
+      },
+      {
+        "group": "am",
+        "name": "Fabio Vieira",
+        "version": "2022–23 Season",
+        "clubOrLeague": "Arsenal / Premier League",
+        "role": "Specialist Left-Footed #10",
+        "oldOverall": 78,
+        "runs": [
+          76,
+          77,
+          77
+        ],
+        "overall": 77,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Clean left-footed final-third delivery and technical craft, offset by light physicality and difficulty coping with high-tempo duels."
+      },
+      {
+        "group": "am",
+        "name": "Brenden Aaronson",
+        "version": "2022–23 Season",
+        "clubOrLeague": "Leeds United / Premier League",
+        "role": "High-Pressing Depth #10",
+        "oldOverall": 76,
+        "runs": [
+          75,
+          76,
+          76
+        ],
+        "overall": 76,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Tireless off-ball pressing and vertical energy, undermined by light physicality, rushed decisions, and limited final-third end product."
+      }
+    ],
+    "wide": [
+      {
+        "group": "wide",
+        "name": "Cristiano Ronaldo",
+        "version": "Prime (2012–15)",
+        "clubOrLeague": "Real Madrid / Portugal",
+        "role": "Complete Goal-Scoring Forward-Winger",
+        "oldOverall": 98,
+        "runs": [
+          98,
+          98,
+          98
+        ],
+        "overall": 98,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Complete goal-scoring force combining blistering pace, two-footed power, and unmatched aerial dominance, with his off-ball work focused purely on attacking spaces."
+      },
+      {
+        "group": "wide",
+        "name": "Ronaldinho",
+        "version": "Prime (2003–06)",
+        "clubOrLeague": "Barcelona / Brazil",
+        "role": "Creative Flank Magician",
+        "oldOverall": 96,
+        "runs": [
+          96,
+          96,
+          97
+        ],
+        "overall": 96,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Unrivaled flair, inventive passing, and dead-ball mastery that unlocked packed defenses effortlessly, balanced against minimal off-ball pressing."
+      },
+      {
+        "group": "wide",
+        "name": "Neymar Jr",
+        "version": "Prime (2014–17)",
+        "clubOrLeague": "Barcelona / Brazil",
+        "role": "Complete Playmaking Forward-Winger",
+        "oldOverall": 96,
+        "runs": [
+          95,
+          95,
+          95
+        ],
+        "overall": 95,
+        "spread": 0,
+        "diffFromOld": -1,
+        "summary": "Combines mesmerizing close-control dribbling, elite playmaking vision, and clinical finishing, though occasional over-elaboration and light defensive work rate are minor tactical trade-offs."
+      },
+      {
+        "group": "wide",
+        "name": "Arjen Robben",
+        "version": "Prime (2012–14)",
+        "clubOrLeague": "Bayern Munich / Netherlands",
+        "role": "Inverted Cutting Winger",
+        "oldOverall": 94,
+        "runs": [
+          93,
+          94,
+          94
+        ],
+        "overall": 94,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Unstoppable inverted winger with blistering pace and lethal left-footed ball-striking, though his predictable cutting inside and minimal defensive contribution were clear trade-offs."
+      },
+      {
+        "group": "wide",
+        "name": "Mohamed Salah",
+        "version": "Prime (2017–20)",
+        "clubOrLeague": "Liverpool / Premier League",
+        "role": "Lethal Inside Forward",
+        "oldOverall": 95,
+        "runs": [
+          94,
+          94,
+          93
+        ],
+        "overall": 94,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Lethal inside forward with elite off-ball movement, clinical left-footed finishing, and underrated playmaking, though he rarely tracks deep defensively."
+      },
+      {
+        "group": "wide",
+        "name": "Eden Hazard",
+        "version": "Prime (2016–19)",
+        "clubOrLeague": "Chelsea / Belgium",
+        "role": "Unstoppable Low-Center Dribbler",
+        "oldOverall": 94,
+        "runs": [
+          93,
+          93,
+          93
+        ],
+        "overall": 93,
+        "spread": 0,
+        "diffFromOld": -1,
+        "summary": "Unstoppable low-center dribbler who absorbed pressure and created chances at will, balanced by modest off-ball work rate and selective shooting."
+      },
+      {
+        "group": "wide",
+        "name": "Sadio Mané",
+        "version": "Prime (2018–20)",
+        "clubOrLeague": "Liverpool / Premier League",
+        "role": "Explosive Two-Way Inside Forward",
+        "oldOverall": 93,
+        "runs": [
+          91,
+          91,
+          91
+        ],
+        "overall": 91,
+        "spread": 0,
+        "diffFromOld": -2,
+        "summary": "Explosive two-way inside forward blending relentless pressing, clever box runs, and clutch finishing, with only occasional streaks of erratic touch."
+      },
+      {
+        "group": "wide",
+        "name": "Son Heung-min",
+        "version": "Prime (2020–22)",
+        "clubOrLeague": "Tottenham / Premier League",
+        "role": "Two-Footed Transition Forward",
+        "oldOverall": 91,
+        "runs": [
+          91,
+          91,
+          90
+        ],
+        "overall": 91,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Two-footed clinical finisher who thrives in transition with intelligent runs in behind, though he is less dominant in tight, static spaces."
+      },
+      {
+        "group": "wide",
+        "name": "Ángel Di María",
+        "version": "Prime (2013–14)",
+        "clubOrLeague": "Real Madrid / Argentina",
+        "role": "Relentless Vertical Creator",
+        "oldOverall": 92,
+        "runs": [
+          90,
+          90,
+          90
+        ],
+        "overall": 90,
+        "spread": 0,
+        "diffFromOld": -2,
+        "summary": "Relentless vertical creator blending high-volume running, incisive through-balls, and big-game mentality, with occasional high-risk turnovers."
+      },
+      {
+        "group": "wide",
+        "name": "Riyad Mahrez",
+        "version": "2021–22 Season",
+        "clubOrLeague": "Manchester City / Premier League",
+        "role": "Velvet-Touch Inverted RW",
+        "oldOverall": 90,
+        "runs": [
+          88,
+          88,
+          88
+        ],
+        "overall": 88,
+        "spread": 0,
+        "diffFromOld": -2,
+        "summary": "Velvet first touch, deceptive 1v1 isolation play, and surgical left-footed finishing, though he relies on controlled possession rather than raw recovery pace."
+      },
+      {
+        "group": "wide",
+        "name": "Nani",
+        "version": "Prime (2010–12)",
+        "clubOrLeague": "Manchester United / Premier League",
+        "role": "Direct Two-Footed Winger",
+        "oldOverall": 88,
+        "runs": [
+          87,
+          87,
+          87
+        ],
+        "overall": 87,
+        "spread": 0,
+        "diffFromOld": -1,
+        "summary": "Explosive two-footed winger capable of match-winning strikes and incisive crosses, balanced by occasional lapses in shot selection and consistency."
+      },
+      {
+        "group": "wide",
+        "name": "Jarrod Bowen",
+        "version": "2023–24 Season",
+        "clubOrLeague": "West Ham / Premier League",
+        "role": "Direct Inside Forward",
+        "oldOverall": 85,
+        "runs": [
+          85,
+          85,
+          85
+        ],
+        "overall": 85,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Relentless inside forward with sharp off-ball movement, strong left-footed finishing, and tireless pressing, though he lacks elite 1v1 dribbling separation."
+      },
+      {
+        "group": "wide",
+        "name": "Luis Díaz",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Liverpool / Premier League",
+        "role": "Direct Carrying Winger",
+        "oldOverall": 87,
+        "runs": [
+          84,
+          84,
+          84
+        ],
+        "overall": 84,
+        "spread": 0,
+        "diffFromOld": -3,
+        "summary": "Tenacious, direct ball-carrier who drives attacks forward and presses relentlessly, though his final-third decision-making and finishing consistency can waver."
+      },
+      {
+        "group": "wide",
+        "name": "Brennan Johnson",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Tottenham / Premier League",
+        "role": "Back-Post Sprint Winger",
+        "oldOverall": 82,
+        "runs": [
+          81,
+          81,
+          81
+        ],
+        "overall": 81,
+        "spread": 0,
+        "diffFromOld": -1,
+        "summary": "Rapid wide runner with sharp timing for back-post tap-ins and cutbacks, though he remains raw when asked to break down set blocks."
+      },
+      {
+        "group": "wide",
+        "name": "Jack Harrison",
+        "version": "2021–22 Season",
+        "clubOrLeague": "Leeds United / Premier League",
+        "role": "Workhorse Touchline Winger",
+        "oldOverall": 80,
+        "runs": [
+          80,
+          80,
+          80
+        ],
+        "overall": 80,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Industrious wide midfielder offering high pressing volume and steady crossing, but limited by modest burst and inconsistent end product."
+      },
+      {
+        "group": "wide",
+        "name": "Jacob Murphy",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Newcastle / Premier League",
+        "role": "Direct Crossing Winger",
+        "oldOverall": 78,
+        "runs": [
+          78,
+          78,
+          80
+        ],
+        "overall": 78,
+        "spread": 2,
+        "diffFromOld": 0,
+        "summary": "Direct, high-energy touchline winger with reliable crossing delivery, though he lacks the 1v1 trickery to consistently beat elite full-backs."
+      },
+      {
+        "group": "wide",
+        "name": "Adama Traoré",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Fulham / Premier League",
+        "role": "Raw Transition Ball-Carrier",
+        "oldOverall": 76,
+        "runs": [
+          77,
+          77,
+          77
+        ],
+        "overall": 77,
+        "spread": 0,
+        "diffFromOld": 1,
+        "summary": "Explosive physical ball-carrier who stretches defenses in transition, yet erratic final-ball delivery and limited tactical discipline cap his overall impact."
+      }
+    ],
+    "cf": [
+      {
+        "group": "cf",
+        "name": "Lionel Messi",
+        "version": "Prime (2010–12)",
+        "clubOrLeague": "Barcelona / Argentina",
+        "role": "False Nine / Complete Attacker",
+        "oldOverall": 99,
+        "runs": [
+          99,
+          99,
+          99
+        ],
+        "overall": 99,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Unmatched close-control dribbling, vision, and clinical finishing as a false nine, deciding matches single-handedly while conserving energy out of possession."
+      },
+      {
+        "group": "cf",
+        "name": "Ronaldo Nazário",
+        "version": "Prime (1996–98)",
+        "clubOrLeague": "Barcelona / Inter / Brazil",
+        "role": "Explosive Complete #9",
+        "oldOverall": 98,
+        "runs": [
+          97,
+          97,
+          97
+        ],
+        "overall": 97,
+        "spread": 0,
+        "diffFromOld": -1,
+        "summary": "Unstoppable acceleration, close control at top speed, and clinical finishing, with his only trade-off being minimal defensive contribution."
+      },
+      {
+        "group": "cf",
+        "name": "Thierry Henry",
+        "version": "Prime (2002–04)",
+        "clubOrLeague": "Arsenal / France",
+        "role": "Drifting Wide-Striker",
+        "oldOverall": 96,
+        "runs": [
+          96,
+          96,
+          96
+        ],
+        "overall": 96,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Devastating pace, effortless ball-striking, and elite playmaking from the left channel, with his only real trade-off being limited aerial presence."
+      },
+      {
+        "group": "cf",
+        "name": "Luis Suárez",
+        "version": "Prime (2013–16)",
+        "clubOrLeague": "Liverpool / Barcelona",
+        "role": "Complete Relentless #9",
+        "oldOverall": 97,
+        "runs": [
+          95,
+          95,
+          95
+        ],
+        "overall": 95,
+        "spread": 0,
+        "diffFromOld": -2,
+        "summary": "Relentless pressing, outrageous finishing from any angle, and elite creativity, with his only trade-off being occasional erratic touches in tight buildup."
+      },
+      {
+        "group": "cf",
+        "name": "Robert Lewandowski",
+        "version": "Prime (2019–21)",
+        "clubOrLeague": "Bayern Munich / Bundesliga",
+        "role": "Complete Focal-Point #9",
+        "oldOverall": 95,
+        "runs": [
+          94,
+          95,
+          94
+        ],
+        "overall": 94,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Near-flawless box movement, aerial dominance, and two-footed finishing with strong link-up play, though less explosive in open-field dribbling."
+      },
+      {
+        "group": "cf",
+        "name": "Karim Benzema",
+        "version": "Prime (2020–22)",
+        "clubOrLeague": "Real Madrid / La Liga",
+        "role": "Playmaking Complete #9",
+        "oldOverall": 94,
+        "runs": [
+          93,
+          94,
+          93
+        ],
+        "overall": 93,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Masterful link-up play, spatial awareness, and clinical finishing in decisive moments, sacrificing pure pace for cerebral control of the final third."
+      },
+      {
+        "group": "cf",
+        "name": "Sergio Agüero",
+        "version": "Prime (2016–19)",
+        "clubOrLeague": "Manchester City / Premier League",
+        "role": "Explosive Box Finisher #9",
+        "oldOverall": 93,
+        "runs": [
+          92,
+          93,
+          93
+        ],
+        "overall": 93,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Explosive low-center-of-gravity turns, sharp box movement, and lethal near-post finishing decided matches, though he offered limited aerial presence."
+      },
+      {
+        "group": "cf",
+        "name": "Zlatan Ibrahimović",
+        "version": "Prime (2011–14)",
+        "clubOrLeague": "AC Milan / PSG",
+        "role": "Playmaking Target #9",
+        "oldOverall": 94,
+        "runs": [
+          91,
+          92,
+          93
+        ],
+        "overall": 92,
+        "spread": 2,
+        "diffFromOld": -2,
+        "summary": "Exceptional technical mastery for his size, acrobatic finishing, and deep playmaking defined his game, balanced by low pressing volume."
+      },
+      {
+        "group": "cf",
+        "name": "Didier Drogba",
+        "version": "Prime (2007–10)",
+        "clubOrLeague": "Chelsea / Premier League",
+        "role": "Big-Game Target #9",
+        "oldOverall": 92,
+        "runs": [
+          91,
+          91,
+          91
+        ],
+        "overall": 91,
+        "spread": 0,
+        "diffFromOld": -1,
+        "summary": "Dominant physicality, aerial power, and hold-up play paired with clutch big-game finishing, though his touch and consistency outside the box could occasionally waver."
+      },
+      {
+        "group": "cf",
+        "name": "Diego Costa",
+        "version": "Prime (2013–15)",
+        "clubOrLeague": "Atlético Madrid / Chelsea",
+        "role": "Combative Channel #9",
+        "oldOverall": 91,
+        "runs": [
+          89,
+          90,
+          90
+        ],
+        "overall": 90,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Ferocious physicality, relentless channel runs, and clinical box instincts bullied defenders, though volatile temperament and limited deep playmaking were trade-offs."
+      },
+      {
+        "group": "cf",
+        "name": "Lautaro Martínez",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Inter Milan / Serie A",
+        "role": "Pressing Complete #9",
+        "oldOverall": 90,
+        "runs": [
+          90,
+          90,
+          90
+        ],
+        "overall": 90,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Relentless pressing, sharp box movement, and clinical finishing with strong link-up play, though he can occasionally go through brief cold spells in front of goal."
+      },
+      {
+        "group": "cf",
+        "name": "Jamie Vardy",
+        "version": "2015–16 Season",
+        "clubOrLeague": "Leicester City / Premier League",
+        "role": "Counter-Attacking Channel #9",
+        "oldOverall": 88,
+        "runs": [
+          88,
+          88,
+          88
+        ],
+        "overall": 88,
+        "spread": 0,
+        "diffFromOld": 0,
+        "summary": "Blistering pace in behind, relentless pressing, and ruthless counter-attacking finishing, though less suited to breaking down deep, compact low blocks."
+      },
+      {
+        "group": "cf",
+        "name": "Ollie Watkins",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Aston Villa / Premier League",
+        "role": "Channel-Running #9",
+        "oldOverall": 87,
+        "runs": [
+          86,
+          86,
+          87
+        ],
+        "overall": 86,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Tireless channel running, strong hold-up play, and high-volume chance creation and finishing, though his tight-space technical control is good rather than elite."
+      },
+      {
+        "group": "cf",
+        "name": "Dominic Solanke",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Bournemouth / Premier League",
+        "role": "All-Round Focal #9",
+        "oldOverall": 85,
+        "runs": [
+          84,
+          84,
+          84
+        ],
+        "overall": 84,
+        "spread": 0,
+        "diffFromOld": -1,
+        "summary": "Strong physicality, intelligent pressing, reliable link-up, and improved box finishing, though he lacks explosive top-end pace."
+      },
+      {
+        "group": "cf",
+        "name": "Jean-Philippe Mateta",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Crystal Palace / Premier League",
+        "role": "Physical Box Finisher",
+        "oldOverall": 83,
+        "runs": [
+          82,
+          82,
+          82
+        ],
+        "overall": 82,
+        "spread": 0,
+        "diffFromOld": -1,
+        "summary": "Powerful hold-up play, direct box presence, and clinical finishing, though his first touch and combination play in tight spaces remain somewhat raw."
+      },
+      {
+        "group": "cf",
+        "name": "Chris Wood",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Nottingham Forest / Premier League",
+        "role": "Clinical Target Man",
+        "oldOverall": 81,
+        "runs": [
+          81,
+          81,
+          80
+        ],
+        "overall": 81,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Effective aerial target with smart box positioning and highly efficient finishing, though limited by modest pace and mobility in transition."
+      },
+      {
+        "group": "cf",
+        "name": "Eddie Nketiah",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Arsenal / Premier League",
+        "role": "Rotational Poacher #9",
+        "oldOverall": 78,
+        "runs": [
+          76,
+          77,
+          77
+        ],
+        "overall": 77,
+        "spread": 1,
+        "diffFromOld": -1,
+        "summary": "Sharp penalty-box movement and energetic pressing make him a useful poacher, but he lacks physical dominance and consistent link-up quality."
+      },
+      {
+        "group": "cf",
+        "name": "Neal Maupay",
+        "version": "2023–24 Season",
+        "clubOrLeague": "Brentford / Premier League",
+        "role": "Scrappy Rotational #9",
+        "oldOverall": 76,
+        "runs": [
+          77,
+          76,
+          76
+        ],
+        "overall": 76,
+        "spread": 1,
+        "diffFromOld": 0,
+        "summary": "Tenacious pressing, nuisance off-ball movement, and tidy link-up play help his side, but he lacks pace, aerial presence, and clinical finishing."
+      }
+    ]
+  },
+  "crossCheck": {
+    "assessment": "The eight position ladders are very well aligned across the unified 1–99 scale, with no systematic inflation or deflation in any position group. Equivalent tiers—such as 96–98 Generational Icons, 93–95 World-Class Elite, 90–92 World-Class, and 80–86 starters—reflect comparable calibre and impact across GK, CB, FB, DM, CM, AM, Wide, and CF.",
+    "adjustments": []
+  },
+  "usage": {
+    "calls": 26,
+    "inputTokens": 56024,
+    "outputTokens": 26383,
+    "thinkingTokens": 31614,
+    "cachedTokens": 0,
+    "searches": 0,
+    "cacheHits": 0
+  }
+}

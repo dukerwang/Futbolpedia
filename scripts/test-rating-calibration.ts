@@ -257,7 +257,7 @@ async function run() {
   // 10. Placement neighbours helper and legacy mixed-note stripper
   const neighbours = ladderPlacementNeighbours(91, 'wide', [newPeer], new Set(['bukayo-saka']));
   assert.ok(neighbours.levelWith.some((s) => s.includes('Son Heung-min')));
-  assert.ok(neighbours.notAsGoodAs.some((s) => s.includes('Ángel Di María')));
+  assert.ok(neighbours.notAsGoodAs.some((s) => s.includes('Sadio Mané')));
   assert.ok(neighbours.betterThan.some((s) => s.includes('Riyad Mahrez')));
   assert.equal(withoutMixedNote('Clean verdict.'), 'Clean verdict.');
 
@@ -272,6 +272,18 @@ async function run() {
   });
   assert.equal(vetApplied.ratings.overall, 88);
   assert.equal(vetApplied.ratings.potential, 88);
+
+  // Calibrating a young prospect's current Overall down preserves his projected ceiling
+  const youth = makeCard('Estêvão', 'Right Winger', 81, {
+    basicInfo: { name: 'Estêvão', age: 19, nationality: 'Brazil', club: 'Chelsea', position: 'Right Winger' },
+    ratings: { overall: 81, potential: 92 },
+  });
+  const youthApplied = applyCalibrationResult(youth, { finalOverall: 79, runs: [81, 79, 79], spread: 2, needsReview: false }, {
+    isHistorical: false,
+    primary: 'wide',
+  });
+  assert.equal(youthApplied.ratings.overall, 79);
+  assert.equal(youthApplied.ratings.potential, 92);
 
   console.log('test-rating-calibration: all checks passed');
 }

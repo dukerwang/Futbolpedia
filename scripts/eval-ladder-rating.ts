@@ -10,7 +10,7 @@
  *
  * Usage:
  *   npx tsx scripts/eval-ladder-rating.ts --dry-run
- *   npx tsx scripts/eval-ladder-rating.ts [--archetype current_stars] [--skip-stability] [--skip-anchoring] [--label v1] [--use-app-key] [--fresh-search]
+ *   npx tsx scripts/eval-ladder-rating.ts [--current-only] [--archetype current_stars] [--skip-stability] [--skip-anchoring] [--label v1] [--use-app-key] [--fresh-search]
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -105,15 +105,30 @@ const argValue = (flag: string): string | undefined => {
 };
 
 const archetypeFilter = argValue('--archetype') as ArchetypeId | undefined;
+const currentOnly = args.includes('--current-only');
+const playersArg = argValue('--players');
+const playerFilter = playersArg
+  ? new Set(
+      playersArg
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean),
+    )
+  : null;
 const skipStability = args.includes('--skip-stability');
 const skipAnchoring = args.includes('--skip-anchoring');
 const label = (argValue('--label') ?? CALIBRATION_VERSION).replace(/[^a-z0-9_-]/gi, '');
 
-const subjects = archetypeFilter
-  ? GATE2_SUBJECTS.filter((s) => s.archetype === archetypeFilter)
-  : [...GATE2_SUBJECTS];
+const subjects = GATE2_SUBJECTS.filter((s) => {
+  if (archetypeFilter && s.archetype !== archetypeFilter) return false;
+  if (currentOnly && s.request.edition !== 'current') return false;
+  if (playerFilter && !playerFilter.has(s.request.name.toLowerCase())) return false;
+  return true;
+});
 if (subjects.length === 0) {
-  console.error(`No subjects matched --archetype=${archetypeFilter}`);
+  console.error(
+    `No subjects matched filters (archetype=${archetypeFilter ?? 'all'}, currentOnly=${currentOnly}, players=${playersArg ?? 'all'})`,
+  );
   process.exit(1);
 }
 
@@ -152,9 +167,12 @@ if (flags.dryRun) {
 /** Optional lookup of currently published Overalls from the latest local backup snapshot (read-only). */
 function loadPublishedOveralls(): Map<string, number> {
   const map = new Map<string, number>();
-  const backup = join(ROOT, '..', '..', '.cache', 'phase5-backup-2026-12-03', 'player_profiles.json');
-  const alt = join(ROOT, '.cache', 'phase5-backup-2026-12-03', 'player_profiles.json');
-  const file = existsSync(alt) ? alt : existsSync(backup) ? backup : null;
+  const candidates = [
+    join(ROOT, '.cache', 'phase5-backup-2026-12-03', 'player_profiles.json'),
+    join(ROOT, '..', '..', '.cache', 'phase5-backup-2026-12-03', 'player_profiles.json'),
+    join(ROOT, '..', '..', '..', '.cache', 'phase5-backup-2026-12-03', 'player_profiles.json'),
+  ];
+  const file = candidates.find((p) => existsSync(p)) ?? null;
   if (!file) return map;
   try {
     const rows = JSON.parse(readFileSync(file, 'utf8')) as Array<{ player_slug?: string; player_data?: PlayerProfile }>;
@@ -176,6 +194,126 @@ function loadPublishedOveralls(): Map<string, number> {
 }
 
 const session = await startEvalSessionOrExit(flags, ROOT);
+
+// Serve the app's live, history, and KB routes in-process so relative `/api/*` fetches work in
+// Node with zero Supabase writes and zero unbudgeted background snapshot builds.
+const realFetch = globalThis.fetch;
+const jsonResponse = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+
+const { createLiveFootball } = await import('../services/liveFootball');
+const { createHistoryFootball } = await import('../services/historyFootball');
+const { getRealWorldFootballSeason } = await import('../prompts/scoutCore');
+const { createKbStore } = await import('../services/kb/store');
+const { createEspnPacer } = await import('../services/kb/espnPacer');
+const { memoryAppearanceStore } = await import('../services/kb/appearancesStore');
+const { createAppearanceFill } = await import('../services/kb/appearancesFill');
+const { createKbRecords } = await import('../services/kb/records');
+const { createTimelineStore, memoryKbEventsDb } = await import('../services/kb/timelineStore');
+
+const live = createLiveFootball(async (url) => {
+  const res = await realFetch(url, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Futbolpedia-eval/3.5)', Accept: 'application/json' },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+});
+const historyStore = new Map<string, any>();
+const pastSeasons = createHistoryFootball({
+  getJson: async (url) => {
+    const res = await realFetch(url, {
+      headers: { 'User-Agent': 'Futbolpedia-eval/3.6 (https://github.com/dukerwang/Futbolpedia)', Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  },
+  store: { get: async (k) => historyStore.get(k), set: async (k, v) => void historyStore.set(k, v) },
+  currentSeasonStart: () => getRealWorldFootballSeason().seasonStartYear,
+});
+const kb = createKbStore({
+  getJson: async (url, { headers, timeoutMs }) => {
+    const res = await realFetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  },
+  db: null,
+});
+const evalAppearances = memoryAppearanceStore();
+const evalFill = createAppearanceFill({
+  pacer: createEspnPacer({
+    getJson: async (url) => {
+      const res = await realFetch(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Futbolpedia-eval/3.5)', Accept: 'application/json' },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+      return res.json();
+    },
+  }),
+  store: evalAppearances,
+  teams: () => live.teams(),
+});
+const evalRecords = createKbRecords({
+  store: evalAppearances,
+  teams: () => live.teams(),
+  identity: async (name, hint) => (await kb.whoIs(name, hint)).result,
+  fillClub: (club, deadline) => evalFill.fillClub(club, deadline),
+  wikipedia: (name, title) => pastSeasons.playerArticle(name, title),
+});
+const timeline = createTimelineStore({
+  kb,
+  getJson: async (url, { headers, timeoutMs }) => {
+    const res = await realFetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  },
+  db: memoryKbEventsDb(),
+});
+
+globalThis.fetch = (async (input: any, init?: any) => {
+  const url = typeof input === 'string' ? input : input?.url ?? String(input);
+  if (url.startsWith('/api/')) {
+    const u = new URL(url, 'http://local');
+    const q = (k: string) => u.searchParams.get(k) ?? '';
+    if (u.pathname === '/api/live/club') return jsonResponse(await live.club(q('name')));
+    if (u.pathname === '/api/live/player') return jsonResponse(await live.player(q('name')));
+    if (u.pathname === '/api/live/table') return jsonResponse(await live.table(q('league'), q('country') || undefined));
+    if (u.pathname === '/api/history/club-season') return jsonResponse(await pastSeasons.clubSeason(q('club'), q('season')));
+    if (u.pathname === '/api/history/player') return jsonResponse(await pastSeasons.playerCareer(q('name')));
+    if (u.pathname === '/api/kb/who-is') return jsonResponse((await kb.whoIs(q('name'), q('hint'))).result);
+    if (u.pathname === '/api/kb/player-record') {
+      return jsonResponse(
+        await evalRecords.playerRecord({
+          player: q('player'),
+          club: q('club'),
+          from: q('from'),
+          to: q('to'),
+          competition: q('competition'),
+        }),
+      );
+    }
+    if (u.pathname === '/api/kb/position-percentiles') {
+      return jsonResponse(
+        await evalRecords.positionPercentiles({
+          player: q('player'),
+          club: q('club'),
+          window: q('window'),
+          metrics: q('metrics'),
+        }),
+      );
+    }
+    if (u.pathname === '/api/kb/timeline') {
+      return jsonResponse(await timeline.timeline(q('player'), { hint: q('hint'), from: q('from'), to: q('to') }));
+    }
+    if (u.pathname === '/api/snapshots/club/research') return jsonResponse({ research: null });
+    if (u.pathname === '/api/snapshots/club' || u.pathname === '/api/snapshots/era') return jsonResponse({ snapshot: null });
+    return jsonResponse({ error: 'not available in the eval runner' }, 404);
+  }
+  return realFetch(input, init);
+}) as typeof fetch;
+
 const { draftLadderRating } = await import('../services/geminiService');
 const { createDefaultProfile } = await import('../services/dossierSynthesizer');
 
@@ -194,6 +332,7 @@ interface EvalRow {
   needsReview: boolean;
   placement: string;
   reason: string;
+  reasons: string[];
   error?: string;
 }
 
@@ -223,6 +362,7 @@ async function runOne(subject: EvalSubject, opts: { savedDossiers?: PlayerProfil
         needsReview: false,
         placement: '',
         reason: '',
+        reasons: [],
         error: res.slice(0, 180),
       };
     }
@@ -249,6 +389,7 @@ async function runOne(subject: EvalSubject, opts: { savedDossiers?: PlayerProfil
       needsReview: Boolean(res.calibration?.needsReview),
       placement,
       reason: res.calibration?.reasons?.[0] ?? '',
+      reasons: res.calibration?.reasons ?? [],
     };
   } catch (e) {
     return {
@@ -264,6 +405,7 @@ async function runOne(subject: EvalSubject, opts: { savedDossiers?: PlayerProfil
       needsReview: false,
       placement: '',
       reason: '',
+      reasons: [],
       error: String((e as Error)?.message ?? e).slice(0, 180),
     };
   }
@@ -272,7 +414,15 @@ async function runOne(subject: EvalSubject, opts: { savedDossiers?: PlayerProfil
 for (const s of subjects) {
   if (session.stopReason()) break;
   console.log(`Rating [${s.archetype}] ${s.request.name} (${s.request.edition})...`);
-  rows.push(await runOne(s, { includeLivePeers: false }));
+  const row = await runOne(s, { includeLivePeers: false });
+  rows.push(row);
+  if (row.error) {
+    console.log(`  -> ERROR: ${row.error}`);
+  } else {
+    console.log(
+      `  -> ${row.overall} (pot ${row.potential}, runs ${row.runs.join('/')}, spread ${row.spread}) | pub ${row.published ?? '–'} | ${row.placement}`,
+    );
+  }
 }
 
 interface StabilityRow {

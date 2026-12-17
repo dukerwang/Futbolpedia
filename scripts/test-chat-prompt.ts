@@ -51,12 +51,13 @@ const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 /**
  * The hashes of the prompts as they stood before the core was split into sections. `chat` and
  * `chatWithEafc` changed on 2026-11-28 for one deliberate line (Explain the Cards' Order Honestly).
+ * All four updated on 2026-12-16 for calibrated breakout-youth Potential guidance in `scoutCore.ts`.
  */
 const PINNED = {
-  core: 'b19db7a9ff99272bb63efab2735d3981ac68df2c18c41215bbeb26cee920990c',
-  synthesis: 'b6fd9ef27659ecd91e3462279082edb54d5330db4ba8d903627323ab82e8c08e',
-  chat: 'b348e7209f20bb2f706f39ead3224edbc6261bc6721b6a898f3fc16550b60972',
-  chatWithEafc: '6c9e1363c09678bd9ba4d35e18f82bf44fe5d0840de4b411983a62c1d327e001',
+  core: '2bc60328f133dc1a6bded0e4dc329cf96ad1d466072797b2ca8bf2c5ed725dbe',
+  synthesis: '3cd8b2bc4042fde58940128d571cf691a2e8db1b49c5b7970308c6e0e298cd9b',
+  chat: 'e138ce6d0f004b949e4a0132d38143201a0af35a2d873d1da26fedd6f5aaab36',
+  chatWithEafc: 'e3ae9894b356dd988e520f67779db19a2440776004f20a98aef038489895fd76',
 };
 
 await test('the scouting core is byte-identical to the single string it was', () => {
@@ -177,8 +178,8 @@ const PINS: Record<string, string> = {
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
   "gaffaReasoning": 'cfa2be2077619ba41ada9bc5d010d02b211cc819d24deff8ac1e273ae4850540', // 2026-12-15: value against the league's fees, points in context, a trade on both horizons
   "chatTools": '317496ee28da170b14717bfa1f4296374428594aae38b58ff50ef0365c754d75', // 2026-11-30: views are drawn before the text that refers to them
-  // 2026-12-16: rating_context (locked anchor ladder + guarded live peers) and submit_card evidenceBrief/ratingRationale replace peer_cards/compare_peers.
-  "raterRules": '90c8a65fce5f68bdfa240460e36d84093582338e34d256a5c8135454fd652ff5',
+  // 2026-12-16: rating_context (locked anchor ladder + guarded live peers), established current class, anti-nostalgia parity, and in-role weaknesses.
+  "raterRules": '5be93c7a179e848a8162deb45a465f464b0c02a5971520aaf93810416990807a',
   "raterTools": '424572ee6d4bdcdf12e39a7f2c1a97421bec00bb4512d28d0e27b188bc36b1fd',
 };
 
