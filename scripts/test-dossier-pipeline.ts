@@ -697,13 +697,13 @@ async function main() {
     const { CALIBRATION_EPOCH_MS } = await import('../services/dossierStore');
     const peer: PlayerProfile = {
       ...sanitizeProfileData({
-        basicInfo: { name: 'Peer Maestro', age: 27, nationality: 'Spain', club: 'FC Barcelona', position: 'Central Midfielder' },
+        basicInfo: { name: 'Aaron Maestro', age: 27, nationality: 'Spain', club: 'FC Barcelona', position: 'Central Midfielder' },
         ratings: { overall: 91, potential: 91 },
       }),
       evaluationDate: '2009-05-27',
       createdAt: CALIBRATION_EPOCH_MS + 1,
       calibrationVersion: CALIBRATION_VERSION,
-      version: { id: 'peer-maestro-prime-2009-05-27', type: 'prime', label: 'Prime Zenith (2008-09)', evaluationDate: '2009-05-27', seasonOrEra: '2008-09' },
+      version: { id: 'aaron-maestro-prime-2009-05-27', type: 'prime', label: 'Prime Zenith (2008-09)', evaluationDate: '2009-05-27', seasonOrEra: '2008-09' },
     };
     scenario = {
       status: 'RETIRED',
@@ -713,9 +713,10 @@ async function main() {
     const card = await rate('Rate Andrés Iniesta', [peer]);
     assert.equal(card.ratings.overall, 92);
     assert.equal(card.ratings.potential, 92);
-    assert.ok((card.peerPlacement?.betterThan.length ?? 0) > 0);
-    assert.ok(card.peerPlacement?.levelWith.some((p) => p.includes('Michael Ballack')));
-    assert.ok(card.peerPlacement?.notAsGoodAs.some((p) => p.includes('Frank Lampard')));
+    // peerPlacement includes live CALIBRATION_VERSION cards only, never hidden ladder anchors
+    assert.ok(card.peerPlacement?.betterThan.some((p) => p.includes('Aaron Maestro')));
+    assert.ok(!JSON.stringify(card.peerPlacement).includes('Michael Ballack'));
+    assert.ok(!JSON.stringify(card.peerPlacement).includes('Frank Lampard'));
   });
 
   const peerPrime = async (name: string, overall: number, window: string): Promise<PlayerProfile> => {

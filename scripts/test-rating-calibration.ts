@@ -21,6 +21,9 @@ import {
 } from '../services/ratingCalibration';
 import { toPublicCard } from '../services/publicCard';
 import { createDefaultProfile } from '../services/dossierSynthesizer';
+import { serializeProfileForHistory } from '../services/dossierContext';
+import { formatCardsInPlay } from '../services/pastTurn';
+import { resolvePlacement } from '../services/ratingPlacement';
 
 const makeCard = (
   name: string,
@@ -246,11 +249,78 @@ async function run() {
   assert.equal(calResult.profile.calibrationVersion, CALIBRATION_VERSION);
   assert.equal(calResult.profile.peerComparisons, undefined);
   assert.equal(calResult.profile.confidence?.verdict, 'Strong sample.');
-  assert.ok(calResult.profile.peerPlacement?.levelWith.some((x) => x.includes('Son Heung-min')));
-  // Public projection strips internal `calibration` and `calibrationVersion`
+  // peerPlacement uses live CALIBRATION_VERSION cards only, never locked ladder anchors
+  assert.deepEqual(calResult.profile.peerPlacement?.notAsGoodAs, ['Lamine Yamal']);
+  assert.deepEqual(calResult.profile.peerPlacement?.levelWith, []);
+  assert.deepEqual(calResult.profile.peerPlacement?.betterThan, []);
+  // Public projection strips internal `calibration`, `calibrationVersion`, and `peerBenchmark`
   const pub = toPublicCard(calResult.profile);
   assert.equal(pub.calibration, undefined);
   assert.equal(pub.calibrationVersion, undefined);
+  assert.equal(pub.peerBenchmark, undefined);
+
+  // 7b. A card rated with NO live peers has empty peerPlacement arrays and zero anchor names on its public card
+  const noPeerDraft = makeCard('Michael Olise', 'Right Winger', 91, {
+    basicInfo: { name: 'Michael Olise', age: 25, nationality: 'France', club: 'Bayern Munich', position: 'Right Winger' },
+    ratings: { overall: 91, potential: 93 },
+    peerBenchmark: 'Prime Son Heung-min (91) and Riyad Mahrez (89)',
+  });
+  const noPeerCal = await calibrateRatedCard(noPeerDraft, {
+    isHistorical: false,
+    evidenceBrief: ['Age 25, Bayern Munich (Bundesliga & Champions League)'],
+    raterRationale: 'World-Class wide playmaker.',
+    liveCards: [legacyPeer], // legacy card ignored; zero same-version live peers
+    generate: async () =>
+      ({
+        overall: 92,
+        tier_band: 'World-Class',
+        above_anchor: 'Son Heung-min',
+        level_with_anchor: 'Sadio Mané',
+        below_anchor: 'Eden Hazard',
+        reason: 'Matches World-Class wide creators.',
+      }) as any,
+  });
+  assert.deepEqual(noPeerCal.profile.peerPlacement, {
+    betterThan: [],
+    levelWith: [],
+    notAsGoodAs: [],
+  });
+  const noPeerPublicJson = JSON.stringify(toPublicCard(noPeerCal.profile));
+  for (const anchor of RATING_LADDERS.wide) {
+    assert.ok(
+      !noPeerPublicJson.includes(anchor.name),
+      `public card must not leak anchor name "${anchor.name}"`,
+    );
+  }
+  // Empty peerPlacement renders cleanly in chat history, past-debate standings, and resolvePlacement
+  const histText = serializeProfileForHistory(noPeerCal.profile);
+  assert.ok(!histText.includes('Rated above:') && !histText.includes('Level with:') && !histText.includes('Rated below:'));
+  const standingText = formatCardsInPlay([
+    {
+      name: 'Michael Olise',
+      slug: 'michael-olise',
+      edition: 'current',
+      period: '2026-27',
+      overall: 92,
+      cardKey: 'olise:current:2026-12-17',
+      placement: noPeerCal.profile.peerPlacement ?? null,
+    },
+    {
+      name: 'Lamine Yamal',
+      slug: 'lamine-yamal',
+      edition: 'current',
+      period: '2026-27',
+      overall: 94,
+      cardKey: 'yamal:current:2026-12-17',
+      placement: { betterThan: [], levelWith: [], notAsGoodAs: [] },
+    },
+  ]);
+  assert.ok(!standingText.includes('Their placements against other cards'));
+  assert.deepEqual(resolvePlacement(noPeerCal.profile.peerPlacement, [newPeer], noPeerCal.profile), {
+    betterThan: [],
+    levelWith: [],
+    notAsGoodAs: [],
+  });
 
   // 8. Broad position skips calibration cleanly
   const broad = makeCard('Generic Player', 'Midfielder', 82);
@@ -284,11 +354,33 @@ async function run() {
   assert.equal(challengeCalls, 3);
   assert.equal(ch?.overall, 92);
 
-  // 10. Placement neighbours helper and legacy mixed-note stripper
-  const neighbours = ladderPlacementNeighbours(91, 'wide', [newPeer], new Set(['bukayo-saka']));
-  assert.ok(neighbours.levelWith.some((s) => s.includes('Son Heung-min')));
-  assert.ok(neighbours.notAsGoodAs.some((s) => s.includes('Sadio Mané')));
-  assert.ok(neighbours.betterThan.some((s) => s.includes('Riyad Mahrez')));
+  // 10. Placement neighbours helper uses live CALIBRATION_VERSION cards at the same position only (never anchors)
+  const lowerLivePeer = makeCard('Jarrod Bowen', 'Right Winger', 85, {
+    calibrationVersion: CALIBRATION_VERSION,
+    evaluationDate: new Date().toISOString().slice(0, 10),
+  });
+  const sameLivePeer = makeCard('Michael Olise', 'Right Winger', 91, {
+    calibrationVersion: CALIBRATION_VERSION,
+    evaluationDate: new Date().toISOString().slice(0, 10),
+  });
+  const otherPosLivePeer = makeCard('Pedri', 'Central Midfielder', 91, {
+    calibrationVersion: CALIBRATION_VERSION,
+    evaluationDate: new Date().toISOString().slice(0, 10),
+  });
+  const neighbours = ladderPlacementNeighbours(
+    91,
+    'wide',
+    [newPeer, lowerLivePeer, sameLivePeer, otherPosLivePeer, legacyPeer],
+    new Set(['bukayo-saka']),
+  );
+  assert.deepEqual(neighbours.levelWith, ['Michael Olise']);
+  assert.deepEqual(neighbours.notAsGoodAs, ['Lamine Yamal']);
+  assert.deepEqual(neighbours.betterThan, ['Jarrod Bowen']);
+  assert.deepEqual(ladderPlacementNeighbours(91, 'wide', [], new Set(['bukayo-saka'])), {
+    betterThan: [],
+    levelWith: [],
+    notAsGoodAs: [],
+  });
   assert.equal(withoutMixedNote('Clean verdict.'), 'Clean verdict.');
 
   // Apply result on veteran 28+ keeps potential === overall

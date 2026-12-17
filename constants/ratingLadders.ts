@@ -1,5 +1,5 @@
 import type { PeerPlacement, PlayerProfile } from '../types';
-import { LADDER_GROUP_NAMES, type LadderGroup } from '../services/positionGroups';
+import { LADDER_GROUP_NAMES, positionGroups, type LadderGroup } from '../services/positionGroups';
 import { toBasePlayerSlug } from '../services/dossierCards';
 import { describePeer } from '../services/ratingPlacement';
 
@@ -1106,9 +1106,10 @@ export function formatLadderForPrompt(
 export const describeAnchor = (a: AnchorEntry): string => `${a.name} (${a.version})`;
 
 /**
- * Derives `peerPlacement` (`betterThan`, `levelWith`, `notAsGoodAs`) at `overall` from the locked
- * anchor ladder plus any published live library cards carrying the same `CALIBRATION_VERSION`.
- * Every entry excludes the player's own cards/rungs so placement never references himself.
+ * Derives `peerPlacement` (`betterThan`, `levelWith`, `notAsGoodAs`) at `overall` strictly from
+ * published live library cards carrying the same `CALIBRATION_VERSION` (and matching `primary`
+ * position group when provided). Locked ladder anchors never enter `peerPlacement` so internal
+ * anchor names stay hidden from card pages, share links, and chat.
  */
 export function ladderPlacementNeighbours(
   overall: number,
@@ -1116,26 +1117,18 @@ export function ladderPlacementNeighbours(
   liveCards: PlayerProfile[] = [],
   excludeBaseSlugs?: Set<string>,
 ): PeerPlacement {
-  const candidates: Array<{ label: string; overall: number; isLive: boolean; base: string }> = [];
+  const candidates: Array<{ label: string; overall: number; base: string }> = [];
   const seenBase = new Set<string>();
 
   for (const card of liveCards) {
     if (card.calibrationVersion !== CALIBRATION_VERSION) continue;
+    if (primary && !positionGroups(card.basicInfo?.position).has(primary)) continue;
     const base = toBasePlayerSlug(card.basicInfo?.name ?? '');
     if (!base || excludeBaseSlugs?.has(base) || seenBase.has(base)) continue;
     const ovr = Number(card.ratings?.overall);
     if (!Number.isFinite(ovr) || ovr <= 0) continue;
     seenBase.add(base);
-    candidates.push({ label: describePeer(card), overall: ovr, isLive: true, base });
-  }
-
-  if (primary) {
-    for (const anchor of anchorsForGroup(primary, excludeBaseSlugs)) {
-      const base = toBasePlayerSlug(anchor.name);
-      if (seenBase.has(base)) continue;
-      seenBase.add(base);
-      candidates.push({ label: describeAnchor(anchor), overall: anchor.overall, isLive: false, base });
-    }
+    candidates.push({ label: describePeer(card), overall: ovr, base });
   }
 
   const above = candidates.filter((c) => c.overall > overall);
@@ -1147,7 +1140,7 @@ export function ladderPlacementNeighbours(
 
   const pick = (items: typeof candidates, n: number) =>
     [...items]
-      .sort((a, b) => Number(b.isLive) - Number(a.isLive) || a.label.localeCompare(b.label))
+      .sort((a, b) => a.label.localeCompare(b.label))
       .slice(0, n)
       .map((c) => c.label);
 
