@@ -30,10 +30,14 @@ import {
   ladderPlacementNeighbours,
 } from '../constants/ratingLadders';
 import { getShortTierLabel } from '../constants/ratingTiers';
-import { deriveHistoricalOutputSummary, filterMomentsToWindow } from '../services/cardOutput';
+import { checkCardFigures } from '../services/cardFigures';
+import { deriveHistoricalOutputSummary, evidenceConfirmsFoot, filterMomentsToWindow } from '../services/cardOutput';
+import { expandTables } from '../services/figureGate';
 import { supabaseUrl } from '../services/dossierCache';
 import { isPrimeCard, toBasePlayerSlug, toVersionedSlug } from '../services/dossierCards';
 import { primaryAndSecondaryGroups } from '../services/positionGroups';
+import { scrubProfileManagerMentions } from '../services/profileManagerGrounding';
+import { gateCardPromptLeaks } from '../services/promptLeakGate';
 import {
   applyCalibrationResult,
   buildCalibrationPrompt,
@@ -368,7 +372,19 @@ Upgrade this historical card to Card v2 without inventing unverified facts:
 
   // Overwrite or null legacy playsLikeBlend — never carry over an old forced composite.
   const modernTouchpoint = cleanOpt(raw?.modernTouchpoint);
-  const foot = normalizeOptionalFoot(raw?.preferredFoot);
+  const rawFoot = normalizeOptionalFoot(raw?.preferredFoot);
+  const evidenceForGates = [
+    options.careerText ?? '',
+    card.shortBio,
+    card.version?.peakContext ?? '',
+    card.playstyleAndRole?.playstyle?.description ?? '',
+    ...(card.strengths ?? []),
+    ...(card.weaknesses ?? []),
+  ]
+    .filter(Boolean)
+    .join('\n');
+  // Enforce hide-when-unsourced in code rather than relying on prompt obedience alone.
+  const foot = rawFoot && evidenceConfirmsFoot(evidenceForGates, rawFoot) ? rawFoot : undefined;
   const synergy = card.archetypeAnalysis?.tacticalSynergy?.trim() || cleanOpt(raw?.tacticalSynergy) || '';
   const kryptonite = card.archetypeAnalysis?.tacticalKryptonite?.trim() || cleanOpt(raw?.tacticalKryptonite) || '';
 
@@ -377,7 +393,7 @@ Upgrade this historical card to Card v2 without inventing unverified facts:
   if (foot) nextBasic.preferredFoot = foot;
   else delete nextBasic.preferredFoot;
 
-  return {
+  let next: PlayerProfile = {
     ...restCard,
     cardVersion: 2,
     basicInfo: nextBasic,
@@ -389,6 +405,32 @@ Upgrade this historical card to Card v2 without inventing unverified facts:
       tacticalKryptonite: kryptonite,
     },
   };
+
+  // Run the figure gate on newly enriched fields against `careerText` (leaving already-vetted card
+  // bio/strengths untouched while stripping invented figures in Defining Seasons or tactical fit),
+  // followed by manager scrubbing and prompt-leak gating.
+  const gatedEnriched = checkCardFigures(
+    {
+      ...next,
+      shortBio: '',
+      latestUpdate: '',
+      strengths: [],
+      weaknesses: [],
+      playstyleAndRole: { playstyle: { archetype: '', description: '' }, bestRoles: [] },
+      confidence: undefined,
+      version: next.version ? { ...next.version, peakContext: null } : undefined,
+    },
+    expandTables(options.careerText ?? ''),
+    { historical: true },
+  ).profile;
+  next = {
+    ...next,
+    definingMoments: gatedEnriched.definingMoments ?? [],
+    archetypeAnalysis: gatedEnriched.archetypeAnalysis,
+  };
+  next = scrubProfileManagerMentions(next, { currentHeadCoach: null, currentClub: card.basicInfo.club });
+  next = gateCardPromptLeaks(next).card;
+  return next;
 }
 
 /** Pure helper: selects rows from a backup snapshot to restore (`--restore <backup.json>`). */

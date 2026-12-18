@@ -1,4 +1,4 @@
-import type { DefiningMoment, DossierVersionType, OutputMetric, OutputSummary } from '../types';
+import type { DefiningMoment, DossierVersionType, OutputMetric, OutputSummary, PreferredFoot } from '../types';
 import type { EvidenceLedger } from './evidenceLedger';
 import type { KbPlayerSeason } from './kb/appearances';
 import { parseSeason } from './historyFootball';
@@ -51,12 +51,21 @@ export function parseWindowBounds(seasonOrEra: string | null | undefined): Windo
   return null;
 }
 
-/** True when a season label ("2003-04" or calendar year "2004") sits inside `bounds`. */
+/**
+ * True when a season label ("2003-04") or bare calendar year ("2004") sits inside `bounds`.
+ * Note: for a European multi-season span like "2003-06" (covering 2003-04, 2004-05, 2005-06), a
+ * bare calendar year Y refers to the season ending in Y (so "2003" is 2002-03, outside 2003-06,
+ * whereas 2004, 2005, and 2006 are inside). Calendar-year individual awards (e.g. Ballon d'Or) are
+ * inherently ambiguous at a boundary, so strict `startYear < Y <= endYear` avoids pulling in
+ * prior-season honours like a 2003 cup win on a 2003-06 prime.
+ */
 export function isSeasonInWindow(seasonLabel: string, bounds: WindowBounds): boolean {
   const trimmed = seasonLabel.trim();
   if (/^(18|19|20)\d{2}$/.test(trimmed)) {
     const y = Number(trimmed);
-    return y >= bounds.startYear && y <= bounds.endYear;
+    return bounds.endYear > bounds.startYear
+      ? y > bounds.startYear && y <= bounds.endYear
+      : y === bounds.startYear;
   }
   const parsed = parseSeason(trimmed);
   if (!parsed) return false;
@@ -65,7 +74,8 @@ export function isSeasonInWindow(seasonLabel: string, bounds: WindowBounds): boo
 
 /**
  * Deterministic window lock for historical `definingMoments`: drops any entry whose `year` falls
- * outside `seasonOrEra`. When `seasonOrEra` cannot be parsed, returns the input unchanged.
+ * outside `seasonOrEra`. Uses the same bare-year rule as `isSeasonInWindow` (`startYear < Y <= endYear`
+ * for European multi-season spans). When `seasonOrEra` cannot be parsed, returns the input unchanged.
  */
 export function filterMomentsToWindow(
   moments: readonly DefiningMoment[] | undefined,
@@ -74,6 +84,11 @@ export function filterMomentsToWindow(
   if (!Array.isArray(moments) || moments.length === 0) return [];
   const bounds = parseWindowBounds(seasonOrEra);
   if (!bounds) return [...moments];
+
+  const bareYearInBounds = (y: number): boolean =>
+    bounds.endYear > bounds.startYear
+      ? y > bounds.startYear && y <= bounds.endYear
+      : y === bounds.startYear;
 
   return moments.filter((m) => {
     const raw = (m?.year ?? '').trim();
@@ -86,14 +101,32 @@ export function filterMomentsToWindow(
       if ((start + 1) % 100 === tail) {
         return bounds.seasonStarts.has(start);
       }
-      // Multi-year span inside the window: must overlap bounds.
+      // Multi-year span inside the window: must sit inside bounds.
       const sub = parseWindowBounds(raw);
       return sub ? sub.startYear >= bounds.startYear && sub.endYear <= bounds.endYear : false;
     }
     const years = [...raw.matchAll(/\b((?:18|19|20)\d{2})\b/g)].map((x) => Number(x[1]));
     if (years.length === 0) return false;
-    return years.every((y) => y >= bounds.startYear && y <= bounds.endYear);
+    return years.every(bareYearInBounds);
   });
+}
+
+const FOOT_PATTERNS: Record<PreferredFoot, RegExp> = {
+  Right: /\b(?:right[- ]footed|right foot|stronger right|preferred foot[:\s]+right|footedness[:\s]+right|plays? with his right)\b/i,
+  Left: /\b(?:left[- ]footed|left foot|stronger left|preferred foot[:\s]+left|footedness[:\s]+left|plays? with his left)\b/i,
+  'Two-footed': /\b(?:two[- ]footed|both feet|ambidextrous|either foot|equally comfortable with both)\b/i,
+};
+
+/**
+ * Deterministic check that gathered evidence actually states the player's preferred foot.
+ * Enforces the hide-when-unsourced rule in code instead of relying on prompt obedience alone.
+ */
+export function evidenceConfirmsFoot(
+  evidence: string | null | undefined,
+  foot: PreferredFoot | null | undefined,
+): boolean {
+  if (!foot || !evidence) return false;
+  return FOOT_PATTERNS[foot].test(evidence);
 }
 
 const fmtInt = (n: number): string => Math.round(n).toLocaleString('en-US');
@@ -146,16 +179,48 @@ export function parseFplOutputSummary(
 /**
  * Parses KB `player_record` (`formatPlayerRecord`) text for a specific season, summing across all
  * listed competitions for that season.
+ *
+ * Safety invariants:
+ * - Reads ONLY the ESPN per-match section (stops before "Whole seasons from season totals" and
+ *   "Seasons from Wikipedia's career table") so Wikipedia rows never double-count ESPN lines.
+ * - Returns undefined when the record notes an incomplete demand fill ("still being read, so this
+ *   season's figures are incomplete") or when a `Window:` filter starts after the season's start
+ *   (`YYYY-07-01`), so partial figures are never presented as season totals.
+ * - Drops `Minutes` when any matched line reports `(minutes unknown in ...)`, and drops box-score
+ *   metrics (`Goals`, `Assists`, `Saves`, `Save %`, `Conceded`) when any matched line reports
+ *   `(figures from the ... with a box score)` or `no box score`.
  */
 export function parseMatchRecordOutputSummary(
   text: string,
   options: { currentSeason: string; isGoalkeeper?: boolean; asOf?: string },
 ): OutputSummary | undefined {
+  if (/still being read,\s*so this season's figures are incomplete/i.test(text)) {
+    return undefined;
+  }
+
+  // If the caller queried a partial date window starting after this season began, don't label it as the full season.
+  const seasonStartYear = parseSeason(options.currentSeason)?.start;
+  const windowMatch = text.match(/^Window:.*?\b(\d{4}-\d{2}-\d{2})\s+to\s+\d{4}-\d{2}-\d{2}/m);
+  if (seasonStartYear && windowMatch && windowMatch[1] > `${seasonStartYear}-07-01`) {
+    return undefined;
+  }
+
+  // Stop before whole-season ESPN summaries and Wikipedia career table rows so we never double-count.
+  const stopIdx = [
+    text.indexOf('Whole seasons from season totals'),
+    text.indexOf("Seasons from Wikipedia's career table"),
+  ]
+    .filter((i) => i >= 0)
+    .reduce((min, i) => Math.min(min, i), text.length);
+  const espnSection = text.slice(0, stopIdx);
+
   const escapedSeason = options.currentSeason.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const lineRe = new RegExp(`^-\\s*${escapedSeason},[^:]+:\\s*(.+)$`, 'gm');
   let apps = 0;
   let minutes = 0;
   let hasMinutes = false;
+  let minutesIncomplete = false;
+  let boxScoreIncomplete = false;
   let goals = 0;
   let hasGoals = false;
   let assists = 0;
@@ -167,12 +232,18 @@ export function parseMatchRecordOutputSummary(
   let shotsFaced = 0;
   let matchedLines = 0;
 
-  for (const m of text.matchAll(lineRe)) {
+  for (const m of espnSection.matchAll(lineRe)) {
     const line = m[1];
     const a = line.match(/\b(\d+)\s+appearances?\b/i);
     if (!a) continue;
     matchedLines++;
     apps += Number(a[1]);
+    if (/\(minutes unknown in\b/i.test(line)) {
+      minutesIncomplete = true;
+    }
+    if (/\(figures from the\b|\bno box score\b/i.test(line)) {
+      boxScoreIncomplete = true;
+    }
     const min = line.match(/\b(\d[\d,]*)\s+minutes?\b/i);
     if (min) {
       minutes += Number(min[1].replace(/,/g, ''));
@@ -204,17 +275,21 @@ export function parseMatchRecordOutputSummary(
 
   if (matchedLines === 0 || apps === 0) return undefined;
   const metrics: OutputMetric[] = [{ label: 'Apps', value: fmtInt(apps) }];
-  if (hasMinutes && minutes > 0) metrics.push({ label: 'Minutes', value: fmtInt(minutes) });
-  if (options.isGoalkeeper) {
-    if (hasSaves) metrics.push({ label: 'Saves', value: fmtInt(saves) });
-    if (shotsFaced > 0) {
-      metrics.push({ label: 'Save %', value: `${Math.round((saves / shotsFaced) * 100)}%` });
-    } else if (hasConceded) {
-      metrics.push({ label: 'Conceded', value: fmtInt(conceded) });
+  if (hasMinutes && !minutesIncomplete && minutes > 0) {
+    metrics.push({ label: 'Minutes', value: fmtInt(minutes) });
+  }
+  if (!boxScoreIncomplete) {
+    if (options.isGoalkeeper) {
+      if (hasSaves) metrics.push({ label: 'Saves', value: fmtInt(saves) });
+      if (shotsFaced > 0) {
+        metrics.push({ label: 'Save %', value: `${Math.round((saves / shotsFaced) * 100)}%` });
+      } else if (hasConceded) {
+        metrics.push({ label: 'Conceded', value: fmtInt(conceded) });
+      }
+    } else {
+      if (hasGoals) metrics.push({ label: 'Goals', value: fmtInt(goals) });
+      if (hasAssists) metrics.push({ label: 'Assists', value: fmtInt(assists) });
     }
-  } else {
-    if (hasGoals) metrics.push({ label: 'Goals', value: fmtInt(goals) });
-    if (hasAssists) metrics.push({ label: 'Assists', value: fmtInt(assists) });
   }
   const asOf = options.asOf ?? todayIso();
   return {

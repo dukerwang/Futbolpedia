@@ -5,6 +5,8 @@
  * pure-code live-peer placement refresh, and diff report rendering. Zero network or DB calls.
  */
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { PlayerProfile } from '../types';
 import { CALIBRATION_VERSION } from '../constants/ratingLadders';
 import { createDefaultProfile } from '../services/dossierSynthesizer';
@@ -179,10 +181,10 @@ Honours:
     careerText: wikiCareer,
     generate: async () =>
       ({
-        preferredFoot: null,
+        preferredFoot: 'Right', // unsourced in wikiCareer/card -> must be dropped by code!
         modernTouchpoint: null,
         definingSeasons: [
-          { year: '2003-04', title: 'Invincibles Golden Shoe', description: 'Led Arsenal unbeaten with 30 league goals.' },
+          { year: '2003-04', title: 'Invincibles Golden Shoe', description: 'Led Arsenal unbeaten with 30 league goals. Also hit 19 hat-tricks.' },
           { year: '2008-09', title: 'Out-Of-Window Treble', description: 'Must be dropped by filterMomentsToWindow.' },
         ],
         tacticalSynergy: null,
@@ -191,11 +193,19 @@ Honours:
   });
   assert.equal(enriched.cardVersion, 2);
   assert.equal(enriched.archetypeAnalysis?.playsLikeBlend, null, 'legacy forced blend must be nulled, never kept');
-  assert.equal(enriched.basicInfo.preferredFoot, undefined, 'null preferredFoot must be omitted');
+  assert.equal(enriched.basicInfo.preferredFoot, undefined, 'unsourced preferredFoot must be stripped in code');
   assert.deepEqual(
     enriched.definingMoments?.map((m) => m.year),
     ['2003-04'],
     'out-of-window and legacy definingMoments must be filtered out deterministically',
+  );
+  assert.ok(
+    !enriched.definingMoments?.[0]?.description.includes('19 hat-tricks'),
+    'invented figure in Defining Seasons must be stripped by checkCardFigures',
+  );
+  assert.ok(
+    enriched.definingMoments?.[0]?.description.includes('30 league goals'),
+    'grounded season figure in Defining Seasons must stay',
   );
   assert.deepEqual(enriched.outputSummary?.metrics, [
     { label: 'Club Apps', value: '138' },
@@ -203,11 +213,29 @@ Honours:
   ]);
   assert.deepEqual(enriched.outputSummary?.honours, ['Premier League', '2× European Golden Shoe']);
 
+  // 6b. Sourced preferredFoot is kept when evidence states it
+  const sourcedFoot = await enrichHistoricalCardV2(legacyPrime, {
+    careerText: `${wikiCareer}\n\nSummary: Thierry Henry was a right-footed striker who drifted to the left channel.`,
+    generate: async () => ({ preferredFoot: 'Right', modernTouchpoint: null, definingSeasons: [] }) as any,
+  });
+  assert.equal(sourcedFoot.basicInfo.preferredFoot, 'Right');
+
   // 7. Restore payload helper preserves full rows and supports slug filtering
   const allRestore = buildRestorePayload(rows);
   assert.equal(allRestore.length, rows.length);
   const filteredRestore = buildRestorePayload(rows, new Set(['prime-xavi', 'bukayo-saka']));
   assert.deepEqual(filteredRestore.map((r) => r.player_slug), ['prime-xavi', 'bukayo-saka']);
+
+  // 8. Migration SQL invariant: bidirectional calibrationVersion change for service_role sits before
+  // archive-row blocking so both --apply and --restore succeed, with matching rollback file present
+  const migPath = join(process.cwd(), 'supabase/migrations/20261217120000_ladder_recalibration_writes.sql');
+  const rbPath = join(process.cwd(), 'supabase/rollbacks/20261217120000_ladder_recalibration_writes_rollback.sql');
+  assert.ok(existsSync(migPath) && existsSync(rbPath), 'migration and rollback files must exist');
+  const migSql = readFileSync(migPath, 'utf8');
+  assert.ok(!migSql.includes("coalesce(new.player_data->>'calibrationVersion', '') <> ''"), 'migration must allow restoring back to pre-ladder (null/empty calibrationVersion)');
+  const calibClauseAt = migSql.indexOf("is distinct from coalesce(old.player_data->>'calibrationVersion', '')");
+  const archiveGuardAt = migSql.indexOf("if old.player_slug like '%--%' then");
+  assert.ok(calibClauseAt > 0 && archiveGuardAt > calibClauseAt, 'recalibration/restore clause must run before archive-row lock');
 
   console.log('test-recalibrate-ladder: all checks passed');
 }

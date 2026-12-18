@@ -7,12 +7,16 @@ import assert from 'node:assert/strict';
 import {
   deriveCurrentOutputSummary,
   deriveHistoricalOutputSummary,
+  evidenceConfirmsFoot,
   extractWindowHonours,
   filterMomentsToWindow,
   parseFplOutputSummary,
   parseMatchRecordOutputSummary,
   parseWindowBounds,
 } from '../services/cardOutput';
+import { addEvidence, emptyLedger } from '../services/evidenceLedger';
+import { formatFplPlayer } from '../services/liveFootball';
+import { executeCall, fileOutcomes, liveToolset } from '../services/researchTools';
 import type { KbPlayerSeason } from '../services/kb/appearances';
 
 // 1. Current output from KB match record (all competitions, outfield + GK)
@@ -116,6 +120,7 @@ assert.deepEqual(extractWindowHonours(wikiText, bounds), ['Premier League', 'FA 
 const kept = filterMomentsToWindow(
   [
     { year: '2001-02', title: 'Early Title', description: 'Too early.' },
+    { year: '2003', title: '2002-03 Bare Year', description: 'Bare start year belongs to 2002-03, outside 2003-06.' },
     { year: '2003-04', title: 'Invincibles', description: 'Inside window.' },
     { year: '2005', title: 'Golden Shoe Repeat', description: 'Inside window.' },
     { year: '2008-09', title: 'Barcelona Treble', description: 'Outside window.' },
@@ -126,5 +131,96 @@ assert.deepEqual(
   kept.map((m) => m.year),
   ['2003-04', '2005'],
 );
+
+// Bare calendar-year honours at window start ("2003" on "2003-06") are excluded (off-by-one guard)
+const bareYearHonoursWiki = `Honours:
+- Arsenal: FA Cup: 2002, 2003, 2005`;
+assert.deepEqual(extractWindowHonours(bareYearHonoursWiki, bounds), ['FA Cup']);
+
+// 5. KB match_record safety invariants: no Wikipedia double-count, incomplete fill returns undefined,
+// partial Window returns undefined, incomplete minutes/box-scores drop affected metrics
+const withWikiDuplicate = `Bukayo Saka (Arsenal): match record from ESPN's match summaries, added up by code.
+In the window, all competitions: 14 appearances (13 starts), 1120 minutes, 6 goals, 5 assists.
+- 2026-27, Arsenal, Premier League: 14 appearances (13 starts), 1120 minutes, 6 goals, 5 assists.
+Seasons from Wikipedia's career table (appearances and goals only), read 2026-12-17:
+- 2026-27, Arsenal: league (Premier League) 14 appearances, 6 goals.`;
+const deduped = parseMatchRecordOutputSummary(withWikiDuplicate, { currentSeason: '2026-27', asOf: '2026-12-17' });
+assert.ok(deduped);
+assert.deepEqual(deduped.metrics, [
+  { label: 'Apps', value: '14' },
+  { label: 'Minutes', value: '1,120' },
+  { label: 'Goals', value: '6' },
+  { label: 'Assists', value: '5' },
+]);
+
+const partialFill = `${withWikiDuplicate}\n4 of his club's finished matches this season are still being read, so this season's figures are incomplete.`;
+assert.equal(parseMatchRecordOutputSummary(partialFill, { currentSeason: '2026-27', asOf: '2026-12-17' }), undefined);
+
+const partialWindow = `Bukayo Saka (Arsenal): match record from ESPN's match summaries, added up by code.
+Window: recent month (2026-11-01 to 2026-12-17).
+- 2026-27, Arsenal, Premier League: 5 appearances (5 starts), 450 minutes, 3 goals, 2 assists.`;
+assert.equal(parseMatchRecordOutputSummary(partialWindow, { currentSeason: '2026-27', asOf: '2026-12-17' }), undefined);
+
+const incompleteMinAndBox = `Test Player (Club): match record from ESPN's match summaries, added up by code.
+- 2026-27, Club, Premier League: 14 appearances (12 starts), 900 minutes (minutes unknown in 3 appearances), 4 goals, 2 assists (figures from the 11 appearances with a box score).`;
+const safePartial = parseMatchRecordOutputSummary(incompleteMinAndBox, { currentSeason: '2026-27', asOf: '2026-12-17' });
+assert.ok(safePartial);
+assert.deepEqual(safePartial.metrics, [{ label: 'Apps', value: '14' }]);
+
+// 6. Real `fileOutcomes` + `formatFplPlayer` ledger path
+const realFplText = formatFplPlayer(
+  {
+    id: 1,
+    webName: 'Saka',
+    fullName: 'Bukayo Saka',
+    teamId: 1,
+    team: 'Arsenal',
+    position: 'Midfielder',
+    status: 'a',
+    news: '',
+    newsAdded: null,
+    chance: 100,
+    chanceThisRound: 100,
+    minutes: 1180,
+    starts: 14,
+    goals: 7,
+    assists: 6,
+    cleanSheets: 6,
+    xg: 5.4,
+    xa: 4.8,
+  },
+  'Bukayo Saka',
+);
+const realTools = liveToolset([], (async () => ({
+  data: { found: true, name: 'Bukayo Saka', team: 'Arsenal', text: realFplText },
+})) as any);
+const realOutcome = await executeCall({ tool: 'player_season', subject: 'Bukayo Saka' }, realTools);
+const realLedger = fileOutcomes(emptyLedger(), [{ tool: 'player_season', subject: 'Bukayo Saka' }], [realOutcome]);
+const fromRealLedger = deriveCurrentOutputSummary({ ledger: realLedger, currentSeason: '2026-27', asOf: '2026-12-17' });
+assert.ok(fromRealLedger);
+assert.deepEqual(fromRealLedger.metrics, [
+  { label: 'PL Starts', value: '14' },
+  { label: 'Minutes', value: '1,180' },
+  { label: 'Goals', value: '7' },
+  { label: 'Assists', value: '6' },
+]);
+
+// Also verify `match_record` ledger entry takes priority when complete
+const withMatchRecord = addEvidence(realLedger, {
+  kind: 'match_record',
+  label: 'Bukayo Saka, match record',
+  content: withWikiDuplicate,
+  sources: [],
+  stage: 'facts',
+});
+const fromMatchLedger = deriveCurrentOutputSummary({ ledger: withMatchRecord, currentSeason: '2026-27', asOf: '2026-12-17' });
+assert.ok(fromMatchLedger);
+assert.equal(fromMatchLedger.windowLabel, '2026-27 · as of 17 Dec');
+
+// 7. Code-enforced preferredFoot evidence check
+assert.equal(evidenceConfirmsFoot('He is a naturally left-footed inverted winger.', 'Left'), true);
+assert.equal(evidenceConfirmsFoot('He is a naturally left-footed inverted winger.', 'Right'), false);
+assert.equal(evidenceConfirmsFoot('Scored 20 goals across 34 appearances.', 'Right'), false);
+assert.equal(evidenceConfirmsFoot('Comfortable shooting with both feet inside the box.', 'Two-footed'), true);
 
 console.log('test-card-output: all checks passed');

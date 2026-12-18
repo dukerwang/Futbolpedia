@@ -35,11 +35,11 @@ begin
     return new;
   end if;
 
-  -- Server-side library recalibration onto a new calibrationVersion (e.g. pre-ladder -> ladder-v1).
+  -- Server-side library recalibration or backup restore across calibration versions
+  -- (for example pre-ladder -> ladder-v1 on --apply, or ladder-v1 -> pre-ladder on --restore).
   -- Same-version cards stay guarded by the refresh window and prime immutability rules below.
   if current_user = 'service_role'
     and new.player_slug = old.player_slug
-    and coalesce(new.player_data->>'calibrationVersion', '') <> ''
     and coalesce(new.player_data->>'calibrationVersion', '')
       is distinct from coalesce(old.player_data->>'calibrationVersion', '')
   then

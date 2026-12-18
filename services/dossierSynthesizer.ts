@@ -52,7 +52,7 @@ import {
 } from './dossierCards';
 import { applyPeerPlacement } from './ratingPlacement';
 import { cardFigureIssues, checkCardFigures } from './cardFigures';
-import { filterMomentsToWindow } from './cardOutput';
+import { evidenceConfirmsFoot, filterMomentsToWindow } from './cardOutput';
 
 const OUTFIELD_ATTRIBUTES_SCHEMA = {
   type: Type.OBJECT,
@@ -1174,6 +1174,13 @@ export function finishSynthesisDraft(
 
   // Enforce calibration invariants deterministically in 0ms
   profile = enforceCalibrationInvariants(raw, profile, params.isHistorical);
+  if (
+    profile.basicInfo.preferredFoot &&
+    params.foundationText !== undefined &&
+    !evidenceConfirmsFoot(params.foundationText, profile.basicInfo.preferredFoot)
+  ) {
+    delete profile.basicInfo.preferredFoot;
+  }
   if (params.isHistorical) {
     delete profile.ceilingPath;
     profile.definingMoments = filterMomentsToWindow(profile.definingMoments, profile.version?.seasonOrEra);
