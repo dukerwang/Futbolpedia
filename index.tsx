@@ -28,6 +28,14 @@ if (import.meta.env.DEV && window.location.pathname.replace(/\/$/, '') === '/dev
       </React.StrictMode>
     );
   });
+} else if (import.meta.env.DEV && window.location.pathname.replace(/\/$/, '') === '/dev/card-v2') {
+  import('./components/CardV2Gallery').then(({ CardV2Gallery }) => {
+    root.render(
+      <React.StrictMode>
+        <CardV2Gallery />
+      </React.StrictMode>
+    );
+  });
 } else {
   root.render(
     <React.StrictMode>

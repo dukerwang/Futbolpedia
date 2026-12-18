@@ -11,6 +11,7 @@ import type {
   GoalkeeperAttributes,
   PeerPlacement,
   PlayerProfile,
+  PreferredFoot,
   ScoutingDebate,
 } from '../types';
 import {
@@ -51,6 +52,7 @@ import {
 } from './dossierCards';
 import { applyPeerPlacement } from './ratingPlacement';
 import { cardFigureIssues, checkCardFigures } from './cardFigures';
+import { evidenceConfirmsFoot, filterMomentsToWindow } from './cardOutput';
 
 const OUTFIELD_ATTRIBUTES_SCHEMA = {
   type: Type.OBJECT,
@@ -207,6 +209,13 @@ export const PLAYER_PROFILE_SYNTHESIS_SCHEMA: Record<string, unknown> = {
           type: Type.STRING,
           enum: ['None', ...CANONICAL_POSITIONS],
         },
+        preferredFoot: {
+          type: Type.STRING,
+          enum: ['Right', 'Left', 'Two-footed'],
+          nullable: true,
+          description:
+            'Preferred foot ONLY when confirmed by the gathered evidence; return null if the evidence does not state it.',
+        },
         height: { type: Type.STRING },
         weight: { type: Type.STRING },
       },
@@ -241,7 +250,11 @@ export const PLAYER_PROFILE_SYNTHESIS_SCHEMA: Record<string, unknown> = {
     },
     attributes: OUTFIELD_ATTRIBUTES_SCHEMA,
     goalkeeperAttributes: GK_ATTRIBUTES_SCHEMA,
-    shortBio: { type: Type.STRING },
+    shortBio: {
+      type: Type.STRING,
+      description:
+        'Min 80 words. Biographical introduction giving career path, positional evolution, standing, and trajectory rather than recapping Tactical Brief, Strengths, Latest Update, or Peak Context. Grounded in verified facts with no invented figures.',
+    },
     shareLine: {
       type: Type.STRING,
       description:
@@ -262,7 +275,10 @@ export const PLAYER_PROFILE_SYNTHESIS_SCHEMA: Record<string, unknown> = {
       },
       required: ['playstyle', 'bestRoles'],
     },
-    latestUpdate: { type: Type.STRING },
+    latestUpdate: {
+      type: Type.STRING,
+      description: 'Current cards: concise current-season form and status grounded in verified facts. Historical cards: may be empty string "".',
+    },
     confidence: {
       type: Type.OBJECT,
       description: 'Scouting confidence, evidence grading, and sample reliability.',
@@ -290,75 +306,6 @@ export const PLAYER_PROFILE_SYNTHESIS_SCHEMA: Record<string, unknown> = {
       },
       required: ['grade', 'sampleSize', 'dataGaps', 'verdict'],
     },
-    scoutingDebate: {
-      type: Type.OBJECT,
-      description:
-        'The strongest football arguments that this version was a better footballer than the card says, and a worse one. Each rests on how he played: never on matches or minutes missed, injuries, durability, the trophies or results his team won, or fame.',
-      properties: {
-        caseForHigher: {
-          type: Type.STRING,
-          description: 'The sharpest argument, from his football, that he was better than this rating.',
-        },
-        caseForLower: {
-          type: Type.STRING,
-          description: 'The sharpest argument, from his football, that he was worse than this rating.',
-        },
-      },
-      required: ['caseForHigher', 'caseForLower'],
-    },
-    archetypeAnalysis: {
-      type: Type.OBJECT,
-      description: 'Holistic player archetyping, archetype fusion, and tactical fit analysis.',
-      properties: {
-        playsLikeBlend: {
-          type: Type.STRING,
-          description:
-            "One composite blend of two (at most three) real players, each lending one specific trait that matches this player's own spikes: \"<Player A>'s <trait> with <Player B>'s <trait>\". Choose players by profile, not club, nationality, era or fame.",
-        },
-        holisticProjection: {
-          type: Type.STRING,
-          description:
-            'Holistic analysis of the player native physical, athletic, and technical profile as a complete footballer independently of the role currently assigned by their manager, including any alternative positions or higher-ceiling roles their traits suit.',
-        },
-        playstyleTags: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING },
-          description:
-            '4 to 6 short trait chips (2–3 words) naming observable on-pitch behaviours specific to this player and supported by the card; no generic praise or bare position names.',
-        },
-        tacticalSynergy: {
-          type: Type.STRING,
-          description: 'The optimal tactical system, formation, and partner dynamic that unlocks this player absolute ceiling.',
-        },
-        tacticalKryptonite: {
-          type: Type.STRING,
-          description: 'The tactical setup, press scheme, or matchup dynamic that isolates and exploits their weaknesses.',
-        },
-      },
-      required: [
-        'playsLikeBlend',
-        'holisticProjection',
-        'playstyleTags',
-        'tacticalSynergy',
-        'tacticalKryptonite',
-      ],
-    },
-    ageCurve: {
-      type: Type.OBJECT,
-      description: 'Player development curve phase and developmental/longevity trajectory.',
-      properties: {
-        phase: {
-          type: Type.STRING,
-          enum: AGE_CURVE_PHASES.map(([phase]) => phase),
-          description: 'Current phase on the career trajectory arc.',
-        },
-        trajectoryNote: {
-          type: Type.STRING,
-          description: '1-2 sentence projection of their development runway or veteran adaptation.',
-        },
-      },
-      required: ['phase', 'trajectoryNote'],
-    },
     definingMoments: {
       type: Type.ARRAY,
       items: {
@@ -371,7 +318,7 @@ export const PLAYER_PROFILE_SYNTHESIS_SCHEMA: Record<string, unknown> = {
         required: ['year', 'title', 'description'],
       },
       description:
-        '1 to 3 career-defining historic moments for established or prime players. Must be empty [] for young prospects (<2 full senior seasons).',
+        'Historical cards ONLY: 2 to 3 season-level Defining Seasons strictly inside version.seasonOrEra, grounded in the career record without inventing match details. Must be empty [] on current cards.',
     },
   },
   required: [
@@ -386,9 +333,6 @@ export const PLAYER_PROFILE_SYNTHESIS_SCHEMA: Record<string, unknown> = {
     'playstyleAndRole',
     'latestUpdate',
     'confidence',
-    'scoutingDebate',
-    'archetypeAnalysis',
-    'ageCurve',
     'definingMoments',
   ],
 };
@@ -412,6 +356,7 @@ export interface RawSynthesizedProfile {
     position?: string;
     primaryPosition?: string;
     secondaryPosition?: string;
+    preferredFoot?: PreferredFoot | string | null;
     height?: string;
     weight?: string;
   };
@@ -493,6 +438,16 @@ export const sanitizeProfileData = (
         : primaryPos
       : rawBasic.position || 'N/A';
 
+  const normalizeFoot = (v: unknown): PreferredFoot | undefined => {
+    if (typeof v !== 'string') return undefined;
+    const t = v.trim().toLowerCase();
+    if (t === 'right' || t === 'right-footed') return 'Right';
+    if (t === 'left' || t === 'left-footed') return 'Left';
+    if (t === 'two-footed' || t === 'both' || t === 'either' || t === 'ambidextrous') return 'Two-footed';
+    return undefined;
+  };
+  const preferredFoot = normalizeFoot(rawBasic.preferredFoot);
+
   const sanitized: PlayerProfile = {
     basicInfo: {
       name: rawBasic.name || defaults.basicInfo.name,
@@ -500,9 +455,11 @@ export const sanitizeProfileData = (
       nationality: rawBasic.nationality || defaults.basicInfo.nationality,
       club: normalizeClub(rawBasic.club || defaults.basicInfo.club),
       position: normalizePosition(combinedPosition),
+      ...(preferredFoot ? { preferredFoot } : {}),
       height: rawBasic.height || 'N/A',
       weight: rawBasic.weight || 'N/A',
     },
+    cardVersion: 2,
     ratings: {
       overall: Math.round(raw.ratings?.overall ?? defaults.ratings.overall),
       potential: Math.max(
@@ -669,15 +626,19 @@ export const sanitizeProfileData = (
     };
   }
 
-  // Archetype Analysis & Holistic Projection
+  // Archetype Analysis & Tactical Fit (playsLikeBlend is strictly nullable)
   const rawArch = r.archetypeAnalysis;
   if (rawArch) {
+    const rawBlend = typeof rawArch.playsLikeBlend === 'string' ? clean(rawArch.playsLikeBlend) : '';
+    const playsLikeBlend = rawBlend && !/^(?:null|none|n\/a)$/i.test(rawBlend) ? rawBlend : null;
+    const holisticProjection = typeof rawArch.holisticProjection === 'string' ? clean(rawArch.holisticProjection) : '';
+    const playstyleTags = Array.isArray(rawArch.playstyleTags)
+      ? rawArch.playstyleTags.map(clean).filter(Boolean).slice(0, 6)
+      : [];
     sanitized.archetypeAnalysis = {
-      playsLikeBlend: clean(rawArch.playsLikeBlend || ''),
-      holisticProjection: clean(rawArch.holisticProjection || ''),
-      playstyleTags: Array.isArray(rawArch.playstyleTags)
-        ? rawArch.playstyleTags.map(clean).filter(Boolean).slice(0, 6)
-        : [],
+      playsLikeBlend,
+      ...(holisticProjection ? { holisticProjection } : {}),
+      ...(playstyleTags.length > 0 ? { playstyleTags } : {}),
       tacticalSynergy: clean(rawArch.tacticalSynergy || ''),
       tacticalKryptonite: clean(rawArch.tacticalKryptonite || ''),
     };
@@ -1177,6 +1138,18 @@ export function finishSynthesisDraft(
 
   // Enforce calibration invariants deterministically in 0ms
   profile = enforceCalibrationInvariants(raw, profile, params.isHistorical);
+  if (
+    profile.basicInfo.preferredFoot &&
+    params.foundationText !== undefined &&
+    !evidenceConfirmsFoot(params.foundationText, profile.basicInfo.preferredFoot, profile.basicInfo.name)
+  ) {
+    delete profile.basicInfo.preferredFoot;
+  }
+  if (params.isHistorical) {
+    profile.definingMoments = filterMomentsToWindow(profile.definingMoments, profile.version?.seasonOrEra);
+  } else {
+    profile.definingMoments = [];
+  }
   if ((params.peerLedgerCards ?? []).length > 0) {
     profile = applyPeerPlacement(profile, raw.calibration?.peerPlacement, params.peerLedgerCards ?? [], params.isHistorical);
   }
@@ -1228,7 +1201,7 @@ ${temporalRules}
 - Complete the \`calibration\` block first: choose the exact \`tierBand\` from Section III by how good a footballer this version of the player is (positional rank and honours are evidence, not the criterion), calibrated against <calibrated_anchor_ladder> when present, name 1-2 positional peers in \`peerBenchmark\`, fill \`peerPlacement\`, and identify \`signatureSpikes\` and \`genuineFlaws\`.
 - Both \`weaknesses\` entries must describe genuine on-pitch football limitations (tactical, technical, physical, or decision-making trade-offs when he plays); never spend a weakness slot on injury history or availability.
 - Ensure \`ratings.overall\` sits inside the integer range of your chosen \`calibration.tierBand\` and agrees with \`calibration.peerPlacement\`.
-- \`scoutingDebate\`, \`version.peakContext\` and \`confidence.verdict\` argue his football. Matches or minutes missed, injuries, durability, the trophies and results his team won, and fame are never a case for a higher or lower rating; a thin sample belongs in \`confidence.grade\` and \`confidence.sampleSize\`.
+- \`version.peakContext\` and \`confidence.verdict\` argue his football. Matches or minutes missed, injuries, durability, the trophies and results his team won, and fame are never a case for a higher or lower rating; a thin sample belongs in \`confidence.grade\` and \`confidence.sampleSize\`.
 - Make the 25 attributes reflect a realistic, spiky scouting profile where \`signatureSpikes\` are high and \`genuineFlaws\` stay low.${
     params.cardName ? `\n- Set \`basicInfo.name\` = "${params.cardName}", the name football coverage commonly calls him by.` : ''
   }

@@ -395,5 +395,17 @@ test('a lead-in to a view stays, with or without a sentence cut from its own lin
   assert.equal(gateUnsupportedFigures('They press high.\n\nThey allow a PPDA of 8.4 here. Here is more:', EVIDENCE).text, 'They press high.');
 });
 
+test('comma-grouped counts and decimals are normalized and never split across punctuation', () => {
+  const ev = 'Season log: 1217 minutes, 10 goals, 11 assists (0.85 assists per 90, 1.23 fouls per 90, 5.70 shots per 90).';
+  // True grouped thousands and decimals pass without splitting into "217 minutes" / "85 assists" / "23 fouls" / "70 shots".
+  assert.deepEqual(cuts('He logged 1,217 minutes with 0.85 assists per 90, 1.23 fouls per 90, and 5.70 shots per 90.', ev), []);
+  // Real grouped figure in evidence matches ungrouped figure in reply, and vice versa.
+  assert.deepEqual(cuts('He logged 1217 minutes.', 'Logged 1,217 minutes across all competitions.'), []);
+  // Invented grouped thousand is caught and flagged, not skipped.
+  assert.deepEqual(cuts('He logged 1,482 minutes this season.', ev), ['1,482 minutes']);
+  // Invented decimal is still caught by the decimal rule, not split into "95 assists".
+  assert.deepEqual(cuts('He averages 0.95 assists per 90.', ev), ['0.95']);
+});
+
 console.log(`${passes} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

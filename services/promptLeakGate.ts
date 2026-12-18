@@ -250,6 +250,18 @@ export function gateCardPromptLeaks(
         description: clean(card.playstyleAndRole.playstyle.description),
       },
     },
+    ...(card.archetypeAnalysis
+      ? {
+          archetypeAnalysis: {
+            ...card.archetypeAnalysis,
+            ...(card.archetypeAnalysis.playsLikeBlend
+              ? { playsLikeBlend: clean(card.archetypeAnalysis.playsLikeBlend) }
+              : {}),
+            tacticalSynergy: clean(card.archetypeAnalysis.tacticalSynergy),
+            tacticalKryptonite: clean(card.archetypeAnalysis.tacticalKryptonite),
+          },
+        }
+      : {}),
     ...(card.confidence
       ? {
           confidence: {

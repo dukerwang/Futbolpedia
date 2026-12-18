@@ -14,6 +14,7 @@ import {
 } from './dossierStore';
 import { fetchApiFootballPlayer, formatApiFootballFactSheetBlock } from './groundingService';
 import { attachVerifiedManager } from './profileManagerGrounding';
+import { deriveCurrentOutputSummary } from './cardOutput';
 import { scrubUnverifiedManagerText } from '../packages/engine/src/gates/managerMentions.ts';
 import { exitTurnContext, getTurnContext } from './turnContext';
 
@@ -65,7 +66,21 @@ Rewrite the Latest Update for ${name}'s scouting card (${card.basicInfo.position
 
   const text = latestUpdate?.trim();
   if (!text) return card;
-  const updated = { ...card, latestUpdate: text, latestUpdateAsOf: todayIso() };
+  const isGoalkeeper = /\bgoalkeeper\b/i.test(card.basicInfo.position ?? '') || Boolean(card.goalkeeperAttributes);
+  const isDefender = /\b(centre-?back|center-?back|full-?back|wing-?back|left back|right back|defender|libero)\b/i.test(card.basicInfo.position ?? '');
+  const refreshedOutput = deriveCurrentOutputSummary({
+    ledger: research.ledger,
+    currentSeason,
+    isGoalkeeper,
+    isDefender,
+    asOf: todayIso(),
+  });
+  const updated: PlayerProfile = {
+    ...card,
+    latestUpdate: text,
+    latestUpdateAsOf: todayIso(),
+    ...(refreshedOutput ? { outputSummary: refreshedOutput } : {}),
+  };
   if (manager?.coach) return attachVerifiedManager(updated, manager);
   // No confirmed coach today (often a failed search): keep the card's verified manager and
   // hold the new line to it.

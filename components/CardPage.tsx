@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { PlayerProfile } from '../types';
-import { ATTRIBUTE_CATEGORIES, GK_ATTRIBUTE_CATEGORIES, getShortTierLabel, positionCodes } from '../constants/ratingTiers';
-import { latestUpdateLabel } from './pills';
-import { AttributeLine, CardSectionTitle, renderCardMarkdown } from './cardParts';
+import { getShortTierLabel, positionCodes } from '../constants/ratingTiers';
+import { CardBody } from './cardParts';
 import { parsePath } from '../services/cardPaths';
 import { cardEdition, getDossierEvaluationDate } from '../services/dossierCards';
 import { fetchCardPageFromApi, type CardPage as ResolvedCardPage } from '../services/cardClient';
@@ -74,6 +73,7 @@ const CardHeader: React.FC<{ card: PlayerProfile }> = ({ card }) => {
     ['Position', positionCodes(card.basicInfo.position)],
     ['Club', card.basicInfo.club],
   ];
+  if (card.basicInfo.preferredFoot) facts.push(['Foot', card.basicInfo.preferredFoot]);
   if (card.basicInfo.nationality) facts.push(['Nation', card.basicInfo.nationality]);
   if (type === 'current' && card.basicInfo.age) facts.push(['Age', String(card.basicInfo.age)]);
   const rated = fmtDay(ratedOn(card));
@@ -96,7 +96,7 @@ const CardHeader: React.FC<{ card: PlayerProfile }> = ({ card }) => {
             {overall}
           </span>
           <span className="mt-3 text-[13px] @lg:text-[14px] font-medium leading-none text-charcoal/80 dark:text-cream-200 whitespace-nowrap">{getShortTierLabel(overall)}</span>
-          {potential !== overall && (
+          {type === 'current' && potential > overall && (
             <span className="mt-1.5 text-[12.5px] leading-none text-charcoal/50 dark:text-cream-400/80">
               Potential <span className="font-semibold text-charcoal/75 dark:text-cream-200" style={LINING}>{potential}</span>
             </span>
@@ -120,97 +120,9 @@ const CardHeader: React.FC<{ card: PlayerProfile }> = ({ card }) => {
   );
 };
 
-const Traits: React.FC<{ title: string; items: string[]; tone: 'good' | 'bad' }> = ({ title, items, tone }) => (
-  <div>
-    <h4
-      className={`font-serif font-bold text-[17px] mb-3 ${
-        tone === 'good' ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'
-      }`}
-    >
-      {title}
-    </h4>
-    <ul className="space-y-3 text-[14px] leading-relaxed text-charcoal/90 dark:text-cream-200 list-none pl-0">
-      {items.map((line, i) => (
-        <li key={i} className="flex gap-3">
-          <span className={`font-bold ${tone === 'good' ? 'text-emerald-500' : 'text-red-500'}`}>•</span>
-          <span className="[&_strong]:font-semibold [&_strong]:text-charcoal dark:[&_strong]:text-white [&_p]:m-0" dangerouslySetInnerHTML={renderCardMarkdown(line)} />
-        </li>
-      ))}
-    </ul>
-  </div>
+const CardSections: React.FC<{ card: PlayerProfile }> = ({ card }) => (
+  <CardBody card={card} className="px-1 @lg:px-2" />
 );
-
-const Prose: React.FC<{ text: string }> = ({ text }) => (
-  <div
-    className="text-[15px] leading-[1.75] font-light text-charcoal dark:text-cream-100 max-w-[68ch] [&_p]:mb-3 last:[&_p]:mb-0"
-    dangerouslySetInnerHTML={renderCardMarkdown(text)}
-  />
-);
-
-const CardSections: React.FC<{ card: PlayerProfile }> = ({ card }) => {
-  const categories = card.goalkeeperAttributes ? GK_ATTRIBUTE_CATEGORIES : ATTRIBUTE_CATEGORIES;
-  const attrs = (card.goalkeeperAttributes ?? card.attributes) as unknown as Record<string, number>;
-  const update = latestUpdateLabel(card);
-  return (
-    <div className="space-y-10 px-1 @lg:px-2">
-      {card.version?.peakContext && (
-        <section>
-          <CardSectionTitle>Peak Context</CardSectionTitle>
-          <Prose text={card.version.peakContext} />
-        </section>
-      )}
-      <section>
-        <CardSectionTitle>Scout Summary</CardSectionTitle>
-        <Prose text={card.shortBio} />
-      </section>
-      <section className="grid grid-cols-1 @2xl:grid-cols-2 gap-8 rounded-2xl border border-cream-300/70 dark:border-charcoal-border bg-white/50 dark:bg-charcoal-surface/50 p-5 @lg:p-6">
-        <Traits title="Key Strengths" items={card.strengths ?? []} tone="good" />
-        <Traits title="Areas to Improve" items={card.weaknesses ?? []} tone="bad" />
-      </section>
-      {card.playstyleAndRole?.playstyle?.description && (
-        <section>
-          <CardSectionTitle>Tactical Brief</CardSectionTitle>
-          <Prose text={card.playstyleAndRole.playstyle.description} />
-          {(card.playstyleAndRole.bestRoles?.length ?? 0) > 0 && (
-            <div className="flex flex-wrap gap-2 mt-5">
-              {card.playstyleAndRole.bestRoles.map((role) => (
-                <span
-                  key={role}
-                  className="px-3 py-1 bg-white dark:bg-charcoal-light border border-cream-300 dark:border-charcoal-border rounded-full text-xs font-bold text-charcoal/80 dark:text-cream-200"
-                >
-                  {role}
-                </span>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-      <section>
-        <CardSectionTitle className="mb-6">Technical Profile</CardSectionTitle>
-        <div className="grid grid-cols-1 @xl:grid-cols-2 gap-x-10 gap-y-8">
-          {Object.entries(categories).map(([category, list]) => (
-            <div key={category}>
-              <h4 className="text-[13px] font-medium text-charcoal/55 dark:text-cream-400/80 mb-4">{category}</h4>
-              <div className="space-y-4">
-                {list.map((a) => (
-                  <AttributeLine key={a.key} label={a.label} rating={attrs?.[a.key] || 0} />
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-      {card.latestUpdate && (
-        <section className="bg-cream-50 dark:bg-charcoal-surface p-5 rounded-xl border border-charcoal/[0.1] dark:border-white/[0.08]">
-          <h3 className="font-serif font-bold text-[17px] text-charcoal dark:text-cream-50 mb-2">
-            Latest Intelligence{update && <span className="font-sans font-normal text-[13px] text-charcoal/50 dark:text-cream-400/80"> · {update}</span>}
-          </h3>
-          <div className="text-[13px] text-charcoal dark:text-cream-200 leading-relaxed" dangerouslySetInnerHTML={renderCardMarkdown(card.latestUpdate)} />
-        </section>
-      )}
-    </div>
-  );
-};
 
 const AskBlock: React.FC<{ card: PlayerProfile; onAsk: CardPageProps['onAsk'] }> = ({ card, onAsk }) => {
   const [draft, setDraft] = useState('');

@@ -49,6 +49,9 @@ export function findProfileManagerGroundingIssues(
     profile.shareLine,
     profile.latestUpdate,
     profile.playstyleAndRole?.playstyle?.description,
+    profile.archetypeAnalysis?.playsLikeBlend,
+    profile.archetypeAnalysis?.tacticalSynergy,
+    profile.archetypeAnalysis?.tacticalKryptonite,
   ]
     .filter(Boolean)
     .join('\n');
@@ -68,6 +71,18 @@ const scrubProfileProse = (profile: PlayerProfile, ctx: ManagerVerificationConte
       description: scrubUnverifiedManagerText(profile.playstyleAndRole.playstyle.description, ctx),
     },
   },
+  ...(profile.archetypeAnalysis
+    ? {
+        archetypeAnalysis: {
+          ...profile.archetypeAnalysis,
+          ...(profile.archetypeAnalysis.playsLikeBlend
+            ? { playsLikeBlend: scrubUnverifiedManagerText(profile.archetypeAnalysis.playsLikeBlend, ctx) }
+            : {}),
+          tacticalSynergy: scrubUnverifiedManagerText(profile.archetypeAnalysis.tacticalSynergy, ctx),
+          tacticalKryptonite: scrubUnverifiedManagerText(profile.archetypeAnalysis.tacticalKryptonite, ctx),
+        },
+      }
+    : {}),
 });
 
 /** Deterministically scrub any unverified manager mentions from profile prose in 0ms. */

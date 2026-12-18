@@ -128,6 +128,7 @@ export function toPublicCard(card: PlayerProfile): PlayerProfile {
       nationality: card.basicInfo.nationality,
       club: card.basicInfo.club,
       position: card.basicInfo.position,
+      ...(card.basicInfo.preferredFoot ? { preferredFoot: card.basicInfo.preferredFoot } : {}),
       ...(card.basicInfo.height !== undefined ? { height: card.basicInfo.height } : {}),
       ...(card.basicInfo.weight !== undefined ? { weight: card.basicInfo.weight } : {}),
     },
@@ -180,9 +181,11 @@ export function toPublicCard(card: PlayerProfile): PlayerProfile {
   }
   if (card.archetypeAnalysis) {
     out.archetypeAnalysis = {
-      playsLikeBlend: card.archetypeAnalysis.playsLikeBlend,
-      holisticProjection: card.archetypeAnalysis.holisticProjection,
-      playstyleTags: [...(card.archetypeAnalysis.playstyleTags ?? [])],
+      ...(card.archetypeAnalysis.playsLikeBlend ? { playsLikeBlend: card.archetypeAnalysis.playsLikeBlend } : {}),
+      ...(card.archetypeAnalysis.holisticProjection ? { holisticProjection: card.archetypeAnalysis.holisticProjection } : {}),
+      ...(Array.isArray(card.archetypeAnalysis.playstyleTags) && card.archetypeAnalysis.playstyleTags.length > 0
+        ? { playstyleTags: [...card.archetypeAnalysis.playstyleTags] }
+        : {}),
       tacticalSynergy: card.archetypeAnalysis.tacticalSynergy,
       tacticalKryptonite: card.archetypeAnalysis.tacticalKryptonite,
     };
@@ -199,6 +202,19 @@ export function toPublicCard(card: PlayerProfile): PlayerProfile {
       title: m.title,
       description: m.description,
     }));
+  }
+  if (card.outputSummary && Array.isArray(card.outputSummary.metrics)) {
+    out.outputSummary = {
+      windowLabel: card.outputSummary.windowLabel,
+      metrics: card.outputSummary.metrics.map((m) => ({ label: m.label, value: m.value })),
+      ...(Array.isArray(card.outputSummary.honours) && card.outputSummary.honours.length > 0
+        ? { honours: [...card.outputSummary.honours] }
+        : {}),
+      ...(card.outputSummary.asOf ? { asOf: card.outputSummary.asOf } : {}),
+    };
+  }
+  if (typeof card.cardVersion === 'number') {
+    out.cardVersion = card.cardVersion;
   }
   if (card.clubManager) {
     out.clubManager = {

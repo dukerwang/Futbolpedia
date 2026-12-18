@@ -1,9 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import type { PlayerProfile } from '../types';
-import { ATTRIBUTE_CATEGORIES, GK_ATTRIBUTE_CATEGORIES } from '../constants/ratingTiers';
 import { getShortTierLabel, positionCodes } from '../constants/ratingTiers';
-import { latestUpdateLabel } from './pills';
-import { AttributeLine, CardSectionTitle, renderCardMarkdown as renderMarkdown } from './cardParts';
+import { CardBody } from './cardParts';
 import { EditionLabel, RevisionNote } from './EditionLabel';
 import { overallText } from './hub/editionInk';
 import { getCardKey, isPrimeCard } from '../services/dossierCards';
@@ -190,10 +188,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                 <div className="w-16 h-1.5 bg-charcoal/20 dark:bg-cream-400/20 rounded-full"></div>
             </div>
 
-            {showScout ? scout : profile && (() => {
-            const categories = profile.goalkeeperAttributes ? GK_ATTRIBUTE_CATEGORIES : ATTRIBUTE_CATEGORIES;
-            const attrSource = profile.goalkeeperAttributes ? profile.goalkeeperAttributes : profile.attributes;
-            return (<>
+            {showScout ? scout : profile && (<>
             {/* Header Area */}
             <div 
                 className="flex flex-col border-b border-cream-300 dark:border-charcoal-border bg-cream-50 dark:bg-charcoal-surface sticky top-0 z-50 touch-none"
@@ -219,7 +214,13 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                                 <span className="font-semibold text-charcoal dark:text-cream-200">{positionCodes(profile.basicInfo.position)}</span>
                                 <span className="w-px h-3 bg-charcoal/20 dark:bg-cream-400/20"></span>
                                 <span className="line-clamp-1">{profile.basicInfo.club}</span>
-                                {profile.basicInfo.age != null && (
+                                {profile.basicInfo.preferredFoot && (
+                                    <>
+                                        <span className="w-px h-3 bg-charcoal/20 dark:bg-cream-400/20"></span>
+                                        <span>{profile.basicInfo.preferredFoot}</span>
+                                    </>
+                                )}
+                                {!isPrimeCard(profile) && profile.basicInfo.age != null && (
                                     <>
                                         <span className="w-px h-3 bg-charcoal/20 dark:bg-cream-400/20"></span>
                                         <span>{profile.basicInfo.age}</span>
@@ -232,14 +233,6 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                                     </>
                                 )}
                             </div>
-                            {profile.clubManager && !isPrimeCard(profile) && (
-                                <p
-                                    className="mt-1 text-xs text-charcoal/60 dark:text-cream-400 font-sans line-clamp-1"
-                                    title={`Verified on ${profile.clubManager.verifiedOn}`}
-                                >
-                                    Manager: {profile.clubManager.name}
-                                </p>
-                            )}
                         </div>
                         <div className="flex flex-col items-end text-right shrink-0">
                             <span
@@ -248,7 +241,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                                 {profile.ratings.overall}
                             </span>
                             <span className="mt-2 text-[12.5px] font-medium leading-none text-charcoal/80 dark:text-cream-200 whitespace-nowrap">{getShortTierLabel(profile.ratings.overall)}</span>
-                            {profile.ratings.potential !== profile.ratings.overall && (
+                            {!isPrimeCard(profile) && profile.ratings.potential > profile.ratings.overall && (
                                 <span className="mt-1.5 text-[12px] leading-none text-charcoal/50 dark:text-cream-400/80">
                                     Potential <span className="font-semibold text-charcoal/75 dark:text-cream-200 [font-variant-numeric:lining-nums]">{profile.ratings.potential}</span>
                                 </span>
@@ -358,112 +351,16 @@ export const SidePanel: React.FC<SidePanelProps> = ({
 
             {/* Content Scroll Area */}
             <div 
-                className="flex-1 overflow-y-auto px-5 sm:px-8 py-6 sm:py-8 scrollbar-hide space-y-10 bg-cream-100 dark:bg-charcoal" 
+                className="@container flex-1 overflow-y-auto px-5 sm:px-8 py-6 sm:py-8 scrollbar-hide bg-cream-100 dark:bg-charcoal" 
                 onPointerDownCapture={e => e.stopPropagation()} 
                 onTouchStart={e => e.stopPropagation()} 
             >
-                {/* 0. Peak Context (historical cards) */}
-                {profile.version?.peakContext && (
-                    <div>
-                        <CardSectionTitle>Peak Context</CardSectionTitle>
-                        <p className="leading-relaxed text-charcoal dark:text-cream-100 text-[15px] font-light font-sans">{profile.version.peakContext}</p>
-                    </div>
-                )}
-
-                {/* 1. Scout Summary */}
-                <div>
-                        <CardSectionTitle>Scout Summary</CardSectionTitle>
-                        <div className="prose prose-sm dark:prose-invert leading-relaxed text-charcoal dark:text-cream-100 text-[15px] font-light font-sans" dangerouslySetInnerHTML={renderMarkdown(profile.shortBio)} />
-                </div>
-
-                {/* 2. Tactical Brief */}
-                {profile.playstyleAndRole?.playstyle?.description && (
-                     <div>
-                          <CardSectionTitle>Tactical Brief</CardSectionTitle>
-                          <div className="prose prose-sm dark:prose-invert leading-relaxed text-charcoal dark:text-cream-100 text-[15px] font-light font-sans" dangerouslySetInnerHTML={renderMarkdown(profile.playstyleAndRole.playstyle.description)} />
-                     </div>
-                )}
-
-                {/* 3. Best Roles */}
-                {profile.playstyleAndRole?.bestRoles && profile.playstyleAndRole.bestRoles.length > 0 && (
-                     <div>
-                          <CardSectionTitle>Effective Roles</CardSectionTitle>
-                          <div className="flex flex-wrap gap-2">
-                              {profile.playstyleAndRole.bestRoles.map((role, idx) => (
-                                  <span key={idx} className="px-3 py-1 bg-white dark:bg-charcoal-light border border-cream-300 dark:border-charcoal-border rounded-full text-xs font-bold text-charcoal/80 dark:text-cream-200 font-sans">
-                                      {role}
-                                  </span>
-                              ))}
-                          </div>
-                      </div>
-                )}
-
-                {/* 4. Strengths & Weaknesses */}
-                <div className="grid grid-cols-1 gap-6">
-                    <div>
-                            <h4 className="font-serif font-bold text-[17px] text-emerald-700 dark:text-emerald-400 mb-3">
-                            Key Strengths
-                            </h4>
-                            <ul className="text-sm text-charcoal dark:text-cream-200 space-y-2 list-none pl-0 font-sans">
-                            {profile.strengths.map((s,i) => (
-                                <li key={i} className="flex gap-3">
-                                    <span className="text-emerald-500 font-bold">•</span>
-                                    <span dangerouslySetInnerHTML={renderMarkdown(s.replace(/\*\*/g, ''))} />
-                                </li>
-                            ))}
-                            </ul>
-                    </div>
-                    <div>
-                            <h4 className="font-serif font-bold text-[17px] text-red-700 dark:text-red-400 mb-3">
-                            Areas to Improve
-                            </h4>
-                            <ul className="text-sm text-charcoal dark:text-cream-200 space-y-2 list-none pl-0 font-sans">
-                            {profile.weaknesses.map((w,i) => (
-                                <li key={i} className="flex gap-3">
-                                    <span className="text-red-500 font-bold">•</span>
-                                    <span dangerouslySetInnerHTML={renderMarkdown(w.replace(/\*\*/g, ''))} />
-                                </li>
-                            ))}
-                            </ul>
-                    </div>
-                </div>
-
-                {/* 5. Attributes */}
-                <div>
-                    <CardSectionTitle className="mb-5">Technical Profile</CardSectionTitle>
-                    <div className="space-y-8">
-                        {Object.entries(categories).map(([category, list]) => (
-                            <div key={category}>
-                                    <h4 className="text-[13px] font-medium text-charcoal/55 dark:text-cream-400/80 mb-4">
-                                    {category}
-                                    </h4>
-                                    <div className="space-y-4">
-                                    {list.map(attr => (
-                                        <AttributeLine 
-                                            key={attr.key} 
-                                            label={attr.label} 
-                                            rating={(attrSource as any)[attr.key] || 0} 
-                                        />
-                                    ))}
-                                    </div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-
-                {/* 6. Latest Update */}
-                <div className="bg-cream-50 dark:bg-charcoal-surface p-5 rounded-xl border border-charcoal/[0.1] dark:border-white/[0.08]">
-                    <h3 className="font-serif font-bold text-[17px] text-charcoal dark:text-cream-50 mb-2">
-                        Latest Intelligence{latestUpdateLabel(profile) && <span className="font-sans font-normal text-[13px] text-charcoal/50 dark:text-cream-400/80"> · {latestUpdateLabel(profile)}</span>}
-                    </h3>
-                    <div className="text-xs text-charcoal dark:text-cream-200 leading-relaxed font-sans" dangerouslySetInnerHTML={renderMarkdown(profile.latestUpdate)} />
-                </div>
+                <CardBody card={profile} />
 
                 {/* Bottom Spacer */}
                 <div className="h-10"></div>
             </div>
-            </>);
-            })()}
+            </>)}
         </div>
     </>
   );
