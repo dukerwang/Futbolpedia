@@ -1177,7 +1177,7 @@ export function finishSynthesisDraft(
   if (
     profile.basicInfo.preferredFoot &&
     params.foundationText !== undefined &&
-    !evidenceConfirmsFoot(params.foundationText, profile.basicInfo.preferredFoot)
+    !evidenceConfirmsFoot(params.foundationText, profile.basicInfo.preferredFoot, profile.basicInfo.name)
   ) {
     delete profile.basicInfo.preferredFoot;
   }

@@ -217,10 +217,21 @@ const fromMatchLedger = deriveCurrentOutputSummary({ ledger: withMatchRecord, cu
 assert.ok(fromMatchLedger);
 assert.equal(fromMatchLedger.windowLabel, '2026-27 · as of 17 Dec');
 
-// 7. Code-enforced preferredFoot evidence check
-assert.equal(evidenceConfirmsFoot('He is a naturally left-footed inverted winger.', 'Left'), true);
-assert.equal(evidenceConfirmsFoot('He is a naturally left-footed inverted winger.', 'Right'), false);
-assert.equal(evidenceConfirmsFoot('Scored 20 goals across 34 appearances.', 'Right'), false);
-assert.equal(evidenceConfirmsFoot('Comfortable shooting with both feet inside the box.', 'Two-footed'), true);
+// 7. Code-enforced preferredFoot evidence check (preference statements only + player-scoped prose)
+assert.equal(evidenceConfirmsFoot('Bukayo Saka is a naturally left-footed inverted winger.', 'Left', 'Bukayo Saka'), true);
+assert.equal(evidenceConfirmsFoot('Bukayo Saka is a naturally left-footed inverted winger.', 'Right', 'Bukayo Saka'), false);
+assert.equal(evidenceConfirmsFoot('Scored 20 goals across 34 appearances.', 'Right', 'Bukayo Saka'), false);
+// Match-action prose and bare foot phrases must NOT confirm preference
+assert.equal(evidenceConfirmsFoot('He scored with his right foot from 20 yards.', 'Right', 'Bukayo Saka'), false);
+assert.equal(evidenceConfirmsFoot('Saka scored with his right foot from 20 yards.', 'Right', 'Bukayo Saka'), false);
+assert.equal(evidenceConfirmsFoot('Comfortable shooting with both feet inside the box.', 'Two-footed', 'Ousmane Dembélé'), false);
+assert.equal(evidenceConfirmsFoot('Ousmane Dembélé can finish off either foot.', 'Two-footed', 'Ousmane Dembélé'), false);
+// Teammate footedness in prose must NOT confirm subject player when playerName is supplied
+assert.equal(evidenceConfirmsFoot('Alongside the left-footed Smith, he played on the right.', 'Left', 'Bukayo Saka'), false);
+// Structured bio/infobox lines and explicit preference statements pass
+assert.equal(evidenceConfirmsFoot('Preferred foot: Left', 'Left', 'Bukayo Saka'), true);
+assert.equal(evidenceConfirmsFoot('Strong foot: Right', 'Right', 'Thierry Henry'), true);
+assert.equal(evidenceConfirmsFoot('Ousmane Dembélé is genuinely two-footed and ambidextrous.', 'Two-footed', 'Ousmane Dembele'), true);
+assert.equal(evidenceConfirmsFoot('Henry favors his stronger right when curling far-post shots.', 'Right', 'Thierry Henry'), true);
 
 console.log('test-card-output: all checks passed');

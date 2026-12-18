@@ -384,7 +384,7 @@ Upgrade this historical card to Card v2 without inventing unverified facts:
     .filter(Boolean)
     .join('\n');
   // Enforce hide-when-unsourced in code rather than relying on prompt obedience alone.
-  const foot = rawFoot && evidenceConfirmsFoot(evidenceForGates, rawFoot) ? rawFoot : undefined;
+  const foot = rawFoot && evidenceConfirmsFoot(evidenceForGates, rawFoot, card.basicInfo.name) ? rawFoot : undefined;
   const synergy = card.archetypeAnalysis?.tacticalSynergy?.trim() || cleanOpt(raw?.tacticalSynergy) || '';
   const kryptonite = card.archetypeAnalysis?.tacticalKryptonite?.trim() || cleanOpt(raw?.tacticalKryptonite) || '';
 

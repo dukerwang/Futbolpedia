@@ -112,21 +112,66 @@ export function filterMomentsToWindow(
 }
 
 const FOOT_PATTERNS: Record<PreferredFoot, RegExp> = {
-  Right: /\b(?:right[- ]footed|right foot|stronger right|preferred foot[:\s]+right|footedness[:\s]+right|plays? with his right)\b/i,
-  Left: /\b(?:left[- ]footed|left foot|stronger left|preferred foot[:\s]+left|footedness[:\s]+left|plays? with his left)\b/i,
-  'Two-footed': /\b(?:two[- ]footed|both feet|ambidextrous|either foot|equally comfortable with both)\b/i,
+  Right:
+    /\b(?:right[- ]footed|stronger right|preferred foot(?:\s+is|\s*[:=-])\s*(?:his\s+)?right|strong(?:er)? foot(?:\s+is|\s*[:=-])\s*(?:his\s+)?right|footedness\s*[:=-]\s*right|right\s+(?:is\s+)?(?:his\s+)?(?:preferred|strong|stronger)\s+foot)\b/i,
+  Left:
+    /\b(?:left[- ]footed|stronger left|preferred foot(?:\s+is|\s*[:=-])\s*(?:his\s+)?left|strong(?:er)? foot(?:\s+is|\s*[:=-])\s*(?:his\s+)?left|footedness\s*[:=-]\s*left|left\s+(?:is\s+)?(?:his\s+)?(?:preferred|strong|stronger)\s+foot)\b/i,
+  'Two-footed':
+    /\b(?:two[- ]footed|ambidextrous|preferred foot(?:\s+is|\s*[:=-])\s*(?:both|two[- ]footed|either)|footedness\s*[:=-]\s*(?:both|two[- ]footed|either))\b/i,
 };
 
+const STRUCTURED_FOOT_FIELD_RE = /^\s*(?:[-*•|]\s*)?(?:preferred foot|strong(?:er)? foot|footedness)\s*[:=-]/i;
+
+const foldAccents = (s: string): string =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function sentenceMentionsPlayer(sentence: string, playerName: string): boolean {
+  const foldedSentence = foldAccents(sentence);
+  const foldedName = foldAccents(playerName).trim();
+  if (!foldedName) return true;
+  const parts = foldedName.split(/\s+/).filter(Boolean);
+  const candidates = new Set<string>([foldedName]);
+  const surname = parts[parts.length - 1];
+  if (surname && surname.length >= 2) candidates.add(surname);
+  if (parts.length >= 2) {
+    const prev = parts[parts.length - 2];
+    if (/^(?:de|da|di|del|dos|van|von|la|el|al|mc|mac|o)$/.test(prev)) {
+      candidates.add(`${prev} ${surname}`);
+    }
+  }
+  for (const cand of candidates) {
+    const re = new RegExp(`(?<![a-z0-9])${escapeRegExp(cand)}(?![a-z0-9])`, 'i');
+    if (re.test(foldedSentence)) return true;
+  }
+  return false;
+}
+
 /**
- * Deterministic check that gathered evidence actually states the player's preferred foot.
- * Enforces the hide-when-unsourced rule in code instead of relying on prompt obedience alone.
+ * Deterministic check that gathered evidence states the player's preferred foot (not a one-off
+ * match description like "scored with his right foot" or a teammate's footedness). When
+ * `playerName` is supplied, prose statements must name the player in the same sentence; structured
+ * bio/infobox lines (`Preferred foot: Left`) pass directly.
  */
 export function evidenceConfirmsFoot(
   evidence: string | null | undefined,
   foot: PreferredFoot | null | undefined,
+  playerName?: string | null,
 ): boolean {
   if (!foot || !evidence) return false;
-  return FOOT_PATTERNS[foot].test(evidence);
+  const pattern = FOOT_PATTERNS[foot];
+  const segments = evidence.split(/(?<=[.!?])\s+|\n+/);
+  for (const segment of segments) {
+    const trimmed = segment.trim();
+    if (!trimmed || !pattern.test(trimmed)) continue;
+    if (STRUCTURED_FOOT_FIELD_RE.test(trimmed)) return true;
+    if (!playerName || sentenceMentionsPlayer(trimmed, playerName)) return true;
+  }
+  return false;
 }
 
 const fmtInt = (n: number): string => Math.round(n).toLocaleString('en-US');
