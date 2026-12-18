@@ -240,7 +240,6 @@ export function gateCardPromptLeaks(
     ...card,
     shortBio: clean(card.shortBio),
     ...(card.shareLine ? { shareLine: clean(card.shareLine) } : {}),
-    ...(card.ceilingPath ? { ceilingPath: clean(card.ceilingPath) } : {}),
     latestUpdate: clean(card.latestUpdate),
     strengths: cleanList(card.strengths),
     weaknesses: cleanList(card.weaknesses),

@@ -192,7 +192,6 @@ function fakeProfileJson(kind: 'current' | 'prime' | 'season' | 'era', seasonOrE
     shortBio: 'Composed French midfielder controlling Lyon build-up.',
     shareLine: 'Composed deep midfielder with clean press resistance.',
     latestUpdate: 'Started five consecutive league matches.',
-    ceilingPath: kind === 'current' ? 'Sharpening weak-foot switch passes and box-edge shooting unlocks his ceiling.' : null,
     confidence: { grade: 'Medium', sampleSize: 'Full season', dataGaps: [] },
   };
 }

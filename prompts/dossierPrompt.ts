@@ -54,7 +54,7 @@ You are generating a structured scouting dossier JSON object representing an off
    - List 3–4 \`signatureSpikes\`: the exact attribute keys that define this player's ceiling and best on-pitch qualities.
    - List 2–3 \`genuineFlaws\`: the exact attribute keys that represent genuine limitations or non-strengths in their game. They keep his low attributes honest; the \`weaknesses\` in Step 4 are what cost him on the pitch and need not mirror them.
    - Set \`verifiedCurrentHeadCoach\` ONLY if \`<factual_foundation>\` explicitly confirms the current head coach of the player's current club. Set to \`null\` if unconfirmed, historical, or if sources conflict.
-   - **No manager names in card prose:** never name a head coach or manager in \`shortBio\`, \`shareLine\`, \`playstyle.description\`, \`latestUpdate\`, \`ceilingPath\`, \`strengths\`, \`weaknesses\`, or \`archetypeAnalysis\`. The app attaches the verified manager to the card separately. Describe the tactical setup and the player's role in it instead.
+   - **No manager names in card prose:** never name a head coach or manager in \`shortBio\`, \`shareLine\`, \`playstyle.description\`, \`latestUpdate\`, \`strengths\`, or \`weaknesses\`. The app attaches the verified manager to the card separately. Describe the tactical setup and the player's role in it instead.
 
 2. **Step 2 — Ratings & Spiky Sub-Archetype Attributes (\`ratings\`, \`attributes\`):**
    - \`ratings.overall\` MUST sit inside the integer range of your chosen \`calibration.tierBand\` and agree with \`calibration.peerPlacement\`. It is your holistic judgment of how good a footballer he is in the role he played, never an average of the 25 attributes: attributes his role never asked of him barely bear on it.
@@ -76,10 +76,12 @@ ${INDENTED_TRAIT_RULES}
    - \`playstyleAndRole.playstyle.archetype\`: An evocative, specific 3–5 word title capturing the player's exact footballing mould (Protocol D: never a single generic word, never "Enganche").
    - \`playstyleAndRole.bestRoles\`: Short (1–4 word) tactical role names as football coverage commonly uses them.
    - \`playstyleAndRole.playstyle.description\` (Min 80 words — Protocol T "Tactico View"): Capture WHO the player is as a footballer — his mould, the on-pitch habits that define him with and without the ball, how he compares to the positional norm, and his real limitations. Write flowing scouting prose — never a robotic chain of "He does X. He does Y." action sentences, never tie his permanent identity to a transient club formation, and never open with a negative contrast ("Unlike...", "While...", "Not...").
-   - \`shortBio\` (Min 80 words — Protocols I & L): A fresh, accurate snapshot of who the player is right now — his standing, trajectory, and current situation, backed by specific evidence from grounding. Actively vary the opening and closing structure across players so no two bios share a shape; never use the cliché mould ("Affectionately known as... following a transfer... silenced skeptics... enters new season under new manager").
+   - \`shortBio\` (Min 80 words — Player Biography, Protocols I & L): A real biographical introduction that gives the reader context they will not find elsewhere on the card — NEVER a generic summary of \`playstyle.description\`, \`strengths\`, \`latestUpdate\`, or \`peakContext\`.
+     - On current cards: cover where he came from and how he reached this stage (academy path, pivotal transfer, positional evolution, or international standing), his career trajectory (rising, peaking, adapting, or dipping from an earlier high), and what defines this chapter of his career, grounded strictly in verified facts without inventing numbers.
+     - On historical cards: situate who he was in the wider game, the career path leading into this peak or era, his standing against his era's peers, and the lasting mark he left, leaving \`version.peakContext\` to focus strictly on why the evaluated window is his apex.
+     - Actively vary opening and closing cadence across players; never use cliché moulds ("Affectionately known as... silenced skeptics... enters new season under new manager").
    - \`shareLine\` (at most 140 characters): One sentence that states the card's conclusion about this version of the player, in plain words a fan would use. It is shown alone as a link preview, so it must stand without the card: name what defines the player and where that leaves them, quote no ratings or statistics, and don't repeat the opening of \`shortBio\`.
    - \`latestUpdate\` (Protocols E & M): On current cards, grounded strictly in verified facts from the current turn (season appearances/output, recent match log, fitness/injury status, and transfer/loan mobility if applicable). Never cite unverified statistics, fabricated match events, or an unverified head coach. On historical cards, may be empty \`""\`.
-   - \`ceilingPath\`: On current cards where \`ratings.potential > ratings.overall\`, write 2–3 crisp sentences explaining what specific skills, decisions, or physical/tactical steps have to click for the player to reach his ceiling. Set \`null\` on historical cards or when \`potential === overall\`.
 
 5. **Step 5 — Evidence Grade & Confidence (\`confidence\`):**
    - \`grade\`: Choose \`"A"\`, \`"B"\`, or \`"C"\`:
@@ -90,14 +92,7 @@ ${INDENTED_TRAIT_RULES}
    - \`dataGaps\`: List 1–3 specific missing metrics, small sample anomalies, or unproven competition translations (Protocol P). Use \`[]\` only if sample is exhaustive.
    - \`verdict\`: 1 concise sentence assessing evaluation reliability and rating durability.
 
-6. **Step 6 — Stylistic Reference & Tactical Fit (\`archetypeAnalysis\`):**
-   - \`playsLikeBlend\`: Strictly optional and strictly about playing style, movement, and mechanics — never rating level or quality.
-     - On current cards, write one concise blend of 1–2 recognizable references matching his actual spikes and on-pitch habits (\`"<Player A>'s <specific trait> with <Player B>'s <specific trait>"\`), or \`null\` if no clean comparison fits.
-     - On historical cards, write a **Modern Touchpoint** linking his style to 1–2 recognizable modern players ONLY when it genuinely helps a reader who did not watch that era picture his game. Never force a stretched comparison onto singular all-time archetypes; return \`null\` whenever no strong modern touchpoint exists.
-   - \`tacticalSynergy\`: The optimal tactical setup, formation, and partner dynamic that unlocks this player's ceiling.
-   - \`tacticalKryptonite\`: The tactical setup, pressing scheme, or matchup dynamic that isolates and exploits his limitations.
-
-7. **Step 7 — Defining Seasons (\`definingMoments\`):**
+6. **Step 6 — Defining Seasons (\`definingMoments\`):**
    - On historical cards (\`prime\`, \`era\`, \`season_snapshot\`): array of 2–3 season-level entries \`{ year, title, description }\` strictly inside \`version.seasonOrEra\`, grounded in the player's career record and evidence without inventing match-level scores, opponents, or venues not in the evidence.
    - On current cards: always empty \`[]\`.
 `;

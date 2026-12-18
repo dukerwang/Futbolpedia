@@ -249,8 +249,6 @@ export interface PlayerProfile {
   definingMoments?: DefiningMoment[];
   /** Code-derived verified output strip (never model-written) */
   outputSummary?: OutputSummary;
-  /** Current cards with potential > overall: concise path describing what unlocks ceiling */
-  ceilingPath?: string;
   /** Card schema version (2 for Card v2; absent on v1 cards) */
   cardVersion?: number;
   /**

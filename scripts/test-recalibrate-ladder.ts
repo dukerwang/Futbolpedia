@@ -182,17 +182,14 @@ Honours:
     generate: async () =>
       ({
         preferredFoot: 'Right', // unsourced in wikiCareer/card -> must be dropped by code!
-        modernTouchpoint: null,
         definingSeasons: [
           { year: '2003-04', title: 'Invincibles Golden Shoe', description: 'Led Arsenal unbeaten with 30 league goals. Also hit 19 hat-tricks.' },
           { year: '2008-09', title: 'Out-Of-Window Treble', description: 'Must be dropped by filterMomentsToWindow.' },
         ],
-        tacticalSynergy: null,
-        tacticalKryptonite: null,
       }) as any,
   });
   assert.equal(enriched.cardVersion, 2);
-  assert.equal(enriched.archetypeAnalysis?.playsLikeBlend, null, 'legacy forced blend must be nulled, never kept');
+  assert.equal(enriched.archetypeAnalysis, undefined, 'legacy archetypeAnalysis must be dropped on Card v2 enrichment');
   assert.equal(enriched.basicInfo.preferredFoot, undefined, 'unsourced preferredFoot must be stripped in code');
   assert.deepEqual(
     enriched.definingMoments?.map((m) => m.year),
@@ -216,7 +213,7 @@ Honours:
   // 6b. Sourced preferredFoot is kept when evidence states it
   const sourcedFoot = await enrichHistoricalCardV2(legacyPrime, {
     careerText: `${wikiCareer}\n\nSummary: Thierry Henry was a right-footed striker who drifted to the left channel.`,
-    generate: async () => ({ preferredFoot: 'Right', modernTouchpoint: null, definingSeasons: [] }) as any,
+    generate: async () => ({ preferredFoot: 'Right', definingSeasons: [] }) as any,
   });
   assert.equal(sourcedFoot.basicInfo.preferredFoot, 'Right');
 

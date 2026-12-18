@@ -253,12 +253,6 @@ export const HISTORICAL_V2_ENRICH_SCHEMA = {
       description:
         'ONLY set if the provided career record or card text explicitly confirms the player preferred foot; otherwise return null.',
     },
-    modernTouchpoint: {
-      type: Type.STRING,
-      nullable: true,
-      description:
-        'Strictly optional, style-only Modern Touchpoint linking this legend mechanics to 1-2 recognizable modern players so a reader who did not watch that era can picture him. Return null for singular archetypes rather than forcing a weak comparison.',
-    },
     definingSeasons: {
       type: Type.ARRAY,
       items: {
@@ -272,26 +266,13 @@ export const HISTORICAL_V2_ENRICH_SCHEMA = {
       },
       description: '2 to 3 season-level entries strictly inside the card evaluated window.',
     },
-    tacticalSynergy: {
-      type: Type.STRING,
-      nullable: true,
-      description: 'Best System (1-2 crisp sentences), filled only if missing or weak on the existing card.',
-    },
-    tacticalKryptonite: {
-      type: Type.STRING,
-      nullable: true,
-      description: 'Tactical Weak Spot (1-2 crisp sentences), filled only if missing or weak on the existing card.',
-    },
   },
   required: ['definingSeasons'],
 };
 
 export interface RawHistoricalV2Enrich {
   preferredFoot?: PreferredFoot | string | null;
-  modernTouchpoint?: string | null;
   definingSeasons?: Array<Partial<DefiningMoment>>;
-  tacticalSynergy?: string | null;
-  tacticalKryptonite?: string | null;
 }
 
 const normalizeOptionalFoot = (v: unknown): PreferredFoot | undefined => {
@@ -308,8 +289,6 @@ const normalizeOptionalFoot = (v: unknown): PreferredFoot | undefined => {
  * - Computes `outputSummary` purely in code from the Wikipedia career record (`careerText`).
  * - Replaces legacy `definingMoments` with season-level Defining Seasons filtered strictly in code
  *   to `version.seasonOrEra` (`filterMomentsToWindow`).
- * - Overwrites or nulls legacy forced `archetypeAnalysis.playsLikeBlend` with a strictly optional
- *   `Modern touchpoint` (never carries over old composites).
  * - Fills `basicInfo.preferredFoot` only when explicitly confirmed in the provided text (else omitted).
  * - Stamps `cardVersion: 2`.
  */
@@ -341,9 +320,7 @@ Weaknesses: ${(card.weaknesses ?? []).join(' ')}
 ${options.careerText ? `<career_record>\n${options.careerText.slice(0, 5500)}\n</career_record>\n` : ''}<instructions>
 Upgrade this historical card to Card v2 without inventing unverified facts:
 1. definingSeasons: Write 2 to 3 season-level Defining Seasons strictly inside the window "${seasonOrEra}". Ground every claim in <career_record> and <player_card>; never invent match-level scores, opponents, or venues not stated above. Replace any prior career-wide moments.
-2. modernTouchpoint: Strictly optional, style-only (never about rating level). Link his on-pitch mechanics to 1-2 recognizable modern players ONLY when it genuinely helps a reader who did not watch his era picture his game. Return null for singular archetypes rather than forcing a stretched comparison.
-3. preferredFoot: Set "Right", "Left", or "Two-footed" ONLY if <career_record> or <player_card> explicitly states his preferred foot; otherwise return null.
-4. tacticalSynergy / tacticalKryptonite: Only provide if the existing card lacks them; otherwise return null.
+2. preferredFoot: Set "Right", "Left", or "Two-footed" ONLY if <career_record> or <player_card> explicitly states his preferred foot; otherwise return null.
 </instructions>`;
 
   const raw = await options.generate<RawHistoricalV2Enrich>({
@@ -351,12 +328,6 @@ Upgrade this historical card to Card v2 without inventing unverified facts:
     prompt,
     schema: HISTORICAL_V2_ENRICH_SCHEMA,
   });
-
-  const cleanOpt = (s: unknown): string | null => {
-    if (typeof s !== 'string') return null;
-    const t = s.trim();
-    return t && !/^(?:null|none|n\/a)$/i.test(t) ? t : null;
-  };
 
   const rawMoments: DefiningMoment[] = Array.isArray(raw?.definingSeasons)
     ? raw.definingSeasons
@@ -370,8 +341,6 @@ Upgrade this historical card to Card v2 without inventing unverified facts:
     : [];
   const definingMoments = filterMomentsToWindow(rawMoments, seasonOrEra);
 
-  // Overwrite or null legacy playsLikeBlend — never carry over an old forced composite.
-  const modernTouchpoint = cleanOpt(raw?.modernTouchpoint);
   const rawFoot = normalizeOptionalFoot(raw?.preferredFoot);
   const evidenceForGates = [
     options.careerText ?? '',
@@ -385,10 +354,8 @@ Upgrade this historical card to Card v2 without inventing unverified facts:
     .join('\n');
   // Enforce hide-when-unsourced in code rather than relying on prompt obedience alone.
   const foot = rawFoot && evidenceConfirmsFoot(evidenceForGates, rawFoot, card.basicInfo.name) ? rawFoot : undefined;
-  const synergy = card.archetypeAnalysis?.tacticalSynergy?.trim() || cleanOpt(raw?.tacticalSynergy) || '';
-  const kryptonite = card.archetypeAnalysis?.tacticalKryptonite?.trim() || cleanOpt(raw?.tacticalKryptonite) || '';
 
-  const { peerBenchmark: _unused, ...restCard } = card;
+  const { peerBenchmark: _unused, archetypeAnalysis: _unusedArch, ...restCard } = card;
   const nextBasic = { ...restCard.basicInfo };
   if (foot) nextBasic.preferredFoot = foot;
   else delete nextBasic.preferredFoot;
@@ -399,15 +366,10 @@ Upgrade this historical card to Card v2 without inventing unverified facts:
     basicInfo: nextBasic,
     definingMoments,
     ...(outputSummary ? { outputSummary } : {}),
-    archetypeAnalysis: {
-      playsLikeBlend: modernTouchpoint,
-      tacticalSynergy: synergy,
-      tacticalKryptonite: kryptonite,
-    },
   };
 
-  // Run the figure gate on newly enriched fields against `careerText` (leaving already-vetted card
-  // bio/strengths untouched while stripping invented figures in Defining Seasons or tactical fit),
+  // Run the figure gate on newly enriched Defining Seasons against `careerText` (leaving
+  // already-vetted card bio/strengths untouched while stripping invented figures in moments),
   // followed by manager scrubbing and prompt-leak gating.
   const gatedEnriched = checkCardFigures(
     {
@@ -426,7 +388,6 @@ Upgrade this historical card to Card v2 without inventing unverified facts:
   next = {
     ...next,
     definingMoments: gatedEnriched.definingMoments ?? [],
-    archetypeAnalysis: gatedEnriched.archetypeAnalysis,
   };
   next = scrubProfileManagerMentions(next, { currentHeadCoach: null, currentClub: card.basicInfo.club });
   next = gateCardPromptLeaks(next).card;

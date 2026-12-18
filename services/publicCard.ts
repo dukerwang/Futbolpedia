@@ -213,9 +213,6 @@ export function toPublicCard(card: PlayerProfile): PlayerProfile {
       ...(card.outputSummary.asOf ? { asOf: card.outputSummary.asOf } : {}),
     };
   }
-  if (card.ceilingPath && card.ceilingPath.trim()) {
-    out.ceilingPath = card.ceilingPath;
-  }
   if (typeof card.cardVersion === 'number') {
     out.cardVersion = card.cardVersion;
   }

@@ -4,9 +4,7 @@ import DOMPurify from 'dompurify';
 import type { PlayerProfile } from '../types';
 import {
   ATTRIBUTE_CATEGORIES,
-  ATTRIBUTE_LABELS,
   GK_ATTRIBUTE_CATEGORIES,
-  GK_ATTRIBUTE_LABELS,
 } from '../constants/ratingTiers';
 import { cardEdition } from '../services/dossierCards';
 import { latestUpdateLabel } from './pills';
@@ -140,7 +138,7 @@ export const TraitList: React.FC<{ title: string; items: string[]; tone: 'good' 
   </div>
 );
 
-/** Compact code-derived stats & honours strip. Hidden cleanly when no structured record exists. */
+/** Quiet, unboxed editorial stats & honours band. Hidden cleanly when no structured record exists. */
 export const OutputStrip: React.FC<{ card: PlayerProfile }> = ({ card }) => {
   const summary = card.outputSummary;
   if (!summary) return null;
@@ -151,24 +149,24 @@ export const OutputStrip: React.FC<{ card: PlayerProfile }> = ({ card }) => {
   return (
     <section
       aria-label="Verified output"
-      className="rounded-xl border border-charcoal/[0.1] dark:border-white/[0.08] bg-white/60 dark:bg-charcoal-surface/60 px-4 py-3.5"
+      className="pb-6 border-b border-charcoal/[0.08] dark:border-white/[0.07]"
     >
       {summary.windowLabel && (
-        <p className="text-[11px] font-sans font-medium uppercase tracking-[0.06em] text-charcoal/50 dark:text-cream-400/80 mb-2.5">
+        <p className="text-[11px] font-sans font-medium uppercase tracking-[0.07em] text-charcoal/45 dark:text-cream-400/70 mb-3">
           {summary.windowLabel}
         </p>
       )}
       {metrics.length > 0 && (
-        <dl className="grid grid-cols-2 @md:flex @md:flex-wrap gap-x-8 gap-y-2.5">
+        <dl className="grid grid-cols-2 @md:flex @md:flex-wrap gap-x-10 gap-y-3">
           {metrics.map((m) => (
             <div key={m.label} className="min-w-0">
               <dd
-                className="font-serif font-extrabold text-[22px] leading-none text-charcoal dark:text-cream-50"
+                className="font-serif font-bold text-[24px] leading-none text-charcoal dark:text-cream-50"
                 style={LINING}
               >
                 {m.value}
               </dd>
-              <dt className="mt-1 text-[11.5px] font-sans text-charcoal/55 dark:text-cream-400/80">
+              <dt className="mt-1.5 text-[11.5px] font-sans text-charcoal/50 dark:text-cream-400/75">
                 {m.label}
               </dt>
             </div>
@@ -176,89 +174,31 @@ export const OutputStrip: React.FC<{ card: PlayerProfile }> = ({ card }) => {
         </dl>
       )}
       {honours.length > 0 && (
-        <div
-          className={`flex flex-wrap gap-1.5 ${
-            metrics.length > 0 ? 'mt-3 pt-2.5 border-t border-charcoal/[0.08] dark:border-white/[0.07]' : ''
+        <p
+          className={`text-[13px] font-sans text-charcoal/65 dark:text-cream-300/80 ${
+            metrics.length > 0 ? 'mt-3.5' : ''
           }`}
         >
-          {honours.map((h) => (
-            <span
-              key={h}
-              className="px-2.5 py-0.5 rounded-full text-[11.5px] font-sans font-medium bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/20"
-            >
-              {h}
-            </span>
-          ))}
-        </div>
+          {honours.join(' · ')}
+        </p>
       )}
     </section>
   );
 };
 
-/** Highlights the player's 3-4 signature attribute spikes above the full 25-attribute matrix. */
-export const StandoutAttributes: React.FC<{ card: PlayerProfile }> = ({ card }) => {
-  const spikes = card.signatureSpikes ?? [];
-  if (spikes.length === 0) return null;
-  const isGk = Boolean(card.goalkeeperAttributes);
-  const labels: Record<string, string> = isGk ? GK_ATTRIBUTE_LABELS : ATTRIBUTE_LABELS;
-  const attrs = (isGk ? card.goalkeeperAttributes : card.attributes) as unknown as Record<string, number> | undefined;
-  if (!attrs) return null;
-
-  const resolved = spikes
-    .filter((k) => k in labels && typeof attrs[k] === 'number' && attrs[k] > 0)
-    .map((k) => ({ key: k, label: labels[k], rating: attrs[k] }))
-    .sort((a, b) => b.rating - a.rating)
-    .slice(0, 4);
-
-  if (resolved.length < 2) return null;
-
-  return (
-    <div className="mb-6">
-      <p className="text-[11.5px] font-sans font-medium uppercase tracking-[0.06em] text-charcoal/50 dark:text-cream-400/80 mb-2.5">
-        Standout Attributes
-      </p>
-      <div className="flex flex-wrap gap-2">
-        {resolved.map((item) => (
-          <span
-            key={item.key}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-charcoal-surface border border-charcoal/[0.1] dark:border-white/[0.09] text-xs font-sans"
-          >
-            <span className="font-medium text-charcoal/80 dark:text-cream-200">{item.label}</span>
-            <span
-              className={`font-mono font-bold ${
-                item.rating >= 90 ? 'text-emerald-600 dark:text-emerald-400' : 'text-charcoal dark:text-cream-50'
-              }`}
-              style={LINING}
-            >
-              {item.rating}
-            </span>
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-/** Tactical Brief: playstyle description, role chips, optional stylistic comp, and Best System / Weak Spot. */
-export const TacticalBriefSection: React.FC<{ card: PlayerProfile; isHistorical: boolean }> = ({
-  card,
-  isHistorical,
-}) => {
+/** Tactical Brief: editorial playstyle description and role pills. */
+export const TacticalBriefSection: React.FC<{ card: PlayerProfile }> = ({ card }) => {
   const description = card.playstyleAndRole?.playstyle?.description?.trim();
   const roles = card.playstyleAndRole?.bestRoles ?? [];
-  const blend = card.archetypeAnalysis?.playsLikeBlend?.trim() || null;
-  const synergy = card.archetypeAnalysis?.tacticalSynergy?.trim() || '';
-  const kryptonite = card.archetypeAnalysis?.tacticalKryptonite?.trim() || '';
 
-  if (!description && roles.length === 0 && !blend && !synergy && !kryptonite) return null;
+  if (!description && roles.length === 0) return null;
 
   return (
-    <section className="space-y-5">
+    <section>
       <CardSectionTitle>Tactical Brief</CardSectionTitle>
       {description && <CardProse text={description} />}
-
       {roles.length > 0 && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 mt-5">
           {roles.map((role) => (
             <span
               key={role}
@@ -269,45 +209,11 @@ export const TacticalBriefSection: React.FC<{ card: PlayerProfile; isHistorical:
           ))}
         </div>
       )}
-
-      {blend && (
-        <div className="border-l-2 border-emerald-500/50 pl-3.5 py-0.5 text-[13.5px] leading-relaxed font-sans text-charcoal/85 dark:text-cream-200">
-          <span className="font-semibold text-charcoal dark:text-cream-50">
-            {isHistorical ? 'Modern touchpoint: ' : 'Plays like: '}
-          </span>
-          {blend}
-        </div>
-      )}
-
-      {(synergy || kryptonite) && (
-        <div className="grid grid-cols-1 @lg:grid-cols-2 gap-3.5 pt-1">
-          {synergy && (
-            <div className="p-4 rounded-xl bg-emerald-500/[0.05] border border-emerald-500/20">
-              <p className="text-[11px] font-sans font-semibold uppercase tracking-[0.06em] text-emerald-700 dark:text-emerald-400 mb-1.5">
-                Best System
-              </p>
-              <p className="text-[13px] leading-relaxed font-sans text-charcoal/85 dark:text-cream-200">
-                {synergy}
-              </p>
-            </div>
-          )}
-          {kryptonite && (
-            <div className="p-4 rounded-xl bg-red-500/[0.04] border border-red-500/20">
-              <p className="text-[11px] font-sans font-semibold uppercase tracking-[0.06em] text-red-700 dark:text-red-400 mb-1.5">
-                Tactical Weak Spot
-              </p>
-              <p className="text-[13px] leading-relaxed font-sans text-charcoal/85 dark:text-cream-200">
-                {kryptonite}
-              </p>
-            </div>
-          )}
-        </div>
-      )}
     </section>
   );
 };
 
-/** Historical-only season-level highlights strictly inside the card's evaluated window. */
+/** Historical-only season-level highlights rendered as a quiet, unboxed editorial timeline. */
 export const DefiningSeasonsSection: React.FC<{ card: PlayerProfile }> = ({ card }) => {
   const moments = (card.definingMoments ?? []).filter((m) => m && (m.title || m.description));
   if (moments.length === 0) return null;
@@ -315,40 +221,43 @@ export const DefiningSeasonsSection: React.FC<{ card: PlayerProfile }> = ({ card
   return (
     <section>
       <CardSectionTitle className="mb-4">Defining Seasons</CardSectionTitle>
-      <div className="grid grid-cols-1 @xl:grid-cols-3 gap-3.5">
+      <ol className="divide-y divide-charcoal/[0.08] dark:divide-white/[0.07] border-t border-charcoal/[0.08] dark:border-white/[0.07] list-none pl-0">
         {moments.map((m, idx) => (
-          <div
+          <li
             key={`${m.year}-${idx}`}
-            className="p-4 rounded-xl bg-white/70 dark:bg-charcoal-surface/70 border border-charcoal/[0.09] dark:border-white/[0.08] space-y-1.5"
+            className="py-4 first:pt-4 last:pb-0 grid grid-cols-1 @md:grid-cols-[88px_minmax(0,1fr)] gap-1.5 @md:gap-6 items-baseline"
           >
             {m.year && (
               <span
-                className="inline-block px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-amber-500/12 text-amber-800 dark:text-amber-300 border border-amber-500/25"
+                className="font-mono text-[12px] font-medium text-charcoal/50 dark:text-cream-400/75"
                 style={LINING}
               >
                 {m.year}
               </span>
             )}
-            {m.title && (
-              <h4 className="font-serif font-bold text-[15px] leading-snug text-charcoal dark:text-cream-50">
-                {m.title}
-              </h4>
-            )}
-            {m.description && (
-              <p className="text-[13px] leading-relaxed font-sans text-charcoal/75 dark:text-cream-300">
-                {m.description}
-              </p>
-            )}
-          </div>
+            <div className="min-w-0 max-w-[62ch]">
+              {m.title && (
+                <h4 className="font-serif font-bold text-[16px] leading-snug text-charcoal dark:text-cream-50">
+                  {m.title}
+                </h4>
+              )}
+              {m.description && (
+                <p className="mt-1 text-[14.5px] leading-[1.7] font-light font-sans text-charcoal/85 dark:text-cream-200">
+                  {m.description}
+                </p>
+              )}
+            </div>
+          </li>
         ))}
-      </div>
+      </ol>
     </section>
   );
 };
 
 /**
- * Full Card v2 body shared by CardPage and SidePanel. Tailors section order and visibility cleanly
- * between Current and Historical (Prime / Era / Season) editions.
+ * Full Card v2 body shared by CardPage and SidePanel. Preserves Card v1's open editorial design
+ * while adding stacked trait headers, an unboxed verified output band, and unboxed Defining Seasons
+ * on historical editions.
  */
 export const CardBody: React.FC<{ card: PlayerProfile; className?: string }> = ({ card, className = '' }) => {
   const edition = cardEdition(card);
@@ -356,26 +265,22 @@ export const CardBody: React.FC<{ card: PlayerProfile; className?: string }> = (
   const categories = card.goalkeeperAttributes ? GK_ATTRIBUTE_CATEGORIES : ATTRIBUTE_CATEGORIES;
   const attrs = (card.goalkeeperAttributes ?? card.attributes) as unknown as Record<string, number>;
   const update = latestUpdateLabel(card);
-  const showCeilingPath =
-    !isHistorical &&
-    (card.ratings?.potential ?? 0) > (card.ratings?.overall ?? 0) &&
-    Boolean(card.ceilingPath?.trim());
 
   return (
     <div className={`space-y-10 ${className}`}>
       <OutputStrip card={card} />
 
+      {card.shortBio && (
+        <section>
+          <CardSectionTitle>Biography</CardSectionTitle>
+          <CardProse text={card.shortBio} />
+        </section>
+      )}
+
       {isHistorical && card.version?.peakContext && (
         <section>
           <CardSectionTitle>{edition === 'prime' ? 'Peak Context' : 'Era Context'}</CardSectionTitle>
           <CardProse text={card.version.peakContext} />
-        </section>
-      )}
-
-      {card.shortBio && (
-        <section>
-          <CardSectionTitle>Scout Summary</CardSectionTitle>
-          <CardProse text={card.shortBio} />
         </section>
       )}
 
@@ -388,18 +293,10 @@ export const CardBody: React.FC<{ card: PlayerProfile; className?: string }> = (
 
       {isHistorical && <DefiningSeasonsSection card={card} />}
 
-      <TacticalBriefSection card={card} isHistorical={isHistorical} />
-
-      {showCeilingPath && (
-        <section className="rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.04] p-5">
-          <CardSectionTitle className="mb-2 text-[19px]">Path to Ceiling</CardSectionTitle>
-          <CardProse text={card.ceilingPath!} />
-        </section>
-      )}
+      <TacticalBriefSection card={card} />
 
       <section>
         <CardSectionTitle className="mb-6">Technical Profile</CardSectionTitle>
-        <StandoutAttributes card={card} />
         <div className="grid grid-cols-1 @xl:grid-cols-2 gap-x-10 gap-y-8">
           {Object.entries(categories).map(([category, list]) => (
             <div key={category}>

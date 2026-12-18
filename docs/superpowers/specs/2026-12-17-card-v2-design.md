@@ -1,8 +1,14 @@
 # Card v2 Design Specification
 
-- **Date:** 2026-12-17
+- **Date:** 2026-12-17 (refined 2026-12-18 after Duke's live `/dev/card-v2` preview)
 - **Branch:** `rating/recalibrate-ladder-v1`
-- **Status:** Revised after Claude architectural review (pending Duke approval)
+- **Status:** Refined to light editorial Card v2 per Duke's visual and content review
+
+> [!NOTE]
+> **2026-12-18 Light Editorial Revision (after Duke's live `/dev/card-v2` review):**
+> - Dropped `Plays like` / `Modern touchpoint`, `Path to Ceiling` (`ceilingPath`), `Standout Attributes` pill row, and the colored `Best System` / `Tactical Weak Spot` boxes (`archetypeAnalysis` removed from new synthesis and historical enrichment; kept optional on `PlayerProfile` for legacy cards).
+> - Converted `OutputStrip` and historical `Defining Seasons` from bordered cards/badges to unboxed editorial typography with subtle hairlines, preserving Card v1's open layout.
+> - Renamed `Scout Summary` to **Biography** (placed before `Peak Context` on historical cards) and rewrote the `shortBio` prompt so it provides genuine player background, career arc, and trajectory instead of recapping `Tactical Brief`, `Key Strengths`, `Current Form & Status`, or `Peak Context`.
 
 ## 1. Goals & Non-Goals
 

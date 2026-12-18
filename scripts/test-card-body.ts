@@ -3,11 +3,10 @@
  * Offline render checks for Card v2 (`components/cardParts.tsx`, `components/SidePanel.tsx`) using
  * `react-dom/server` static markup. Covers:
  *   1. Legacy v1 card with none of the new Card v2 fields
- *   2. Card v2 current card with `ceilingPath`, `preferredFoot`, `outputSummary`, `playsLikeBlend`
- *   3. Card v2 current veteran card (`potential === overall`, no `ceilingPath`)
- *   4. Card v2 historical prime card with `playsLikeBlend: null` (no forced touchpoint, no Latest Update)
- *   5. Goalkeeper card (`goalkeeperAttributes` + GK standout spikes)
- *   6. `SidePanel` never renders `"Manager:"` even when `clubManager` is populated on the card
+ *   2. Card v2 current card with `preferredFoot` and unboxed `outputSummary` (and no `Plays like` / `Path to Ceiling` / `Standout Attributes` / `Best System`)
+ *   3. Card v2 historical prime card (`Peak Context`, unboxed `Defining Seasons` & `outputSummary`, no `Current Form & Status`)
+ *   4. Goalkeeper card (`goalkeeperAttributes`)
+ *   5. `SidePanel` never renders `"Manager:"` even when `clubManager` is populated on the card
  */
 import assert from 'node:assert/strict';
 import React from 'react';
@@ -82,7 +81,7 @@ assert.deepEqual(parseTraitLine('No colon header here at all.'), {
 // 1. Legacy v1 card (no v2 fields at all) renders cleanly without errors or empty sections
 const v1 = makeCard();
 const v1Html = renderToStaticMarkup(React.createElement(CardBody, { card: v1 }));
-assert.ok(v1Html.includes('Scout Summary'));
+assert.ok(v1Html.includes('Biography'));
 assert.ok(v1Html.includes('Inside-Channel Left-Foot Creation'));
 assert.ok(v1Html.includes('Tight-Space Combination'));
 assert.ok(!v1Html.includes('**Inside-Channel'));
@@ -93,7 +92,7 @@ assert.ok(!v1Html.includes('Standout Attributes'));
 assert.ok(!v1Html.includes('Plays like:'));
 assert.ok(!v1Html.includes('Best System'));
 
-// 2. Card v2 current card with ceilingPath, outputSummary, playsLikeBlend, tactical fit, signatureSpikes
+// 2. Card v2 current card with outputSummary and legacy archetypeAnalysis ignored in UI
 const v2Current = makeCard({
   cardVersion: 2,
   basicInfo: { ...makeCard().basicInfo, preferredFoot: 'Left' },
@@ -107,33 +106,24 @@ const v2Current = makeCard({
       { label: 'Assists', value: '7' },
     ],
   },
-  ceilingPath: 'Adding higher open-play shot volume and sharper right-foot finishes will unlock his 93 ceiling.',
   archetypeAnalysis: {
-    playsLikeBlend: "Arjen Robben's inside cutting with Sadio Mané's pressing intensity.",
-    tacticalSynergy: 'Possession-heavy 4-3-3 with an overlapping right-back.',
-    tacticalKryptonite: 'Physical double-teams forcing him onto his right foot along the touchline.',
+    playsLikeBlend: "Legacy blend that must not render.",
+    tacticalSynergy: 'Legacy synergy that must not render as a colored box.',
+    tacticalKryptonite: 'Legacy kryptonite that must not render as a colored box.',
   },
 });
 const v2CurHtml = renderToStaticMarkup(React.createElement(CardBody, { card: v2Current }));
 assert.ok(v2CurHtml.includes('2026-27 · as of 17 Dec'));
 assert.ok(v2CurHtml.includes('1,540'));
-assert.ok(v2CurHtml.includes('Plays like: '));
-assert.ok(v2CurHtml.includes('Best System'));
-assert.ok(v2CurHtml.includes('Tactical Weak Spot'));
-assert.ok(v2CurHtml.includes('Path to Ceiling'));
-assert.ok(v2CurHtml.includes('Standout Attributes'));
 assert.ok(v2CurHtml.includes('Current Form &amp; Status'));
+assert.ok(!v2CurHtml.includes('Plays like:'));
+assert.ok(!v2CurHtml.includes('Best System'));
+assert.ok(!v2CurHtml.includes('Tactical Weak Spot'));
+assert.ok(!v2CurHtml.includes('Path to Ceiling'));
+assert.ok(!v2CurHtml.includes('Standout Attributes'));
 assert.ok(!v2CurHtml.includes('Defining Seasons'));
 
-// 3. Card v2 veteran current card (potential === overall) hides Path to Ceiling
-const v2Vet = makeCard({
-  ratings: { overall: 88, potential: 88 },
-  ceilingPath: 'Should never display when potential equals overall.',
-});
-const v2VetHtml = renderToStaticMarkup(React.createElement(CardBody, { card: v2Vet }));
-assert.ok(!v2VetHtml.includes('Path to Ceiling'));
-
-// 4. Card v2 historical prime card with playsLikeBlend: null (singular legend)
+// 3. Card v2 historical prime card renders Peak Context, unboxed Defining Seasons & honours, and hides Current Form
 const v2Prime = makeCard({
   cardVersion: 2,
   basicInfo: { name: 'Lionel Messi', age: 25, nationality: 'Argentina', club: 'FC Barcelona', position: 'Right Winger' },
@@ -158,23 +148,19 @@ const v2Prime = makeCard({
     { year: '2010-11', title: 'Wembley Final Dominance', description: 'Delivered 53 goals across all competitions.' },
     { year: '2011-12', title: '73-Goal Benchmark Season', description: 'Set the all-time European single-season scoring record.' },
   ],
-  archetypeAnalysis: {
-    playsLikeBlend: null,
-    tacticalSynergy: 'Fluid false-nine structure with vertical wide runners.',
-    tacticalKryptonite: 'Compact low blocks cutting off central half-space reception.',
-  },
 });
 const v2PrimeHtml = renderToStaticMarkup(React.createElement(CardBody, { card: v2Prime }));
+assert.ok(v2PrimeHtml.includes('Biography'));
 assert.ok(v2PrimeHtml.includes('Peak Context'));
+assert.ok(v2PrimeHtml.indexOf('Biography') < v2PrimeHtml.indexOf('Peak Context'), 'Biography should introduce the player before Peak Context');
 assert.ok(!v2PrimeHtml.includes('Why This Peak'));
 assert.ok(v2PrimeHtml.includes('Defining Seasons'));
 assert.ok(v2PrimeHtml.includes('186'));
-assert.ok(v2PrimeHtml.includes('2× La Liga'));
+assert.ok(v2PrimeHtml.includes('2× La Liga · UEFA Champions League · 3× Ballon d&#x27;Or'));
 assert.ok(!v2PrimeHtml.includes('Modern touchpoint:'));
 assert.ok(!v2PrimeHtml.includes('Current Form &amp; Status'));
-assert.ok(!v2PrimeHtml.includes('Path to Ceiling'));
 
-// 5. Goalkeeper card renders GK categories and GK Standout Attributes
+// 4. Goalkeeper card renders GK attribute categories cleanly
 const v2Gk = makeCard({
   basicInfo: { name: 'Manuel Neuer', age: 28, nationality: 'Germany', club: 'Bayern Munich', position: 'Goalkeeper' },
   goalkeeperAttributes: {
@@ -189,7 +175,6 @@ const v2Gk = makeCard({
   signatureSpikes: ['sweeping', 'reflexes', 'distribution'],
 });
 const v2GkHtml = renderToStaticMarkup(React.createElement(CardBody, { card: v2Gk }));
-assert.ok(v2GkHtml.includes('Standout Attributes'));
 assert.ok(v2GkHtml.includes('Sweeping'));
 assert.ok(v2GkHtml.includes('99'));
 

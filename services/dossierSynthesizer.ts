@@ -250,7 +250,11 @@ export const PLAYER_PROFILE_SYNTHESIS_SCHEMA: Record<string, unknown> = {
     },
     attributes: OUTFIELD_ATTRIBUTES_SCHEMA,
     goalkeeperAttributes: GK_ATTRIBUTES_SCHEMA,
-    shortBio: { type: Type.STRING },
+    shortBio: {
+      type: Type.STRING,
+      description:
+        'Min 80 words. Biographical introduction giving career path, positional evolution, standing, and trajectory rather than recapping Tactical Brief, Strengths, Latest Update, or Peak Context. Grounded in verified facts with no invented figures.',
+    },
     shareLine: {
       type: Type.STRING,
       description:
@@ -274,12 +278,6 @@ export const PLAYER_PROFILE_SYNTHESIS_SCHEMA: Record<string, unknown> = {
     latestUpdate: {
       type: Type.STRING,
       description: 'Current cards: concise current-season form and status grounded in verified facts. Historical cards: may be empty string "".',
-    },
-    ceilingPath: {
-      type: Type.STRING,
-      nullable: true,
-      description:
-        'Current cards with potential > overall ONLY: 2-3 crisp sentences on the specific traits, decisions, or physical/tactical steps required to reach his Potential rating. Return null on historical cards or when potential equals overall.',
     },
     confidence: {
       type: Type.OBJECT,
@@ -308,27 +306,6 @@ export const PLAYER_PROFILE_SYNTHESIS_SCHEMA: Record<string, unknown> = {
       },
       required: ['grade', 'sampleSize', 'dataGaps', 'verdict'],
     },
-    archetypeAnalysis: {
-      type: Type.OBJECT,
-      description: 'Stylistic comparison (optional) and tactical fit analysis.',
-      properties: {
-        playsLikeBlend: {
-          type: Type.STRING,
-          nullable: true,
-          description:
-            'Strictly optional, style-only (never rating level). Current cards: 1-line blend of 1-2 recognizable references matching his mechanics and habits, or null if forced. Historical cards: a Modern Touchpoint linking his style to 1-2 recognizable modern players only when it genuinely helps a reader picture him; return null for singular archetypes rather than forcing a weak comparison.',
-        },
-        tacticalSynergy: {
-          type: Type.STRING,
-          description: 'Best System: the optimal tactical setup, formation, and partner dynamic that unlocks his ceiling.',
-        },
-        tacticalKryptonite: {
-          type: Type.STRING,
-          description: 'Tactical Weak Spot: the setup, press scheme, or matchup dynamic that isolates and exploits his limitations.',
-        },
-      },
-      required: ['tacticalSynergy', 'tacticalKryptonite'],
-    },
     definingMoments: {
       type: Type.ARRAY,
       items: {
@@ -356,7 +333,6 @@ export const PLAYER_PROFILE_SYNTHESIS_SCHEMA: Record<string, unknown> = {
     'playstyleAndRole',
     'latestUpdate',
     'confidence',
-    'archetypeAnalysis',
     'definingMoments',
   ],
 };
@@ -396,7 +372,6 @@ export interface RawSynthesizedProfile {
     bestRoles?: string[];
   };
   latestUpdate?: string;
-  ceilingPath?: string | null;
   confidence?: Partial<DossierConfidence>;
   scoutingDebate?: Partial<ScoutingDebate>;
   archetypeAnalysis?: Partial<ArchetypeAnalysis>;
@@ -554,10 +529,6 @@ export const sanitizeProfileData = (
   if (shareLine) sanitized.shareLine = shareLine;
   else delete sanitized.shareLine;
   sanitized.latestUpdate = clean(sanitized.latestUpdate);
-  const rawCeiling = typeof r.ceilingPath === 'string' ? clean(r.ceilingPath) : '';
-  if (rawCeiling && !/^(?:null|none|n\/a)$/i.test(rawCeiling)) {
-    sanitized.ceilingPath = rawCeiling;
-  }
   sanitized.strengths = sanitized.strengths.map(clean);
   sanitized.weaknesses = sanitized.weaknesses.map(clean);
   sanitized.playstyleAndRole.playstyle.archetype = clean(
@@ -1039,13 +1010,6 @@ function findSynthesisValidationIssues(
     }
   }
 
-  const isHistoricalCard = profile.version ? profile.version.type !== 'current' : false;
-  if (!isHistoricalCard && profile.ratings.potential > profile.ratings.overall && !profile.ceilingPath?.trim()) {
-    issues.push(
-      'This current card has potential > overall, so ceilingPath is required: write 2 to 3 crisp sentences explaining what traits, decisions, or steps must click for him to reach his ceiling.',
-    );
-  }
-
   return issues;
 }
 
@@ -1182,13 +1146,9 @@ export function finishSynthesisDraft(
     delete profile.basicInfo.preferredFoot;
   }
   if (params.isHistorical) {
-    delete profile.ceilingPath;
     profile.definingMoments = filterMomentsToWindow(profile.definingMoments, profile.version?.seasonOrEra);
   } else {
     profile.definingMoments = [];
-    if (profile.ratings.potential <= profile.ratings.overall) {
-      delete profile.ceilingPath;
-    }
   }
   if ((params.peerLedgerCards ?? []).length > 0) {
     profile = applyPeerPlacement(profile, raw.calibration?.peerPlacement, params.peerLedgerCards ?? [], params.isHistorical);

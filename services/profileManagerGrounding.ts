@@ -48,7 +48,6 @@ export function findProfileManagerGroundingIssues(
     profile.shortBio,
     profile.shareLine,
     profile.latestUpdate,
-    profile.ceilingPath,
     profile.playstyleAndRole?.playstyle?.description,
     profile.archetypeAnalysis?.playsLikeBlend,
     profile.archetypeAnalysis?.tacticalSynergy,
@@ -64,7 +63,6 @@ const scrubProfileProse = (profile: PlayerProfile, ctx: ManagerVerificationConte
   ...profile,
   shortBio: scrubUnverifiedManagerText(profile.shortBio, ctx),
   ...(profile.shareLine ? { shareLine: scrubUnverifiedManagerText(profile.shareLine, ctx) } : {}),
-  ...(profile.ceilingPath ? { ceilingPath: scrubUnverifiedManagerText(profile.ceilingPath, ctx) } : {}),
   latestUpdate: scrubUnverifiedManagerText(profile.latestUpdate, ctx),
   playstyleAndRole: {
     ...profile.playstyleAndRole,

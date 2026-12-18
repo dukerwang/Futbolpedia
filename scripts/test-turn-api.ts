@@ -914,7 +914,6 @@ await test('refund abuse via exitTurnContext identity search is NOT refunded, an
           shortBio: 'Promising French midfielder.',
           shareLine: 'Promising midfielder.',
           latestUpdate: 'Regular starter.',
-          ceilingPath: 'Adding progressive passes under heavy pressure unlocks his 88 ceiling.',
           confidence: { grade: 'Medium', sampleSize: 'Season', dataGaps: [] },
         }),
       );
@@ -1419,7 +1418,6 @@ await test('authorizeRating runs outside the shared inFlightRatings job so a fir
           shortBio: 'Composed Spanish midfielder.',
           shareLine: 'Composed midfielder.',
           latestUpdate: 'Regular starter.',
-          ceilingPath: 'Adding progressive passes under heavy pressure unlocks his 88 ceiling.',
           confidence: { grade: 'Medium', sampleSize: 'Season', dataGaps: [] },
         }),
       );
