@@ -48,7 +48,11 @@ export function findProfileManagerGroundingIssues(
     profile.shortBio,
     profile.shareLine,
     profile.latestUpdate,
+    profile.ceilingPath,
     profile.playstyleAndRole?.playstyle?.description,
+    profile.archetypeAnalysis?.playsLikeBlend,
+    profile.archetypeAnalysis?.tacticalSynergy,
+    profile.archetypeAnalysis?.tacticalKryptonite,
   ]
     .filter(Boolean)
     .join('\n');
@@ -60,6 +64,7 @@ const scrubProfileProse = (profile: PlayerProfile, ctx: ManagerVerificationConte
   ...profile,
   shortBio: scrubUnverifiedManagerText(profile.shortBio, ctx),
   ...(profile.shareLine ? { shareLine: scrubUnverifiedManagerText(profile.shareLine, ctx) } : {}),
+  ...(profile.ceilingPath ? { ceilingPath: scrubUnverifiedManagerText(profile.ceilingPath, ctx) } : {}),
   latestUpdate: scrubUnverifiedManagerText(profile.latestUpdate, ctx),
   playstyleAndRole: {
     ...profile.playstyleAndRole,
@@ -68,6 +73,18 @@ const scrubProfileProse = (profile: PlayerProfile, ctx: ManagerVerificationConte
       description: scrubUnverifiedManagerText(profile.playstyleAndRole.playstyle.description, ctx),
     },
   },
+  ...(profile.archetypeAnalysis
+    ? {
+        archetypeAnalysis: {
+          ...profile.archetypeAnalysis,
+          ...(profile.archetypeAnalysis.playsLikeBlend
+            ? { playsLikeBlend: scrubUnverifiedManagerText(profile.archetypeAnalysis.playsLikeBlend, ctx) }
+            : {}),
+          tacticalSynergy: scrubUnverifiedManagerText(profile.archetypeAnalysis.tacticalSynergy, ctx),
+          tacticalKryptonite: scrubUnverifiedManagerText(profile.archetypeAnalysis.tacticalKryptonite, ctx),
+        },
+      }
+    : {}),
 });
 
 /** Deterministically scrub any unverified manager mentions from profile prose in 0ms. */

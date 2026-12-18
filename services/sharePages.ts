@@ -149,8 +149,10 @@ function historyOf(cards: PlayerProfile[], shown: PlayerProfile): CardHistoryEnt
   const edition = cardEdition(shown);
   if (edition !== 'current' && edition !== 'prime') return [];
   const shownDate = getDossierEvaluationDate(shown) ?? '';
+  const shownVersion = shown.calibrationVersion;
   return cards
     .filter((c) => cardEdition(c) === edition && !sameCard(c, shown))
+    .filter((c) => !shownVersion || c.calibrationVersion === shownVersion)
     .filter((c) => (getDossierEvaluationDate(c) ?? '') < shownDate || edition === 'prime')
     .map((c) => {
       const date = getDossierEvaluationDate(c);

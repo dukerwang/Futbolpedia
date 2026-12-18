@@ -61,10 +61,11 @@ const NUMBER_WORD_SOURCE = NUMBER_WORDS.join('|');
 const wordValue = (w: string) => String(NUMBER_WORDS.indexOf(w.toLowerCase()) + 2);
 
 /**
- * A count never starts right after a slash: the "4" of "3/4 starts" is half of a fraction, which is
- * read whole, and the "26" of "2025/26" is the end of a season.
+ * A count never starts right after a slash, decimal point, or digit-comma: the "4" of "3/4 starts"
+ * is half of a fraction, "85" of "0.85 assists" is a decimal fraction (checked by the decimal rule),
+ * and "217" of "1,217 minutes" is the tail of a comma-grouped thousand (captured whole below).
  */
-const COUNT_START = '(?<!\\d/)\\b';
+const COUNT_START = '(?<![\\d.,/])\\b';
 
 /** "3/4 starts": one figure, both numbers. A bare "1/1" is left alone, like any small count. */
 const fraction = (m: RegExpMatchArray) =>
@@ -96,12 +97,15 @@ const PATTERNS: Pattern[] = [
   { kind: 'stat', pastOnly: true, re: new RegExp(`(?<![\\d./])(\\d{1,3})/(\\d{1,3})\\s+(?:[A-Za-z'-]+\\s+){3,8}?(${HONOUR_NOUN_SOURCE})\\b`, 'gi'), read: fraction },
   {
     kind: 'stat',
-    re: new RegExp(`${COUNT_START}(\\d{1,3})\\s+(?:[A-Za-z-]+\\s+){0,2}?(${STAT_NOUN_SOURCE})\\b`, 'gi'),
+    re: new RegExp(`${COUNT_START}(\\d{1,3}(?:,\\d{3})+|\\d{1,4})\\s+(?:[A-Za-z-]+\\s+){0,2}?(${STAT_NOUN_SOURCE})\\b`, 'gi'),
     read: (m) => {
-      const n = Number(m[1]);
+      const raw = m[1].replace(/,/g, '');
+      const n = Number(raw);
       // "the 2 goals" and "1 assist" are too common to judge; a bare small count is left alone.
+      // Ignore 4-digit calendar years before non-minute nouns ("2025 appearances").
       if (n < 2) return null;
-      return { value: m[1], ...statWords(m[2].toLowerCase()) };
+      if (n >= 1900 && n <= 2099 && !m[1].includes(',') && !/^minutes?$/i.test(m[2])) return null;
+      return { value: raw, ...statWords(m[2].toLowerCase()) };
     },
   },
   {
@@ -386,7 +390,7 @@ function fitsSeasonList(claim: FigureClaim, chunk: string): boolean {
  * sentence or cell the figure sits in.
  */
 export function isSupported(claim: FigureClaim, evidence: string, scope?: FigureScope, chunk: string = claim.text): boolean {
-  const corpus = fold(evidence);
+  const corpus = fold(evidence).replace(/(?<=\d),(?=\d{3}\b)/g, '');
   if (claim.kind === 'quote') {
     const words = fold(claim.value).replace(/[^a-z0-9' ]/g, '').split(' ').filter(Boolean);
     const opening = words.slice(0, 6).join(' ');

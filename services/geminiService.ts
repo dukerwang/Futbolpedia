@@ -1,6 +1,6 @@
 import type { ChatMessage, GaffaContextBag, GaffaTradeScorecard, PlayerProfile, RatingRequest, ReplyBlock } from '../types';
 import { ThinkingTier } from '../constants/modelProfiles';
-import { FLASH_MODEL, generateStructured } from './aiClient';
+import { FLASH_MODEL, generateStructured, getCurrentSeasonInfo } from './aiClient';
 import {
   editionGaps,
   offerPrimeScout,
@@ -84,6 +84,7 @@ import {
 import { RaterFailure, RaterRetired, runAgenticRater, type RaterDeps } from './agenticRater';
 import { getClubManager, isSameClub } from './clubManagers';
 import { attachVerifiedManager } from './profileManagerGrounding';
+import { deriveOutputSummaryFromEvidence } from './cardOutput';
 import { reviseCardTraits } from './cardTraits';
 import { namesCardPlayer } from './kb/cardIdentity';
 import {
@@ -1064,6 +1065,21 @@ const rateDossier = async (params: {
   }
 
   profile = gateCardPromptLeaks(profile).card;
+
+  const isGoalkeeper = Boolean(profile.goalkeeperAttributes) || /\bgoalkeeper\b/i.test(profile.basicInfo?.position ?? '');
+  const isDefender = /\b(centre-?back|center-?back|full-?back|wing-?back|left back|right back|defender|libero)\b/i.test(profile.basicInfo?.position ?? '');
+  const outputSummary = deriveOutputSummaryFromEvidence({
+    evidence: rated.evidence,
+    isHistorical,
+    seasonOrEra: profile.version?.seasonOrEra,
+    editionType: profile.version?.type ?? (isHistorical ? 'prime' : 'current'),
+    currentSeason: getCurrentSeasonInfo().currentSeason,
+    isGoalkeeper,
+    isDefender,
+  });
+  if (outputSummary) {
+    profile = { ...profile, outputSummary };
+  }
 
   const now = Date.now();
   const stampedProfile = stampDossier(reratingPrime() ? { ...profile, rerateAt: now } : profile, now);

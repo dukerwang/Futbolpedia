@@ -101,6 +101,18 @@ async function main() {
     assert.equal(page.banner, undefined);
   });
 
+  await test('rating history filters to matching calibrationVersion so pre-ladder rows never create false form jumps', async () => {
+    const oldPre = card('Declan Rice', 'current', '2026-10-13', 88);
+    const v1Oct = card('Declan Rice', 'current', '2026-10-20', 90, { calibrationVersion: 'ladder-v1' });
+    const v1Now = card('Declan Rice', 'current', '2026-11-04', 91, { calibrationVersion: 'ladder-v1' });
+    const s = store([v1Now, v1Oct, oldPre]);
+    s.setPointer(v1Now);
+    const page = await resolve('/p/declan-rice', s.reads);
+    assert.equal(page.kind, 'card');
+    if (page.kind !== 'card') return;
+    assert.deepEqual(page.history.map((h) => h.path), ['/p/declan-rice/2026-10-20']);
+  });
+
   await test("an active player's prime says it was rated while they're still playing", async () => {
     const s = store([sakaNow, sakaPrime]);
     s.setPointer(sakaNow);

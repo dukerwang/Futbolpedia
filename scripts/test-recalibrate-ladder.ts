@@ -9,8 +9,10 @@ import type { PlayerProfile } from '../types';
 import { CALIBRATION_VERSION } from '../constants/ratingLadders';
 import { createDefaultProfile } from '../services/dossierSynthesizer';
 import {
+  buildRestorePayload,
   classifyEdition,
   computePlacementUpdates,
+  enrichHistoricalCardV2,
   isActiveRow,
   lightCalibrateHistoricalCard,
   renderDiffMarkdown,
@@ -146,6 +148,66 @@ async function run() {
     errors: [],
   });
   assert.match(md, /Legacy Striker.*98.*\*\*93\*\*.*-5/);
+
+  // 6. Hybrid historical Card v2 enrichment overwrites/nulls legacy playsLikeBlend, replaces and
+  // window-locks definingMoments, derives outputSummary in code, and stamps cardVersion: 2
+  const legacyPrime: PlayerProfile = {
+    ...makeRow('prime-henry', 'Thierry Henry', 'Centre Forward', 96, 'prime').player_data,
+    version: { id: 'henry-prime', type: 'prime', label: 'Prime Zenith (2003-06)', evaluationDate: '2006-05-17', seasonOrEra: '2003-06' },
+    archetypeAnalysis: {
+      playsLikeBlend: 'Forced legacy composite that must not survive when enrichment returns null',
+      tacticalSynergy: 'Fluid front three with link striker.',
+      tacticalKryptonite: 'Deep back five denying space behind.',
+    },
+    definingMoments: [
+      { year: '1998', title: 'World Cup Debut', description: 'Outside the 2003-06 prime window.' },
+    ],
+  };
+  const wikiCareer = `Wikipedia, "Thierry Henry".
+
+Club appearances and goals by season (Wikipedia career statistics):
+Club | Season | League Apps | League Goals | Total Apps | Total Goals
+Arsenal | 2003–04 | 37 | 30 | 51 | 39
+Arsenal | 2004–05 | 32 | 25 | 42 | 30
+Arsenal | 2005–06 | 32 | 27 | 45 | 33
+
+Honours:
+- Arsenal: Premier League: 2001–02, 2003–04
+- Individual: European Golden Shoe: 2003–04, 2004–05`;
+
+  const enriched = await enrichHistoricalCardV2(legacyPrime, {
+    careerText: wikiCareer,
+    generate: async () =>
+      ({
+        preferredFoot: null,
+        modernTouchpoint: null,
+        definingSeasons: [
+          { year: '2003-04', title: 'Invincibles Golden Shoe', description: 'Led Arsenal unbeaten with 30 league goals.' },
+          { year: '2008-09', title: 'Out-Of-Window Treble', description: 'Must be dropped by filterMomentsToWindow.' },
+        ],
+        tacticalSynergy: null,
+        tacticalKryptonite: null,
+      }) as any,
+  });
+  assert.equal(enriched.cardVersion, 2);
+  assert.equal(enriched.archetypeAnalysis?.playsLikeBlend, null, 'legacy forced blend must be nulled, never kept');
+  assert.equal(enriched.basicInfo.preferredFoot, undefined, 'null preferredFoot must be omitted');
+  assert.deepEqual(
+    enriched.definingMoments?.map((m) => m.year),
+    ['2003-04'],
+    'out-of-window and legacy definingMoments must be filtered out deterministically',
+  );
+  assert.deepEqual(enriched.outputSummary?.metrics, [
+    { label: 'Club Apps', value: '138' },
+    { label: 'Club Goals', value: '102' },
+  ]);
+  assert.deepEqual(enriched.outputSummary?.honours, ['Premier League', '2× European Golden Shoe']);
+
+  // 7. Restore payload helper preserves full rows and supports slug filtering
+  const allRestore = buildRestorePayload(rows);
+  assert.equal(allRestore.length, rows.length);
+  const filteredRestore = buildRestorePayload(rows, new Set(['prime-xavi', 'bukayo-saka']));
+  assert.deepEqual(filteredRestore.map((r) => r.player_slug), ['prime-xavi', 'bukayo-saka']);
 
   console.log('test-recalibrate-ladder: all checks passed');
 }

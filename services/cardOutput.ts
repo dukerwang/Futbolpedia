@@ -1,0 +1,502 @@
+import type { DefiningMoment, DossierVersionType, OutputMetric, OutputSummary } from '../types';
+import type { EvidenceLedger } from './evidenceLedger';
+import type { KbPlayerSeason } from './kb/appearances';
+import { parseSeason } from './historyFootball';
+import { todayIso } from './dossierCards';
+
+/**
+ * Pure-code derivation of Card v2's `outputSummary` strip and deterministic window enforcement for
+ * historical `definingMoments` ("Defining Seasons"). Never calls a model, never invents a metric
+ * a source doesn't carry, and recomputes at $0 during current-card weekly refreshes.
+ */
+
+export interface WindowBounds {
+  /** First calendar year touched by the window (e.g. 2003 for "2003-06" or "2003-04"). */
+  startYear: number;
+  /** Last calendar year touched by the window (e.g. 2006 for "2003-06", 2004 for "2003-04"). */
+  endYear: number;
+  /** Valid European season start years (e.g. [2003, 2004, 2005] for "2003-06"). */
+  seasonStarts: Set<number>;
+}
+
+/** Parses a card's `seasonOrEra` ("2003-06", "2003-04", "2022", "1998–99") into calendar & season bounds. */
+export function parseWindowBounds(seasonOrEra: string | null | undefined): WindowBounds | null {
+  if (!seasonOrEra) return null;
+  const s = seasonOrEra.trim();
+  const span = s.match(/\b((?:18|19|20)\d{2})\s*[-–—/]\s*((?:18|19|20)?\d{2})\b/);
+  if (span) {
+    const startYear = Number(span[1]);
+    let endYear: number;
+    if (span[2].length === 4) {
+      endYear = Number(span[2]);
+    } else {
+      const century = Math.floor(startYear / 100) * 100;
+      const tail = Number(span[2]);
+      endYear = century + tail;
+      if (endYear < startYear) endYear += 100;
+    }
+    if (!Number.isFinite(startYear) || !Number.isFinite(endYear) || endYear < startYear || endYear - startYear > 20) {
+      return null;
+    }
+    const seasonStarts = new Set<number>();
+    for (let y = startYear; y < endYear; y++) seasonStarts.add(y);
+    if (seasonStarts.size === 0) seasonStarts.add(startYear);
+    return { startYear, endYear, seasonStarts };
+  }
+  const single = s.match(/\b((?:18|19|20)\d{2})\b/);
+  if (single) {
+    const y = Number(single[1]);
+    return { startYear: y, endYear: y, seasonStarts: new Set([y, y - 1]) };
+  }
+  return null;
+}
+
+/** True when a season label ("2003-04" or calendar year "2004") sits inside `bounds`. */
+export function isSeasonInWindow(seasonLabel: string, bounds: WindowBounds): boolean {
+  const trimmed = seasonLabel.trim();
+  if (/^(18|19|20)\d{2}$/.test(trimmed)) {
+    const y = Number(trimmed);
+    return y >= bounds.startYear && y <= bounds.endYear;
+  }
+  const parsed = parseSeason(trimmed);
+  if (!parsed) return false;
+  return bounds.seasonStarts.has(parsed.start);
+}
+
+/**
+ * Deterministic window lock for historical `definingMoments`: drops any entry whose `year` falls
+ * outside `seasonOrEra`. When `seasonOrEra` cannot be parsed, returns the input unchanged.
+ */
+export function filterMomentsToWindow(
+  moments: readonly DefiningMoment[] | undefined,
+  seasonOrEra: string | null | undefined,
+): DefiningMoment[] {
+  if (!Array.isArray(moments) || moments.length === 0) return [];
+  const bounds = parseWindowBounds(seasonOrEra);
+  if (!bounds) return [...moments];
+
+  return moments.filter((m) => {
+    const raw = (m?.year ?? '').trim();
+    if (!raw) return false;
+    // Check explicit YYYY-YY season span first ("2003-04").
+    const seasonMatch = raw.match(/\b((?:18|19|20)\d{2})\s*[-–—/]\s*((?:18|19|20)?\d{2})\b/);
+    if (seasonMatch) {
+      const start = Number(seasonMatch[1]);
+      const tail = Number(seasonMatch[2].slice(-2));
+      if ((start + 1) % 100 === tail) {
+        return bounds.seasonStarts.has(start);
+      }
+      // Multi-year span inside the window: must overlap bounds.
+      const sub = parseWindowBounds(raw);
+      return sub ? sub.startYear >= bounds.startYear && sub.endYear <= bounds.endYear : false;
+    }
+    const years = [...raw.matchAll(/\b((?:18|19|20)\d{2})\b/g)].map((x) => Number(x[1]));
+    if (years.length === 0) return false;
+    return years.every((y) => y >= bounds.startYear && y <= bounds.endYear);
+  });
+}
+
+const fmtInt = (n: number): string => Math.round(n).toLocaleString('en-US');
+
+const fmtShortDate = (iso: string): string => {
+  const d = new Date(`${iso}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+};
+
+/** Parses FPL `formatFplPlayer` text into a current-season Premier League `OutputSummary`. */
+export function parseFplOutputSummary(
+  text: string,
+  options: { currentSeason: string; isGoalkeeper?: boolean; isDefender?: boolean; asOf?: string },
+): OutputSummary | undefined {
+  const body = text.match(/Premier League this season[^:]*:\s*([^.]+)\./i)?.[1];
+  if (!body) return undefined;
+
+  const num = (re: RegExp): number | null => {
+    const m = body.match(re);
+    return m ? Number(m[1].replace(/,/g, '')) : null;
+  };
+  const starts = num(/\b(\d+)\s+starts?\b/i);
+  const minutes = num(/\b(\d[\d,]*)\s+minutes?\b/i);
+  const goals = num(/\b(\d+)\s+goals?\b/i);
+  const assists = num(/\b(\d+)\s+assists?\b/i);
+  const cleanSheets = num(/\b(\d+)\s+clean sheets?\b/i);
+
+  const metrics: OutputMetric[] = [];
+  if (starts !== null) metrics.push({ label: 'PL Starts', value: fmtInt(starts) });
+  if (minutes !== null) metrics.push({ label: 'Minutes', value: fmtInt(minutes) });
+  if (options.isGoalkeeper) {
+    if (cleanSheets !== null) metrics.push({ label: 'Clean Sheets', value: fmtInt(cleanSheets) });
+  } else {
+    if (goals !== null) metrics.push({ label: 'Goals', value: fmtInt(goals) });
+    if (assists !== null) metrics.push({ label: 'Assists', value: fmtInt(assists) });
+    if (options.isDefender && cleanSheets !== null && metrics.length < 4) {
+      metrics.push({ label: 'Clean Sheets', value: fmtInt(cleanSheets) });
+    }
+  }
+  if (metrics.length === 0) return undefined;
+  const asOf = options.asOf ?? todayIso();
+  return {
+    windowLabel: `${options.currentSeason} PL · as of ${fmtShortDate(asOf)}`,
+    metrics: metrics.slice(0, 4),
+    asOf,
+  };
+}
+
+/**
+ * Parses KB `player_record` (`formatPlayerRecord`) text for a specific season, summing across all
+ * listed competitions for that season.
+ */
+export function parseMatchRecordOutputSummary(
+  text: string,
+  options: { currentSeason: string; isGoalkeeper?: boolean; asOf?: string },
+): OutputSummary | undefined {
+  const escapedSeason = options.currentSeason.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const lineRe = new RegExp(`^-\\s*${escapedSeason},[^:]+:\\s*(.+)$`, 'gm');
+  let apps = 0;
+  let minutes = 0;
+  let hasMinutes = false;
+  let goals = 0;
+  let hasGoals = false;
+  let assists = 0;
+  let hasAssists = false;
+  let saves = 0;
+  let hasSaves = false;
+  let conceded = 0;
+  let hasConceded = false;
+  let shotsFaced = 0;
+  let matchedLines = 0;
+
+  for (const m of text.matchAll(lineRe)) {
+    const line = m[1];
+    const a = line.match(/\b(\d+)\s+appearances?\b/i);
+    if (!a) continue;
+    matchedLines++;
+    apps += Number(a[1]);
+    const min = line.match(/\b(\d[\d,]*)\s+minutes?\b/i);
+    if (min) {
+      minutes += Number(min[1].replace(/,/g, ''));
+      hasMinutes = true;
+    }
+    const g = line.match(/\b(\d+)\s+goals?\b(?!\s+conceded)/i);
+    if (g) {
+      goals += Number(g[1]);
+      hasGoals = true;
+    }
+    const ast = line.match(/\b(\d+)\s+assists?\b/i);
+    if (ast) {
+      assists += Number(ast[1]);
+      hasAssists = true;
+    }
+    const sv = line.match(/\b(\d+)\s+saves?\b/i);
+    if (sv) {
+      saves += Number(sv[1]);
+      hasSaves = true;
+    }
+    const gc = line.match(/\b(\d+)\s+goals?\s+conceded\b/i);
+    if (gc) {
+      conceded += Number(gc[1]);
+      hasConceded = true;
+    }
+    const sf = line.match(/\b(\d+)\s+shots?\s+faced\b/i);
+    if (sf) shotsFaced += Number(sf[1]);
+  }
+
+  if (matchedLines === 0 || apps === 0) return undefined;
+  const metrics: OutputMetric[] = [{ label: 'Apps', value: fmtInt(apps) }];
+  if (hasMinutes && minutes > 0) metrics.push({ label: 'Minutes', value: fmtInt(minutes) });
+  if (options.isGoalkeeper) {
+    if (hasSaves) metrics.push({ label: 'Saves', value: fmtInt(saves) });
+    if (shotsFaced > 0) {
+      metrics.push({ label: 'Save %', value: `${Math.round((saves / shotsFaced) * 100)}%` });
+    } else if (hasConceded) {
+      metrics.push({ label: 'Conceded', value: fmtInt(conceded) });
+    }
+  } else {
+    if (hasGoals) metrics.push({ label: 'Goals', value: fmtInt(goals) });
+    if (hasAssists) metrics.push({ label: 'Assists', value: fmtInt(assists) });
+  }
+  const asOf = options.asOf ?? todayIso();
+  return {
+    windowLabel: `${options.currentSeason} · as of ${fmtShortDate(asOf)}`,
+    metrics: metrics.slice(0, 4),
+    asOf,
+  };
+}
+
+/**
+ * Derives a current card's verified `outputSummary` purely in code from the evidence ledger (or a
+ * direct live-player text). Prefers all-competitions KB `match_record`, falling back to FPL
+ * `player_season`. Returns undefined when no structured current-season source exists.
+ */
+export function deriveCurrentOutputSummary(args: {
+  ledger?: EvidenceLedger | null;
+  livePlayerText?: string | null;
+  currentSeason: string;
+  isGoalkeeper?: boolean;
+  isDefender?: boolean;
+  asOf?: string;
+}): OutputSummary | undefined {
+  const entries = args.ledger?.entries ?? [];
+  for (const e of entries) {
+    if (e.kind === 'match_record') {
+      const fromKb = parseMatchRecordOutputSummary(e.content, {
+        currentSeason: args.currentSeason,
+        isGoalkeeper: args.isGoalkeeper,
+        asOf: args.asOf,
+      });
+      if (fromKb) return fromKb;
+    }
+  }
+  const fplTexts: string[] = [];
+  if (args.livePlayerText) fplTexts.push(args.livePlayerText);
+  for (const e of entries) {
+    if (e.kind === 'player_record') fplTexts.push(e.content);
+  }
+  for (const text of fplTexts) {
+    const fromFpl = parseFplOutputSummary(text, {
+      currentSeason: args.currentSeason,
+      isGoalkeeper: args.isGoalkeeper,
+      isDefender: args.isDefender,
+      asOf: args.asOf,
+    });
+    if (fromFpl) return fromFpl;
+  }
+  return undefined;
+}
+
+const editionWindowTitle = (seasonOrEra: string, editionType: DossierVersionType): string => {
+  const pretty = seasonOrEra.replace(/-/g, '–');
+  if (editionType === 'prime') return `${pretty} Prime`;
+  if (editionType === 'era') return `${pretty} Era`;
+  if (editionType === 'season_snapshot') return `${pretty} Season`;
+  return pretty;
+};
+
+/**
+ * Extracts up to 3 window-scoped honours from Wikipedia's formatted `Honours:` section
+ * (`formatPlayerPage`). Only keeps honours whose listed year or season falls inside `bounds`.
+ */
+export function extractWindowHonours(careerText: string, bounds: WindowBounds, limit = 3): string[] {
+  const section = careerText.match(/Honours:\n([\s\S]+?)(?:\n\n|$)/)?.[1];
+  if (!section) return [];
+  const found: string[] = [];
+  const seen = new Set<string>();
+
+  for (const rawLine of section.split('\n')) {
+    const line = rawLine.replace(/^-\s*/, '').trim();
+    if (!line || /runner-up|second place|third place|finalist/i.test(line)) continue;
+    // Expected shapes: "Arsenal: Premier League: 2001–02, 2003–04" or "Ballon d'Or: 2007"
+    const parts = line.split(':').map((p) => p.trim()).filter(Boolean);
+    if (parts.length < 2) continue;
+    const yearsPart = parts[parts.length - 1];
+    const trophyName = parts.length >= 3 ? parts[parts.length - 2] : parts[0];
+    if (!trophyName || trophyName.length > 48) continue;
+
+    // Count how many listed seasons/years in `yearsPart` sit inside `bounds`.
+    const tokens = yearsPart.split(/[,;]/).map((t) => t.trim()).filter(Boolean);
+    const inWindow: string[] = [];
+    for (const tok of tokens) {
+      if (isSeasonInWindow(tok, bounds)) inWindow.push(tok);
+    }
+    if (inWindow.length === 0) continue;
+    const key = trophyName.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    found.push(inWindow.length > 1 ? `${inWindow.length}× ${trophyName}` : trophyName);
+    if (found.length >= limit) break;
+  }
+  return found;
+}
+
+/**
+ * Parses the Markdown-like pipe table printed by `formatPlayerPage`
+ * ("Club appearances and goals by season (Wikipedia career statistics):") and sums verified
+ * `Apps` and `Goals` strictly across seasons inside `bounds`.
+ */
+export function sumWikiCareerTextWindow(
+  careerText: string,
+  bounds: WindowBounds,
+): { apps: number; goals: number; hasGoals: boolean; seasonsMatched: number } | null {
+  const block = careerText.match(/Club appearances and goals by season[^:]*:\n([\s\S]+?)(?:\n\n|$)/)?.[1];
+  if (!block) return null;
+  const lines = block.split('\n').map((l) => l.trim()).filter((l) => l.includes('|'));
+  if (lines.length < 2) return null;
+
+  const headerCells = lines[0].split('|').map((c) => c.trim());
+  const seasonIdx = headerCells.findIndex((h) => /^season$/i.test(h));
+  if (seasonIdx < 0) return null;
+
+  // Prefer the "Total / Apps" and "Total / Goals" columns if present; else sum every competition's Apps/Goals columns.
+  const totalAppsIdx = headerCells.findIndex((h) => /total.*apps?/i.test(h));
+  const totalGoalsIdx = headerCells.findIndex((h) => /total.*goals?/i.test(h));
+  const appsCols =
+    totalAppsIdx >= 0
+      ? [totalAppsIdx]
+      : headerCells.map((h, i) => (/apps?/i.test(h) && !/total/i.test(h) ? i : -1)).filter((i) => i >= 0);
+  const goalsCols =
+    totalGoalsIdx >= 0
+      ? [totalGoalsIdx]
+      : headerCells.map((h, i) => (/goals?/i.test(h) && !/total/i.test(h) ? i : -1)).filter((i) => i >= 0);
+
+  if (appsCols.length === 0) return null;
+
+  const parseIntCell = (cell: string | undefined): number | null => {
+    const cleaned = (cell ?? '').replace(/\[[^\]]*\]/g, '').replace(/\(.*?\)/g, '').trim();
+    return /^\d{1,4}$/.test(cleaned) ? Number(cleaned) : null;
+  };
+
+  let apps = 0;
+  let goals = 0;
+  let hasGoals = false;
+  let seasonsMatched = 0;
+
+  for (const rowLine of lines.slice(1)) {
+    const cells = rowLine.split('|').map((c) => c.trim());
+    const seasonCell = cells[seasonIdx] ?? '';
+    if (!seasonCell || /total/i.test(seasonCell) || /total/i.test(cells[0] ?? '')) continue;
+    if (!isSeasonInWindow(seasonCell, bounds)) continue;
+
+    let rowApps = 0;
+    let sawApps = false;
+    for (const ci of appsCols) {
+      const v = parseIntCell(cells[ci]);
+      if (v !== null) {
+        rowApps += v;
+        sawApps = true;
+      }
+    }
+    if (!sawApps) continue;
+    seasonsMatched++;
+    apps += rowApps;
+    for (const ci of goalsCols) {
+      const v = parseIntCell(cells[ci]);
+      if (v !== null) {
+        goals += v;
+        hasGoals = true;
+      }
+    }
+  }
+
+  return seasonsMatched > 0 ? { apps, goals, hasGoals, seasonsMatched } : null;
+}
+
+/**
+ * Derives a historical card's verified `outputSummary` purely in code from structured
+ * `parseCareerTable` rows and/or Wikipedia career record text. Never invents columns the source
+ * doesn't carry.
+ */
+export function deriveHistoricalOutputSummary(args: {
+  careerRows?: readonly KbPlayerSeason[] | null;
+  careerText?: string | null;
+  ledger?: EvidenceLedger | null;
+  seasonOrEra: string | null | undefined;
+  editionType: DossierVersionType;
+  isGoalkeeper?: boolean;
+}): OutputSummary | undefined {
+  const bounds = parseWindowBounds(args.seasonOrEra);
+  if (!bounds || !args.seasonOrEra) return undefined;
+
+  let apps = 0;
+  let goals = 0;
+  let hasGoals = false;
+  let matched = false;
+
+  if (Array.isArray(args.careerRows) && args.careerRows.length > 0) {
+    for (const row of args.careerRows) {
+      if (!isSeasonInWindow(row.season, bounds)) continue;
+      const a = row.stats?.appearances?.value;
+      if (typeof a === 'number' && Number.isFinite(a)) {
+        apps += a;
+        matched = true;
+      }
+      const g = row.stats?.goals?.value;
+      if (typeof g === 'number' && Number.isFinite(g)) {
+        goals += g;
+        hasGoals = true;
+      }
+    }
+  }
+
+  const careerTexts: string[] = [];
+  if (args.careerText) careerTexts.push(args.careerText);
+  for (const e of args.ledger?.entries ?? []) {
+    if (e.kind === 'career_record') careerTexts.push(e.content);
+  }
+
+  if (!matched) {
+    for (const text of careerTexts) {
+      const summed = sumWikiCareerTextWindow(text, bounds);
+      if (summed && summed.apps > 0) {
+        apps = summed.apps;
+        goals = summed.goals;
+        hasGoals = summed.hasGoals;
+        matched = true;
+        break;
+      }
+    }
+  }
+
+  const honours: string[] = [];
+  for (const text of careerTexts) {
+    const h = extractWindowHonours(text, bounds, 3);
+    if (h.length > 0) {
+      honours.push(...h);
+      break;
+    }
+  }
+
+  const metrics: OutputMetric[] = [];
+  if (matched && apps > 0) {
+    metrics.push({ label: 'Club Apps', value: fmtInt(apps) });
+    if (hasGoals && (!args.isGoalkeeper || goals > 0)) {
+      metrics.push({ label: 'Club Goals', value: fmtInt(goals) });
+    }
+  }
+
+  if (metrics.length === 0 && honours.length === 0) return undefined;
+  return {
+    windowLabel: editionWindowTitle(args.seasonOrEra, args.editionType),
+    metrics,
+    ...(honours.length > 0 ? { honours } : {}),
+  };
+}
+
+/**
+ * Convenience entry point for `rateDossier` where both the agentic rater and the fixed pipeline
+ * expose the gathered evidence text (`rated.evidence`). Derives `outputSummary` purely in code.
+ */
+export function deriveOutputSummaryFromEvidence(args: {
+  evidence: string | null | undefined;
+  isHistorical: boolean;
+  seasonOrEra: string | null | undefined;
+  editionType: DossierVersionType;
+  currentSeason: string;
+  isGoalkeeper?: boolean;
+  isDefender?: boolean;
+  asOf?: string;
+}): OutputSummary | undefined {
+  const text = args.evidence ?? '';
+  if (!text.trim()) return undefined;
+  if (args.isHistorical) {
+    return deriveHistoricalOutputSummary({
+      careerText: text,
+      seasonOrEra: args.seasonOrEra,
+      editionType: args.editionType,
+      isGoalkeeper: args.isGoalkeeper,
+    });
+  }
+  return (
+    parseMatchRecordOutputSummary(text, {
+      currentSeason: args.currentSeason,
+      isGoalkeeper: args.isGoalkeeper,
+      asOf: args.asOf,
+    }) ??
+    parseFplOutputSummary(text, {
+      currentSeason: args.currentSeason,
+      isGoalkeeper: args.isGoalkeeper,
+      isDefender: args.isDefender,
+      asOf: args.asOf,
+    })
+  );
+}

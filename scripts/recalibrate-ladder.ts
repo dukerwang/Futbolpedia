@@ -21,14 +21,16 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { Type } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
-import type { PlayerProfile } from '../types';
+import type { DefiningMoment, PlayerProfile, PreferredFoot } from '../types';
 import {
   CALIBRATION_VERSION,
   formatLadderForPrompt,
   ladderPlacementNeighbours,
 } from '../constants/ratingLadders';
 import { getShortTierLabel } from '../constants/ratingTiers';
+import { deriveHistoricalOutputSummary, filterMomentsToWindow } from '../services/cardOutput';
 import { supabaseUrl } from '../services/dossierCache';
 import { isPrimeCard, toBasePlayerSlug, toVersionedSlug } from '../services/dossierCards';
 import { primaryAndSecondaryGroups } from '../services/positionGroups';
@@ -235,6 +237,210 @@ export async function lightCalibrateHistoricalCard(
     ),
   );
   return { updatedCard, runs, spread, needsReview, reason: reasons[0] ?? '', skipped: false };
+}
+
+export const HISTORICAL_V2_ENRICH_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    preferredFoot: {
+      type: Type.STRING,
+      enum: ['Right', 'Left', 'Two-footed'],
+      nullable: true,
+      description:
+        'ONLY set if the provided career record or card text explicitly confirms the player preferred foot; otherwise return null.',
+    },
+    modernTouchpoint: {
+      type: Type.STRING,
+      nullable: true,
+      description:
+        'Strictly optional, style-only Modern Touchpoint linking this legend mechanics to 1-2 recognizable modern players so a reader who did not watch that era can picture him. Return null for singular archetypes rather than forcing a weak comparison.',
+    },
+    definingSeasons: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          year: { type: Type.STRING, description: 'Season or year strictly inside the evaluated window, e.g. "2003-04" or "2004".' },
+          title: { type: Type.STRING, description: 'Short 3-6 word season milestone title.' },
+          description: { type: Type.STRING, description: '1-2 concise season-level sentences grounded in the career record and card facts; never invent match scores, opponents, or venues.' },
+        },
+        required: ['year', 'title', 'description'],
+      },
+      description: '2 to 3 season-level entries strictly inside the card evaluated window.',
+    },
+    tacticalSynergy: {
+      type: Type.STRING,
+      nullable: true,
+      description: 'Best System (1-2 crisp sentences), filled only if missing or weak on the existing card.',
+    },
+    tacticalKryptonite: {
+      type: Type.STRING,
+      nullable: true,
+      description: 'Tactical Weak Spot (1-2 crisp sentences), filled only if missing or weak on the existing card.',
+    },
+  },
+  required: ['definingSeasons'],
+};
+
+export interface RawHistoricalV2Enrich {
+  preferredFoot?: PreferredFoot | string | null;
+  modernTouchpoint?: string | null;
+  definingSeasons?: Array<Partial<DefiningMoment>>;
+  tacticalSynergy?: string | null;
+  tacticalKryptonite?: string | null;
+}
+
+const normalizeOptionalFoot = (v: unknown): PreferredFoot | undefined => {
+  if (typeof v !== 'string') return undefined;
+  const t = v.trim().toLowerCase();
+  if (t === 'right' || t === 'right-footed') return 'Right';
+  if (t === 'left' || t === 'left-footed') return 'Left';
+  if (t === 'two-footed' || t === 'both' || t === 'either') return 'Two-footed';
+  return undefined;
+};
+
+/**
+ * Hybrid Card v2 enrichment for an existing historical card (1 structured call, 0 web searches):
+ * - Computes `outputSummary` purely in code from the Wikipedia career record (`careerText`).
+ * - Replaces legacy `definingMoments` with season-level Defining Seasons filtered strictly in code
+ *   to `version.seasonOrEra` (`filterMomentsToWindow`).
+ * - Overwrites or nulls legacy forced `archetypeAnalysis.playsLikeBlend` with a strictly optional
+ *   `Modern touchpoint` (never carries over old composites).
+ * - Fills `basicInfo.preferredFoot` only when explicitly confirmed in the provided text (else omitted).
+ * - Stamps `cardVersion: 2`.
+ */
+export async function enrichHistoricalCardV2(
+  card: PlayerProfile,
+  options: { generate: StructuredCall; careerText?: string | null },
+): Promise<PlayerProfile> {
+  const seasonOrEra = card.version?.seasonOrEra ?? '';
+  const editionType = card.version?.type ?? 'prime';
+  const isGoalkeeper = Boolean(card.goalkeeperAttributes) || /\bgoalkeeper\b/i.test(card.basicInfo?.position ?? '');
+
+  const outputSummary = deriveHistoricalOutputSummary({
+    careerText: options.careerText,
+    seasonOrEra,
+    editionType,
+    isGoalkeeper,
+  });
+
+  const prompt = `<player_card>
+Name: ${card.basicInfo.name}
+Edition: ${card.version?.label ?? editionType} (Window: ${seasonOrEra || 'unspecified'})
+Position: ${card.basicInfo.position} | Club: ${card.basicInfo.club}
+Peak/Era Context: ${card.version?.peakContext ?? 'N/A'}
+Bio: ${card.shortBio}
+Playstyle: ${card.playstyleAndRole?.playstyle?.archetype ?? ''} — ${card.playstyleAndRole?.playstyle?.description ?? ''}
+Strengths: ${(card.strengths ?? []).join(' ')}
+Weaknesses: ${(card.weaknesses ?? []).join(' ')}
+</player_card>
+${options.careerText ? `<career_record>\n${options.careerText.slice(0, 5500)}\n</career_record>\n` : ''}<instructions>
+Upgrade this historical card to Card v2 without inventing unverified facts:
+1. definingSeasons: Write 2 to 3 season-level Defining Seasons strictly inside the window "${seasonOrEra}". Ground every claim in <career_record> and <player_card>; never invent match-level scores, opponents, or venues not stated above. Replace any prior career-wide moments.
+2. modernTouchpoint: Strictly optional, style-only (never about rating level). Link his on-pitch mechanics to 1-2 recognizable modern players ONLY when it genuinely helps a reader who did not watch his era picture his game. Return null for singular archetypes rather than forcing a stretched comparison.
+3. preferredFoot: Set "Right", "Left", or "Two-footed" ONLY if <career_record> or <player_card> explicitly states his preferred foot; otherwise return null.
+4. tacticalSynergy / tacticalKryptonite: Only provide if the existing card lacks them; otherwise return null.
+</instructions>`;
+
+  const raw = await options.generate<RawHistoricalV2Enrich>({
+    task: 'synthesis',
+    prompt,
+    schema: HISTORICAL_V2_ENRICH_SCHEMA,
+  });
+
+  const cleanOpt = (s: unknown): string | null => {
+    if (typeof s !== 'string') return null;
+    const t = s.trim();
+    return t && !/^(?:null|none|n\/a)$/i.test(t) ? t : null;
+  };
+
+  const rawMoments: DefiningMoment[] = Array.isArray(raw?.definingSeasons)
+    ? raw.definingSeasons
+        .filter((m): m is Partial<DefiningMoment> => Boolean(m && (m.title || m.description)))
+        .map((m) => ({
+          year: String(m.year ?? '').trim(),
+          title: String(m.title ?? '').trim(),
+          description: String(m.description ?? '').trim(),
+        }))
+        .filter((m) => m.title && m.description)
+    : [];
+  const definingMoments = filterMomentsToWindow(rawMoments, seasonOrEra);
+
+  // Overwrite or null legacy playsLikeBlend — never carry over an old forced composite.
+  const modernTouchpoint = cleanOpt(raw?.modernTouchpoint);
+  const foot = normalizeOptionalFoot(raw?.preferredFoot);
+  const synergy = card.archetypeAnalysis?.tacticalSynergy?.trim() || cleanOpt(raw?.tacticalSynergy) || '';
+  const kryptonite = card.archetypeAnalysis?.tacticalKryptonite?.trim() || cleanOpt(raw?.tacticalKryptonite) || '';
+
+  const { peerBenchmark: _unused, ...restCard } = card;
+  const nextBasic = { ...restCard.basicInfo };
+  if (foot) nextBasic.preferredFoot = foot;
+  else delete nextBasic.preferredFoot;
+
+  return {
+    ...restCard,
+    cardVersion: 2,
+    basicInfo: nextBasic,
+    definingMoments,
+    ...(outputSummary ? { outputSummary } : {}),
+    archetypeAnalysis: {
+      playsLikeBlend: modernTouchpoint,
+      tacticalSynergy: synergy,
+      tacticalKryptonite: kryptonite,
+    },
+  };
+}
+
+/** Pure helper: selects rows from a backup snapshot to restore (`--restore <backup.json>`). */
+export function buildRestorePayload(
+  backupRows: readonly ProfileRow[],
+  slugs?: Set<string> | null,
+): Array<{ player_slug: string; player_data: PlayerProfile; updated_at?: string }> {
+  return backupRows
+    .filter((r) => Boolean(r.player_slug) && (!slugs || slugs.size === 0 || slugs.has(r.player_slug.toLowerCase())))
+    .map((r) => ({
+      player_slug: r.player_slug,
+      player_data: r.player_data,
+      ...(r.updated_at ? { updated_at: r.updated_at } : {}),
+    }));
+}
+
+async function restoreBackupFile(backupPath: string, slugs: Set<string> | null, dryRun: boolean): Promise<void> {
+  const backupRows: ProfileRow[] = JSON.parse(readFileSync(backupPath, 'utf8'));
+  const payload = buildRestorePayload(backupRows, slugs);
+  if (dryRun) {
+    console.log(`Restore backup — DRY RUN ($0, 0 DB writes): ${payload.length} rows from ${backupPath} would be restored.`);
+    return;
+  }
+  const secret = process.env.SUPABASE_SECRET_KEY?.trim();
+  if (!secret) {
+    console.error('SUPABASE_SECRET_KEY is required for --restore.');
+    process.exit(1);
+  }
+  const client = createClient(supabaseUrl, secret, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  let restored = 0;
+  let blocked = 0;
+  let failed = 0;
+  for (const row of payload) {
+    const { data, error } = await client
+      .from('player_profiles')
+      .update({ player_data: row.player_data, ...(row.updated_at ? { updated_at: row.updated_at } : {}) })
+      .eq('player_slug', row.player_slug)
+      .select('player_slug');
+    if (error) {
+      console.warn(`  [failed] ${row.player_slug}: ${error.message}`);
+      failed++;
+    } else if (!data || data.length === 0) {
+      console.warn(`  [blocked] ${row.player_slug}: restore returned 0 rows (check enforce_dossier_refresh_window trigger)`);
+      blocked++;
+    } else {
+      restored++;
+    }
+  }
+  console.log(`Restore complete for ${backupPath}: restored=${restored}, blocked=${blocked}, failed=${failed}`);
+  if (blocked > 0 || failed > 0) process.exitCode = 1;
 }
 
 /** Pure-code $0 pass: computes refreshed `peerPlacement` for every `CALIBRATION_VERSION` card from live cards only. */
@@ -505,8 +711,20 @@ async function main(): Promise<void> {
     return;
   }
 
+  const restorePath = argValue('--restore');
+  if (restorePath) {
+    if (!existsSync(restorePath)) {
+      console.error(`Backup file not found: ${restorePath}`);
+      process.exit(1);
+    }
+    const slugsArg = argValue('--slugs');
+    const slugs = slugsArg ? new Set(slugsArg.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)) : null;
+    await restoreBackupFile(restorePath, slugs, flags.dryRun);
+    return;
+  }
+
   if (mode !== 'historical' && mode !== 'current') {
-    console.error('Specify --backup, --mode historical|current|placements, or --apply <staging.json>.');
+    console.error('Specify --backup, --mode historical|current|placements, --apply <staging.json>, or --restore <backup.json>.');
     process.exit(1);
   }
 
@@ -536,10 +754,10 @@ async function main(): Promise<void> {
   const doneSlugs = new Set(existing.entries.map((e) => e.slug));
   const todo = targetRows.filter((r) => !doneSlugs.has(r.player_slug));
 
-  const estCalls = mode === 'historical' ? todo.length * 3 : todo.length * 6;
-  const estInput = mode === 'historical' ? todo.length * 10_500 : todo.length * 45_000;
-  const estOutput = mode === 'historical' ? todo.length * 2_400 : todo.length * 6_000;
-  const estSearches = mode === 'historical' ? 0 : Math.round(todo.length * 1.5);
+  const estCalls = mode === 'historical' ? todo.length * 4 : todo.length * 5;
+  const estInput = mode === 'historical' ? todo.length * 14_500 : todo.length * 36_000;
+  const estOutput = mode === 'historical' ? todo.length * 3_100 : todo.length * 4_800;
+  const estSearches = mode === 'historical' ? 0 : Math.round(todo.length * 1.3);
   const estCost =
     (estInput / 1_000_000) * ASSUMED_PRICES.inputPerMillion +
     (estOutput / 1_000_000) * ASSUMED_PRICES.outputPerMillion +
@@ -567,6 +785,22 @@ async function main(): Promise<void> {
   };
 
   if (mode === 'historical') {
+    const { createHistoryFootball } = await import('../services/historyFootball');
+    const { getRealWorldFootballSeason } = await import('../prompts/scoutCore');
+    const historyStore = new Map<string, any>();
+    const pastSeasons = createHistoryFootball({
+      getJson: async (url) => {
+        const res = await fetch(url, {
+          headers: { 'User-Agent': 'Futbolpedia-recalibrate/1.0 (https://github.com/dukerwang/Futbolpedia)', Accept: 'application/json' },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      },
+      store: { get: async (k) => historyStore.get(k), set: async (k, v) => void historyStore.set(k, v) },
+      currentSeasonStart: () => getRealWorldFootballSeason().seasonStartYear,
+    });
+
     const concurrency = 4;
     let idx = 0;
     const worker = async () => {
@@ -575,8 +809,17 @@ async function main(): Promise<void> {
         const card = row.player_data;
         const player = card.basicInfo?.name ?? row.player_slug;
         try {
+          const careerLookup = await pastSeasons.playerCareer(player).catch(() => null);
+          const careerText = careerLookup && careerLookup.found ? careerLookup.text : null;
+
           const res = await session.tally.within('answer', () =>
             lightCalibrateHistoricalCard(card, { generate: generateStructured as StructuredCall }),
+          );
+          const enrichedCard = await session.tally.within('answer', () =>
+            enrichHistoricalCardV2(res.updatedCard, {
+              generate: generateStructured as StructuredCall,
+              careerText,
+            }),
           );
           const entry: StagedEntry = {
             slug: row.player_slug,
@@ -585,20 +828,20 @@ async function main(): Promise<void> {
             position: card.basicInfo?.position ?? '',
             beforeOverall: card.ratings.overall,
             beforePotential: card.ratings.potential,
-            afterOverall: res.updatedCard.ratings.overall,
-            afterPotential: res.updatedCard.ratings.potential,
-            delta: res.updatedCard.ratings.overall - card.ratings.overall,
+            afterOverall: enrichedCard.ratings.overall,
+            afterPotential: enrichedCard.ratings.potential,
+            delta: enrichedCard.ratings.overall - card.ratings.overall,
             runs: res.runs,
             spread: res.spread,
             needsReview: res.needsReview,
             reason: res.reason,
             beforeUpdatedAt: row.updated_at,
-            updatedCard: res.updatedCard,
+            updatedCard: enrichedCard,
           };
           existing.entries.push(entry);
           const sign = entry.delta > 0 ? `+${entry.delta}` : String(entry.delta);
           console.log(
-            `[${existing.entries.length}/${targetRows.length}] ${player}: ${entry.beforeOverall} -> ${entry.afterOverall} (${sign}, runs ${entry.runs.join('/')}${entry.needsReview ? ' !' : ''})`,
+            `[${existing.entries.length}/${targetRows.length}] ${player}: ${entry.beforeOverall} -> ${entry.afterOverall} (${sign}, runs ${entry.runs.join('/')}${entry.needsReview ? ' !' : ''}, output=${enrichedCard.outputSummary ? 'yes' : 'no'}, touchpoint=${enrichedCard.archetypeAnalysis?.playsLikeBlend ? 'yes' : 'null'})`,
           );
           if (existing.entries.length % 10 === 0) saveProgress();
         } catch (err) {

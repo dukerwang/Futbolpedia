@@ -2,14 +2,29 @@ import type { ReactNode } from 'react';
 import type { LineupView } from './services/lineupView';
 import type { ComparisonViewData, RankingViewData, TableViewData } from './components/views/viewData';
 
+export type PreferredFoot = 'Right' | 'Left' | 'Two-footed';
+
 export interface BasicInfo {
   name: string;
   age: number;
   nationality: string;
   club: string;
   position: string;
+  preferredFoot?: PreferredFoot | null;
   height?: string;
   weight?: string;
+}
+
+export interface OutputMetric {
+  label: string;
+  value: string;
+}
+
+export interface OutputSummary {
+  windowLabel: string;
+  metrics: OutputMetric[];
+  honours?: string[];
+  asOf?: string;
 }
 
 export interface Ratings {
@@ -101,9 +116,9 @@ export interface ScoutingDebate {
 }
 
 export interface ArchetypeAnalysis {
-  playsLikeBlend: string;
-  holisticProjection: string;
-  playstyleTags: string[];
+  playsLikeBlend?: string | null;
+  holisticProjection?: string;
+  playstyleTags?: string[];
   tacticalSynergy: string;
   tacticalKryptonite: string;
 }
@@ -230,8 +245,14 @@ export interface PlayerProfile {
   archetypeAnalysis?: ArchetypeAnalysis;
   /** Career development phase and trajectory projection */
   ageCurve?: AgeCurveOutlook;
-  /** Defining career moments (optional for veterans/legends) */
+  /** Defining seasons / milestones inside the evaluated window (historical cards only) */
   definingMoments?: DefiningMoment[];
+  /** Code-derived verified output strip (never model-written) */
+  outputSummary?: OutputSummary;
+  /** Current cards with potential > overall: concise path describing what unlocks ceiling */
+  ceilingPath?: string;
+  /** Card schema version (2 for Card v2; absent on v1 cards) */
+  cardVersion?: number;
   /**
    * The player's club manager from the live manager lookup (services/clubManagers.ts), attached
    * after synthesis. The model never writes it; card prose doesn't name managers.

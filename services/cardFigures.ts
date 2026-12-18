@@ -34,6 +34,7 @@ function proseFields(card: PlayerProfile): ProseField[] {
   add('shortBio', card.shortBio, (t) => (card.shortBio = t));
   add('latestUpdate', card.latestUpdate, (t) => (card.latestUpdate = t));
   add('shareLine', card.shareLine, (t) => (t ? (card.shareLine = t) : delete card.shareLine));
+  add('ceilingPath', card.ceilingPath, (t) => (t ? (card.ceilingPath = t) : delete card.ceilingPath));
   if (card.version) add('version.peakContext', card.version.peakContext, (t) => (card.version!.peakContext = t || null));
   const style = card.playstyleAndRole?.playstyle;
   if (style) add('playstyle.description', style.description, (t) => (style.description = t));

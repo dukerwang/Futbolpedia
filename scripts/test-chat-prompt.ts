@@ -52,10 +52,11 @@ const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
  * The hashes of the prompts as they stood before the core was split into sections. `chat` and
  * `chatWithEafc` changed on 2026-11-28 for one deliberate line (Explain the Cards' Order Honestly).
  * All four updated on 2026-12-17 so `Potential` explicitly models realistic high-end ceiling (not median outcome).
+ * `synthesis` updated on 2026-12-17 for Card v2 (nullable preferredFoot, ceilingPath, season-level definingMoments, nullable style-only playsLikeBlend/Modern Touchpoint; dropped scoutingDebate/ageCurve/holisticProjection/playstyleTags).
  */
 const PINNED = {
   core: '0d77705857c9945b22649ad492a7cde2c7fdb787153c370153ce35394a142067',
-  synthesis: '1d6d756c8e94882a120a9ebabb537e1eb43fee76b2c08c83571a9aacdb35ae68',
+  synthesis: 'ae7ea451e24ae47363c57b6d9a4c1c72643cfab075555ba4f4883f77c4ec51e1',
   chat: '3c9c20b5aa263f3a2b5dd3b4e4c58ca439f6292513628a97e60c6b07a6401659',
   chatWithEafc: '8740f2215a98391fa0bf8f2a69b0e8ad85aff9763da6b2e1df0f41f0cff35cbc',
 };
@@ -178,9 +179,9 @@ const PINS: Record<string, string> = {
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
   "gaffaReasoning": 'cfa2be2077619ba41ada9bc5d010d02b211cc819d24deff8ac1e273ae4850540', // 2026-12-15: value against the league's fees, points in context, a trade on both horizons
   "chatTools": '317496ee28da170b14717bfa1f4296374428594aae38b58ff50ef0365c754d75', // 2026-11-30: views are drawn before the text that refers to them
-  // 2026-12-16: rating_context (locked anchor ladder + guarded live peers), established current class, anti-nostalgia parity, and in-role weaknesses.
-  "raterRules": '5be93c7a179e848a8162deb45a465f464b0c02a5971520aaf93810416990807a',
-  "raterTools": '424572ee6d4bdcdf12e39a7f2c1a97421bec00bb4512d28d0e27b188bc36b1fd',
+  // 2026-12-17: Card v2 schema & rater prompt (removed scoutingDebate/ageCurve/holisticProjection/playstyleTags, added nullable preferredFoot, ceilingPath, nullable playsLikeBlend, window-locked definingMoments).
+  "raterRules": 'ccc7616226be2298c676bb1acc5e3cfd2bdd35fa0f8e9b01bead3d740d8aeab1',
+  "raterTools": 'e83c4166a6afb5dadbba2ee71bd97d8a9b2c8ffe7c84dd737d4625a004c2ae8b',
 };
 
 await test('every path builds the instructions it always did', () => {

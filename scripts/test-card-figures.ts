@@ -105,5 +105,18 @@ await test('finishing a draft returns the gated card and the figure issues apart
   assert.ok(!finished.issues.some((i) => /12 assists/.test(i)));
 });
 
+await test('ceilingPath figures are checked against the evidence', () => {
+  const c = card({
+    strengths: ['**Tempo Setter:** He sets the rhythm.'],
+    playstyleAndRole: { playstyle: { archetype: 'Tempo Mould', description: 'Dictates tempo.' }, bestRoles: ['Regista'] },
+    scoutingDebate: undefined,
+    ceilingPath: 'He needs to sharpen his weak-foot finishing. Adding 19 goals per season would lock in his ceiling.',
+  });
+  const { profile, findings } = checkCardFigures(c, 'Played 34 league appearances with 10 goals.', { historical: false });
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].field, 'ceilingPath');
+  assert.equal(profile.ceilingPath, 'He needs to sharpen his weak-foot finishing.');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

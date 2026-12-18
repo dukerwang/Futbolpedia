@@ -240,6 +240,7 @@ export function gateCardPromptLeaks(
     ...card,
     shortBio: clean(card.shortBio),
     ...(card.shareLine ? { shareLine: clean(card.shareLine) } : {}),
+    ...(card.ceilingPath ? { ceilingPath: clean(card.ceilingPath) } : {}),
     latestUpdate: clean(card.latestUpdate),
     strengths: cleanList(card.strengths),
     weaknesses: cleanList(card.weaknesses),
@@ -250,6 +251,18 @@ export function gateCardPromptLeaks(
         description: clean(card.playstyleAndRole.playstyle.description),
       },
     },
+    ...(card.archetypeAnalysis
+      ? {
+          archetypeAnalysis: {
+            ...card.archetypeAnalysis,
+            ...(card.archetypeAnalysis.playsLikeBlend
+              ? { playsLikeBlend: clean(card.archetypeAnalysis.playsLikeBlend) }
+              : {}),
+            tacticalSynergy: clean(card.archetypeAnalysis.tacticalSynergy),
+            tacticalKryptonite: clean(card.archetypeAnalysis.tacticalKryptonite),
+          },
+        }
+      : {}),
     ...(card.confidence
       ? {
           confidence: {
