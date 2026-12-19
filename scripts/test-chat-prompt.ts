@@ -53,12 +53,13 @@ const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
  * `chatWithEafc` changed on 2026-11-28 for one deliberate line (Explain the Cards' Order Honestly).
  * All four updated on 2026-12-17 so `Potential` explicitly models realistic high-end ceiling (not median outcome).
  * `synthesis` updated on 2026-12-18 for light editorial Card v2 (Biography intro prompt, nullable preferredFoot, window-locked season-level definingMoments; dropped scoutingDebate/ageCurve/archetypeAnalysis/ceilingPath).
+ * `chat` and `chatWithEafc` updated on 2026-12-19 to drop the numbered 1-2-3-4 head-to-head phase checklist while keeping direct contrast across on-ball, out-of-possession, and transition phases.
  */
 const PINNED = {
   core: '0d77705857c9945b22649ad492a7cde2c7fdb787153c370153ce35394a142067',
   synthesis: 'c50762c29b3444f02385397340985aba25502282806391d8bf06fa5a0e7643b0',
-  chat: '3c9c20b5aa263f3a2b5dd3b4e4c58ca439f6292513628a97e60c6b07a6401659',
-  chatWithEafc: '8740f2215a98391fa0bf8f2a69b0e8ad85aff9763da6b2e1df0f41f0cff35cbc',
+  chat: 'd6c8610c4b37d66997f95fb1a3045beee65581cb0389bc36c719e4b42fb81de6',
+  chatWithEafc: '0dee0964a81d0eec55e1f4786adbc54116a8f7dff1daf505b7cb7bd77ad7d262',
 };
 
 await test('the scouting core is byte-identical to the single string it was', () => {
@@ -179,9 +180,9 @@ const PINS: Record<string, string> = {
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
   "gaffaReasoning": 'cfa2be2077619ba41ada9bc5d010d02b211cc819d24deff8ac1e273ae4850540', // 2026-12-15: value against the league's fees, points in context, a trade on both horizons
   "chatTools": '317496ee28da170b14717bfa1f4296374428594aae38b58ff50ef0365c754d75', // 2026-11-30: views are drawn before the text that refers to them
-  // 2026-12-18: Light editorial Card v2 schema & rater prompt (individual ability over team accomplishments + Biography intro, nullable preferredFoot, window-locked definingMoments).
+  // 2026-12-18: Light editorial Card v2 schema & rater prompt; 2026-12-19: weakness `whereItShows` renamed to `situations`.
   "raterRules": 'f3c038135b5615279a4d0a5b00b96bbebaffef64995eee923457497ec5271a27',
-  "raterTools": 'e0b436cc67a067f4f027624435fa6d9c13e8523a56bf47d6ff37e47c6da34148',
+  "raterTools": 'ffeb9130f0e2c80869bba1a6645ce17b620660fed93fad71eb38212cb61bde51',
 };
 
 await test('every path builds the instructions it always did', () => {

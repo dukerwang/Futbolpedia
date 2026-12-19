@@ -101,8 +101,12 @@ await test('structured items become one bold-titled line each', () => {
     ['**Delayed Release:** Holds the pass a beat longer than defenders expect. Pulls the line out of shape.', '**Already A Line:** kept.'],
   );
   assert.deepEqual(
-    toTraitLines([{ title: '**Slow Turn:**', whereItShows: 'When pressed from behind', cost: 'Teams press his first touch' }], 'weakness'),
+    toTraitLines([{ title: '**Slow Turn:**', situations: 'When pressed from behind', cost: 'Teams press his first touch' }], 'weakness'),
     ['**Slow Turn:** When pressed from behind. Teams press his first touch.'],
+  );
+  assert.deepEqual(
+    toTraitLines([{ title: '**Legacy Key:**', whereItShows: 'In deep blocks', cost: 'Loses space' }], 'weakness'),
+    ['**Legacy Key:** In deep blocks. Loses space.'],
   );
   assert.equal(formatTrait('Title', 'Ends with a question?'), '**Title:** Ends with a question?');
   assert.deepEqual(toTraitLines('not an array', 'weakness'), []);
@@ -111,7 +115,7 @@ await test('structured items become one bold-titled line each', () => {
 await test('the synthesis sanitizer stores structured traits as card lines', () => {
   const profile = sanitizeProfileData({
     strengths: [{ title: 'Late Arrival', method: 'Times his run to the far post', impact: 'Finishes moves others start' }],
-    weaknesses: [{ title: 'Narrow Passing Range', whereItShows: 'Against a low block', cost: 'Possession goes sideways' }],
+    weaknesses: [{ title: 'Narrow Passing Range', situations: 'Against a low block', cost: 'Possession goes sideways' }],
   } as any);
   assert.deepEqual(profile.strengths, ['**Late Arrival:** Times his run to the far post. Finishes moves others start.']);
   assert.deepEqual(profile.weaknesses, ['**Narrow Passing Range:** Against a low block. Possession goes sideways.']);
