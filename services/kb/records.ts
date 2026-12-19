@@ -159,9 +159,18 @@ export function createKbRecords(deps: RecordsDeps) {
       const clubName = club || (pick && !Array.isArray(pick) ? pick.club : '') || entity?.currentClub || '';
       const team = clubName ? findClub(clubName, await deps.teams().catch(() => [] as EspnTeam[])) : null;
       if (team && (!suspectOpponentOnly || !filledClubs.has(team.id))) {
-        fill = await deps.fillClub(team, now() + (deps.demandMs ?? DEMAND_MS)).catch(() => null);
-        if (fill?.status === 'done') filledClubs.add(team.id);
+        const res = await deps.fillClub(team, now() + (deps.demandMs ?? DEMAND_MS)).catch(() => null);
+        if (res?.status === 'done') {
+          filledClubs.add(team.id);
+          fill = res;
+        } else if (res?.status === 'partial') {
+          fill = res;
+        } else {
+          fill = { read: res?.read ?? 0, left: res?.left ?? 0, status: 'failed', reason: res?.reason ?? 'club fill failed' };
+        }
         pick = choose(await stored(names), entity, club || team.name);
+      } else if (suspectOpponentOnly && !team) {
+        fill = { read: 0, left: 0, status: 'failed', reason: 'club not matched in schedule' };
       }
     }
     if (Array.isArray(pick)) {
@@ -423,6 +432,9 @@ function formatPlayerRecord(r: {
     if (rows.length > MAX_LINES) lines.push(`(${rows.length - MAX_LINES} more season lines)`);
   }
   if (r.fill?.status === 'partial') lines.push(`${r.fill.left} of his club's finished matches this season are still being read, so this season's figures are incomplete.`);
+  else if (r.fill?.status === 'failed' && r.appearances.length <= 3) {
+    lines.push("His club's finished matches this season are still being read, so this season's figures are incomplete.");
+  }
   if (r.wikiRows.length) {
     lines.push(`Seasons from Wikipedia's career table (appearances and goals only), read ${r.wikiRows[0].readOn}:`);
     // One line per season and club; a cup he never played in that season adds nothing.
