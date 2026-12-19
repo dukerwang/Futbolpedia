@@ -32,6 +32,13 @@ import {
 import { getShortTierLabel } from '../constants/ratingTiers';
 import { checkCardFigures } from '../services/cardFigures';
 import { deriveHistoricalOutputSummary, evidenceConfirmsFoot, filterMomentsToWindow } from '../services/cardOutput';
+import {
+  buildPhraseIndex,
+  findRepeatedWording,
+  polishCardPhrasing,
+  splitSentences,
+  visibleProseFields,
+} from '../services/cardPhrasing';
 import { expandTables } from '../services/figureGate';
 import { supabaseUrl } from '../services/dossierCache';
 import { isPrimeCard, toBasePlayerSlug, toVersionedSlug } from '../services/dossierCards';
@@ -56,6 +63,12 @@ export interface ProfileRow {
   updated_at?: string;
 }
 
+export interface PhrasingDiff {
+  field: string;
+  before: string;
+  after: string;
+}
+
 export interface StagedEntry {
   slug: string;
   player: string;
@@ -72,6 +85,7 @@ export interface StagedEntry {
   reason: string;
   beforeUpdatedAt?: string;
   beforeBio?: string;
+  phrasingDiffs?: PhrasingDiff[];
   updatedCard: PlayerProfile;
 }
 
@@ -302,7 +316,16 @@ const normalizeOptionalFoot = (v: unknown): PreferredFoot | undefined => {
  */
 export async function enrichHistoricalCardV2(
   card: PlayerProfile,
-  options: { generate: StructuredCall; careerText?: string | null },
+  options: {
+    generate: StructuredCall;
+    careerText?: string | null;
+    /** Active library cards used to detect cross-card phrasing moulds (`services/cardPhrasing.ts`). */
+    phrasePool?: PlayerProfile[];
+    /** Cards already rewritten earlier in this batch so emerging moulds are caught immediately. */
+    written?: PlayerProfile[];
+    /** Optional sink receiving before/after wording diffs from the phrasing polish pass. */
+    onPhrasingDiffs?: (diffs: PhrasingDiff[]) => void;
+  },
 ): Promise<PlayerProfile> {
   const seasonOrEra = card.version?.seasonOrEra ?? '';
   const editionType = card.version?.type ?? 'prime';
@@ -404,7 +427,131 @@ Upgrade this historical card to Card v2 without inventing unverified facts:
   };
   next = scrubProfileManagerMentions(next, { currentHeadCoach: null, currentClub: card.basicInfo.club });
   next = gateCardPromptLeaks(next).card;
+  if (options.phrasePool) {
+    const prePolish = next;
+    next = await polishCardPhrasing(next, options.phrasePool, expandTables(options.careerText ?? ''), {
+      written: options.written,
+      generate: options.generate,
+    });
+    next = gateCardPromptLeaks(next).card;
+    options.onPhrasingDiffs?.(diffCardProse(prePolish, next));
+  }
   return next;
+}
+
+/**
+ * Default non-destructive output path for `--polish <staging.json>` so the reviewed pre-polish
+ * staging file and its Markdown diff are never overwritten unless `--out` explicitly targets them.
+ */
+export function defaultPolishOutPath(polishPath: string): string {
+  return /\.json$/i.test(polishPath) ? polishPath.replace(/\.json$/i, '.polished.json') : `${polishPath}.polished.json`;
+}
+
+/** Writes polished staging JSON and Markdown diff to `explicitOut ?? defaultPolishOutPath(polishPath)`. */
+export function writePolishedStaging(
+  polishPath: string,
+  staging: StagingFile,
+  markdown: string,
+  explicitOut?: string,
+): { outPath: string; mdPath: string } {
+  const outPath = explicitOut ?? defaultPolishOutPath(polishPath);
+  const mdPath = outPath.replace(/\.json$/i, '.md');
+  mkdirSync(dirname(outPath), { recursive: true });
+  writeFileSync(outPath, JSON.stringify(staging, null, 2));
+  writeFileSync(mdPath, markdown);
+  return { outPath, mdPath };
+}
+
+/** Computes sentence-level (falling back to field-level) wording diffs across visible prose fields. */
+export function diffCardProse(beforeCard: PlayerProfile, afterCard: PlayerProfile): PhrasingDiff[] {
+  const beforeFields = new Map(visibleProseFields(beforeCard).map((f) => [f.field, f.body]));
+  const diffs: PhrasingDiff[] = [];
+  for (const afterField of visibleProseFields(afterCard)) {
+    const beforeBody = beforeFields.get(afterField.field);
+    if (beforeBody === undefined || beforeBody === afterField.body) continue;
+    const beforeSents = splitSentences(beforeBody);
+    const afterSents = splitSentences(afterField.body);
+    if (beforeSents.length === afterSents.length && beforeSents.length > 0) {
+      for (let i = 0; i < beforeSents.length; i++) {
+        if (beforeSents[i] !== afterSents[i]) {
+          diffs.push({ field: afterField.field, before: beforeSents[i], after: afterSents[i] });
+        }
+      }
+    } else {
+      diffs.push({ field: afterField.field, before: beforeBody, after: afterField.body });
+    }
+  }
+  return diffs;
+}
+
+/**
+ * Post-calibration phrasing polish over an existing staging file (`--polish <staging.json>`).
+ * Rewrites only flagged cross-card moulds, schema-echo openers, and stacked frames via
+ * `polishCardPhrasing` without touching ratings, attributes, `outputSummary`, or `preferredFoot`.
+ */
+export async function polishStagingEntries(
+  staging: StagingFile,
+  pool: PlayerProfile[],
+  options: {
+    generate: StructuredCall;
+    players?: Set<string> | null;
+    concurrency?: number;
+    shouldStop?: () => boolean;
+    onProgress?: (done: number, total: number, entry: StagedEntry) => void;
+  },
+): Promise<{
+  processed: number;
+  rewrittenCards: number;
+  rewrittenSentences: number;
+  flagsBefore: number;
+  flagsAfter: number;
+}> {
+  const targets = staging.entries.filter((e) => {
+    if (!options.players || options.players.size === 0) return true;
+    return (
+      options.players.has(e.player.toLowerCase()) ||
+      options.players.has(e.slug.toLowerCase()) ||
+      options.players.has(toBasePlayerSlug(e.player))
+    );
+  });
+
+  const written: PlayerProfile[] = [];
+  let idx = 0;
+  let processed = 0;
+  let rewrittenCards = 0;
+  let rewrittenSentences = 0;
+  let flagsBefore = 0;
+  let flagsAfter = 0;
+  const concurrency = Math.max(1, options.concurrency ?? 4);
+
+  const worker = async () => {
+    while (idx < targets.length && !options.shouldStop?.()) {
+      const entry = targets[idx++];
+      const prePolish = entry.updatedCard;
+      const evalIndex = buildPhraseIndex(pool, written);
+      flagsBefore += findRepeatedWording(prePolish, evalIndex).length;
+      const polished = await polishCardPhrasing(prePolish, pool, '', {
+        written,
+        generate: options.generate,
+      });
+      const finalCard = gateCardPromptLeaks(polished).card;
+      const diffs = diffCardProse(prePolish, finalCard);
+      entry.updatedCard = finalCard;
+      if (diffs.length > 0) {
+        entry.phrasingDiffs = diffs;
+        rewrittenCards += 1;
+        rewrittenSentences += diffs.length;
+      } else {
+        delete entry.phrasingDiffs;
+      }
+      flagsAfter += findRepeatedWording(finalCard, evalIndex).length;
+      written.push(finalCard);
+      processed += 1;
+      options.onProgress?.(processed, targets.length, entry);
+    }
+  };
+  await Promise.all(Array.from({ length: concurrency }, worker));
+  return { processed, rewrittenCards, rewrittenSentences, flagsBefore, flagsAfter };
 }
 
 /** Pure helper: selects rows from a backup snapshot to restore (`--restore <backup.json>`). */
@@ -528,6 +675,18 @@ export function renderDiffMarkdown(staging: StagingFile, usageBlock = ''): strin
     lines.push('', '## Biography Diffs', '');
     for (const e of bioDiffs) {
       lines.push(`### ${e.player} (${e.edition})`, '', `- **Before:** ${e.beforeBio!.trim()}`, `- **After:** ${e.updatedCard.shortBio.trim()}`, '');
+    }
+  }
+
+  const wordingDiffs = sorted.filter((e) => Array.isArray(e.phrasingDiffs) && e.phrasingDiffs.length > 0);
+  if (wordingDiffs.length > 0) {
+    lines.push('', '## Wording Diffs', '');
+    for (const e of wordingDiffs) {
+      lines.push(`### ${e.player} (${e.edition})`, '');
+      for (const d of e.phrasingDiffs!) {
+        lines.push(`- **${d.field} (Before):** ${d.before}`, `- **${d.field} (After):** ${d.after}`);
+      }
+      lines.push('');
     }
   }
 
@@ -748,8 +907,84 @@ async function main(): Promise<void> {
     return;
   }
 
+  const polishPath = argValue('--polish');
+  if (polishPath) {
+    if (!existsSync(polishPath)) {
+      console.error(`Staging file not found: ${polishPath}`);
+      process.exit(1);
+    }
+    const staging: StagingFile = JSON.parse(readFileSync(polishPath, 'utf8'));
+    const poolBackupFile = argValue('--backup-file') ?? staging.backupFile;
+    if (!poolBackupFile || !existsSync(poolBackupFile)) {
+      console.error(`Pass an existing --backup-file <path/to/player_profiles.json> (or keep staging.backupFile reachable).`);
+      process.exit(1);
+    }
+    const playersArg = argValue('--players');
+    const players = playersArg
+      ? new Set(playersArg.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean))
+      : null;
+    const outPath = argValue('--out') ?? defaultPolishOutPath(polishPath);
+    const allRows: ProfileRow[] = JSON.parse(readFileSync(poolBackupFile, 'utf8'));
+    const libraryPool = allRows.filter(isActiveRow).map((r) => r.player_data);
+    const matching = staging.entries.filter(
+      (e) =>
+        !players ||
+        players.size === 0 ||
+        players.has(e.player.toLowerCase()) ||
+        players.has(e.slug.toLowerCase()) ||
+        players.has(toBasePlayerSlug(e.player)),
+    );
+    const idx = buildPhraseIndex(libraryPool);
+    let flaggedCards = 0;
+    let totalFlags = 0;
+    for (const e of matching) {
+      const f = findRepeatedWording(e.updatedCard, idx).length;
+      if (f > 0) {
+        flaggedCards += 1;
+        totalFlags += f;
+      }
+    }
+    const estInput = flaggedCards * 4_200;
+    const estOutput = flaggedCards * 700;
+    const estCost =
+      (estInput / 1_000_000) * ASSUMED_PRICES.inputPerMillion +
+      (estOutput / 1_000_000) * ASSUMED_PRICES.outputPerMillion;
+    if (flags.dryRun) {
+      console.log(`Phase 2 Phrasing Polish (${staging.mode}, ${staging.calibrationVersion}) — DRY RUN (no API key, calls, or DB writes)\n`);
+      console.log(`Staging input: ${polishPath}`);
+      console.log(`Staging output: ${outPath}`);
+      console.log(`Matching entries: ${matching.length} (${flaggedCards} flagged, ${totalFlags} flagged sentences)`);
+      console.log(`Estimated calls: ~${flaggedCards} (+ 1 cap check), 0 web searches`);
+      console.log(`Estimated cost (placeholder prices): ~$${estCost.toFixed(2)} (ceiling ~$${(estCost * 2.1).toFixed(2)})`);
+      return;
+    }
+    const session = await startEvalSessionOrExit(flags, ROOT);
+    const { generateStructured } = await import('../services/aiClient');
+    const summary = await polishStagingEntries(staging, libraryPool, {
+      players,
+      concurrency: 4,
+      shouldStop: () => Boolean(session.stopReason()),
+      generate: (callArgs) => session.tally.within('answer', () => generateStructured(callArgs)),
+      onProgress: (done, total, entry) => {
+        console.log(`[${done}/${total}] Polished ${entry.player} (OVR ${entry.afterOverall}, unchanged)`);
+      },
+    });
+    staging.generatedAt = new Date().toISOString();
+    const { outPath: writtenOut, mdPath } = writePolishedStaging(
+      polishPath,
+      staging,
+      renderDiffMarkdown(staging, usageSection(session.tally, [])),
+      argValue('--out'),
+    );
+    console.log(
+      `\nPolish complete: ${summary.rewrittenCards}/${summary.processed} cards rewritten (${summary.rewrittenSentences} sentences, flags ${summary.flagsBefore} -> ${summary.flagsAfter} on identical batch index).\nWritten to:\n  ${writtenOut}\n  ${mdPath}\nInput preserved untouched: ${polishPath}\nNothing was written to Supabase.`,
+    );
+    finishRun(session);
+    return;
+  }
+
   if (mode !== 'historical' && mode !== 'current') {
-    console.error('Specify --backup, --mode historical|current|placements, --apply <staging.json>, or --restore <backup.json>.');
+    console.error('Specify --backup, --mode historical|current|placements, --polish <staging.json>, --apply <staging.json>, or --restore <backup.json>.');
     process.exit(1);
   }
 
@@ -779,9 +1014,9 @@ async function main(): Promise<void> {
   const doneSlugs = new Set(existing.entries.map((e) => e.slug));
   const todo = targetRows.filter((r) => !doneSlugs.has(r.player_slug));
 
-  const estCalls = mode === 'historical' ? todo.length * 4 : todo.length * 5;
-  const estInput = mode === 'historical' ? todo.length * 14_500 : todo.length * 36_000;
-  const estOutput = mode === 'historical' ? todo.length * 3_100 : todo.length * 4_800;
+  const estCalls = mode === 'historical' ? todo.length * 5 : todo.length * 5;
+  const estInput = mode === 'historical' ? todo.length * 18_500 : todo.length * 36_000;
+  const estOutput = mode === 'historical' ? todo.length * 3_800 : todo.length * 4_800;
   const estSearches = mode === 'historical' ? 0 : Math.round(todo.length * 1.3);
   const estCost =
     (estInput / 1_000_000) * ASSUMED_PRICES.inputPerMillion +
@@ -826,6 +1061,9 @@ async function main(): Promise<void> {
       currentSeasonStart: () => getRealWorldFootballSeason().seasonStartYear,
     });
 
+    const libraryPool = allRows.filter(isActiveRow).map((r) => r.player_data);
+    const written: PlayerProfile[] = existing.entries.map((e) => e.updatedCard);
+
     const concurrency = 4;
     let idx = 0;
     const worker = async () => {
@@ -840,12 +1078,19 @@ async function main(): Promise<void> {
           const res = await session.tally.within('answer', () =>
             lightCalibrateHistoricalCard(card, { generate: generateStructured as StructuredCall }),
           );
+          let phrasingDiffs: PhrasingDiff[] = [];
           const enrichedCard = await session.tally.within('answer', () =>
             enrichHistoricalCardV2(res.updatedCard, {
               generate: generateStructured as StructuredCall,
               careerText,
+              phrasePool: libraryPool,
+              written,
+              onPhrasingDiffs: (diffs) => {
+                phrasingDiffs = diffs;
+              },
             }),
           );
+          written.push(enrichedCard);
           const entry: StagedEntry = {
             slug: row.player_slug,
             player,
@@ -862,6 +1107,7 @@ async function main(): Promise<void> {
             reason: res.reason,
             beforeUpdatedAt: row.updated_at,
             beforeBio: card.shortBio,
+            ...(phrasingDiffs.length > 0 ? { phrasingDiffs } : {}),
             updatedCard: enrichedCard,
           };
           existing.entries.push(entry);
