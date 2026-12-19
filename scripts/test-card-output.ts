@@ -217,7 +217,28 @@ const fromMatchLedger = deriveCurrentOutputSummary({ ledger: withMatchRecord, cu
 assert.ok(fromMatchLedger);
 assert.equal(fromMatchLedger.windowLabel, '2026-27 · as of 17 Dec');
 
-// 7. Code-enforced preferredFoot evidence check (preference statements only + player-scoped prose)
+// 7. Stale 0-minute FPL rows return undefined, and incomplete KB match_record (Apps < PL Starts) falls back to FPL
+const zeroFpl = parseFplOutputSummary(
+  'Rodri (Manchester City, Midfielder, Fantasy Premier League): Premier League this season: 0 starts, 0 minutes, 0 goals, 0 assists, 0 clean sheets.',
+  { currentSeason: '2026-27', asOf: '2026-12-18' },
+);
+assert.equal(zeroFpl, undefined, 'all-zero FPL row (injured or transferred out of PL) must not emit an output strip');
+
+const oneMatchKb = `Declan Rice (Arsenal): match record from ESPN's match summaries, added up by code.
+- 2026-27, Arsenal, UEFA Champions League: 1 app (1 start), 90 minutes, 0 goals, 0 assists.`;
+const partialKbLedger = addEvidence(realLedger, {
+  kind: 'match_record',
+  label: 'Bukayo Saka, match record',
+  content: oneMatchKb,
+  sources: [],
+  stage: 'facts',
+});
+const fallbackToFpl = deriveCurrentOutputSummary({ ledger: partialKbLedger, currentSeason: '2026-27', asOf: '2026-12-18' });
+assert.ok(fallbackToFpl);
+assert.equal(fallbackToFpl.windowLabel, '2026-27 PL · as of 18 Dec', 'FPL must win over a 1-match KB slice when KB Apps < FPL Starts');
+assert.equal(fallbackToFpl.metrics[0]?.value, '14');
+
+// 8. Code-enforced preferredFoot evidence check (preference statements only + player-scoped prose)
 assert.equal(evidenceConfirmsFoot('Bukayo Saka is a naturally left-footed inverted winger.', 'Left', 'Bukayo Saka'), true);
 assert.equal(evidenceConfirmsFoot('Bukayo Saka is a naturally left-footed inverted winger.', 'Right', 'Bukayo Saka'), false);
 assert.equal(evidenceConfirmsFoot('Scored 20 goals across 34 appearances.', 'Right', 'Bukayo Saka'), false);

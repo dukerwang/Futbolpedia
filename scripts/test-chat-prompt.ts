@@ -179,8 +179,8 @@ const PINS: Record<string, string> = {
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
   "gaffaReasoning": 'cfa2be2077619ba41ada9bc5d010d02b211cc819d24deff8ac1e273ae4850540', // 2026-12-15: value against the league's fees, points in context, a trade on both horizons
   "chatTools": '317496ee28da170b14717bfa1f4296374428594aae38b58ff50ef0365c754d75', // 2026-11-30: views are drawn before the text that refers to them
-  // 2026-12-18: Light editorial Card v2 schema & rater prompt (Biography intro, nullable preferredFoot, window-locked definingMoments; dropped scoutingDebate/ageCurve/archetypeAnalysis/ceilingPath).
-  "raterRules": 'ccc7616226be2298c676bb1acc5e3cfd2bdd35fa0f8e9b01bead3d740d8aeab1',
+  // 2026-12-18: Light editorial Card v2 schema & rater prompt (individual ability over team accomplishments + Biography intro, nullable preferredFoot, window-locked definingMoments).
+  "raterRules": 'f3c038135b5615279a4d0a5b00b96bbebaffef64995eee923457497ec5271a27',
   "raterTools": 'e0b436cc67a067f4f027624435fa6d9c13e8523a56bf47d6ff37e47c6da34148',
 };
 

@@ -200,6 +200,10 @@ export function parseFplOutputSummary(
   const assists = num(/\b(\d+)\s+assists?\b/i);
   const cleanSheets = num(/\b(\d+)\s+clean sheets?\b/i);
 
+  // Never render an all-zero Premier League strip (happens for injured players with 0 minutes or
+  // players like Rodri who transferred out of the PL while remaining in FPL's squad feed).
+  if ((starts ?? 0) === 0 && (minutes ?? 0) === 0) return undefined;
+
   const metrics: OutputMetric[] = [];
   if (starts !== null) metrics.push({ label: 'PL Starts', value: fmtInt(starts) });
   if (minutes !== null) metrics.push({ label: 'Minutes', value: fmtInt(minutes) });
@@ -344,10 +348,34 @@ export function parseMatchRecordOutputSummary(
   };
 }
 
+const metricInt = (summary: OutputSummary | undefined, label: string): number => {
+  const raw = summary?.metrics.find((m) => m.label === label)?.value;
+  if (!raw) return 0;
+  const n = Number(raw.replace(/,/g, ''));
+  return Number.isFinite(n) ? n : 0;
+};
+
+/**
+ * Picks the better current-season summary when both KB `match_record` and FPL `player_season`
+ * exist. Prefers all-competitions `match_record`, UNLESS `match_record` reports fewer `Apps` than
+ * FPL's `PL Starts` (which proves the KB only holds a partial / opponent-side slice).
+ */
+function pickBestCurrentSummary(
+  fromKb: OutputSummary | undefined,
+  fromFpl: OutputSummary | undefined,
+): OutputSummary | undefined {
+  if (fromKb && fromFpl) {
+    const kbApps = metricInt(fromKb, 'Apps');
+    const fplStarts = metricInt(fromFpl, 'PL Starts');
+    if (fplStarts > 0 && kbApps < fplStarts) return fromFpl;
+  }
+  return fromKb ?? fromFpl;
+}
+
 /**
  * Derives a current card's verified `outputSummary` purely in code from the evidence ledger (or a
  * direct live-player text). Prefers all-competitions KB `match_record`, falling back to FPL
- * `player_season`. Returns undefined when no structured current-season source exists.
+ * `player_season` when KB is absent or provably incomplete (`Apps < PL Starts`).
  */
 export function deriveCurrentOutputSummary(args: {
   ledger?: EvidenceLedger | null;
@@ -358,14 +386,18 @@ export function deriveCurrentOutputSummary(args: {
   asOf?: string;
 }): OutputSummary | undefined {
   const entries = args.ledger?.entries ?? [];
+  let fromKb: OutputSummary | undefined;
   for (const e of entries) {
     if (e.kind === 'match_record') {
-      const fromKb = parseMatchRecordOutputSummary(e.content, {
+      const parsed = parseMatchRecordOutputSummary(e.content, {
         currentSeason: args.currentSeason,
         isGoalkeeper: args.isGoalkeeper,
         asOf: args.asOf,
       });
-      if (fromKb) return fromKb;
+      if (parsed) {
+        fromKb = parsed;
+        break;
+      }
     }
   }
   const fplTexts: string[] = [];
@@ -373,16 +405,20 @@ export function deriveCurrentOutputSummary(args: {
   for (const e of entries) {
     if (e.kind === 'player_record') fplTexts.push(e.content);
   }
+  let fromFpl: OutputSummary | undefined;
   for (const text of fplTexts) {
-    const fromFpl = parseFplOutputSummary(text, {
+    const parsed = parseFplOutputSummary(text, {
       currentSeason: args.currentSeason,
       isGoalkeeper: args.isGoalkeeper,
       isDefender: args.isDefender,
       asOf: args.asOf,
     });
-    if (fromFpl) return fromFpl;
+    if (parsed) {
+      fromFpl = parsed;
+      break;
+    }
   }
-  return undefined;
+  return pickBestCurrentSummary(fromKb, fromFpl);
 }
 
 const editionWindowTitle = (seasonOrEra: string, editionType: DossierVersionType): string => {
@@ -606,17 +642,16 @@ export function deriveOutputSummaryFromEvidence(args: {
       isGoalkeeper: args.isGoalkeeper,
     });
   }
-  return (
-    parseMatchRecordOutputSummary(text, {
-      currentSeason: args.currentSeason,
-      isGoalkeeper: args.isGoalkeeper,
-      asOf: args.asOf,
-    }) ??
-    parseFplOutputSummary(text, {
-      currentSeason: args.currentSeason,
-      isGoalkeeper: args.isGoalkeeper,
-      isDefender: args.isDefender,
-      asOf: args.asOf,
-    })
-  );
+  const fromKb = parseMatchRecordOutputSummary(text, {
+    currentSeason: args.currentSeason,
+    isGoalkeeper: args.isGoalkeeper,
+    asOf: args.asOf,
+  });
+  const fromFpl = parseFplOutputSummary(text, {
+    currentSeason: args.currentSeason,
+    isGoalkeeper: args.isGoalkeeper,
+    isDefender: args.isDefender,
+    asOf: args.asOf,
+  });
+  return pickBestCurrentSummary(fromKb, fromFpl);
 }

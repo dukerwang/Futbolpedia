@@ -724,6 +724,59 @@ await test('a player not stored yet: his club is read through on demand, then th
   assert.ok('reason' in none && none.status === 'empty' && /no stored matches for "Zzyzx Qwv"/.test(none.reason));
 });
 
+await test('opponent-only rows trigger one club fill, skip refill for teammates, and mark incomplete on failed fill', async () => {
+  const { parseMatchRecordOutputSummary } = await import('../services/cardOutput');
+  const p = parsed('401879232');
+  const newcastlePlayers = p.appearances.filter((a) => a.clubId === '361');
+  assert.ok(newcastlePlayers.length >= 2, 'fixture 401879232 must contain at least two Newcastle players');
+  const [p1, p2] = newcastlePlayers;
+
+  // 1. Opponent-side match already in store (1 app for Newcastle players) triggers fillClub once for Newcastle ('361'),
+  //    and a second Newcastle player in the same session does NOT re-trigger fillClub.
+  const store = await storeWith('401879232');
+  const filledDone: string[] = [];
+  const recordsDone = createKbRecords({
+    store,
+    teams: async () => [ARSENAL, NEWCASTLE],
+    fillClub: async (club) => {
+      filledDone.push(club.id);
+      return { read: 0, left: 0, status: 'done' };
+    },
+    now: () => NOW,
+  });
+  const first = await recordsDone.playerRecord({ player: p1.name });
+  assert.ok(!('reason' in first));
+  assert.deepEqual(filledDone, ['361'], '1-match opponent row must trigger demand fill for his club');
+  if (!('reason' in first)) {
+    assert.ok(!/still being read/.test(first.text), 'completed fill must not append incompleteness warning');
+  }
+  const second = await recordsDone.playerRecord({ player: p2.name });
+  assert.ok(!('reason' in second));
+  assert.deepEqual(filledDone, ['361'], 'second player at an already-filled club must not refill');
+
+  // 2. When fillClub fails or throws on an opponent-only row, formatPlayerRecord appends the incompleteness note
+  //    so parseMatchRecordOutputSummary returns undefined instead of a misleading Apps=1 strip.
+  const storeFail = await storeWith('401879232');
+  const recordsFail = createKbRecords({
+    store: storeFail,
+    teams: async () => [ARSENAL, NEWCASTLE],
+    fillClub: async () => {
+      throw new Error('ESPN timeout');
+    },
+    now: () => NOW,
+  });
+  const failed = await recordsFail.playerRecord({ player: p1.name });
+  assert.ok(!('reason' in failed));
+  if (!('reason' in failed)) {
+    assert.match(failed.text, /still being read, so this season's figures are incomplete\./);
+    assert.equal(
+      parseMatchRecordOutputSummary(failed.text, { currentSeason: '2026-27', asOf: TODAY }),
+      undefined,
+      'failed-fill 1-match record must not produce an output strip',
+    );
+  }
+});
+
 await test('position_percentiles: his league and group from his stored matches, the pool and its size stated', async () => {
   const store = memoryAppearanceStore();
   const rows = league(14).map((r) => ({ ...r, date: '2026-10-01' }));

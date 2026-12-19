@@ -101,6 +101,7 @@ export function createKbRecords(deps: RecordsDeps) {
   const now = deps.now ?? Date.now;
   const today = () => new Date(now()).toISOString().slice(0, 10);
   const pools = new Map<string, { until: number; rows: Promise<KbAppearance[]> }>();
+  const filledClubs = new Set<string>();
   const mayWrite = async () => !deps.guard || (await deps.guard.check()).ok;
 
   /** Stored players by any of these names, those whose name doesn't fit left out. */
@@ -150,12 +151,26 @@ export function createKbRecords(deps: RecordsDeps) {
     const names = [name, ...(entity ? [entity.label, ...entity.aliases.slice(0, 2)] : [])];
     let fill: DemandFill | null = null;
     let pick = choose(await stored(names), entity, club);
-    if (!pick && deps.fillClub) {
-      const clubName = club || entity?.currentClub || '';
+    // If only 1-3 matches exist, they may have come from an opponent club's fill (e.g. a single
+    // Champions League or league clash) rather than this player's own club being filled. Fill his
+    // club once per session before trusting those appearances as a full record.
+    const suspectOpponentOnly = Boolean(pick && !Array.isArray(pick) && pick.appearances <= 3);
+    if ((!pick || suspectOpponentOnly) && deps.fillClub) {
+      const clubName = club || (pick && !Array.isArray(pick) ? pick.club : '') || entity?.currentClub || '';
       const team = clubName ? findClub(clubName, await deps.teams().catch(() => [] as EspnTeam[])) : null;
-      if (team) {
-        fill = await deps.fillClub(team, now() + (deps.demandMs ?? DEMAND_MS)).catch(() => null);
+      if (team && (!suspectOpponentOnly || !filledClubs.has(team.id))) {
+        const res = await deps.fillClub(team, now() + (deps.demandMs ?? DEMAND_MS)).catch(() => null);
+        if (res?.status === 'done') {
+          filledClubs.add(team.id);
+          fill = res;
+        } else if (res?.status === 'partial') {
+          fill = res;
+        } else {
+          fill = { read: res?.read ?? 0, left: res?.left ?? 0, status: 'failed', reason: res?.reason ?? 'club fill failed' };
+        }
         pick = choose(await stored(names), entity, club || team.name);
+      } else if (suspectOpponentOnly && !team) {
+        fill = { read: 0, left: 0, status: 'failed', reason: 'club not matched in schedule' };
       }
     }
     if (Array.isArray(pick)) {
@@ -417,6 +432,9 @@ function formatPlayerRecord(r: {
     if (rows.length > MAX_LINES) lines.push(`(${rows.length - MAX_LINES} more season lines)`);
   }
   if (r.fill?.status === 'partial') lines.push(`${r.fill.left} of his club's finished matches this season are still being read, so this season's figures are incomplete.`);
+  else if (r.fill?.status === 'failed' && r.appearances.length <= 3) {
+    lines.push("His club's finished matches this season are still being read, so this season's figures are incomplete.");
+  }
   if (r.wikiRows.length) {
     lines.push(`Seasons from Wikipedia's career table (appearances and goals only), read ${r.wikiRows[0].readOn}:`);
     // One line per season and club; a cup he never played in that season adds nothing.

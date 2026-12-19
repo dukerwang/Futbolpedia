@@ -561,13 +561,13 @@ export function applyTraitRevisions(
       if (weaknesses.filter((w) => w !== null).length > MIN_WEAKNESSES) weaknesses[item.index] = null;
       continue;
     }
-    if (!traitTitle(line) || !revision.detail) continue;
+    if (!cleanTitle(revision.title ?? '') || !revision.detail) continue;
     if (item.kind === 'strength') strengths[item.index] = line;
     else weaknesses[item.index] = line;
   }
   // One added weakness, for a card left with fewer than MIN_WEAKNESSES.
   const added = byId.get('NEW');
-  if (added && !added.drop && added.detail && weaknesses.filter((w) => w !== null).length < MIN_WEAKNESSES) {
+  if (added && !added.drop && cleanTitle(added.title ?? '') && added.detail && weaknesses.filter((w) => w !== null).length < MIN_WEAKNESSES) {
     const line = formatTrait(added.title, added.detail, added.consequence);
     if (traitTitle(line) && !weaknesses.some((w) => w && traitTitle(w) === traitTitle(line))) weaknesses.push(line);
   }
