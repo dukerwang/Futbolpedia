@@ -602,9 +602,40 @@ function replacementStillTriggers(item: FlaggedSentence, replacement: string, ca
 }
 
 /**
+ * Finds capitalized multi-letter words (excluding the first word of each sentence) in `replacement`
+ * that do not appear anywhere in `fieldText` or the card's player, club, or nationality fields.
+ * Blocks rewrites from introducing unverified clubs, players, managers, or competitions.
+ */
+function findIntroducedProperNouns(replacement: string, fieldText: string, card: PlayerProfile): string[] {
+  const allowedSource = [
+    fieldText,
+    card.basicInfo?.name ?? '',
+    card.basicInfo?.club ?? '',
+    card.basicInfo?.nationality ?? '',
+  ].join(' ');
+  const allowedWords = new Set(normalizeWords(allowedSource));
+  const introduced: string[] = [];
+  const seen = new Set<string>();
+
+  for (const sentence of splitSentences(replacement)) {
+    const tokens = sentence.match(/\p{L}+/gu) ?? [];
+    // Skip index 0 (ordinary sentence-initial capitalization).
+    for (let i = 1; i < tokens.length; i++) {
+      const token = tokens[i];
+      if (token.length < 2 || !/^\p{Lu}/u.test(token)) continue;
+      const norm = normalizeWords(token)[0];
+      if (!norm || allowedWords.has(norm) || seen.has(norm)) continue;
+      seen.add(norm);
+      introduced.push(token);
+    }
+  }
+  return introduced;
+}
+
+/**
  * Applies exact sentence replacements onto a cloned copy of `card`, keeping every unflagged sentence
- * byte-identical. Rejects any replacement that fails figure gating, length bounds, or still hits
- * its wording flag, silently preserving the original sentence.
+ * byte-identical. Rejects any replacement that fails figure gating, introduces new proper nouns,
+ * violates length bounds, or still hits its wording flag, silently preserving the original sentence.
  */
 export function applyPhrasingRewrites(
   card: PlayerProfile,
@@ -614,8 +645,9 @@ export function applyPhrasingRewrites(
   evidence?: string,
 ): PhrasingApplyResult {
   const profile: PlayerProfile = structuredClone(card);
+  const safeReplacements = Array.isArray(replacements) ? replacements : [];
   const byId = new Map(
-    replacements
+    safeReplacements
       .filter((r) => r && typeof r.id === 'string' && typeof r.replacement === 'string')
       .map((r) => [r.id.trim(), r.replacement.trim()]),
   );
@@ -647,6 +679,12 @@ export function applyPhrasingRewrites(
       rejectedReasons.push({ id: item.id, reason: `new_figure:${gated.findings.map((f) => f.claim.text).join(',')}` });
       continue;
     }
+    const introducedNames = findIntroducedProperNouns(next, item.fieldText, card);
+    if (introducedNames.length > 0) {
+      keptOriginal += 1;
+      rejectedReasons.push({ id: item.id, reason: `introduced_name:${introducedNames.join(',')}` });
+      continue;
+    }
     if (replacementStillTriggers(item, next, card, index)) {
       keptOriginal += 1;
       rejectedReasons.push({ id: item.id, reason: 'still_flagged' });
@@ -658,7 +696,7 @@ export function applyPhrasingRewrites(
       rejectedReasons.push({ id: item.id, reason: 'sentence_not_found' });
       continue;
     }
-    const updated = field.body.replace(item.sentence, next);
+    const updated = field.body.replace(item.sentence, () => next);
     field.body = updated;
     field.set(updated);
     rewritten += 1;
@@ -751,38 +789,44 @@ export async function polishCardPhrasing(
   evidence: string,
   options: PolishCardPhrasingOptions = {},
 ): Promise<PlayerProfile> {
-  const index = buildPhraseIndex(pool, options.written ?? []);
-  const flagged = findRepeatedWording(profile, index);
-  if (flagged.length === 0) return profile;
-
-  const generate: StructuredCall = options.generate ?? ((args) => generateStructured(args));
-  const timeoutMs = options.timeoutMs ?? PHRASING_REWRITE_TIMEOUT_MS;
-
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const result = await Promise.race([
-    generate<{ replacements?: PhrasingReplacement[] }>({
-      task: 'synthesis',
-      prompt: buildPhrasingRewritePrompt(profile, flagged, index),
-      schema: PHRASING_REWRITE_SCHEMA,
-    }).catch((err) => {
-      console.warn('[CardPhrasing] Rewrite failed; keeping the card as written.', err);
-      return null;
-    }),
-    new Promise<null>((resolve) => {
-      timer = setTimeout(() => {
-        console.warn('[CardPhrasing] Rewrite timed out; keeping the card as written.');
-        resolve(null);
-      }, timeoutMs);
-    }),
-  ]);
-  clearTimeout(timer);
+  try {
+    const index = buildPhraseIndex(pool, options.written ?? []);
+    const flagged = findRepeatedWording(profile, index);
+    if (flagged.length === 0) return profile;
 
-  if (!result?.replacements?.length) return profile;
-  const applied = applyPhrasingRewrites(profile, flagged, result.replacements, index, evidence);
-  console.log(
-    `[CardPhrasing] ${profile.basicInfo?.name ?? 'card'}: rewritten ${applied.rewritten}/${applied.flagged} flagged sentences (kept ${applied.keptOriginal})`,
-  );
-  return applied.profile;
+    const generate: StructuredCall = options.generate ?? ((args) => generateStructured(args));
+    const timeoutMs = options.timeoutMs ?? PHRASING_REWRITE_TIMEOUT_MS;
+
+    const result = await Promise.race([
+      generate<{ replacements?: PhrasingReplacement[] }>({
+        task: 'synthesis',
+        prompt: buildPhrasingRewritePrompt(profile, flagged, index),
+        schema: PHRASING_REWRITE_SCHEMA,
+      }).catch((err) => {
+        console.warn('[CardPhrasing] Rewrite failed; keeping the card as written.', err);
+        return null;
+      }),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => {
+          console.warn('[CardPhrasing] Rewrite timed out; keeping the card as written.');
+          resolve(null);
+        }, timeoutMs);
+      }),
+    ]);
+
+    if (!Array.isArray(result?.replacements) || result.replacements.length === 0) return profile;
+    const applied = applyPhrasingRewrites(profile, flagged, result.replacements, index, evidence);
+    console.log(
+      `[CardPhrasing] ${profile.basicInfo?.name ?? 'card'}: rewritten ${applied.rewritten}/${applied.flagged} flagged sentences (kept ${applied.keptOriginal})`,
+    );
+    return applied.profile;
+  } catch (err) {
+    console.warn('[CardPhrasing] Polish failed unexpectedly; keeping the card as written.', err);
+    return profile;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -250,6 +250,40 @@ function makeCard(name: string, overrides: Partial<PlayerProfile> = {}): PlayerP
   assert.equal(resStrength.rewritten, 1);
   assert.ok(resStrength.profile.strengths[0].startsWith('**Sharp Shooting**: Snaps off early strikes'));
   assert.ok(resStrength.profile.strengths[0].endsWith('Converts half-chances quickly.'));
+
+  // 6d. Replacement containing `$&` is substituted literally (never splices the original sentence).
+  const resDollar = applyPhrasingRewrites(
+    target,
+    [p2],
+    [{ id: p2.id, replacement: 'Snaps off quick $& strikes before keepers can set their feet.' }],
+    index,
+  );
+  assert.equal(resDollar.rewritten, 1);
+  assert.ok(resDollar.profile.strengths[0].includes('quick $& strikes'), 'Literal $& must not expand to original sentence');
+  assert.ok(!resDollar.profile.strengths[0].includes('minimal backlift'), '$& must not re-insert original sentence');
+
+  // 6e. Replacement introducing an unmentioned proper name (club/person) is rejected; existing names and second-sentence openers pass.
+  const resName = applyPhrasingRewrites(
+    target,
+    [p2],
+    [{ id: p2.id, replacement: 'Snaps off early strikes when pressed by Real Madrid defenders.' }],
+    index,
+  );
+  assert.equal(resName.rewritten, 0);
+  assert.ok(resName.rejectedReasons.some((r) => r.id === p2.id && r.reason === 'introduced_name:Real,Madrid'));
+
+  const resKnownName = applyPhrasingRewrites(
+    target,
+    [p1],
+    [{ id: p1.id, replacement: 'Striker Test whips shots off his laces from 12 yards. He rarely needs a backswing.' }],
+    index,
+  );
+  assert.equal(resKnownName.rewritten, 1, 'Card player name and second-sentence pronoun opener must be allowed');
+
+  // 6f. Non-array replacements passed directly to applyPhrasingRewrites never throw.
+  const resMalformed = applyPhrasingRewrites(target, flagged, 'oops' as any, index);
+  assert.equal(resMalformed.rewritten, 0);
+  assert.equal(resMalformed.keptOriginal, flagged.length);
 }
 
 // 7. Variety metrics count shared sample n-grams and frames accurately.
@@ -298,6 +332,17 @@ await (async () => {
   assert.ok(polished.weaknesses[0].endsWith('Costs his side late chances.'));
   assert.deepEqual(polished.ratings, echoCard.ratings);
   assert.deepEqual(polished.attributes, echoCard.attributes);
+
+  // Malformed responses (non-array replacements string, null) fail closed without throwing.
+  const onStringReplacements = await polishCardPhrasing(echoCard, [], 'evidence', {
+    generate: async () => ({ replacements: 'oops' }) as any,
+  });
+  assert.equal(onStringReplacements, echoCard);
+
+  const onNullResult = await polishCardPhrasing(echoCard, [], 'evidence', {
+    generate: async () => null as any,
+  });
+  assert.equal(onNullResult, echoCard);
 
   // Error fails closed.
   const onError = await polishCardPhrasing(echoCard, [], 'evidence', {
