@@ -66,6 +66,9 @@ function proseFields(card: PlayerProfile): ProseField[] {
  * unsupported figure's sentence removed (a copy; the input is untouched) and what was found. Empty
  * evidence (a rating that read nothing) supports no figure; only a caller that passes none skips it.
  */
+/** Splits a leading `**Title:** ` prefix from a strength/weakness line so stripping its first sentence never drops the title. */
+const TRAIT_PREFIX_RE = /^(\s*\*\*[^*]+\*\*:?\s+)([\s\S]+)$/;
+
 export function checkCardFigures(
   card: PlayerProfile,
   evidence: string | undefined,
@@ -75,11 +78,16 @@ export function checkCardFigures(
   const profile: PlayerProfile = structuredClone(card);
   const findings: CardFigureFinding[] = [];
   for (const f of proseFields(profile)) {
+    const isTraitField = f.field.startsWith('strengths[') || f.field.startsWith('weaknesses[');
+    const traitMatch = isTraitField ? f.text.match(TRAIT_PREFIX_RE) : null;
+    const prefix = traitMatch ? traitMatch[1] : '';
+    const body = traitMatch ? traitMatch[2] : f.text;
     // Past windows are checked as past answers are: each figure's competition and season too.
-    const gated = gateFigureFindings(f.text, evidence, [], { scoped: options.historical });
+    const gated = gateFigureFindings(body, evidence, [], { scoped: options.historical });
     if (!gated.findings.length) continue;
     for (const finding of gated.findings) findings.push({ field: f.field, sentence: finding.sentence.trim(), figure: finding.claim.text });
-    f.set(gated.text.trim());
+    const remaining = gated.text.trim();
+    f.set(remaining ? `${prefix}${remaining}` : '');
   }
   // A list item the gate emptied goes; a moment with no description goes too.
   profile.strengths = (profile.strengths ?? []).filter((s) => !isEmptyItem(s));

@@ -448,5 +448,14 @@ await test('a flagged case alone still gets the call, and a rewrite that still a
   assert.equal(geminiPrompts.length, 0);
 });
 
+await test('a trait revision with an empty title is ignored instead of stripping the bold header', async () => {
+  const subject = card('Subject', ['**Own Strength:** kept.'], ['**Minimal Defensive Contribution:** stays high.', '**Own Weakness:** kept.']);
+  geminiReplyText = JSON.stringify({
+    revisions: [{ id: 'W1', drop: false, title: '', detail: 'Shows during quick opposition counter-attacks', consequence: 'Leaves his full-back exposed' }],
+  });
+  const revised = await reviseCardTraits(subject, pool, '');
+  assert.equal(revised.weaknesses[0], '**Minimal Defensive Contribution:** stays high.');
+});
+
 console.log(`\n${passes} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

@@ -105,5 +105,20 @@ await test('finishing a draft returns the gated card and the figure issues apart
   assert.ok(!finished.issues.some((i) => /12 assists/.test(i)));
 });
 
+await test('stripping an unsupported figure in the first sentence of a trait preserves its bold title', () => {
+  const c = card({
+    shortBio: 'Composed midfielder.',
+    strengths: ['**Tempo Setter:** He sets the rhythm.'],
+    weaknesses: [
+      '**Back-Post Tracking:** He conceded 9 far-post chances this autumn. He occasionally loses runners arriving late.',
+    ],
+    playstyleAndRole: { playstyle: { archetype: 'Tempo Mould', description: 'Dictates tempo.' }, bestRoles: ['Regista'] },
+    scoutingDebate: undefined,
+  });
+  const { profile, findings } = checkCardFigures(c, 'Played 14 matches this season.', { historical: false });
+  assert.equal(findings.length, 1);
+  assert.equal(profile.weaknesses[0], '**Back-Post Tracking:** He occasionally loses runners arriving late.');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

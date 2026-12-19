@@ -71,6 +71,7 @@ export interface StagedEntry {
   needsReview: boolean;
   reason: string;
   beforeUpdatedAt?: string;
+  beforeBio?: string;
   updatedCard: PlayerProfile;
 }
 
@@ -246,6 +247,12 @@ export async function lightCalibrateHistoricalCard(
 export const HISTORICAL_V2_ENRICH_SCHEMA = {
   type: Type.OBJECT,
   properties: {
+    shortBio: {
+      type: Type.STRING,
+      nullable: true,
+      description:
+        '80-120 word biographical introduction covering his career path (clubs and seasons shown in <career_record>), footballing standing in his era, and lasting mark—without repeating Peak Context, Tactical Brief, or Strengths. NEVER invent youth clubs, academies, birthplaces, transfers, or numbers not explicitly stated in <career_record> or <player_card>.',
+    },
     preferredFoot: {
       type: Type.STRING,
       enum: ['Right', 'Left', 'Two-footed'],
@@ -267,10 +274,11 @@ export const HISTORICAL_V2_ENRICH_SCHEMA = {
       description: '2 to 3 season-level entries strictly inside the card evaluated window.',
     },
   },
-  required: ['definingSeasons'],
+  required: ['shortBio', 'definingSeasons'],
 };
 
 export interface RawHistoricalV2Enrich {
+  shortBio?: string | null;
   preferredFoot?: PreferredFoot | string | null;
   definingSeasons?: Array<Partial<DefiningMoment>>;
 }
@@ -319,8 +327,9 @@ Weaknesses: ${(card.weaknesses ?? []).join(' ')}
 </player_card>
 ${options.careerText ? `<career_record>\n${options.careerText.slice(0, 5500)}\n</career_record>\n` : ''}<instructions>
 Upgrade this historical card to Card v2 without inventing unverified facts:
-1. definingSeasons: Write 2 to 3 season-level Defining Seasons strictly inside the window "${seasonOrEra}". Ground every claim in <career_record> and <player_card>; never invent match-level scores, opponents, or venues not stated above. Replace any prior career-wide moments.
-2. preferredFoot: Set "Right", "Left", or "Two-footed" ONLY if <career_record> or <player_card> explicitly states his preferred foot; otherwise return null.
+1. shortBio: Write an 80-120 word Biography introducing who he was in the wider game, the career path leading into this peak/era (strictly using clubs, seasons, and honours stated in <career_record> or <player_card>), his standing among contemporaries, and the lasting mark he left. Do NOT repeat Peak Context, Tactical Brief, or Strengths. NEVER invent youth clubs, academies, birthplaces, transfers, or numbers not explicitly stated above; leave them out if absent.
+2. definingSeasons: Write 2 to 3 season-level Defining Seasons strictly inside the window "${seasonOrEra}". Ground every claim in <career_record> and <player_card>; never invent match-level scores, opponents, or venues not stated above. Replace any prior career-wide moments.
+3. preferredFoot: Set "Right", "Left", or "Two-footed" ONLY if <career_record> or <player_card> explicitly states his preferred foot; otherwise return null.
 </instructions>`;
 
   const raw = await options.generate<RawHistoricalV2Enrich>({
@@ -360,6 +369,8 @@ Upgrade this historical card to Card v2 without inventing unverified facts:
   if (foot) nextBasic.preferredFoot = foot;
   else delete nextBasic.preferredFoot;
 
+  const candidateBio = typeof raw?.shortBio === 'string' ? raw.shortBio.trim() : '';
+
   let next: PlayerProfile = {
     ...restCard,
     cardVersion: 2,
@@ -368,13 +379,13 @@ Upgrade this historical card to Card v2 without inventing unverified facts:
     ...(outputSummary ? { outputSummary } : {}),
   };
 
-  // Run the figure gate on newly enriched Defining Seasons against `careerText` (leaving
-  // already-vetted card bio/strengths untouched while stripping invented figures in moments),
-  // followed by manager scrubbing and prompt-leak gating.
+  // Run the figure gate on newly enriched Defining Seasons and rewritten Biography against
+  // `careerText` (leaving already-vetted strengths/weaknesses/playstyle untouched while stripping
+  // invented figures in moments or bio), followed by manager scrubbing and prompt-leak gating.
   const gatedEnriched = checkCardFigures(
     {
       ...next,
-      shortBio: '',
+      shortBio: candidateBio,
       latestUpdate: '',
       strengths: [],
       weaknesses: [],
@@ -385,8 +396,10 @@ Upgrade this historical card to Card v2 without inventing unverified facts:
     expandTables(options.careerText ?? ''),
     { historical: true },
   ).profile;
+  const gatedBio = gatedEnriched.shortBio.trim();
   next = {
     ...next,
+    shortBio: gatedBio.length >= 60 ? gatedBio : card.shortBio,
     definingMoments: gatedEnriched.definingMoments ?? [],
   };
   next = scrubProfileManagerMentions(next, { currentHeadCoach: null, currentClub: card.basicInfo.club });
@@ -498,15 +511,24 @@ export function renderDiffMarkdown(staging: StagingFile, usageBlock = ''): strin
     '',
     '## Diffs (sorted by largest move)',
     '',
-    '| Player | Edition | Pos | Before | After | Delta | Pot (Before→After) | Runs | Spread | Tier | Reason |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| Player | Edition | Pos | Before | After | Delta | Pot (Before→After) | Runs | Spread | Tier | Foot | Reason |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
   ];
 
   for (const e of sorted) {
     const deltaStr = e.delta === 0 ? '0' : e.delta > 0 ? `+${e.delta}` : String(e.delta);
+    const footStr = e.updatedCard?.basicInfo?.preferredFoot ?? '–';
     lines.push(
-      `| ${e.player} | ${e.edition} | ${e.position} | ${e.beforeOverall} | **${e.afterOverall}** | ${deltaStr} | ${e.beforePotential}→${e.afterPotential} | ${e.runs.map((x) => x ?? '–').join(', ')} | ${e.spread}${e.needsReview ? ' (!)' : ''} | ${getShortTierLabel(e.afterOverall)} | ${e.reason.replace(/\|/g, '/')} |`,
+      `| ${e.player} | ${e.edition} | ${e.position} | ${e.beforeOverall} | **${e.afterOverall}** | ${deltaStr} | ${e.beforePotential}→${e.afterPotential} | ${e.runs.map((x) => x ?? '–').join(', ')} | ${e.spread}${e.needsReview ? ' (!)' : ''} | ${getShortTierLabel(e.afterOverall)} | ${footStr} | ${e.reason.replace(/\|/g, '/')} |`,
     );
+  }
+
+  const bioDiffs = sorted.filter((e) => e.beforeBio && e.updatedCard?.shortBio && e.beforeBio.trim() !== e.updatedCard.shortBio.trim());
+  if (bioDiffs.length > 0) {
+    lines.push('', '## Biography Diffs', '');
+    for (const e of bioDiffs) {
+      lines.push(`### ${e.player} (${e.edition})`, '', `- **Before:** ${e.beforeBio!.trim()}`, `- **After:** ${e.updatedCard.shortBio.trim()}`, '');
+    }
   }
 
   if (staging.errors.length > 0) {
@@ -839,12 +861,13 @@ async function main(): Promise<void> {
             needsReview: res.needsReview,
             reason: res.reason,
             beforeUpdatedAt: row.updated_at,
+            beforeBio: card.shortBio,
             updatedCard: enrichedCard,
           };
           existing.entries.push(entry);
           const sign = entry.delta > 0 ? `+${entry.delta}` : String(entry.delta);
           console.log(
-            `[${existing.entries.length}/${targetRows.length}] ${player}: ${entry.beforeOverall} -> ${entry.afterOverall} (${sign}, runs ${entry.runs.join('/')}${entry.needsReview ? ' !' : ''}, output=${enrichedCard.outputSummary ? 'yes' : 'no'}, touchpoint=${enrichedCard.archetypeAnalysis?.playsLikeBlend ? 'yes' : 'null'})`,
+            `[${existing.entries.length}/${targetRows.length}] ${player}: ${entry.beforeOverall} -> ${entry.afterOverall} (${sign}, runs ${entry.runs.join('/')}${entry.needsReview ? ' !' : ''}, output=${enrichedCard.outputSummary ? 'yes' : 'no'}, foot=${enrichedCard.basicInfo.preferredFoot ?? 'none'})`,
           );
           if (existing.entries.length % 10 === 0) saveProgress();
         } catch (err) {
@@ -994,6 +1017,7 @@ async function main(): Promise<void> {
           needsReview: Boolean(res.calibration?.needsReview),
           reason: res.calibration?.reasons?.[0] ?? '',
           beforeUpdatedAt: row.updated_at,
+          beforeBio: oldCard.shortBio,
           updatedCard: res,
         };
         existing.entries.push(entry);

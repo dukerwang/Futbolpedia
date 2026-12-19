@@ -181,6 +181,8 @@ Honours:
     careerText: wikiCareer,
     generate: async () =>
       ({
+        shortBio:
+          'Arriving at Arsenal from Italy, Thierry Henry reshaped the Premier League centre-forward role across the early 2000s, netting 30 league goals in 2003-04. He also scored 99 Champions League goals.',
         preferredFoot: 'Right', // unsourced in wikiCareer/card -> must be dropped by code!
         definingSeasons: [
           { year: '2003-04', title: 'Invincibles Golden Shoe', description: 'Led Arsenal unbeaten with 30 league goals. Also hit 19 hat-tricks.' },
@@ -191,6 +193,14 @@ Honours:
   assert.equal(enriched.cardVersion, 2);
   assert.equal(enriched.archetypeAnalysis, undefined, 'legacy archetypeAnalysis must be dropped on Card v2 enrichment');
   assert.equal(enriched.basicInfo.preferredFoot, undefined, 'unsourced preferredFoot must be stripped in code');
+  assert.ok(
+    enriched.shortBio.includes('reshaped the Premier League centre-forward role') && enriched.shortBio.includes('30 league goals'),
+    'grounded historical Biography rewrite must be adopted',
+  );
+  assert.ok(
+    !enriched.shortBio.includes('99 Champions League goals'),
+    'invented figure in rewritten historical Biography must be stripped by checkCardFigures',
+  );
   assert.deepEqual(
     enriched.definingMoments?.map((m) => m.year),
     ['2003-04'],
@@ -210,12 +220,44 @@ Honours:
   ]);
   assert.deepEqual(enriched.outputSummary?.honours, ['Premier League', '2× European Golden Shoe']);
 
-  // 6b. Sourced preferredFoot is kept when evidence states it
+  // 6b. Sourced preferredFoot is kept when evidence states it; too-short/empty bio falls back to card.shortBio
   const sourcedFoot = await enrichHistoricalCardV2(legacyPrime, {
     careerText: `${wikiCareer}\n\nSummary: Thierry Henry was a right-footed striker who drifted to the left channel.`,
-    generate: async () => ({ preferredFoot: 'Right', definingSeasons: [] }) as any,
+    generate: async () => ({ shortBio: 'Too short.', preferredFoot: 'Right', definingSeasons: [] }) as any,
   });
   assert.equal(sourcedFoot.basicInfo.preferredFoot, 'Right');
+  assert.equal(sourcedFoot.shortBio, legacyPrime.shortBio, 'short/empty rewritten bio must fall back safely to existing shortBio');
+
+  // 6c. Diff report includes Foot column and Biography Diffs when bio changes
+  const mdWithBio = renderDiffMarkdown({
+    calibrationVersion: 'ladder-v1',
+    mode: 'historical',
+    backupFile: 'backup.json',
+    generatedAt: '2026-12-19T00:00:00Z',
+    entries: [
+      {
+        slug: 'prime-henry',
+        player: 'Thierry Henry',
+        edition: 'prime',
+        position: 'Centre Forward',
+        beforeOverall: 96,
+        beforePotential: 96,
+        afterOverall: 96,
+        afterPotential: 96,
+        delta: 0,
+        runs: [96, 96, 96],
+        spread: 0,
+        needsReview: false,
+        reason: 'Anchored at 96.',
+        beforeBio: legacyPrime.shortBio,
+        updatedCard: { ...enriched, basicInfo: { ...enriched.basicInfo, preferredFoot: 'Right' } },
+      },
+    ],
+    errors: [],
+  });
+  assert.ok(mdWithBio.includes('| Foot |'), 'diff table must include Foot column');
+  assert.ok(mdWithBio.includes('## Biography Diffs'), 'diff report must include Biography Diffs section');
+  assert.ok(mdWithBio.includes('- **Before:**') && mdWithBio.includes('- **After:**'));
 
   // 7. Restore payload helper preserves full rows and supports slug filtering
   const allRestore = buildRestorePayload(rows);
