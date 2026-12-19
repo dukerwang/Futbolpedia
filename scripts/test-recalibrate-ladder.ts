@@ -5,7 +5,8 @@
  * pure-code live-peer placement refresh, and diff report rendering. Zero network or DB calls.
  */
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PlayerProfile } from '../types';
 import { CALIBRATION_VERSION } from '../constants/ratingLadders';
@@ -14,12 +15,14 @@ import {
   buildRestorePayload,
   classifyEdition,
   computePlacementUpdates,
+  defaultPolishOutPath,
   enrichHistoricalCardV2,
   isActiveRow,
   lightCalibrateHistoricalCard,
   polishStagingEntries,
   renderDiffMarkdown,
   selectBatchRows,
+  writePolishedStaging,
   type ProfileRow,
   type StagingFile,
 } from './recalibrate-ladder';
@@ -388,9 +391,34 @@ Honours:
   assert.equal(polishCalls, 1, 'only the flagged card should invoke a polish model call');
   assert.equal(polishSummary.processed, 2);
   assert.equal(polishSummary.rewrittenCards, 1);
+  assert.equal(polishSummary.rewrittenSentences, 1);
+  assert.equal(polishSummary.flagsBefore, 1);
+  assert.equal(polishSummary.flagsAfter, 0);
   assert.equal(stagingFixture.entries[0].afterOverall, 96);
   assert.equal(stagingFixture.entries[0].updatedCard.basicInfo.preferredFoot, 'Right');
   assert.ok(!stagingFixture.entries[0].updatedCard.weaknesses[0].includes('Shows when'));
+  assert.equal(stagingFixture.entries[0].phrasingDiffs?.length, 1, 'rewritten sentences must be recorded in phrasingDiffs');
+  assert.equal(stagingFixture.entries[0].phrasingDiffs?.[0]?.field, 'weaknesses[0]');
+  assert.equal(stagingFixture.entries[1].phrasingDiffs, undefined, 'clean cards should not carry phrasingDiffs');
+
+  // 11. Non-destructive --polish default output path + input file bytes stay untouched + Wording Diffs
+  assert.equal(defaultPolishOutPath('/tmp/staging-current.json'), '/tmp/staging-current.polished.json');
+  assert.notEqual(defaultPolishOutPath('/tmp/staging-current.json'), '/tmp/staging-current.json');
+  const polishedMd = renderDiffMarkdown(stagingFixture);
+  assert.ok(polishedMd.includes('## Wording Diffs'), 'diff report must include Wording Diffs section');
+  assert.ok(polishedMd.includes('weaknesses[0] (Before):') && polishedMd.includes('weaknesses[0] (After):'));
+  const tmpDir = mkdtempSync(join(tmpdir(), 'futbolpedia-polish-test-'));
+  try {
+    const inputPath = join(tmpDir, 'staging-current.json');
+    const originalBytes = JSON.stringify({ ...stagingFixture, entries: [] }, null, 2);
+    writeFileSync(inputPath, originalBytes);
+    const { outPath, mdPath } = writePolishedStaging(inputPath, stagingFixture, polishedMd);
+    assert.equal(outPath, join(tmpDir, 'staging-current.polished.json'));
+    assert.equal(readFileSync(inputPath, 'utf8'), originalBytes, 'original staging file bytes must remain untouched when --out is absent');
+    assert.ok(existsSync(outPath) && existsSync(mdPath), 'polished JSON and Markdown must be written to new paths');
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
 
   console.log('test-recalibrate-ladder: all checks passed');
 }
