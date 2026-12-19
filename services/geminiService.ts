@@ -85,6 +85,7 @@ import { RaterFailure, RaterRetired, runAgenticRater, type RaterDeps } from './a
 import { getClubManager, isSameClub } from './clubManagers';
 import { attachVerifiedManager } from './profileManagerGrounding';
 import { deriveOutputSummaryFromEvidence } from './cardOutput';
+import { polishCardPhrasing } from './cardPhrasing';
 import { reviseCardTraits } from './cardTraits';
 import { namesCardPlayer } from './kb/cardIdentity';
 import {
@@ -329,6 +330,8 @@ const rateDossier = async (params: {
   raterDeps?: RaterDeps;
   /** Tests swap in the calibration panel's structured generator. */
   calibrationGenerate?: StructuredCall;
+  /** Tests swap in the post-calibration phrasing rewrite's structured generator. */
+  phrasingGenerate?: StructuredCall;
 }): Promise<string | PlayerProfile> => {
   const { context, imageData, options, perf, blind } = params;
   const callerCtx = getTurnContext();
@@ -1049,6 +1052,18 @@ const rateDossier = async (params: {
   });
   profile = calibrated.profile;
   perf('ladder calibration');
+
+  // Post-calibration wording polish: runs strictly after calibration so ratings, attributes,
+  // peerPlacement, and calibration stay locked while repeated moulds and schema-echo openers
+  // are rewritten in place with figure-gate and length guardrails.
+  profile = await polishCardPhrasing(
+    profile,
+    [...getSupabaseCalibratedPool(), ...savedDossiers, ...conversationDossiers],
+    rated.evidence,
+    { generate: params.phrasingGenerate },
+  );
+  perf('card phrasing');
+
   if (!isHistorical) {
     // API-Football's registered club decides whose manager is shown. The card's club stands in
     // only when API-Football has no record; when they disagree, nobody can say which club is

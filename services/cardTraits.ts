@@ -23,9 +23,11 @@ export interface RawStrength {
   impact?: string;
 }
 
-/** How the synthesis schema returns a weakness: its name, where it shows, what it costs. */
+/** How the synthesis schema returns a weakness: its name, the situations it arises in, what it costs. */
 export interface RawWeakness {
   title?: string;
+  situations?: string;
+  /** Legacy field name accepted for older drafts and patches. */
   whereItShows?: string;
   cost?: string;
 }
@@ -41,7 +43,7 @@ export const STRENGTH_ITEM_SCHEMA = {
     method: {
       type: Type.STRING,
       description:
-        'One or two sentences: how he does it, in which situations, and what sets his way of doing it apart from other players strong in the same area.',
+        'One or two natural sentences: how he does it, in which situations, and what sets his way of doing it apart from other players strong in the same area.',
     },
     impact: {
       type: Type.STRING,
@@ -59,10 +61,10 @@ export const WEAKNESS_ITEM_SCHEMA = {
       description:
         'Two to four plain words a football fan would use, in title case, naming this specific limitation of his, not the attribute or skill category it falls under.',
     },
-    whereItShows: {
+    situations: {
       type: Type.STRING,
       description:
-        'One or two sentences: the match situations, phases or opponents where it shows in the role this card rates, and what it looks like when it does.',
+        'One or two natural sentences: the match situations, phases or opponents that expose this limitation in the role this card rates, and what it looks like on the pitch.',
     },
     cost: {
       type: Type.STRING,
@@ -70,7 +72,7 @@ export const WEAKNESS_ITEM_SCHEMA = {
         'One sentence: what it cost his team, how opponents played on it or what his team had to build around, with the evidence for it.',
     },
   },
-  required: ['title', 'whereItShows', 'cost'],
+  required: ['title', 'situations', 'cost'],
 };
 
 const endSentence = (s: string): string => {
@@ -106,7 +108,7 @@ export function toTraitLines(raw: unknown, kind: TraitKind): string[] {
         return formatTrait(s.title, s.method, s.impact);
       }
       const w = item as RawWeakness;
-      return formatTrait(w.title, w.whereItShows, w.cost);
+      return formatTrait(w.title, w.situations ?? w.whereItShows, w.cost);
     })
     .map((line) => line.trim())
     .filter(Boolean);
