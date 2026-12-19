@@ -17,9 +17,11 @@ import {
   enrichHistoricalCardV2,
   isActiveRow,
   lightCalibrateHistoricalCard,
+  polishStagingEntries,
   renderDiffMarkdown,
   selectBatchRows,
   type ProfileRow,
+  type StagingFile,
 } from './recalibrate-ladder';
 
 const makeRow = (
@@ -275,6 +277,120 @@ Honours:
   const calibClauseAt = migSql.indexOf("is distinct from coalesce(old.player_data->>'calibrationVersion', '')");
   const archiveGuardAt = migSql.indexOf("if old.player_slug like '%--%' then");
   assert.ok(calibClauseAt > 0 && archiveGuardAt > calibClauseAt, 'recalibration/restore clause must run before archive-row lock');
+
+  // 9. Historical Card v2 enrichment runs polishCardPhrasing when phrasePool is supplied,
+  //    rewriting flagged schema-echo openers without changing ratings, attributes, or outputSummary
+  const echoPrime: PlayerProfile = {
+    ...legacyPrime,
+    weaknesses: [
+      '**Aerial Duels:** Shows when defenders pin him centrally in static penalty-box battles and contest lofted balls.',
+      '**Selective Tracking:** Conserves energy off the ball rather than pressing deep into midfield channels.',
+    ],
+  };
+  let enrichCalls = 0;
+  const polishedHistorical = await enrichHistoricalCardV2(echoPrime, {
+    careerText: wikiCareer,
+    phrasePool: [],
+    written: [],
+    generate: async ({ schema }) => {
+      enrichCalls += 1;
+      if ('replacements' in ((schema as any).properties ?? {})) {
+        return {
+          replacements: [
+            {
+              id: 'P1',
+              replacement: 'Defenders who pin him centrally in static penalty-box battles can outjump him on lofted balls.',
+            },
+          ],
+        } as any;
+      }
+      return {
+        shortBio:
+          'Arriving at Arsenal from Italy, Thierry Henry reshaped the Premier League centre-forward role across the early 2000s, netting 30 league goals in 2003-04.',
+        preferredFoot: null,
+        definingSeasons: [
+          { year: '2003-04', title: 'Invincibles Golden Shoe', description: 'Led Arsenal unbeaten with 30 league goals.' },
+        ],
+      } as any;
+    },
+  });
+  assert.equal(enrichCalls, 2, 'historical enrichment + phrasing polish should fire 1 enrich call + 1 polish call');
+  assert.equal(polishedHistorical.ratings.overall, echoPrime.ratings.overall);
+  assert.ok(
+    polishedHistorical.weaknesses[0].startsWith('**Aerial Duels:** Defenders who pin him centrally'),
+    'flagged schema-echo opener must be rewritten while preserving the bold trait title',
+  );
+
+  // 10. polishStagingEntries rewrites flagged staged cards, skips clean cards (0 model calls),
+  //     and keeps ratings, attributes, outputSummary, and preferredFoot untouched
+  const cleanCard: PlayerProfile = {
+    ...makeRow('clean-player', 'Clean Midfielder', 'Central Midfielder', 88, 'current', CALIBRATION_VERSION).player_data,
+    shortBio: 'Clean Midfielder rose through Valencia before settling in Madrid as a steady central presence.',
+    strengths: ['**Composed Tempo:** Dictates midfield build-up cleanly under pressure.'],
+    weaknesses: ['**Modest Sprint Burst:** Recovery defenders can close down long open-field carries.'],
+  };
+  const stagingFixture: StagingFile = {
+    calibrationVersion: CALIBRATION_VERSION,
+    mode: 'current',
+    backupFile: 'backup.json',
+    generatedAt: '2026-12-19T00:00:00Z',
+    entries: [
+      {
+        slug: 'prime-henry',
+        player: 'Thierry Henry',
+        edition: 'prime',
+        position: 'Centre Forward',
+        beforeOverall: 96,
+        beforePotential: 96,
+        afterOverall: 96,
+        afterPotential: 96,
+        delta: 0,
+        runs: [96, 96, 96],
+        spread: 0,
+        needsReview: false,
+        reason: 'Anchored at 96.',
+        updatedCard: { ...echoPrime, basicInfo: { ...echoPrime.basicInfo, preferredFoot: 'Right' } },
+      },
+      {
+        slug: 'clean-player',
+        player: 'Clean Midfielder',
+        edition: 'current',
+        position: 'Central Midfielder',
+        beforeOverall: 88,
+        beforePotential: 88,
+        afterOverall: 88,
+        afterPotential: 88,
+        delta: 0,
+        runs: [88, 88, 88],
+        spread: 0,
+        needsReview: false,
+        reason: 'Clean.',
+        updatedCard: cleanCard,
+      },
+    ],
+    errors: [],
+  };
+  let polishCalls = 0;
+  const polishSummary = await polishStagingEntries(stagingFixture, [], {
+    concurrency: 1,
+    generate: async () => {
+      polishCalls += 1;
+      return {
+        replacements: [
+          {
+            id: 'P1',
+            replacement: 'Defenders who pin him centrally in static penalty-box battles can outjump him on lofted balls.',
+          },
+        ],
+      } as any;
+    },
+  });
+  assert.equal(polishCalls, 1, 'only the flagged card should invoke a polish model call');
+  assert.equal(polishSummary.processed, 2);
+  assert.equal(polishSummary.rewrittenCards, 1);
+  assert.equal(stagingFixture.entries[0].afterOverall, 96);
+  assert.equal(stagingFixture.entries[0].updatedCard.basicInfo.preferredFoot, 'Right');
+  assert.ok(!stagingFixture.entries[0].updatedCard.weaknesses[0].includes('Shows when'));
 
   console.log('test-recalibrate-ladder: all checks passed');
 }
