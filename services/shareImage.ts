@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import satori from 'satori';
 import { initWasm, Resvg } from '@resvg/resvg-wasm';
@@ -10,18 +10,14 @@ import { IMAGE_HEIGHT, IMAGE_WIDTH } from './shareMeta';
 import type { ChatPage } from './sharePages';
 
 /**
- * Link preview images, drawn on the server: the cream headline layout for a card (rating, name,
- * archetype, share line, strength chips) and for a shared chat (the opening question and the
- * cards it discusses). satori lays the tree out as SVG and resvg's WebAssembly build turns it into
+ * Link preview images, drawn on the server: a cream player card or a dark conversation preview
+ * with the opening question and any cards it discusses. Satori lays the tree out as SVG and resvg's WebAssembly build turns it into
  * a 1200×630 PNG, so nothing depends on the host's native libraries. Server only.
  */
 
-/** Playfair's default figures are old-style (a 9 drops below the line); ratings use lining figures. */
-
-/** The app's own tokens (the Tailwind config in index.html). */
+/** The app's own tokens from tailwind.config.js. */
 const COLORS = {
   cream: '#F5F2E9',
-  creamLight: '#FAF9F6',
   ink: '#1A1F2E',
   muted: '#8C8982',
   rule: '#D6D3CA',
@@ -170,34 +166,119 @@ export function cardImageTree(card: PlayerProfile): Node {
   );
 }
 
+const CHAT = {
+  paper: '#FFFEFA',
+  mint: '#34D399',
+  surface: '#252B3D',
+  border: '#3E4559',
+};
+
+// Use the same ball as the header, without the favicon's surrounding ring.
+const favicon = new URL('../public/favicon.svg', import.meta.url);
+const ballPath = existsSync(favicon) && readFileSync(favicon, 'utf8').match(/<path class="icon-elem" d="([^"]+)"/)?.[1];
+
+function chatHeader(replies: number): Node {
+  return h('div', {
+    height: 112, alignItems: 'center', margin: '0 64px', borderBottom: `2px solid ${CHAT.border}`,
+  },
+    ballPath && {
+      type: 'svg',
+      props: {
+        width: 56, height: 56, viewBox: '0 -960 960 960',
+        children: { type: 'path', props: { d: ballPath, fill: CHAT.mint } },
+      },
+    },
+    h('div', {
+      marginLeft: ballPath ? 12 : 0, fontFamily: 'Playfair Display', fontSize: 48, fontWeight: 700, letterSpacing: -1.8,
+    }, 'Futbolpedia'),
+    mono(22, CHAT.mint, `Conversation · ${replies} ${replies === 1 ? 'reply' : 'replies'}`, { marginLeft: 'auto', letterSpacing: 2 }),
+  );
+}
+
+/** Keep a complete opening question rather than cutting off a second one mid-sentence. */
+export function chatHeadline(page: Pick<ChatPage, 'question' | 'title'>): { headline: string; followUp: string } {
+  const text = (page.question.trim() || page.title).replace(/\s+/g, ' ').trim();
+  const split = text.match(/^(.+?[?？][”"’]?) (.+)$/u);
+  if (!split) return { headline: clip(text, 180), followUp: '' };
+  const [, first, rest] = split;
+  return {
+    headline: clip(first, 180),
+    followUp: first.length <= 110 && rest.length <= 105 && /[?？][”"’]?$/.test(rest) ? rest : '',
+  };
+}
+
+function chatCards(cards: PlayerProfile[]): Node {
+  return h('div', { margin: '0 64px 28px', gap: 16 },
+    ...cards.map((card) => {
+      const edition = describeCardEdition(card);
+      const narrow = cards.length === 4;
+      return h('div', {
+        alignItems: 'center', flex: 1, maxWidth: 520, background: CHAT.surface,
+        border: `1px solid ${CHAT.border}`, borderRadius: 14, padding: '12px 16px', overflow: 'hidden',
+      },
+        h('div', { fontSize: narrow ? 34 : 40, fontWeight: 600, letterSpacing: -1.5, color: CHAT.mint, marginRight: 14 }, String(card.ratings?.overall ?? '')),
+        h('div', { flexDirection: 'column', flex: 1, overflow: 'hidden' },
+          h('div', {
+            fontSize: narrow ? 19 : 22, fontWeight: 600, lineHeight: 1.15,
+            display: 'block', wordBreak: 'break-word', lineClamp: 2,
+          }, clip(card.basicInfo?.name ?? '', 36)),
+          h('div', {
+            fontSize: narrow ? 15 : 17, color: edition.tone === 'amber' ? '#D9B061' : COLORS.rule,
+            marginTop: 3, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden',
+          }, clip(edition.label, 40)),
+        ),
+      );
+    }),
+  );
+}
+
 export function chatImageTree(page: Pick<ChatPage, 'title' | 'question' | 'replies' | 'cards'>): Node {
-  const headline = page.question || page.title;
-  const showTitle = !!page.question && page.title && page.title !== page.question;
-  const quoted = page.question ? `“${clip(headline, 120)}”` : clip(headline, 120);
-  return frame(
-    { padding: '60px 76px 56px' },
-    topBar(`Conversation · ${page.replies} ${page.replies === 1 ? 'reply' : 'replies'}`),
-    h('div', { fontFamily: 'Playfair Display', fontWeight: 700, fontSize: fitSize(quoted, 60, 60, 40), lineHeight: 1.14, marginTop: 'auto' }, quoted),
-    showTitle ? h('div', { fontSize: 24, marginTop: 14, color: COLORS.muted }, clip(page.title, 80)) : null,
-    page.cards.length
-      ? h(
-          'div',
-          { marginTop: 28, paddingTop: 22, borderTop: `2px solid ${COLORS.rule}` },
-          ...page.cards.slice(0, 4).map((c) =>
-            h(
-              'div',
-              { alignItems: 'center', background: COLORS.creamLight, border: `2px solid ${COLORS.rule}`, borderRadius: 14, padding: '10px 18px 10px 12px', marginRight: 14 },
-              h('div', { fontFamily: 'Playfair Display', fontWeight: 700, fontVariantNumeric: 'lining-nums', fontSize: 36, color: COLORS.emerald, marginRight: 12, minWidth: 48, justifyContent: 'center' }, String(c.ratings?.overall ?? '')),
-              h(
-                'div',
-                { flexDirection: 'column' },
-                h('div', { fontSize: 20, fontWeight: 600 }, clip(c.basicInfo?.name ?? '', page.cards.length > 2 ? 16 : 24)),
-                h('div', { fontSize: 16, color: COLORS.muted, marginTop: 2 }, describeCardEdition(c).label),
-              ),
-            ),
-          ),
-        )
-      : null,
+  const { headline, followUp } = chatHeadline(page);
+  const cards = page.cards.slice(0, 4);
+  const detail = !cards.length && followUp;
+  const compact = !!(cards.length || detail);
+  const size = compact ? fitSize(headline, 78, 80, 46) : fitSize(headline, 84, 90, 50);
+  // Allow for a two-line follow-up or a row of cards, including wrapped player names.
+  const headlineHeight = compact ? 272 : 392;
+  return h('div', {
+    width: IMAGE_WIDTH, height: IMAGE_HEIGHT, background: COLORS.ink, color: CHAT.paper,
+    fontFamily: 'Inter', flexDirection: 'column',
+  },
+    chatHeader(page.replies),
+    h('div', { flex: 1, margin: '0 64px', flexDirection: 'column', justifyContent: 'center', overflow: 'hidden' },
+      h('div', {
+        fontFamily: 'Playfair Display', fontWeight: 700, fontStyle: 'normal', fontSize: size, lineHeight: 1.12,
+        letterSpacing: -size * 0.025, wordBreak: 'break-word', display: 'block',
+        lineClamp: Math.floor(headlineHeight / (size * 1.12)),
+      }, headline),
+      detail && h('div', {
+        fontFamily: 'Playfair Display', fontWeight: 700, fontStyle: 'italic', color: CHAT.mint,
+        marginTop: 24, fontSize: 39, lineHeight: 1.22, wordBreak: 'break-word', display: 'block', lineClamp: 2,
+      }, detail),
+    ),
+    cards.length ? chatCards(cards) : null,
+    chatFooter(),
+  );
+}
+
+function chatFooter(): Node {
+  // Keep the lower left clear for the title badge that X overlays on large image links.
+  return h('div', {
+    position: 'relative', height: 102, background: CHAT.surface, borderTop: `3px solid ${CHAT.mint}`, overflow: 'hidden',
+    alignItems: 'center', justifyContent: 'flex-end', paddingRight: 64,
+  },
+    ...Array.from({ length: 20 }, (_, i) => {
+      const radius = 178 + i * 9;
+      return h('div', {
+        position: 'absolute', left: 320 - radius, top: 203 - radius, width: 2 * radius, height: 2 * radius,
+        borderRadius: radius, border: '2px solid rgba(52, 211, 153, 0.32)',
+      });
+    }),
+    h('div', { fontSize: 30, fontWeight: 600, letterSpacing: -0.6 }, 'Continue the conversation'),
+    { type: 'svg', props: {
+      width: 46, height: 32, viewBox: '0 0 46 32',
+      children: { type: 'path', props: { d: 'M18 28L42 4M19 4H42V27', fill: 'none', stroke: CHAT.mint, strokeWidth: 3.5 } },
+    } },
   );
 }
 
