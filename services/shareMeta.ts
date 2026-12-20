@@ -55,10 +55,12 @@ export function cardImageVersion(card: PlayerProfile): string {
   );
 }
 
+// Chat PNGs are immutable. Bump the layout version when the template changes.
+const CHAT_IMAGE_LAYOUT = 2;
+
 export function chatImageVersion(page: Pick<ChatPage, 'title' | 'question' | 'replies' | 'cards'>): string {
-  return shortHash(
-    JSON.stringify([page.title, page.question, page.replies, page.cards.map((c) => [getCardKey(c), c.ratings?.overall])]),
-  );
+  const cards = page.cards.map((c) => [getCardKey(c), c.basicInfo?.name, c.ratings?.overall, describeCardEdition(c).label]);
+  return shortHash(JSON.stringify([CHAT_IMAGE_LAYOUT, page.title, page.question, page.replies, cards]));
 }
 
 /** `/og/p/<archive slug>-<version>.png`, or null for an undated legacy card. */

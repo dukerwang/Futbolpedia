@@ -9,7 +9,7 @@
  */
 import assert from 'node:assert/strict';
 import type { PlayerProfile } from '../types';
-import { clip, renderCardImage, renderChatImage, renderDefaultImage, strengthChips } from '../services/shareImage';
+import { chatHeadline, clip, renderCardImage, renderChatImage, renderDefaultImage, strengthChips } from '../services/shareImage';
 
 let passes = 0;
 let failures = 0;
@@ -65,6 +65,22 @@ async function main() {
     assert.deepEqual(pngSize(withCards), [1200, 630]);
     const without = await renderChatImage({ title: 'Arsenal this season', question: '', replies: 1, cards: [] });
     assert.deepEqual(pngSize(without), [1200, 630]);
+  });
+
+  await test('a two-part matchday question keeps the complete headline and follow-up', async () => {
+    const headline = 'Could Man United draw at Arsenal today and still be bottom of the Premier League at Christmas?';
+    const followUp = 'What would have to happen in the earlier games, and where does goal difference come into it?';
+    const page = { title: 'Manchester United Bottom at Christmas', question: `${headline}\n\n${followUp}`, replies: 1, cards: [] };
+    assert.deepEqual(chatHeadline(page), { headline, followUp });
+    assert.deepEqual(pngSize(await renderChatImage(page)), [1200, 630]);
+    assert.deepEqual(chatHeadline({ ...page, question: headline + ' ' + 'one more thing '.repeat(30) + '?' }), { headline, followUp: '' });
+    assert.deepEqual(chatHeadline({ ...page, question: '  ' }), { headline: page.title, followUp: '' });
+  });
+
+  await test('a long question with four cards renders at the same size', async () => {
+    const page = { title: 'A comparison', question: 'Who would you pick '.repeat(100), replies: 10, cards: Array(4).fill(card()) };
+    assert.ok(chatHeadline(page).headline.endsWith('…'));
+    assert.deepEqual(pngSize(await renderChatImage(page)), [1200, 630]);
   });
 
   await test('the default image renders', async () => {

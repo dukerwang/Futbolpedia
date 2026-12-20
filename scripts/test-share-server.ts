@@ -114,6 +114,18 @@ async function main() {
     const body = await res.text();
     assert.match(body, /<title>Saka this season<\/title>/);
     assert.match(body, /content="How good is Saka right now\?"/);
+    const image = body.match(/<meta property="og:image" content="([^"]+)"/)?.[1];
+    assert.ok(image);
+    assert.ok(body.includes(`<meta name="twitter:image" content="${image}">`));
+    const path = new URL(image).pathname;
+    assert.match(path, /^\/og\/c\/AB12CD-[a-f0-9]{8}\.png$/);
+    const png = await get(path);
+    assert.equal(png.status, 200);
+    assert.equal(png.headers.get('content-type'), 'image/png');
+    assert.equal(png.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    const old = await get('/og/c/AB12CD-00000000.png');
+    assert.equal(old.status, 302);
+    assert.equal(old.headers.get('location'), path);
     assert.equal((await get('/c/ab12cd')).status, 301);
     assert.equal((await get('/c/ZZZZZZ')).status, 404);
   });
