@@ -166,7 +166,7 @@ ${formatRatingScaleForPrompt()}
 </scale>
 <rules>
 ${CALIBRATION_JUDGE_RULES}
-Unified Scale: Grade historical peaks and recent single-season snapshots on the exact same 1–99 scale with zero nostalgia inflation and zero recency discount. Use 96–99 strictly for all-time generational icons among the greatest footballers ever at their position, 93–95 for World-Class Elite peaks, 90–92 for World-Class peaks/seasons, 87–89 for Borderline World-Class, 84–86 for High-End Starters, 80–83 for Quality Top-Flight Starters, and 75–79 for Rotational / Average Top-Flight level.
+Unified Scale: Grade historical peaks and recent single-season snapshots on the exact same 1–99 scale with zero nostalgia inflation and zero recency discount. Use 96–99 strictly for all-time generational icons among the greatest footballers ever at their position, 93–95 for World-Class Elite peaks, 90–92 for World-Class peaks/seasons, 87–89 for Borderline World-Class, 84–86 for Top-Flight Standout, 80–83 for Strong Top-Flight, and 75–79 for Average Top-Flight level.
 Ratings Encode Exact Order: Within this position group, a higher Overall means you judge that version the better footballer; equal Overalls mean you judge them level. Do not compress everyone into the same number or anchor to the input order (the list below is shuffled).
 </rules>
 <position_group>

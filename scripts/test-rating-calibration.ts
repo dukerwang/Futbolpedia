@@ -124,10 +124,28 @@ async function run() {
   assert.ok(!scrubbed.includes('94'));
   assert.ok(!scrubbed.includes('92'));
   assert.ok(!scrubbed.includes('World-Class Elite'));
-  // Must NOT over-strip real match stats or ordinary football adjectives
+  // Must NOT over-strip real match stats or ordinary football adjectives / new ability-based tier phrases
   assert.equal(
     scrubRatingNumbers('He made 34 overall appearances and was a world-class finisher.'),
     'He made 34 overall appearances and was a world-class finisher.',
+  );
+  assert.equal(
+    scrubRatingNumbers('Technically an average top-flight passer, his fringe top-flight pace limits him.'),
+    'Technically an average top-flight passer, his fringe top-flight pace limits him.',
+  );
+  assert.equal(
+    scrubRatingNumbers('He is a strong top-flight full-back who holds his own.'),
+    'He is a strong top-flight full-back who holds his own.',
+  );
+  assert.equal(
+    scrubRatingNumbers('A top-flight standout in the air.'),
+    'A top-flight standout in the air.',
+  );
+  assert.ok(
+    !scrubRatingNumbers('He is rated in the Strong Top-Flight band.').includes('Strong Top-Flight'),
+  );
+  assert.ok(
+    !scrubRatingNumbers('Placed in the Average Top-Flight tier for now.').includes('Average Top-Flight'),
   );
   assert.equal(
     scrubRatingNumbers('Overall 35 goals and assists across all competitions.'),

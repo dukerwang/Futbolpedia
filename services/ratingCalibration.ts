@@ -74,18 +74,33 @@ const RATING_BEFORE_RE = new RegExp(
 );
 const OVR_RE = /\bOVR\b/g;
 const TIER_CODE_RE = /\b\d{2}(?:_\d{2})?_[A-Z_]+\b/g;
-// Strip explicit tier labels, but keep ordinary football prose like "world-class finisher" unless
-// paired with tier/band/level/rating context.
+// Strip unambiguous tier labels unconditionally, while keeping ordinary football phrases
+// (like "world-class finisher" or "strong top-flight full-back") unless paired with explicit
+// tier/band/level/rating/bracket context.
+const CONTEXTUAL_TIER_LABELS = new Set([
+  'World-Class',
+  'Top-Flight Standout',
+  'Strong Top-Flight',
+  'Average Top-Flight',
+  'Fringe Top-Flight',
+  'Raw / Lower-Tier',
+]);
 const ALWAYS_STRIP_TIERS = RATING_TIERS.filter(
-  (t) => t.label !== 'World-Class',
+  (t) => !CONTEXTUAL_TIER_LABELS.has(t.label),
+).map((t) => escapeRe(t.label));
+const CONTEXT_STRIP_TIERS = RATING_TIERS.filter(
+  (t) => CONTEXTUAL_TIER_LABELS.has(t.label),
 ).map((t) => escapeRe(t.label));
 const TIER_RE = new RegExp(`\\b(?:${ALWAYS_STRIP_TIERS.join('|')})\\b`, 'gi');
-const WORLD_CLASS_TIER_RE = /\bWorld-Class\s+(?:tier|band|level|rating|status|bracket|threshold)\b|\b(?:tier|band|rated(?:\s+at)?)\s+World-Class\b/gi;
+const CONTEXTUAL_TIER_RE = new RegExp(
+  `\\b(?:(?:rated(?:\\s+(?:at|in(?:\\s+the)?))?\\s+)?(?:${CONTEXT_STRIP_TIERS.join('|')})\\s+(?:tier|band|level|rating|status|bracket|threshold)|(?:tier|band|bracket|rated(?:\\s+(?:at|in(?:\\s+the)?))?)\\s+(?:${CONTEXT_STRIP_TIERS.join('|')}))\\b`,
+  'gi',
+);
 
 /**
  * Strips rating-scale numbers and tier labels from prose ("Vision 94" -> "Vision", "91 OVR" -> "")
  * while keeping real match figures (goals, assists, appearances, minutes, seasons, ages) and
- * ordinary football adjectives ("world-class finisher").
+ * ordinary football adjectives ("world-class finisher", "strong top-flight full-back").
  */
 export function scrubRatingNumbers(text: string): string {
   return text
@@ -96,7 +111,7 @@ export function scrubRatingNumbers(text: string): string {
     .replace(OVR_RE, '')
     .replace(TIER_CODE_RE, '')
     .replace(TIER_RE, '')
-    .replace(WORLD_CLASS_TIER_RE, '')
+    .replace(CONTEXTUAL_TIER_RE, '')
     .replace(/\(\s*\)/g, '')
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/[ \t]+([,.;:])/g, '$1')
