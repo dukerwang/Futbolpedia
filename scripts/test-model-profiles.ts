@@ -9,8 +9,10 @@
 import assert from 'node:assert/strict';
 import {
   AITask,
+  DEFAULT_FAST_MODEL,
   GEMINI_3_8_FLASH,
   GEMINI_4_HYDROGEN,
+  GEMINI_HELIUM,
   getModelProfile,
   outputCap,
   resolveTaskModelConfig,
@@ -33,6 +35,18 @@ function test(name: string, fn: () => void): void {
 
 const TASKS: AITask[] = ['routing', 'grounding', 'extraction', 'synthesis', 'chat', 'chatTurn', 'prediction'];
 
+test('Helium is the default model and resolves to its own profile', () => {
+  assert.equal(DEFAULT_FAST_MODEL, GEMINI_HELIUM);
+  assert.equal(getModelProfile(GEMINI_HELIUM).family, 'gemini-helium');
+  assert.equal(getModelProfile('gemini-helium-001').honorsSampling, false);
+});
+
+test('every Helium task names low thinking, since the API default is high', () => {
+  for (const task of TASKS) {
+    assert.equal(resolveTaskModelConfig(task, { model: GEMINI_HELIUM }).thinkingLevel, 'low', task);
+  }
+});
+
 test('Hydrogen resolves to its own profile, not the high-reasoning Argon one', () => {
   assert.equal(getModelProfile(GEMINI_4_HYDROGEN).family, 'gemini-4-hydrogen');
   assert.equal(getModelProfile('gemini-4-hydrogen-001').honorsSampling, false);
@@ -44,7 +58,8 @@ test('every Hydrogen task names low thinking, since the API default is high', ()
   }
 });
 
-test('Hydrogen requests carry no temperature; 3.8 Flash requests keep theirs', () => {
+test('Helium and Hydrogen requests carry no temperature; 3.8 Flash requests keep theirs', () => {
+  assert.deepEqual(samplingFor(GEMINI_HELIUM, 0.2), {});
   assert.deepEqual(samplingFor(GEMINI_4_HYDROGEN, 0.2), {});
   assert.deepEqual(samplingFor(GEMINI_3_8_FLASH, 0.2), { temperature: 0.2 });
   assert.deepEqual(samplingFor(GEMINI_3_8_FLASH, 0), { temperature: 0 });
@@ -58,8 +73,9 @@ test('3.8 Flash keeps its profile and tuning', () => {
   assert.equal(resolveTaskModelConfig('chat', { model: GEMINI_3_8_FLASH }).temperature, 0.55);
 });
 
-test('output caps leave Hydrogen room to think and leave 3.8 Flash caps as they were', () => {
+test('output caps leave Helium and Hydrogen room to think and leave 3.8 Flash caps as they were', () => {
   assert.equal(outputCap(GEMINI_3_8_FLASH, 120), 120);
+  assert.ok(outputCap(GEMINI_HELIUM, 120) >= 120 + 1024);
   assert.ok(outputCap(GEMINI_4_HYDROGEN, 120) >= 120 + 1024);
 });
 
