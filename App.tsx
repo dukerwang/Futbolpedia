@@ -134,6 +134,11 @@ const App: React.FC = () => {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [isConversationsOpen, setIsConversationsOpen] = useState(false);
+  const [sharedEntry, setSharedEntry] = useState<'loading' | 'missing' | 'error' | null>(() => {
+    const path = legacyHashToPath(window.location.hash) ?? window.location.pathname;
+    return parsePath(path)?.kind === 'chat' ? 'loading' : null;
+  });
+  const [sharedChat, setSharedChat] = useState<{ id: string; messageIds: Set<string> } | null>(null);
   const [newChatRevision, setNewChatRevision] = useState(0);
   const isInitializedRef = useRef(false);
 
@@ -493,9 +498,13 @@ const App: React.FC = () => {
     // Handle shared content via URL hash (#/p/<slug> for dossiers, #/c/<code> for conversations)
     // A shared conversation (`/c/<code>`) becomes a new conversation of your own. The address
     // stays until you send a message in it (handleSendMessage).
+    let cancelled = false;
     const importSharedConversation = async (code: string) => {
       const sharedConv = await fetchSharedChatViaApi(code);
-      if (sharedConv) {
+      if (cancelled) return;
+      if (!sharedConv?.messages.length) {
+        setSharedEntry('missing');
+      } else {
         // Fork into a new local conversation
         const importedId = generateId();
         const importedConv: Conversation = {
@@ -527,7 +536,8 @@ const App: React.FC = () => {
             return updated;
           });
         }
-        setIsConversationsOpen(true);
+        setSharedChat({ id: importedId, messageIds: new Set(importedConv.messages.map(m => m.id)) });
+        setSharedEntry(null);
         window.history.replaceState({}, '', window.location.pathname);
       }
     };
@@ -548,9 +558,11 @@ const App: React.FC = () => {
         try {
           await importSharedConversation(code);
         } catch (err) {
+          if (cancelled) return;
+          setSharedEntry('error');
           console.error("Shared conversation fetch failed:", err);
         } finally {
-          setIsLoading(false);
+          if (!cancelled) setIsLoading(false);
         }
       } else if (hash.startsWith('#/p/')) {
         // A shared personal revision (no address of its own) opens in the side panel.
@@ -600,6 +612,7 @@ const App: React.FC = () => {
     };
 
     loadSharedProfile();
+    return () => { cancelled = true; };
   }, []);
 
   // Synchronize active conversation state to the conversations list and save to localStorage
@@ -1105,6 +1118,8 @@ const App: React.FC = () => {
     setView('chat');
     const target = conversations.find(c => c.id === id);
     if (!target) return;
+    if (parsePath(window.location.pathname)?.kind === 'chat') window.history.replaceState({}, '', '/');
+    setSharedChat(null);
 
     setActiveConversationId(id);
     localStorage.setItem('futbolpedia-active-conversation-id', id);
@@ -1117,6 +1132,8 @@ const App: React.FC = () => {
   }, [conversations]);
 
   const handleNewConversation = useCallback(() => {
+    if (parsePath(window.location.pathname)?.kind === 'chat') window.history.replaceState({}, '', '/');
+    setSharedChat(null);
     setView('chat');
     const newId = generateId();
     const newConv: Conversation = {
@@ -1384,6 +1401,26 @@ const App: React.FC = () => {
     setIsConversationsOpen(!isConversationsOpen);
   };
 
+  const sharedMessageIds = sharedChat?.id === activeConversationId ? sharedChat.messageIds : undefined;
+
+  // Keep the visitor's own previous chat off screen while resolving a shared URL.
+  if (sharedEntry) {
+    return (
+      <main className="h-full flex flex-col items-center justify-center gap-4 px-6 text-center bg-cream-200 dark:bg-charcoal text-charcoal dark:text-cream-100">
+        <h1 className="font-serif font-bold text-3xl">Futbolpedia</h1>
+        <p role="status">{sharedEntry === 'loading' ? 'Opening the conversation…'
+          : sharedEntry === 'missing' ? 'This conversation is unavailable.'
+          : 'We couldn’t load this conversation.'}</p>
+        {sharedEntry !== 'loading' && (
+          <div className="flex gap-5 underline underline-offset-4">
+            {sharedEntry === 'error' && <button onClick={() => window.location.reload()}>Try again</button>}
+            <a href="/">Open Futbolpedia</a>
+          </div>
+        )}
+      </main>
+    );
+  }
+
   return (
     <div className="flex flex-col h-full bg-cream-200 dark:bg-charcoal text-charcoal dark:text-cream-100 transition-colors duration-300 relative">
       {welcomeMounted && (
@@ -1521,6 +1558,8 @@ const App: React.FC = () => {
           {/* Main Chat Area */}
           <main className="flex-1 flex flex-col w-full h-full relative min-h-0" inert={view !== 'chat'}>
             <ChatHistory 
+                sharedMessageIds={sharedMessageIds}
+                onOpenCard={openCardPage}
                 messages={messages} 
                 isLoading={isLoading} 
                 loadingMessage={loadingMessage}
@@ -1538,6 +1577,7 @@ const App: React.FC = () => {
             <div className="flex-none px-3 sm:px-6 pt-2 sm:pt-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-8 bg-gradient-to-t from-cream-200 dark:from-charcoal via-cream-200/95 dark:via-charcoal/95 to-transparent z-20">
                 <div className="max-w-[800px] mx-auto w-full">
                     <ChatInput
+                        sharedEntry={Boolean(sharedMessageIds)}
                         onSendMessage={handleSendMessage}
                         isLoading={isLoading}
                         loadingMessage={loadingMessage}

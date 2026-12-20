@@ -2,6 +2,10 @@
 
 This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
 
+## Shared conversations and social drafts
+
+For shared links, first visits, or social content, read [the short handoff](docs/shared-conversations.md). On the owner's machine, `Futbolpedia-X.local` in the project root holds private working references when available. Keep it out of Git. Website deployment and permission to post on X are separate.
+
 ## Commands
 
 ```bash

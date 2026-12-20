@@ -55,6 +55,8 @@ const withMentions = (text: string, mentions?: string[]): React.ReactNode => {
 
 interface ChatMessageProps {
     message: ChatMessageType;
+    shared?: boolean;
+    openingAnswer?: boolean;
     onOpenDossier?: (dossier: ChatDossierRef) => void;
     onScoutName?: (name: string) => void;
     onRetry?: (messageId: string) => void;
@@ -62,13 +64,16 @@ interface ChatMessageProps {
     onAsk?: (text: string) => void;
 }
 
-export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onOpenDossier, onScoutName, onRetry, onAsk }) => {
+export const ChatMessage: React.FC<ChatMessageProps> = ({ message, shared, openingAnswer, onOpenDossier, onScoutName, onRetry, onAsk }) => {
     const { sender, content, timestamp } = message;
     const isUser = sender === 'user';
     const [copied, setCopied] = useState(false);
 
     // Determine if the message is newly received (created within the last 10 seconds)
-    const isNew = !isUser && timestamp ? (Date.now() - timestamp < 10000) : false;
+    const isNew = !shared && !isUser && timestamp ? (Date.now() - timestamp < 10000) : false;
+    const questionLabel = shared
+        ? (timestamp ? `Shared question · ${new Date(timestamp).toLocaleDateString(undefined, { dateStyle: 'medium' })}` : 'Shared question')
+        : (timestamp ? `You · ${formatTime(timestamp)}` : 'You');
 
     const isError =
         !isUser && (message.isError || (typeof content === 'string' && content.startsWith(LEGACY_ERROR_PREFIX)));
@@ -102,7 +107,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onOpenDossier
                         {version && <InkLabel ink={edition === 'prime' ? 'prime' : edition === 'era' ? 'era' : edition === 'season' ? 'season' : 'current'} name={version} size="xs" />}
                     </div>
                     <span className="text-[10px] text-cream-800 dark:text-cream-400 tracking-wider uppercase font-medium">
-                        You{timestamp ? ` · ${formatTime(timestamp)}` : ''}
+                        {questionLabel}
                     </span>
                 </div>
             </div>
@@ -121,7 +126,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onOpenDossier
                         </p>
                     </div>
                     <span className="text-[10px] text-cream-800 dark:text-cream-400 tracking-wider uppercase font-medium">
-                        You{timestamp ? ` · ${formatTime(timestamp)}` : ''}
+                        {questionLabel}
                     </span>
                 </div>
                  <div className="hidden sm:flex size-10 rounded-full bg-[#EBE8DE] dark:bg-charcoal-light border border-cream-400 dark:border-charcoal-border shrink-0 mt-1 items-center justify-center">
@@ -133,11 +138,11 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onOpenDossier
 
     return (
         <div className="flex items-start gap-3 sm:gap-6 w-full py-3 sm:py-6 animate-fade-in group">
-            <div className="hidden sm:flex size-10 rounded-full bg-charcoal dark:bg-cream-400 text-cream-50 dark:text-charcoal items-center justify-center shrink-0 mt-1 shadow-md">
+            {!openingAnswer && <div className="hidden sm:flex size-10 rounded-full bg-charcoal dark:bg-cream-400 text-cream-50 dark:text-charcoal items-center justify-center shrink-0 mt-1 shadow-md">
                 <span className="font-serif font-bold italic text-xl">F</span>
-            </div>
+            </div>}
             <div className="flex flex-col gap-3 flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-2 border-b border-cream-300 dark:border-charcoal-border pb-2">
+                {!openingAnswer && <div className="flex items-center justify-between gap-2 border-b border-cream-300 dark:border-charcoal-border pb-2">
                     <span className="flex items-center gap-2 text-[10px] font-sans font-bold text-charcoal/60 dark:text-cream-400 uppercase tracking-widest">
                         <span className="sm:hidden size-5 rounded-full bg-charcoal dark:bg-cream-400 text-cream-50 dark:text-charcoal flex items-center justify-center font-serif italic text-[11px] normal-case tracking-normal">F</span>
                         {isError ? "Editor's note" : blocks.some(b => b.kind === 'scorecard') ? 'Gaffa Briefing' : dossier ? 'Dossier Filed' : 'Analysis Report'}
@@ -145,7 +150,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onOpenDossier
                     {timestamp ? (
                         <span className="text-[10px] font-sans text-charcoal/40 dark:text-cream-400/50 tabular-nums">{formatTime(timestamp)}</span>
                     ) : null}
-                </div>
+                </div>}
 
                 <ReplyBody
                     message={message}

@@ -22,6 +22,9 @@ import type { DossierLookup } from '../services/dossierLookup';
 import type { StandingsRow } from '../services/liveFootball';
 import type { BuildContext } from '../services/replyBlocks';
 import { pitchBlock } from '../services/replyBlocks/pitch';
+import { sharedOpeningReply } from '../services/replyBlocks/blocksOf';
+import { relatedQuestions, sharedPlayers, sharedTopic } from '../services/sharedExplore';
+import type { CardOutline } from '../services/cardTypes';
 import { buildHistoryContents } from '../services/dossierContext';
 import { toChatDossierRef } from '../services/dossierRefs';
 
@@ -137,6 +140,65 @@ const view = (club: string): LineupView => ({
 });
 
 const kinds = (blocks: ReplyBlock[]): string[] => blocks.map((b) => b.kind);
+
+await test('shared links lead with the answer, without rewriting stored or inline tables', () => {
+  const table: ReplyBlock = { kind: 'table', id: 't', status: 'ready', data: {
+    league: 'Premier League', season: null, rows: [], highlight: [],
+  } };
+  const text: ReplyBlock = { kind: 'prose', id: 'p', text: 'Yes.' };
+  const reply: ChatMessage = { id: 'r', sender: 'ai', content: text.text, blocks: [table, text] };
+  assert.deepEqual(sharedOpeningReply(reply).blocks, [text, table]);
+  assert.deepEqual(reply.blocks, [table, text]);
+  for (const blocks of [[text, table, text], [table], undefined]) {
+    const unchanged = { ...reply, blocks };
+    assert.equal(sharedOpeningReply(unchanged), unchanged);
+  }
+});
+
+const outline = (name: string, path: string, prime = false): CardOutline => ({
+  key: path, path, isCurrentRating: !prime,
+  basicInfo: { name, club: '', position: '', nationality: '', age: 0 },
+  ratings: { overall: 90, potential: 95 }, keyAttributes: [], bioExcerpt: '',
+  version: { id: path, type: prime ? 'prime' : 'current', label: '', evaluationDate: '', seasonOrEra: '' },
+});
+
+await test('shared cards prefer the named player and requested edition, even with accents and duplicate ratings', () => {
+  const current = outline('Kylian Mbappé', '/p/kylian-mbappe');
+  const prime = outline('Kylian Mbappé', '/p/kylian-mbappe/prime', true);
+  const other = outline('Bukayo Saka', '/p/bukayo-saka');
+  const players = [other, prime, current, { ...current, isCurrentRating: false }];
+  assert.deepEqual(sharedPlayers('Mbappe and Saka', 'Bukayo Saka', players), [current, other]);
+  assert.deepEqual(sharedPlayers('Peak Mbappé', '', players), [prime]);
+  assert.deepEqual(sharedPlayers('Mbappé', '', [...players, outline('Ethan Mbappé', '/p/ethan-mbappe')]), []);
+  assert.deepEqual(sharedPlayers('Kylian Mbappé', '', [{ ...current, path: '//other.example/p/bad' }]), []);
+});
+
+await test('a current club story skips retired coaches and still offers fresh questions without cards', () => {
+  const question = 'How many points have Lazio won from behind this season?';
+  const answer = 'Under Gennaro Gattuso';
+  const coach = outline('Gennaro Gattuso', '/p/gennaro-gattuso/prime', true);
+  assert.deepEqual(sharedPlayers(question, answer, [coach]), []);
+  assert.deepEqual(sharedPlayers('How do they play?', answer, [coach]), []);
+  const suggestions = relatedQuestions(question, answer, []);
+  assert.equal(suggestions.length, 3);
+  assert.ok(suggestions.every(q => q.includes('Lazio') && !q.includes('losing positions')));
+});
+
+await test('shared scoring questions offer a new angle and explicit comparisons take precedence', () => {
+  const h = outline('Erling Haaland', '/p/erling-haaland');
+  const k = outline('Harry Kane', '/p/harry-kane');
+  const { question, answer } = sharedTopic([
+    { id: 'q', sender: 'user', content: 'Who has Haaland scored against in the Premier League?' },
+    { id: 'a', sender: 'ai', content: 'An answer' },
+    { id: 'e', sender: 'ai', content: 'Ignored', isError: true },
+  ]);
+  assert.equal(answer, 'An answer');
+  const suggestions = relatedQuestions(question, answer, [h]);
+  assert.equal(new Set(suggestions).size, 3);
+  assert.ok(suggestions.every(q => q.includes('Haaland')));
+  assert.ok(!relatedQuestions(question + ' ' + suggestions[0], answer, [h]).includes(suggestions[0]));
+  assert.match(relatedQuestions('Kane vs Haaland for goals?', '', [k, h])[0], /Harry Kane.*Erling Haaland/);
+});
 
 // --- Registry ---------------------------------------------------------------------------------
 

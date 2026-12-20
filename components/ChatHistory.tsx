@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { sharedOpeningReply } from '../services/replyBlocks/blocksOf';
 import type { ChatMessage as ChatMessageType, ChatDossierRef } from '../types';
 import { ChatMessage } from './ChatMessage';
+import { SharedExplore } from './SharedExplore';
 import { GaffaClubWelcome, type GaffaWelcomeClub } from './GaffaClubWelcome';
 
 interface ChatHistoryProps {
@@ -8,6 +10,8 @@ interface ChatHistoryProps {
   isLoading: boolean;
   loadingMessage: string;
   conversationKey?: string;
+  sharedMessageIds?: ReadonlySet<string>;
+  onOpenCard?: (path: string) => void;
   /** The conversation's Gaffa club, which replaces the starters in a new chat. */
   gaffaClub?: GaffaWelcomeClub | null;
   onSuggestion?: (prompt: string) => void;
@@ -37,6 +41,8 @@ export const ChatHistory: React.FC<ChatHistoryProps> = ({
   isLoading,
   loadingMessage,
   conversationKey,
+  sharedMessageIds,
+  onOpenCard,
   gaffaClub,
   onSuggestion,
   onOpenScout,
@@ -122,20 +128,23 @@ export const ChatHistory: React.FC<ChatHistoryProps> = ({
     };
   }, [scrollToEnd]);
 
-  // A freshly opened conversation always starts at the latest message.
-  useEffect(() => {
-    pinnedRef.current = true;
+  // Shared links open at the question. Local history resumes at the latest message.
+  useLayoutEffect(() => {
+    pinnedRef.current = !sharedMessageIds;
+    lastScrollTopRef.current = 0;
     setShowJump(false);
-    scrollToEnd('auto');
-  }, [conversationKey, scrollToEnd]);
+    if (sharedMessageIds) scrollRef.current?.scrollTo({ top: 0 });
+    else scrollToEnd('auto');
+  }, [conversationKey, sharedMessageIds, scrollToEnd]);
 
   // A message the user just sent always re-pins the view, even if they had scrolled up to reread.
   useEffect(() => {
-    if (messages[messages.length - 1]?.sender !== 'user') return;
+    const latest = messages[messages.length - 1];
+    if (latest?.sender !== 'user' || sharedMessageIds?.has(latest.id)) return;
     pinnedRef.current = true;
     setShowJump(false);
     scrollToEnd('smooth');
-  }, [messages, scrollToEnd]);
+  }, [messages, sharedMessageIds, scrollToEnd]);
 
   const jumpToLatest = () => {
     pinnedRef.current = true;
@@ -146,6 +155,12 @@ export const ChatHistory: React.FC<ChatHistoryProps> = ({
   const isLive = isLoading || isGrowing;
 
   const lastUserIndex = messages.reduce((acc, m, i) => (m.sender === 'user' ? i : acc), -1);
+  const openingReply = sharedMessageIds ? messages.findIndex(m => m.sender === 'ai' && sharedMessageIds.has(m.id)) : -1;
+  const first = messages[0];
+  const reading = sharedMessageIds && openingReply >= 0 && !isLoading && onOpenCard && onAsk &&
+    messages.every(m => sharedMessageIds.has(m.id)) && !messages[openingReply].isError;
+  const headline = reading && first.sender === 'user' && !first.rating && !first.image &&
+    typeof first.content === 'string' && first.content.length <= 280 ? first.content : null;
 
   return (
     <div className="flex-1 relative min-h-0">
@@ -156,11 +171,23 @@ export const ChatHistory: React.FC<ChatHistoryProps> = ({
           onTouchStart={(e) => { lastTouchYRef.current = e.touches[0]?.clientY ?? null; }}
           onTouchMove={handleTouchMove}
           onKeyDown={handleKeyDown}
-          className="h-full overflow-y-auto overscroll-contain pb-6 sm:pb-16"
+          className={`@container h-full overflow-y-auto overscroll-contain ${reading ? 'pb-4' : 'pb-6 sm:pb-16'}`}
           id="chat-container"
           style={{ overflowAnchor: 'none' }}
       >
-        <div ref={contentRef} className="max-w-[800px] w-full mx-auto flex flex-col gap-1 sm:gap-2 px-4 sm:px-6 pt-4 sm:pt-10">
+        <div ref={contentRef} className={reading
+          ? 'w-full mx-auto max-w-[800px] px-4 sm:px-6 pt-5 sm:pt-8 flex flex-col @[960px]:max-w-[1152px] @[960px]:grid @[960px]:grid-cols-[minmax(0,1fr)_340px] @[960px]:gap-x-12 @[960px]:grid-rows-[auto_1fr]'
+          : 'max-w-[800px] w-full mx-auto flex flex-col gap-1 sm:gap-2 px-4 sm:px-6 pt-4 sm:pt-10'}>
+
+          {headline && (
+            <header className="order-1 @[960px]:col-start-1 @[960px]:row-start-1 min-w-0">
+              <div className="flex items-center gap-2 text-[10px] uppercase tracking-[.14em] font-bold text-emerald-700 dark:text-emerald-400">
+                Shared conversation
+                {!!first.timestamp && <span className="text-charcoal/60 dark:text-cream-400">· {new Date(first.timestamp).toLocaleDateString(undefined, { dateStyle: 'medium' })}</span>}
+              </div>
+              <h1 className="mt-2 font-serif text-[23px] sm:text-[30px] font-bold leading-[1.2] tracking-[-.02em] [overflow-wrap:anywhere]">{headline}</h1>
+            </header>
+          )}
 
           {messages.length === 0 && (
               <div
@@ -204,18 +231,23 @@ export const ChatHistory: React.FC<ChatHistoryProps> = ({
               </div>
           )}
 
-          {messages.map((msg, i) => (
-            <ChatMessage
-              key={msg.id}
-              message={msg}
-              onOpenDossier={onOpenDossier}
-              onScoutName={onScoutName}
-              // Only the latest failure is retryable; older ones would replay stale context.
-              onRetry={onRetry && !isLoading && i > lastUserIndex ? onRetry : undefined}
-              // Chips answer the latest reply only; an older one would send into a moved-on thread.
-              onAsk={!isLoading && i === messages.length - 1 ? onAsk : undefined}
-            />
-          ))}
+          <div className={reading ? 'order-3 min-w-0 @[960px]:col-start-1 @[960px]:row-start-2' : 'contents'}>
+            {messages.map((msg, i) => headline && i === 0 ? null : (
+              <ChatMessage
+                key={msg.id}
+                message={i === openingReply ? sharedOpeningReply(msg) : msg}
+                shared={sharedMessageIds?.has(msg.id)}
+                openingAnswer={Boolean(headline) && i === openingReply}
+                onOpenDossier={onOpenDossier}
+                onScoutName={onScoutName}
+                // Only the latest failure is retryable; older ones would replay stale context.
+                onRetry={onRetry && !isLoading && i > lastUserIndex ? onRetry : undefined}
+                // Chips answer the latest reply only; an older one would send into a moved-on thread.
+                onAsk={!isLoading && i === messages.length - 1 ? onAsk : undefined}
+              />
+            ))}
+          </div>
+          {reading && <SharedExplore messages={messages} onOpenCard={onOpenCard} onAsk={onAsk} />}
 
           {isLoading && (
                <div className="w-full flex gap-3 sm:gap-6 py-4 sm:py-6 border-b border-cream-300/30 dark:border-charcoal-border/30" aria-live="polite">
@@ -243,11 +275,11 @@ export const ChatHistory: React.FC<ChatHistoryProps> = ({
               </div>
           )}
 
-          <div className="h-4" />
+          {!reading && <div className="h-4" />}
         </div>
       </div>
 
-      {showJump && messages.length > 0 && (
+      {!reading && showJump && messages.length > 0 && (
         <button
           type="button"
           onClick={jumpToLatest}
