@@ -47,7 +47,7 @@ export type StructuredCall = <T>(args: {
 }) => Promise<T>;
 
 export const CALIBRATION_JUDGE_RULES =
-  `Individual Ability Over Team Accomplishments: judge the player's own on-pitch quality and individual impact—technique, decisions, movement, physical and mental qualities, competition level, and how his strengths and weaknesses weigh together—NEVER his club's or national team's trophies, league titles, or knockout runs. A team can win titles primarily through collective structure, defense, or teammates while an individual starter plays a tier below his peak reputation; equally, never penalize an elite player for playing in an underperforming team. ${MASTERY_AND_IMPACT_RULE} Attributes his role never asked of him barely bear on Overall: a free creator is not docked for not defending, a dominant penalty-box finisher is not docked below all-rounders for not building deep play, and a full-back or centre-back is never docked for off-role traits like finishing. Weigh defensive work rate, pressing, and set-piece output proportionally to his tactical role: for forwards, wingers, and attacking midfielders, off-the-ball quality includes attacking movement (runs in behind, finding pockets, pinning defenders, box arrivals), defensive tracking alone does not lift a less decisive attacker above a sharper match-winner, and low pressing volume is a tactical trade-off rather than a standalone reason to drop an elite attacker down a tier; for midfielders, set-piece assists and team dominance do not by themselves elevate a player above all-time open-play anchors. Established Current Class: for a current-form card, judge his established healthy class over the last 18 to 24 months alongside current-season form—do not drop a proven elite player for a deeper tactical role or team slump if his individual traits remain intact, but honestly reflect real physical or performance drop-offs in sharpness, 1v1 separation, or end product rather than carrying peak reputation forward. Zero Nostalgia Bias and Microscope Parity: historical anchors are remembered through concise peak summaries, while current players are examined under a microscope with raw match logs and itemized flaws; never park an active player below retired or past-prime legends out of deference to legend status or quieter partial-season box scores—if his individual on-pitch dominance and completeness surpass a retired anchor (including defenders and midfielders whose impact is not measured in goals), rate him above that anchor. Evaluate intrinsic on-pitch footballing quality, not squad status: rotating or coming off the bench at an elite club does not cap a player in the 75–79 band if his on-pitch level beats 80–83 starters. A thin sample of starts or minutes lowers confidence rather than Overall: take an honest scouting stance on the quality of his football when he plays, and equally refuse to inflate a high-volume stat-padder whose traits do not scale to elite football. Normalize raw statistical output against league tempo and defensive density: ask whether his traits scale to elite knockout football or rely on extra time and space in a weaker league. Matches or minutes missed, injuries, durability, appearance totals, the trophies and results his team won, and fame are not reasons: judge the individual football he played when he played.`;
+  `Individual Ability Over Team Accomplishments: judge the player's own on-pitch quality and individual impact—technique, decisions, movement, physical and mental qualities, competition level, and how his strengths and weaknesses weigh together—NEVER his club's or national team's trophies, league titles, or knockout runs. A team can win titles primarily through collective structure, defense, or teammates while an individual starter plays a tier below his peak reputation; equally, never penalize an elite player for playing in an underperforming team. ${MASTERY_AND_IMPACT_RULE} Attributes his role never asked of him barely bear on Overall: a free creator is not docked for not defending, a dominant penalty-box finisher is not docked below all-rounders for not building deep play, and a full-back or centre-back is never docked for off-role traits like finishing. Weigh defensive work rate, pressing, and set-piece output proportionally to his tactical role: for forwards, wingers, and attacking midfielders, off-the-ball quality includes attacking movement (runs in behind, finding pockets, pinning defenders, box arrivals), defensive tracking alone does not lift a less decisive attacker above a sharper match-winner, and low pressing volume is a tactical trade-off rather than a standalone reason to drop an elite attacker down a tier; for midfielders, set-piece assists and team dominance do not by themselves elevate a player above all-time open-play anchors. Established Current Class: for a current-form card, judge his established healthy class over the last 18 to 24 months alongside current-season form—do not drop a proven elite player for a deeper tactical role or team slump if his individual traits remain intact, but honestly reflect real physical or performance drop-offs in sharpness, 1v1 separation, or end product rather than carrying peak reputation forward. Zero Nostalgia Bias and Microscope Parity: historical anchors are remembered through concise peak summaries, while current players are examined under a microscope with raw match logs and itemized flaws; never park an active player below retired or past-prime legends out of deference to legend status or quieter partial-season box scores—if his individual on-pitch dominance and completeness surpass a retired anchor (including defenders and midfielders whose impact is not measured in goals), rate him above that anchor. Evaluate intrinsic on-pitch footballing quality, not squad status: rotating or coming off the bench behind elite teammates does not cap a player in the 75–79 band if his on-pitch level belongs in 80–83 or higher. A thin sample of starts or minutes lowers confidence rather than Overall: take an honest scouting stance on the quality of his football when he plays, and equally refuse to inflate a high-volume stat-padder whose traits do not scale to elite football. Normalize raw statistical output against league tempo and defensive density: ask whether his traits scale to elite knockout football or rely on extra time and space in a weaker league. Matches or minutes missed, injuries, durability, appearance totals, the trophies and results his team won, and fame are not reasons: judge the individual football he played when he played.`;
 
 // ---------------------------------------------------------------------------------------------
 // Scrubbing and serializing cards for blind calibration reads
@@ -74,18 +74,33 @@ const RATING_BEFORE_RE = new RegExp(
 );
 const OVR_RE = /\bOVR\b/g;
 const TIER_CODE_RE = /\b\d{2}(?:_\d{2})?_[A-Z_]+\b/g;
-// Strip explicit tier labels, but keep ordinary football prose like "world-class finisher" unless
-// paired with tier/band/level/rating context.
+// Strip unambiguous tier labels unconditionally, while keeping ordinary football phrases
+// (like "world-class finisher" or "strong top-flight full-back") unless paired with explicit
+// tier/band/level/rating/bracket context.
+const CONTEXTUAL_TIER_LABELS = new Set([
+  'World-Class',
+  'Top-Flight Standout',
+  'Strong Top-Flight',
+  'Average Top-Flight',
+  'Fringe Top-Flight',
+  'Raw / Lower-Tier',
+]);
 const ALWAYS_STRIP_TIERS = RATING_TIERS.filter(
-  (t) => t.label !== 'Squad Depth' && t.label !== 'World-Class',
+  (t) => !CONTEXTUAL_TIER_LABELS.has(t.label),
+).map((t) => escapeRe(t.label));
+const CONTEXT_STRIP_TIERS = RATING_TIERS.filter(
+  (t) => CONTEXTUAL_TIER_LABELS.has(t.label),
 ).map((t) => escapeRe(t.label));
 const TIER_RE = new RegExp(`\\b(?:${ALWAYS_STRIP_TIERS.join('|')})\\b`, 'gi');
-const WORLD_CLASS_TIER_RE = /\bWorld-Class\s+(?:tier|band|level|rating|status|bracket|threshold)\b|\b(?:tier|band|rated(?:\s+at)?)\s+World-Class\b/gi;
+const CONTEXTUAL_TIER_RE = new RegExp(
+  `\\b(?:(?:rated(?:\\s+(?:at|in(?:\\s+the)?))?\\s+)?(?:${CONTEXT_STRIP_TIERS.join('|')})\\s+(?:tier|band|level|rating|status|bracket|threshold)|(?:tier|band|bracket|rated(?:\\s+(?:at|in(?:\\s+the)?))?)\\s+(?:${CONTEXT_STRIP_TIERS.join('|')}))\\b`,
+  'gi',
+);
 
 /**
  * Strips rating-scale numbers and tier labels from prose ("Vision 94" -> "Vision", "91 OVR" -> "")
  * while keeping real match figures (goals, assists, appearances, minutes, seasons, ages) and
- * ordinary football adjectives ("world-class finisher").
+ * ordinary football adjectives ("world-class finisher", "strong top-flight full-back").
  */
 export function scrubRatingNumbers(text: string): string {
   return text
@@ -96,7 +111,7 @@ export function scrubRatingNumbers(text: string): string {
     .replace(OVR_RE, '')
     .replace(TIER_CODE_RE, '')
     .replace(TIER_RE, '')
-    .replace(WORLD_CLASS_TIER_RE, '')
+    .replace(CONTEXTUAL_TIER_RE, '')
     .replace(/\(\s*\)/g, '')
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/[ \t]+([,.;:])/g, '$1')

@@ -28,7 +28,7 @@ Calibration:
 - read_card reads one card the rating may read, his own earlier cards included, by player name and optionally edition. Free.
 
 The card:
-- submit_card takes \`card\`, \`evidenceBrief\` (4 to 6 short factual bullets from your tool results: age or window, club and competition level, minutes and key output or per-90 figures, tactical role, and confirmed trajectory facts), and \`ratingRationale\` (2 to 3 sentences stating which tier band his football belongs in and how he compares to the nearest ladder anchors).
+- submit_card takes \`card\`, \`evidenceBrief\` (4 to 6 short factual bullets from your tool results: age or window, club and competition level, minutes and key output or per-90 figures—noting when a season was shortened by injury or rotation so raw totals are not misread as a full-season drop-off—tactical role, and confirmed trajectory facts), and \`ratingRationale\` (2 to 3 sentences stating which tier band his football belongs in and how he compares to the nearest ladder anchors).
 - Code checks the version rules, the window, the attributes and the calibration invariants, then runs two independent locked-ladder calibration reads against your scrubbed card and \`evidenceBrief\` and takes the median of the three scores. A card that breaks a rule comes back with the reason; fix what it names and submit again.
 
 Budget: ${budget.seconds} seconds, ${budget.lookups} lookups, ${budget.searches} web searches and ${budget.rounds} rounds of calls. Every tool result ends with what is left. Stop gathering as soon as the evidence answers what the rating depends on; the free tools often settle facts a search would cost. When the budget is nearly spent, each round offers only the tool the card needs next.

@@ -743,6 +743,14 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       summary: "Clever pocket creator with smooth half-turn reception, set-piece quality, and decisive final-third output, offset by modest defensive recovery.",
     },
     {
+      overall: 83,
+      name: "Lucas Paquetá",
+      version: "2023–24 Season",
+      clubOrLeague: "West Ham / Premier League",
+      role: "Press-Resistant Playmaker",
+      summary: "Blends silky close control, disguised through-balls, and aggressive ball-winning under pressure, though inconsistent tempo discipline and occasional risky turnovers cap his ceiling.",
+    },
+    {
       overall: 81,
       name: "Emile Smith Rowe",
       version: "2021–22 Season",
@@ -880,6 +888,14 @@ export const RATING_LADDERS: Record<LadderGroup, readonly AnchorEntry[]> = {
       clubOrLeague: "West Ham / Premier League",
       role: "Direct Inside Forward",
       summary: "Relentless inside forward with sharp off-ball movement, strong left-footed finishing, and tireless pressing, though he lacks elite 1v1 dribbling separation.",
+    },
+    {
+      overall: 83,
+      name: "Kaoru Mitoma",
+      version: "2022–23 Season",
+      clubOrLeague: "Brighton / Premier League",
+      role: "1v1 Touchline Dribbler",
+      summary: "Electric close control and deceptive body feints allow him to beat full-backs consistently from wide left and create cutbacks, though his shooting power and aerial presence remain modest.",
     },
     {
       overall: 81,

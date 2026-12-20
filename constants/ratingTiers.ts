@@ -30,8 +30,10 @@ export interface RatingTierDefinition {
  *   that level, never the definition of a tier: being the best at a position in a given season
  *   does not by itself place a player in any band.
  * - The "World-Class" label begins strictly at 90.
- * - Starters below 90 range from Borderline World-Class (87-89) and High-End Starter (84-86)
- *   to Quality Top-Flight Starter (80-83) and Rotational / Average Top-Flight (75-79).
+ * - Every tier below 90 also measures individual on-pitch ability rather than squad role or
+ *   starter status: Borderline World-Class (87-89), Top-Flight Standout (84-86), Strong
+ *   Top-Flight (80-83), Average Top-Flight (75-79), Fringe Top-Flight (70-74), and Raw /
+ *   Lower-Tier (60-69).
  */
 export const RATING_TIERS: readonly RatingTierDefinition[] = [
   {
@@ -76,52 +78,52 @@ export const RATING_TIERS: readonly RatingTierDefinition[] = [
     label: 'Borderline World-Class',
     shortLabel: 'Borderline World-Class',
     description:
-      'Standout Champions League stars just short of world-class ability, or high-level starters who have not yet reached it.',
+      'Top-level difference-makers and elite specialists just short of world-class ability, capable of deciding matches against the strongest opposition.',
   },
   {
     id: '84_86_HIGH_END_STARTER',
     min: 84,
     max: 86,
-    label: 'High-End Starter',
-    shortLabel: 'High-End Starter',
+    label: 'Top-Flight Standout',
+    shortLabel: 'Top-Flight Standout',
     description:
-      'Proven, high-caliber Champions League starters and standout Top 5 league performers, clearly above a standard starter.',
+      'High-level top-flight footballers with clear difference-making traits who stand out against strong top-five-league opposition.',
   },
   {
     id: '80_83_QUALITY_STARTER',
     min: 80,
     max: 83,
-    label: 'Quality Top-Flight Starter',
-    shortLabel: 'Quality Starter',
+    label: 'Strong Top-Flight',
+    shortLabel: 'Strong Top-Flight',
     description:
-      'Dependable everyday first-choice starters in a Top 5 league or European-competition club who execute their role well without being star players.',
+      'Well-rounded or incisive top-flight footballers who execute reliably at top-five-league tempo and hold their own against strong opposition.',
   },
   {
     id: '75_79_ROTATIONAL',
     min: 75,
     max: 79,
-    label: 'Rotational / Average Top-Flight',
-    shortLabel: 'Top-Flight Rotational',
+    label: 'Average Top-Flight',
+    shortLabel: 'Average Top-Flight',
     description:
-      'Functional starters for mid-to-lower-table Top 5 league sides or trusted squad rotation options at elite clubs.',
+      'Competent top-five-league footballers with useful strengths alongside clear technical, physical, or decision-making limits at top tempo.',
   },
   {
     id: '70_74_SQUAD_DEPTH',
     min: 70,
     max: 74,
-    label: 'Squad Depth',
-    shortLabel: 'Squad Depth',
+    label: 'Fringe Top-Flight',
+    shortLabel: 'Fringe Top-Flight',
     description:
-      'Backup, specialist, or fringe squad professionals in a Top 5 league.',
+      'Top-flight-caliber professionals whose game has clear gaps or specialist limitations against top-five-league intensity.',
   },
   {
     id: '60_69_DEVELOPING',
     min: 60,
     max: 69,
-    label: 'Developing / Raw Prospect',
-    shortLabel: 'Developing',
+    label: 'Raw / Lower-Tier',
+    shortLabel: 'Raw / Lower-Tier',
     description:
-      'Youth prospects or lower-tier professionals not yet proven as reliable top-flight contributors.',
+      'Unpolished talents or lower-division professionals whose game has not yet reached reliable top-five-league quality.',
   },
 ] as const;
 

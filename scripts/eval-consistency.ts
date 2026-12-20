@@ -365,7 +365,7 @@ export function findCardCandidates(answer: string): string[] {
     .filter((s) => s && CARD_PATTERNS.some((re) => re.test(s)));
 }
 
-export const CARD_MENTION_INSTRUCTIONS = `You are reading a football analyst's answer for places where it quotes one of Futbolpedia's own player cards: an Overall or Potential rating, a rating tier (a band name such as World-Class or Quality Starter), or an attribute score (a number out of 99 for a skill such as passing or finishing). Statistics, fees, minutes, table positions and results are not card figures. A card belongs to one version of a player: current form, prime, a named era, or a named season.
+export const CARD_MENTION_INSTRUCTIONS = `You are reading a football analyst's answer for places where it quotes one of Futbolpedia's own player cards: an Overall or Potential rating, a rating tier (a band name such as World-Class, Top-Flight Standout, Strong Top-Flight, or Average Top-Flight), or an attribute score (a number out of 99 for a skill such as passing or finishing). Statistics, fees, minutes, table positions and results are not card figures. A card belongs to one version of a player: current form, prime, a named era, or a named season.
 
 For every card figure in the answer, give:
 - quote: the words that quote it, as written.

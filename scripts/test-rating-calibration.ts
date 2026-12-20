@@ -7,6 +7,7 @@ import {
   ladderPlacementNeighbours,
   RATING_LADDERS,
 } from '../constants/ratingLadders';
+import { RATING_TIERS } from '../constants/ratingTiers';
 import { LADDER_GROUPS, positionGroups, primaryAndSecondaryGroups } from '../services/positionGroups';
 import {
   applyCalibrationResult,
@@ -77,6 +78,15 @@ async function run() {
     assert.ok(entries[0].overall >= 96, `${g} top rung >= 96`);
     assert.ok(entries[entries.length - 1].overall <= 77, `${g} bottom rung <= 77`);
   }
+  for (const tier of RATING_TIERS) {
+    assert.doesNotMatch(
+      `${tier.label} ${tier.shortLabel} ${tier.description}`,
+      /\b(starter|starters|rotational|rotation|backup|squad depth)\b/i,
+      `tier ${tier.id} must describe on-pitch ability, not squad role`,
+    );
+  }
+  assert.ok(RATING_LADDERS.wide.some((e) => e.overall === 83), 'wide ladder covers 82-84 gap');
+  assert.ok(RATING_LADDERS.am.some((e) => e.overall === 83), 'am ladder covers 82-84 gap');
 
   // 2. Position group parsing: 8 groups, dual-position, broad positions skip cleanly
   assert.deepEqual([...positionGroups('Centre-Back')], ['cb']);
@@ -114,10 +124,28 @@ async function run() {
   assert.ok(!scrubbed.includes('94'));
   assert.ok(!scrubbed.includes('92'));
   assert.ok(!scrubbed.includes('World-Class Elite'));
-  // Must NOT over-strip real match stats or ordinary football adjectives
+  // Must NOT over-strip real match stats or ordinary football adjectives / new ability-based tier phrases
   assert.equal(
     scrubRatingNumbers('He made 34 overall appearances and was a world-class finisher.'),
     'He made 34 overall appearances and was a world-class finisher.',
+  );
+  assert.equal(
+    scrubRatingNumbers('Technically an average top-flight passer, his fringe top-flight pace limits him.'),
+    'Technically an average top-flight passer, his fringe top-flight pace limits him.',
+  );
+  assert.equal(
+    scrubRatingNumbers('He is a strong top-flight full-back who holds his own.'),
+    'He is a strong top-flight full-back who holds his own.',
+  );
+  assert.equal(
+    scrubRatingNumbers('A top-flight standout in the air.'),
+    'A top-flight standout in the air.',
+  );
+  assert.ok(
+    !scrubRatingNumbers('He is rated in the Strong Top-Flight band.').includes('Strong Top-Flight'),
+  );
+  assert.ok(
+    !scrubRatingNumbers('Placed in the Average Top-Flight tier for now.').includes('Average Top-Flight'),
   );
   assert.equal(
     scrubRatingNumbers('Overall 35 goals and assists across all competitions.'),
