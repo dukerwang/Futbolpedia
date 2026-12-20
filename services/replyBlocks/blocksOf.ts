@@ -62,6 +62,14 @@ const RETIRED_KINDS = new Set<ReplyBlock['kind']>(['goDeeper']);
 /** The blocks a reply draws: `blocksOf` without the retired kinds. */
 export const drawnBlocksOf = (message: ChatMessage): ReplyBlock[] => blocksOf(message).filter((b) => !RETIRED_KINDS.has(b.kind));
 
+/** Only for display on shared links. Keep the full standings, without making visitors
+ * scroll through an entire league before they can read the first answer. */
+export function sharedOpeningReply(message: ChatMessage): ChatMessage {
+  const blocks = message.blocks;
+  if (blocks?.[0]?.kind !== 'table' || blocks[1]?.kind !== 'prose' || !blocks[1].text.trim()) return message;
+  return { ...message, blocks: [blocks[1], blocks[0], ...blocks.slice(2)] };
+}
+
 /** A reply's blocks with a dossier card ahead of the prose (after a scorecard), as a revised card is shown. */
 export function withDossierBlock(blocks: ReplyBlock[], dossier: ChatDossierRef): ReplyBlock[] {
   const at = blocks.findIndex((b) => b.kind !== 'scorecard');

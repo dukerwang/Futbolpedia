@@ -53,6 +53,7 @@ const highlightRuns = (
 };
 
 interface ChatInputProps {
+  sharedEntry?: boolean;
   onSendMessage: (
     message: string,
     imageData?: string,
@@ -79,6 +80,7 @@ const FIELD_TEXT =
   'text-[17px] sm:text-[18px] font-serif italic leading-relaxed px-4 py-4 sm:px-6 sm:py-5 whitespace-pre-wrap break-words';
 
 export const ChatInput: React.FC<ChatInputProps> = ({
+  sharedEntry,
   onSendMessage,
   isLoading,
   loadingMessage,
@@ -380,6 +382,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             placeholder={
               isLoading
                 ? loadingMessage
+                : sharedEntry ? 'Ask a follow-up…'
                 : typeof window !== 'undefined' && window.innerWidth < 640
                     ? 'Ask, or type @ for a dossier'
                     : 'Ask anything, or type @ to bring in a dossier'
