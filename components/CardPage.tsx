@@ -81,14 +81,19 @@ const CardHeader: React.FC<{ card: PlayerProfile }> = ({ card }) => {
 
   return (
     <header className="px-1 @lg:px-2">
-      <EditionLabel profile={card} size="md" />
-      <div className="mt-4 flex items-end justify-between gap-5 @lg:gap-8">
-        <div className="min-w-0 flex-1 pb-1">
-          <h1 className="font-serif font-extrabold text-charcoal dark:text-cream-50 leading-[0.98] tracking-[-0.02em] text-[36px] @lg:text-[56px] [text-wrap:balance]">
+      <div className="flex items-end justify-between gap-5 @lg:gap-8">
+        <div className="min-w-0 flex-1">
+          <EditionLabel profile={card} size="md" />
+          <h1 className="mt-3 font-serif font-extrabold text-charcoal dark:text-cream-50 leading-[0.98] tracking-[-0.02em] text-[36px] @lg:text-[56px] [text-wrap:balance]">
             {card.basicInfo.name}
           </h1>
+          {card.playstyleAndRole?.playstyle?.archetype && (
+            <p className="mt-2.5 font-serif italic text-emerald-700 dark:text-emerald-400 text-[17px] @lg:text-[22px] leading-snug [text-wrap:balance]">
+              {card.playstyleAndRole.playstyle.archetype}
+            </p>
+          )}
         </div>
-        <div className="shrink-0 flex flex-col items-end text-right">
+        <div className="shrink-0 flex flex-col items-end text-right pb-0.5">
           <span
             className={`block font-serif font-extrabold leading-[0.8] tracking-[-0.04em] text-[72px] @lg:text-[112px] ${overallText(overall)}`}
             style={LINING}
@@ -103,11 +108,6 @@ const CardHeader: React.FC<{ card: PlayerProfile }> = ({ card }) => {
           )}
         </div>
       </div>
-      {card.playstyleAndRole?.playstyle?.archetype && (
-        <p className="mt-3 font-serif italic text-emerald-700 dark:text-emerald-400 text-[17px] @lg:text-[22px] leading-snug [text-wrap:balance]">
-          {card.playstyleAndRole.playstyle.archetype}
-        </p>
-      )}
       <dl className="mt-6 mb-4 py-5 border-y border-charcoal/[0.1] dark:border-white/[0.08] grid grid-cols-2 @lg:flex @lg:flex-wrap gap-y-4 gap-x-10">
         {facts.map(([label, value]) => (
           <div key={label} className="min-w-0">
