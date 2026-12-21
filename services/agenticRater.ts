@@ -280,7 +280,7 @@ const ratingDeclarations: FunctionDeclaration[] = [
   {
     name: 'submit_card',
     description:
-      'Submits the finished card along with a short factual evidence brief and rating rationale. Code checks the card rules and then runs two independent locked-ladder calibration reads; a card that breaks a rule comes back with the reason.',
+      'Submits the finished card along with a short factual evidence brief, rating rationale, and potential rationale. Code checks the card rules and then runs two independent locked-ladder calibration reads; a card that breaks a rule comes back with the reason.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -296,8 +296,13 @@ const ratingDeclarations: FunctionDeclaration[] = [
           description:
             '2 to 3 sentences stating which tier band his football belongs in, why, and how he sits relative to the nearest ladder anchors.',
         },
+        potentialRationale: {
+          type: Type.STRING,
+          description:
+            '1 to 2 sentences explaining his Potential (realistic high-end sustained peak) against the nearest prime ladder anchors, naming the scalable traits or weapons that could carry him there and what has to unlock—or stating why he is already at his peak or why this card is a realized historical version.',
+        },
       },
-      required: ['card', 'evidenceBrief', 'ratingRationale'],
+      required: ['card', 'evidenceBrief', 'ratingRationale', 'potentialRationale'],
     } as FunctionDeclaration['parameters'],
   },
 ];
@@ -377,6 +382,8 @@ export interface RaterResult {
   evidenceBrief: string[];
   /** The rater's 2-3 sentence rationale against the tier scale and ladder. */
   ratingRationale: string;
+  /** The rater's 1-2 sentence rationale for Potential against the ladder's prime anchors. */
+  potentialRationale: string;
   stats: RaterStats;
 }
 
@@ -559,10 +566,11 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     return { status: 'found', card: text };
   };
 
-  const result: { card: PlayerProfile | null; evidenceBrief: string[]; ratingRationale: string } = {
+  const result: { card: PlayerProfile | null; evidenceBrief: string[]; ratingRationale: string; potentialRationale: string } = {
     card: null,
     evidenceBrief: [],
     ratingRationale: '',
+    potentialRationale: '',
   };
   let figuresReturned = false;
   const submitCard = (args: Record<string, unknown>): Record<string, unknown> => {
@@ -637,6 +645,7 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     }
     result.evidenceBrief = gatedBrief;
     result.ratingRationale = str(args.ratingRationale);
+    result.potentialRationale = str(args.potentialRationale);
     result.card = finished.profile;
     return { status: 'accepted' };
   };
@@ -851,6 +860,7 @@ ${buildTemporalRules(params).trim()}${params.cardName ? `\n- Set \`basicInfo.nam
     evidence: evidenceText(),
     evidenceBrief: result.evidenceBrief,
     ratingRationale: result.ratingRationale,
+    potentialRationale: result.potentialRationale,
     stats,
   };
 }

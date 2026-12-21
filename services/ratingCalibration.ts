@@ -49,6 +49,17 @@ export type StructuredCall = <T>(args: {
 export const CALIBRATION_JUDGE_RULES =
   `Individual Ability Over Team Accomplishments: judge the player's own on-pitch quality and individual impact—technique, decisions, movement, physical and mental qualities, competition level, and how his strengths and weaknesses weigh together—NEVER his club's or national team's trophies, league titles, or knockout runs. A team can win titles primarily through collective structure, defense, or teammates while an individual starter plays a tier below his peak reputation; equally, never penalize an elite player for playing in an underperforming team. ${MASTERY_AND_IMPACT_RULE} Attributes his role never asked of him barely bear on Overall: a free creator is not docked for not defending, a dominant penalty-box finisher is not docked below all-rounders for not building deep play, and a full-back or centre-back is never docked for off-role traits like finishing. Weigh defensive work rate, pressing, and set-piece output proportionally to his tactical role: for forwards, wingers, and attacking midfielders, off-the-ball quality includes attacking movement (runs in behind, finding pockets, pinning defenders, box arrivals), defensive tracking alone does not lift a less decisive attacker above a sharper match-winner, and low pressing volume is a tactical trade-off rather than a standalone reason to drop an elite attacker down a tier; for midfielders, set-piece assists and team dominance do not by themselves elevate a player above all-time open-play anchors. Established Current Class: for a current-form card, judge his established healthy class over the last 18 to 24 months alongside current-season form—do not drop a proven elite player for a deeper tactical role or team slump if his individual traits remain intact, but honestly reflect real physical or performance drop-offs in sharpness, 1v1 separation, or end product rather than carrying peak reputation forward. Zero Nostalgia Bias and Microscope Parity: historical anchors are remembered through concise peak summaries, while current players are examined under a microscope with raw match logs and itemized flaws; never park an active player below retired or past-prime legends out of deference to legend status or quieter partial-season box scores—if his individual on-pitch dominance and completeness surpass a retired anchor (including defenders and midfielders whose impact is not measured in goals), rate him above that anchor. Evaluate intrinsic on-pitch footballing quality, not squad status: rotating or coming off the bench behind elite teammates does not cap a player in the 75–79 band if his on-pitch level belongs in 80–83 or higher. A thin sample of starts or minutes lowers confidence rather than Overall: take an honest scouting stance on the quality of his football when he plays, and equally refuse to inflate a high-volume stat-padder whose traits do not scale to elite football. Normalize raw statistical output against league tempo and defensive density: ask whether his traits scale to elite knockout football or rely on extra time and space in a weaker league. Matches or minutes missed, injuries, durability, appearance totals, the trophies and results his team won, and fame are not reasons: judge the individual football he played when he played.`;
 
+export const CALIBRATION_POTENTIAL_RULES =
+  `Potential Calibration (Realistic High-End Sustained Peak): Potential measures this player's realistic high-end sustained peak—the level his best 2–3-year prime could reach on this same 1–99 scale and locked anchor ladder if his strongest scalable traits maximize and his coachable limitations mature—NEVER a conservative median forecast, a small fixed delta off Overall, or a rigid age-bracket cap. Judge Potential independently of current Overall from his signature weapons, scalable athletic, technical, and mental tools, fixed versus coachable limitations, and where he sits in his own individual career arc. A young player with elite scalable weapons and senior top-flight or senior international proof can project far above his current Overall even while his minutes or physical frame are still developing; equally, do not inflate ordinary prospects whose edge relies on physicality against weaker opposition. Every player's prime window is individual: if his tools and trajectory leave genuine runway to reach a higher prime anchor—including Generational Icon (96+) territory when backed by a genuine Generational Weapon—project him there rather than stopping at 95 out of caution. If his game has already plateaued or passed its individual athletic apex with no realistic higher gear ahead, set Potential equal to Overall. Potential is never below Overall.`;
+
+/** Prime and era cards rate a realized level so Potential always equals Overall; current and season_snapshot cards project a ceiling. */
+export function isRealizedPeakCard(profile: PlayerProfile, isHistorical: boolean): boolean {
+  const vType = profile.version?.type;
+  if (vType === 'season_snapshot') return false;
+  if (vType === 'prime' || vType === 'era' || vType === 'retro') return true;
+  return isHistorical;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Scrubbing and serializing cards for blind calibration reads
 
@@ -65,14 +76,14 @@ const VALUE_ATTRIBUTE_RE = new RegExp(
   'gi',
 );
 const RATING_AFTER_RE = new RegExp(
-  `\\b[4-9]\\d\\s*(?:OVR\\b|overall\\b${STAT_NOUN_LOOKAHEAD}|-?rated\\b)`,
+  `\\b[4-9]\\d\\s*(?:OVR\\b|POT\\b|overall\\b${STAT_NOUN_LOOKAHEAD}|potential\\b${STAT_NOUN_LOOKAHEAD}|-?rated\\b)`,
   'gi',
 );
 const RATING_BEFORE_RE = new RegExp(
-  `\\b(?:OVR|overall(?:\\s+rating|\\s+of)?|rating(?:\\s+of)?|rated(?:\\s+at)?)\\s*:?\\s*[4-9]\\d\\b${STAT_NOUN_LOOKAHEAD}`,
+  `\\b(?:OVR|POT|overall(?:\\s+rating|\\s+of)?|potential(?:\\s+rating|\\s+of)?|rating(?:\\s+of)?|rated(?:\\s+at)?)\\s*:?\\s*[4-9]\\d\\b${STAT_NOUN_LOOKAHEAD}`,
   'gi',
 );
-const OVR_RE = /\bOVR\b/g;
+const OVR_RE = /\b(?:OVR|POT)\b/g;
 const TIER_CODE_RE = /\b\d{2}(?:_\d{2})?_[A-Z_]+\b/g;
 // Strip unambiguous tier labels unconditionally, while keeping ordinary football phrases
 // (like "world-class finisher" or "strong top-flight full-back") unless paired with explicit
@@ -294,6 +305,29 @@ export const CALIBRATION_SCHEMA = {
   required: ['overall', 'tier_band', 'above_anchor', 'level_with_anchor', 'below_anchor', 'reason'],
 };
 
+export const CALIBRATION_WITH_POTENTIAL_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    ...CALIBRATION_SCHEMA.properties,
+    potential: {
+      type: Type.INTEGER,
+      description:
+        'Whole-number Potential rating (1 to 99): realistic high-end sustained peak calibrated independently against <scale> and <anchor_ladder> from his scalable weapons, coachable upside, and individual career arc. Never below `overall`; equals `overall` if he has already plateaued or passed his individual peak.',
+    },
+    potential_anchor: {
+      type: Type.STRING,
+      description:
+        'Nearest prime anchor name on <anchor_ladder> his realistic high-end peak could match, or empty string if he is already at his peak or above the ladder.',
+    },
+    potential_reason: {
+      type: Type.STRING,
+      description:
+        'One to two concise sentences explaining his Potential in football terms against the ladder—naming the scalable traits or weapons that could carry him there and what has to unlock, or why he is already at his peak.',
+    },
+  },
+  required: [...CALIBRATION_SCHEMA.required, 'potential', 'potential_anchor', 'potential_reason'],
+};
+
 export interface RawCalibrationCall {
   overall?: number;
   tier_band?: string;
@@ -301,6 +335,9 @@ export interface RawCalibrationCall {
   level_with_anchor?: string;
   below_anchor?: string;
   reason?: string;
+  potential?: number;
+  potential_anchor?: string;
+  potential_reason?: string;
 }
 
 export function buildCalibrationPrompt(params: {
@@ -308,6 +345,7 @@ export function buildCalibrationPrompt(params: {
   card: PlayerProfile;
   evidenceBrief: string[];
   challengeContext?: string;
+  calibratePotential?: boolean;
 }): string {
   const cleanBrief = params.evidenceBrief
     .map((line) => scrubRatingNumbers(line.trim()))
@@ -317,6 +355,9 @@ export function buildCalibrationPrompt(params: {
     : '';
   const challengeSection = params.challengeContext?.trim()
     ? `<challenge_context>\nA user challenged this card's rating. Weigh the argument and any new evidence strictly on football merits:\n${scrubRatingNumbers(params.challengeContext.trim())}\n</challenge_context>\n`
+    : '';
+  const potentialInstructions = params.calibratePotential
+    ? `\n${CALIBRATION_POTENTIAL_RULES}\nAlso return his whole-number Potential, the nearest prime anchor on <anchor_ladder> his realistic high-end peak could match (or empty string if already at his peak or above the ladder), and 1-2 sentences of football reasoning for Potential.`
     : '';
 
   return `<scale>
@@ -330,13 +371,14 @@ ${serializeCardForCalibration(params.card)}
 </player_card>
 ${briefSection}${challengeSection}<instructions>
 Rate the player version shown in <player_card> on the 1-99 scale. ${CALIBRATION_JUDGE_RULES}
-Decide first which tier band his individual football belongs in according to <scale>, using both <player_card> and <evidence_brief>. Then calibrate his exact whole-number Overall against the vetted benchmarks in <anchor_ladder>. Never cite team trophies, league titles, or Champions League runs as reasons for a higher rating; distinguish individual ability from collective team success. Do not squeeze him down to a lower anchor if his football sits cleanly above it, and do not inflate him past a higher anchor without clear individual football grounds. Return his Overall, the matching tier band label, the nearest anchor names, and 1-2 sentences of football reasoning.
+Decide first which tier band his individual football belongs in according to <scale>, using both <player_card> and <evidence_brief>. Then calibrate his exact whole-number Overall against the vetted benchmarks in <anchor_ladder>. Never cite team trophies, league titles, or Champions League runs as reasons for a higher rating; distinguish individual ability from collective team success. Do not squeeze him down to a lower anchor if his football sits cleanly above it, and do not inflate him past a higher anchor without clear individual football grounds. Return his Overall, the matching tier band label, the nearest anchor names, and 1-2 sentences of football reasoning.${potentialInstructions}
 </instructions>`;
 }
 
 // Keep internal calibration instructions and anchor ladder prose (name + role + summary) out of public replies.
 const LADDER_LEAK_SOURCES: string[] = [
   CALIBRATION_JUDGE_RULES,
+  CALIBRATION_POTENTIAL_RULES,
   "Use the 1-99 tier definitions together with this locked anchor ladder to calibrate the player's Overall. Each rung is a vetted, timeless benchmark.",
   'Secondary reference only (already rated under this same ladder version). The tier definitions and locked anchor ladder above are the primary ruler; use these only to stay coherent with close contemporaries:',
   ...Object.values(RATING_LADDERS).flatMap((entries) =>
@@ -361,6 +403,40 @@ export interface CombinedScores {
   needsReview: boolean;
 }
 
+export interface CombinedPotentialScores {
+  finalPotential: number;
+  runs: Array<number | null>;
+  spread: number;
+  needsReview: boolean;
+}
+
+function combineScoreRuns(
+  raterScore: number,
+  calRuns: Array<number | null>,
+): { finalScore: number; runs: Array<number | null>; spread: number; needsReview: boolean } {
+  const validCal = calRuns.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const runs: Array<number | null> = [raterScore, ...calRuns];
+  const allValid = [raterScore, ...validCal];
+  const spread = allValid.length >= 2 ? Math.max(...allValid) - Math.min(...allValid) : 0;
+
+  let finalScore = raterScore;
+  if (validCal.length >= 2) {
+    finalScore = Math.round(median([raterScore, validCal[0], validCal[1]]));
+  } else if (validCal.length === 1) {
+    finalScore =
+      Math.abs(raterScore - validCal[0]) <= 1
+        ? raterScore
+        : Math.round((raterScore + validCal[0]) / 2);
+  }
+
+  return {
+    finalScore: Math.max(1, Math.min(99, finalScore)),
+    runs,
+    spread,
+    needsReview: spread >= 3,
+  };
+}
+
 /**
  * Combines the rater's score with the two independent locked-ladder calibration reads:
  * - 2 calibration reads succeed: exact median of `[raterOverall, cal1, cal2]`.
@@ -372,26 +448,26 @@ export function combineCalibrationScores(
   raterOverall: number,
   calRuns: Array<number | null>,
 ): CombinedScores {
-  const validCal = calRuns.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-  const runs: Array<number | null> = [raterOverall, ...calRuns];
-  const allValid = [raterOverall, ...validCal];
-  const spread = allValid.length >= 2 ? Math.max(...allValid) - Math.min(...allValid) : 0;
-
-  let finalOverall = raterOverall;
-  if (validCal.length >= 2) {
-    finalOverall = Math.round(median([raterOverall, validCal[0], validCal[1]]));
-  } else if (validCal.length === 1) {
-    finalOverall =
-      Math.abs(raterOverall - validCal[0]) <= 1
-        ? raterOverall
-        : Math.round((raterOverall + validCal[0]) / 2);
-  }
-
+  const res = combineScoreRuns(raterOverall, calRuns);
   return {
-    finalOverall: Math.max(1, Math.min(99, finalOverall)),
-    runs,
-    spread,
-    needsReview: spread >= 3,
+    finalOverall: res.finalScore,
+    runs: res.runs,
+    spread: res.spread,
+    needsReview: res.needsReview,
+  };
+}
+
+/** Combines the rater's Potential with the two independent locked-ladder Potential reads using the same median rule. */
+export function combinePotentialScores(
+  raterPotential: number,
+  calRuns: Array<number | null>,
+): CombinedPotentialScores {
+  const res = combineScoreRuns(raterPotential, calRuns);
+  return {
+    finalPotential: res.finalScore,
+    runs: res.runs,
+    spread: res.spread,
+    needsReview: res.needsReview,
   };
 }
 
@@ -416,10 +492,10 @@ function reconcileAttributesForOverall(profile: PlayerProfile, finalOverall: num
 }
 
 /**
- * Applies the settled Overall to a card: updates `ratings.overall`, preserves `potential` rules,
- * reconciles attributes if Overall moved, computes `peerPlacement` from the locked ladder plus
- * same-version live cards, stamps `calibrationVersion` and internal `calibration` audit metadata,
- * and drops legacy `peerComparisons`.
+ * Applies the settled Overall (and calibrated Potential when present) to a card: updates
+ * `ratings.overall` and `ratings.potential`, reconciles attributes if Overall moved, computes
+ * `peerPlacement` from the locked ladder plus same-version live cards, stamps `calibrationVersion`
+ * and internal `calibration` audit metadata, and drops legacy `peerComparisons`.
  */
 export function applyCalibrationResult(
   profile: PlayerProfile,
@@ -431,28 +507,27 @@ export function applyCalibrationResult(
     excludeBaseSlugs?: Set<string>;
     evidenceBrief?: string[];
     reasons?: string[];
+    potentialCombined?: CombinedPotentialScores | null;
+    potentialReasons?: string[];
   },
 ): PlayerProfile {
   const prevOverall = profile.ratings.overall;
   const prevPotential = profile.ratings.potential ?? prevOverall;
   const gap = Math.max(0, prevPotential - prevOverall);
-  const age = Number(profile.basicInfo?.age ?? 0);
+  const realizedPeak = isRealizedPeakCard(profile, options.isHistorical);
 
   let potential = combined.finalOverall;
-  if (!options.isHistorical) {
-    if (age >= 28) {
+  if (!realizedPeak) {
+    if (options.potentialCombined) {
+      potential = Math.max(combined.finalOverall, Math.min(99, options.potentialCombined.finalPotential));
+    } else if (prevPotential <= prevOverall) {
+      // Card was already judged at its ceiling: keep Potential equal to the settled Overall.
       potential = combined.finalOverall;
     } else if (combined.finalOverall < prevOverall) {
-      // Calibrating a young player's current Overall down does not shrink his projected ceiling.
+      // Calibrating current Overall down does not shrink his projected ceiling.
       potential = Math.min(99, Math.max(prevPotential, combined.finalOverall));
     } else {
       potential = Math.min(99, combined.finalOverall + gap);
-    }
-    if (age < 28) {
-      // Protocol A: Young World-Class stars (U25 & 90+) project at least into the next band above current standing
-      if (age > 0 && age < 25 && combined.finalOverall >= 90 && potential <= combined.finalOverall) {
-        potential = Math.min(99, combined.finalOverall + 2);
-      }
     }
   }
 
@@ -472,12 +547,20 @@ export function applyCalibrationResult(
     exclude,
   );
 
+  const potentialReasons = (options.potentialReasons ?? []).map((r) => r.trim()).filter(Boolean);
   const calibration: CardCalibrationMeta = {
     runs: combined.runs,
     spread: combined.spread,
     needsReview: combined.needsReview,
     evidenceBrief: (options.evidenceBrief ?? []).map((b) => b.trim()).filter(Boolean),
     reasons: (options.reasons ?? []).map((r) => r.trim()).filter(Boolean),
+    ...(options.potentialCombined
+      ? {
+          potentialRuns: options.potentialCombined.runs,
+          potentialSpread: options.potentialCombined.spread,
+        }
+      : {}),
+    ...(potentialReasons.length ? { potentialReasons } : {}),
   };
 
   const { peerComparisons: _oldComparisons, ...rest } = profile;
@@ -497,31 +580,49 @@ export function applyCalibrationResult(
 // ---------------------------------------------------------------------------------------------
 // Live panel execution
 
+interface PanelCallOutcome {
+  overall: number | null;
+  reason: string;
+  potential: number | null;
+  potentialReason: string;
+}
+
 async function runPanelCalls(
   prompt: string,
   count: number,
   subjectName: string,
   generate: StructuredCall,
   timeoutMs: number,
-): Promise<Array<{ overall: number | null; reason: string }>> {
+  schema: Record<string, unknown> = CALIBRATION_SCHEMA,
+): Promise<PanelCallOutcome[]> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const one = async (): Promise<{ overall: number | null; reason: string }> => {
+  const one = async (): Promise<PanelCallOutcome> => {
     try {
       const raw = await generate<RawCalibrationCall>({
         task: 'synthesis',
         prompt,
-        schema: CALIBRATION_SCHEMA,
+        schema,
         abortSignal: controller.signal,
       });
       const n = Math.round(Number(raw?.overall));
       const overall = Number.isFinite(n) && n >= 1 && n <= 99 ? n : null;
-      return { overall, reason: (raw?.reason ?? '').trim() };
+      const pRaw = raw?.potential !== undefined ? Math.round(Number(raw.potential)) : NaN;
+      const potential =
+        Number.isFinite(pRaw) && pRaw >= 1 && pRaw <= 99
+          ? Math.max(overall ?? 1, pRaw)
+          : null;
+      return {
+        overall,
+        reason: (raw?.reason ?? '').trim(),
+        potential,
+        potentialReason: (raw?.potential_reason ?? '').trim(),
+      };
     } catch (e) {
       if (!controller.signal.aborted) {
         console.warn(`[Calibration] panel call failed for ${subjectName}:`, (e as Error)?.message ?? e);
       }
-      return { overall: null, reason: '' };
+      return { overall: null, reason: '', potential: null, potentialReason: '' };
     }
   };
   try {
@@ -542,7 +643,8 @@ async function runPanelCalls(
 
 /**
  * Calibrates a newly drafted card by running 2 parallel locked-ladder calibration reads (without
- * non-anchor live peers and without the rater's Overall) and taking the median of the 3 scores.
+ * non-anchor live peers and without the rater's Overall or Potential) and taking the median of the
+ * 3 scores for Overall (and for Potential on current and season-snapshot cards).
  */
 export async function calibrateRatedCard(
   profile: PlayerProfile,
@@ -550,12 +652,13 @@ export async function calibrateRatedCard(
     isHistorical: boolean;
     evidenceBrief?: string[];
     raterRationale?: string;
+    raterPotentialRationale?: string;
     liveCards?: PlayerProfile[];
     ownSlugs?: Set<string>;
     generate?: StructuredCall;
     timeoutMs?: number;
   },
-): Promise<{ profile: PlayerProfile; combined: CombinedScores; skipped: boolean }> {
+): Promise<{ profile: PlayerProfile; combined: CombinedScores; potentialCombined?: CombinedPotentialScores; skipped: boolean }> {
   const { primary, secondary } = primaryAndSecondaryGroups(profile.basicInfo?.position);
   const exclude = new Set<string>(options.ownSlugs ?? []);
   const selfBase = toBasePlayerSlug(profile.basicInfo?.name ?? '');
@@ -563,6 +666,8 @@ export async function calibrateRatedCard(
 
   const evidenceBrief = options.evidenceBrief ?? [];
   const raterOverall = profile.ratings.overall;
+  const raterPotential = Math.max(raterOverall, profile.ratings.potential ?? raterOverall);
+  const calibratePotential = !isRealizedPeakCard(profile, options.isHistorical);
 
   if (!primary) {
     console.log(
@@ -574,6 +679,9 @@ export async function calibrateRatedCard(
       spread: 0,
       needsReview: false,
     };
+    const potentialCombined = calibratePotential
+      ? { finalPotential: raterPotential, runs: [raterPotential], spread: 0, needsReview: false }
+      : undefined;
     return {
       profile: applyCalibrationResult(profile, combined, {
         isHistorical: options.isHistorical,
@@ -582,8 +690,11 @@ export async function calibrateRatedCard(
         excludeBaseSlugs: exclude,
         evidenceBrief,
         reasons: options.raterRationale ? [options.raterRationale] : [],
+        potentialCombined,
+        potentialReasons: options.raterPotentialRationale ? [options.raterPotentialRationale] : [],
       }),
       combined,
+      ...(potentialCombined ? { potentialCombined } : {}),
       skipped: true,
     };
   }
@@ -593,6 +704,7 @@ export async function calibrateRatedCard(
     ladderText,
     card: profile,
     evidenceBrief,
+    calibratePotential,
   });
 
   const started = Date.now();
@@ -603,14 +715,25 @@ export async function calibrateRatedCard(
     profile.basicInfo.name,
     generate,
     options.timeoutMs ?? CALIBRATION_TIMEOUT_MS,
+    calibratePotential ? CALIBRATION_WITH_POTENTIAL_SCHEMA : CALIBRATION_SCHEMA,
   );
   const calRuns = results.map((r) => r.overall);
   const combined = combineCalibrationScores(raterOverall, calRuns);
+  const calPotentialRuns = calibratePotential ? results.map((r) => r.potential) : [];
+  const hasPanelPotential = calPotentialRuns.some((v) => v !== null);
+  const potentialCombined =
+    calibratePotential && hasPanelPotential
+      ? combinePotentialScores(raterPotential, calPotentialRuns)
+      : undefined;
+
   if (calRuns.every((v) => v === null)) {
     console.warn(`[Calibration] panel failed for ${profile.basicInfo.name} (${Date.now() - started}ms); keeping ${raterOverall}`);
   } else {
+    const potSummary = potentialCombined
+      ? `, pot ${raterPotential} -> ${Math.max(combined.finalOverall, potentialCombined.finalPotential)} (runs ${potentialCombined.runs.map((r) => r ?? '–').join(', ')})`
+      : '';
     console.log(
-      `[Calibration] ${profile.basicInfo.name} (${primary}${secondary ? `/${secondary}` : ''}): ${raterOverall} -> ${combined.finalOverall} (runs ${combined.runs.map((r) => r ?? '–').join(', ')}, spread ${combined.spread}, ${Date.now() - started}ms)`,
+      `[Calibration] ${profile.basicInfo.name} (${primary}${secondary ? `/${secondary}` : ''}): ${raterOverall} -> ${combined.finalOverall} (runs ${combined.runs.map((r) => r ?? '–').join(', ')}, spread ${combined.spread}${potSummary}, ${Date.now() - started}ms)`,
     );
   }
 
@@ -618,6 +741,12 @@ export async function calibrateRatedCard(
     ...(options.raterRationale ? [options.raterRationale] : []),
     ...results.map((r) => r.reason).filter(Boolean),
   ];
+  const potentialReasons = calibratePotential
+    ? [
+        ...(options.raterPotentialRationale ? [options.raterPotentialRationale] : []),
+        ...results.map((r) => r.potentialReason).filter(Boolean),
+      ]
+    : [];
 
   return {
     profile: applyCalibrationResult(profile, combined, {
@@ -627,8 +756,11 @@ export async function calibrateRatedCard(
       excludeBaseSlugs: exclude,
       evidenceBrief,
       reasons,
+      potentialCombined,
+      potentialReasons,
     }),
     combined,
+    ...(potentialCombined ? { potentialCombined } : {}),
     skipped: false,
   };
 }

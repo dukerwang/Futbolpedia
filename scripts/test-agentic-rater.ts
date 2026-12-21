@@ -84,6 +84,10 @@ const submitArgs = (kind: 'current' | 'prime', over: Record<string, any> = {}, b
     'Established career trajectory verified from club and international records.',
   ],
   ratingRationale: 'World-Class tempo controller sitting alongside Yaya Touré and below Michael Ballack.',
+  potentialRationale:
+    kind === 'prime'
+      ? 'Realized prime card: Potential equals Overall.'
+      : 'Established peak tempo controller with Potential matching his current 91 ceiling.',
 });
 
 async function card(

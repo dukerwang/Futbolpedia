@@ -14,7 +14,10 @@ import {
   buildRatingContextBlock,
   calibrateChallenge,
   calibrateRatedCard,
+  CALIBRATION_SCHEMA,
+  CALIBRATION_WITH_POTENTIAL_SCHEMA,
   combineCalibrationScores,
+  combinePotentialScores,
   scrubRatingNumbers,
   selectNewSystemLivePeers,
   serializeCardForCalibration,
@@ -159,10 +162,16 @@ async function run() {
     scrubRatingNumbers('He scored 12 Finishing chances inside the six-yard box.'),
     'He scored 12 Finishing chances inside the six-yard box.',
   );
-  // Must still strip rating-context forms like "overall of 91", "overall 91", and "91 rated"
+  // Must still strip rating-context forms like "overall of 91", "overall 91", "91 rated", and "92 POT" / "potential of 92"
   assert.ok(!scrubRatingNumbers('Rated an overall of 91 by scouts.').includes('91'));
   assert.ok(!scrubRatingNumbers('His overall 91 reflects it.').includes('91'));
   assert.ok(!scrubRatingNumbers('He is a 91 rated playmaker.').includes('91'));
+  assert.ok(!scrubRatingNumbers('Projected at 92 POT with potential of 95.').includes('92'));
+  assert.ok(!scrubRatingNumbers('Projected at 92 POT with potential of 95.').includes('95'));
+  assert.equal(
+    scrubRatingNumbers('High potential winger who created 12 chances.'),
+    'High potential winger who created 12 chances.',
+  );
   const serialized = serializeCardForCalibration(makeCard('Jude Bellingham', 'Attacking Midfielder', 93));
   assert.ok(!serialized.includes('91'));
   assert.ok(!serialized.includes('92'));
@@ -411,7 +420,167 @@ async function run() {
   });
   assert.equal(withoutMixedNote('Clean verdict.'), 'Clean verdict.');
 
-  // Apply result on veteran 28+ keeps potential === overall
+  // 11. Panel Potential calibration: median of [rater, cal1, cal2], no hard age gates, realized primes locked to Overall
+  assert.deepEqual(combinePotentialScores(92, [95, 96]), {
+    finalPotential: 95,
+    runs: [92, 95, 96],
+    spread: 4,
+    needsReview: true,
+  });
+  assert.equal(combinePotentialScores(94, [95, null]).finalPotential, 94);
+  assert.equal(combinePotentialScores(92, [96, null]).finalPotential, 94);
+  assert.equal(combinePotentialScores(92, [null, null]).finalPotential, 92);
+
+  // Current teenager: panel calibrates Potential independently via CALIBRATION_WITH_POTENTIAL_SCHEMA
+  const estevaoDraft = makeCard('Estêvão', 'Right Winger', 81, {
+    basicInfo: { name: 'Estêvão', age: 19, nationality: 'Brazil', club: 'Chelsea', position: 'Right Winger' },
+    ratings: { overall: 81, potential: 92 },
+  });
+  let estevaoCall = 0;
+  const schemasSeen: unknown[] = [];
+  const estevaoCal = await calibrateRatedCard(estevaoDraft, {
+    isHistorical: false,
+    evidenceBrief: ['Age 19, Chelsea (Premier League), Brazil senior international', 'Elite 1v1 dribbling and left-footed ball-striking'],
+    raterRationale: 'Strong Top-Flight winger already outstripping linear wide runners.',
+    raterPotentialRationale: 'Ceiling tracks prime 94-95 wide forwards if decision-making matures.',
+    generate: async ({ prompt, schema }) => {
+      estevaoCall++;
+      schemasSeen.push(schema);
+      assert.ok(prompt.includes('Potential Calibration'), 'current card panel prompt must include Potential calibration rules');
+      return {
+        overall: estevaoCall === 1 ? 80 : 81,
+        tier_band: 'Strong Top-Flight',
+        above_anchor: 'Brennan Johnson',
+        level_with_anchor: '',
+        below_anchor: 'Jarrod Bowen',
+        reason: 'Strong 1v1 technical winger.',
+        potential: estevaoCall === 1 ? 95 : 96,
+        potential_anchor: 'Mohamed Salah',
+        potential_reason: 'Elite 1v1 separation and left-footed striking give him a 95-96 ceiling.',
+      } as any;
+    },
+  });
+  assert.equal(schemasSeen.length, 2);
+  assert.equal(schemasSeen[0], CALIBRATION_WITH_POTENTIAL_SCHEMA);
+  assert.equal(estevaoCal.profile.ratings.overall, 81);
+  assert.equal(estevaoCal.profile.ratings.potential, 95); // median of [92, 95, 96]
+  assert.deepEqual(estevaoCal.profile.calibration?.potentialRuns, [92, 95, 96]);
+  assert.equal(estevaoCal.profile.calibration?.potentialSpread, 4);
+  assert.equal(estevaoCal.profile.calibration?.potentialReasons?.length, 3);
+  assert.equal(toPublicCard(estevaoCal.profile).calibration, undefined);
+
+  // Mid-20s superstar & late-peaking 29yo: no artificial 25-27 cap or hard age >= 28 override
+  const haalandDraft = makeCard('Erling Haaland', 'Centre Forward', 93, {
+    basicInfo: { name: 'Erling Haaland', age: 26, nationality: 'Norway', club: 'Manchester City', position: 'Centre Forward' },
+    ratings: { overall: 93, potential: 95 },
+  });
+  let haalandCall = 0;
+  const haalandCal = await calibrateRatedCard(haalandDraft, {
+    isHistorical: false,
+    evidenceBrief: ['Age 26, Manchester City (Premier League & Champions League)', 'Elite physicality and penalty-box finishing'],
+    generate: async () => {
+      haalandCall++;
+      return {
+        overall: haalandCall === 1 ? 93 : 94,
+        tier_band: 'World-Class Elite',
+        above_anchor: 'Sergio Agüero',
+        level_with_anchor: '',
+        below_anchor: 'Robert Lewandowski',
+        reason: 'Dominant box striker.',
+        potential: haalandCall === 1 ? 97 : 96,
+        potential_anchor: 'Thierry Henry',
+        potential_reason: 'Generational physical and finishing weapons support a 96-97 peak.',
+      } as any;
+    },
+  });
+  assert.equal(haalandCal.profile.ratings.overall, 93);
+  assert.equal(haalandCal.profile.ratings.potential, 96); // median of [95, 97, 96]
+
+  const latePeakGk = makeCard('Late Peak Keeper', 'Goalkeeper', 89, {
+    basicInfo: { name: 'Late Peak Keeper', age: 29, nationality: 'Italy', club: 'AC Milan', position: 'Goalkeeper' },
+    ratings: { overall: 89, potential: 91 },
+  });
+  const latePeakCal = await calibrateRatedCard(latePeakGk, {
+    isHistorical: false,
+    evidenceBrief: ['Age 29 goalkeeper entering prime years'],
+    generate: async () => ({
+      overall: 89,
+      tier_band: 'Borderline World-Class',
+      above_anchor: 'Ederson',
+      level_with_anchor: '',
+      below_anchor: 'Alisson Becker',
+      reason: 'Commanding shot-stopper.',
+      potential: 91,
+      potential_anchor: 'Alisson Becker',
+      potential_reason: 'Goalkeepers can still sharpen box command into their early 30s.',
+    } as any),
+  });
+  assert.equal(latePeakCal.profile.ratings.potential, 91); // no hard age >= 28 cap
+
+  // Realized prime card uses Overall-only CALIBRATION_SCHEMA and locks Potential === Overall
+  const primeDraft = makeCard('Prime Striker', 'Centre Forward', 95, {
+    version: { id: 'prime-striker-prime', type: 'prime', label: 'Prime Zenith (2019–21)', evaluationDate: '2021-05-30', seasonOrEra: '2019-21' },
+    ratings: { overall: 95, potential: 95 },
+  });
+  const primeCal = await calibrateRatedCard(primeDraft, {
+    isHistorical: true,
+    generate: async ({ prompt, schema }) => {
+      assert.equal(schema, CALIBRATION_SCHEMA);
+      assert.ok(!prompt.includes('Potential Calibration'));
+      return {
+        overall: 95,
+        tier_band: 'World-Class Elite',
+        above_anchor: 'Karim Benzema',
+        level_with_anchor: 'Robert Lewandowski',
+        below_anchor: 'Luis Suárez',
+        reason: 'Matches Lewandowski.',
+      } as any;
+    },
+  });
+  assert.equal(primeCal.profile.ratings.overall, 95);
+  assert.equal(primeCal.profile.ratings.potential, 95);
+  assert.equal(primeCal.profile.calibration?.potentialRuns, undefined);
+
+  // Historical season_snapshot card still calibrates Potential above Overall
+  const seasonDraft = makeCard('Young Rooney', 'Centre Forward', 88, {
+    basicInfo: { name: 'Young Rooney', age: 20, nationality: 'England', club: 'Manchester United', position: 'Centre Forward' },
+    version: { id: 'rooney-season', type: 'season_snapshot', label: 'Season (2005–06)', evaluationDate: '2006-05-15', seasonOrEra: '2005-06' },
+    ratings: { overall: 88, potential: 95 },
+  });
+  const seasonCal = await calibrateRatedCard(seasonDraft, {
+    isHistorical: true,
+    generate: async ({ schema }) => {
+      assert.equal(schema, CALIBRATION_WITH_POTENTIAL_SCHEMA);
+      return {
+        overall: 88,
+        tier_band: 'Borderline World-Class',
+        above_anchor: 'Jamie Vardy',
+        level_with_anchor: '',
+        below_anchor: 'Lautaro Martínez',
+        reason: 'Explosive young forward.',
+        potential: 96,
+        potential_anchor: 'Thierry Henry',
+        potential_reason: 'All-action physical and technical toolkit projected to a 96 ceiling.',
+      } as any;
+    },
+  });
+  assert.equal(seasonCal.profile.ratings.overall, 88);
+  assert.equal(seasonCal.profile.ratings.potential, 96);
+
+  // Potential is always clamped >= settled Overall even if panel Potential runs lower
+  const clampedApplied = applyCalibrationResult(
+    makeCard('Rising Star', 'Central Midfielder', 89, { ratings: { overall: 89, potential: 90 } }),
+    { finalOverall: 92, runs: [89, 92, 92], spread: 3, needsReview: true },
+    {
+      isHistorical: false,
+      primary: 'cm',
+      potentialCombined: { finalPotential: 90, runs: [90, 90, 91], spread: 1, needsReview: false },
+    },
+  );
+  assert.equal(clampedApplied.ratings.overall, 92);
+  assert.equal(clampedApplied.ratings.potential, 92);
+
+  // Fallback without panel Potential keeps Potential === Overall when card was already at its ceiling
   const vet = makeCard('Veteran Messi', 'Attacking Midfielder', 87, {
     basicInfo: { name: 'Veteran Messi', age: 39, nationality: 'Argentina', club: 'Inter Miami', position: 'Attacking Midfielder' },
     ratings: { overall: 87, potential: 87 },

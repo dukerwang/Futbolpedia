@@ -233,8 +233,16 @@ export const PLAYER_PROFILE_SYNTHESIS_SCHEMA: Record<string, unknown> = {
     ratings: {
       type: Type.OBJECT,
       properties: {
-        overall: { type: Type.NUMBER },
-        potential: { type: Type.NUMBER },
+        overall: {
+          type: Type.NUMBER,
+          description:
+            'Whole-number Overall rating (1-99) for this version, sitting inside calibration.tierBand and calibrated against the locked anchor ladder.',
+        },
+        potential: {
+          type: Type.NUMBER,
+          description:
+            'Whole-number Potential rating (1-99): realistic high-end sustained peak calibrated independently against the locked anchor ladder from his scalable weapons, coachable upside, and individual career arc (never below Overall; equals Overall on prime/era cards or when already at or past his individual peak).',
+        },
       },
       required: ['overall', 'potential'],
     },
@@ -792,6 +800,7 @@ function enforceCalibrationInvariants(
 ): PlayerProfile {
   const tierBandId = raw.calibration?.tierBand;
   const tierDef = tierBandId ? TIER_BAND_MAP[tierBandId] : undefined;
+  const isRealizedPeak = isHistorical && profile.version?.type !== 'season_snapshot';
 
   if (tierDef && profile.ratings.overall > 0) {
     if (profile.ratings.overall < tierDef.min - 1) {
@@ -799,7 +808,9 @@ function enforceCalibrationInvariants(
     } else if (profile.ratings.overall > tierDef.max + 1) {
       profile.ratings.overall = tierDef.max;
     }
-    profile.ratings.potential = isHistorical
+  }
+  if (profile.ratings.overall > 0) {
+    profile.ratings.potential = isRealizedPeak
       ? profile.ratings.overall
       : Math.max(profile.ratings.overall, profile.ratings.potential);
   }

@@ -186,6 +186,12 @@ export interface CardCalibrationMeta {
   evidenceBrief: string[];
   /** Football reasons from the rater and calibration reads. */
   reasons: string[];
+  /** Rater's initial Potential followed by the two independent locked-ladder calibration reads (current and season cards). */
+  potentialRuns?: Array<number | null>;
+  /** Max minus min across successful Potential runs. */
+  potentialSpread?: number;
+  /** Football reasons for Potential from the rater and calibration reads. */
+  potentialReasons?: string[];
 }
 
 export interface PlayerProfile {
