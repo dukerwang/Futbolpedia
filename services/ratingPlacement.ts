@@ -1,5 +1,5 @@
 import type { PeerPlacement, PlayerProfile } from '../types';
-import { foldPlayerName, isPrimeCard, toBasePlayerSlug } from './dossierCards';
+import { foldPlayerName, isPrimeCard, isRealizedPeakCard, toBasePlayerSlug } from './dossierCards';
 
 /**
  * Keeps a new card's Overall consistent with the model's own peer judgment. While rating, the
@@ -116,11 +116,12 @@ export function applyResolvedPlacement(
   const range = placementRange(resolved);
   if (!range) return null;
   const overall = Math.min(range.max, Math.max(range.min, profile.ratings.overall));
+  const realizedPeak = isRealizedPeakCard(profile, isHistorical);
   return {
     ...profile,
     ratings: {
       overall,
-      potential: isHistorical ? overall : Math.max(overall, profile.ratings.potential),
+      potential: realizedPeak ? overall : Math.max(overall, profile.ratings.potential),
     },
     peerPlacement: {
       betterThan: describe(resolved.betterThan),
@@ -168,6 +169,15 @@ export function placeRevisedOverall(
       ? placement
       : undefined;
   if (proposed === base.ratings.overall && !given) return { profile: revised, proposed, placed: proposed };
-  const profile = applyPeerPlacement(revised, given ?? base.peerPlacement, ledger, isPrimeCard(base));
+  const realizedPeak = isRealizedPeakCard(base, isPrimeCard(base));
+  let profile = applyPeerPlacement(revised, given ?? base.peerPlacement, ledger, realizedPeak);
+  const baseAtCeiling = base.ratings.potential <= base.ratings.overall;
+  const unchangedPotential = revised.ratings.potential === base.ratings.potential;
+  if (realizedPeak || (baseAtCeiling && unchangedPotential)) {
+    profile = {
+      ...profile,
+      ratings: { overall: profile.ratings.overall, potential: profile.ratings.overall },
+    };
+  }
   return { profile, proposed, placed: profile.ratings.overall };
 }

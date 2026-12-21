@@ -58,6 +58,7 @@ You are generating a structured scouting dossier JSON object representing an off
 
 2. **Step 2 — Ratings & Spiky Sub-Archetype Attributes (\`ratings\`, \`attributes\`):**
    - \`ratings.overall\` MUST sit inside the integer range of your chosen \`calibration.tierBand\` and agree with \`calibration.peerPlacement\`. It is your holistic judgment of how good a footballer he is in the role he played, never an average of the 25 attributes: attributes his role never asked of him barely bear on it.
+   - \`ratings.potential\` is your independent judgment of his realistic high-end sustained peak on the same 1–99 scale and locked anchor ladder (Section II.9), consistent with his signature weapons, coachable upside, and individual career arc—never a timid fixed delta off \`ratings.overall\`. On realized \`prime\` and \`era\` cards, set \`ratings.potential\` equal to \`ratings.overall\`.
    - Rate all 25 outfield attributes (and \`goalkeeperAttributes\` if and only if \`primaryPosition\` is \`Goalkeeper\`) independently on their own merit using the Section IV Attribute Disambiguation Matrix:
      - Your \`signatureSpikes\` must spike visibly high.
      - Your \`genuineFlaws\` and non-role attributes must stay honestly low (Protocol R: never flatten attributes into a narrow band around the Overall; a high Overall never drags weak attributes up).

@@ -55,12 +55,13 @@ const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
  * `synthesis` updated on 2026-12-18 for light editorial Card v2 (Biography intro prompt, nullable preferredFoot, window-locked season-level definingMoments; dropped scoutingDebate/ageCurve/archetypeAnalysis/ceilingPath).
  * `chat` and `chatWithEafc` updated on 2026-12-19 to drop the numbered 1-2-3-4 head-to-head phase checklist while keeping direct contrast across on-ball, out-of-possession, and transition phases.
  * All four updated on 2026-12-19 so `60–89` rating tiers in `constants/ratingTiers.ts` describe individual on-pitch ability rather than squad role or starter status.
+ * All four updated on 2026-12-20 to remove rigid age-bracket Potential gates and calibrate Potential organically on the 1–99 scale and anchor ladder.
  */
 const PINNED = {
-  core: '82fe6c98165238a1540dce730aad53c559e915bab744282fb92000b6416c3587',
-  synthesis: 'a42885ed4747d56f0923e3ab4483f49c6589a9173f83c6b936bfcb5b9eb73943',
-  chat: 'ca9358a4afe62b880fbf184a7ecff25ef7d421d4501498d698069cd5ebd49eb5',
-  chatWithEafc: '8c7a75f23855bc5ba6f47ba1fe7dc920c8e320f5c46174da6d173ab7695eb732',
+  core: 'a9c6bdfbf2b0fbdd989a3869d78f63ca4052f17428590788db999f65937fe160',
+  synthesis: '4a041f1d509227375fb75540759e5e9713df5a7dd865492efd70f98e3c348f92',
+  chat: 'd8d785046fabfb146880b098ab188dd2a6aea3c4e94179c34e468a305dc04ab1',
+  chatWithEafc: 'f2389732046438cbf9be936f9383e378c2d13734b0a619c48ef35d5191c6e710',
 };
 
 await test('the scouting core is byte-identical to the single string it was', () => {
@@ -181,9 +182,9 @@ const PINS: Record<string, string> = {
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
   "gaffaReasoning": 'cfa2be2077619ba41ada9bc5d010d02b211cc819d24deff8ac1e273ae4850540', // 2026-12-15: value against the league's fees, points in context, a trade on both horizons
   "chatTools": '317496ee28da170b14717bfa1f4296374428594aae38b58ff50ef0365c754d75', // 2026-11-30: views are drawn before the text that refers to them
-  // 2026-12-18: Light editorial Card v2 schema & rater prompt; 2026-12-19: weakness `whereItShows` renamed to `situations`, and evidenceBrief notes injury/rotation-shortened seasons.
-  "raterRules": '1de5293bc37d8f27bf00eec0497b5588b9018ba05713b1f21dfcee0d589a493a',
-  "raterTools": 'a68356f7464b018ed183fcff65818d395b7d0830086dd212272de5bd8e043993',
+  // 2026-12-18: Light editorial Card v2 schema & rater prompt; 2026-12-19: weakness `whereItShows` renamed to `situations`, and evidenceBrief notes injury/rotation-shortened seasons; 2026-12-20: add `potentialRationale` and ladder-grounded Potential calibration.
+  "raterRules": '7c2ed1cd84711e8fb17efe58ac56160185770d5dd28bbf17217a435fd762250b',
+  "raterTools": '09d3be4c4f233b06dd08ae2aac466873971784f6322987236c747ff416b355fd',
 };
 
 await test('every path builds the instructions it always did', () => {

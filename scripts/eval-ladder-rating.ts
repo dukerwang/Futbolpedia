@@ -327,6 +327,8 @@ interface EvalRow {
   published: number | null;
   overall: number | null;
   potential: number | null;
+  potentialRuns?: Array<number | null>;
+  potentialReasons?: string[];
   tier: string;
   runs: Array<number | null>;
   spread: number | null;
@@ -384,6 +386,8 @@ async function runOne(subject: EvalSubject, opts: { savedDossiers?: PlayerProfil
       published,
       overall: ovr,
       potential: pot,
+      ...(res.calibration?.potentialRuns ? { potentialRuns: res.calibration.potentialRuns } : {}),
+      ...(res.calibration?.potentialReasons?.length ? { potentialReasons: res.calibration.potentialReasons } : {}),
       tier: getShortTierLabel(ovr),
       runs: res.calibration?.runs ?? [ovr],
       spread: res.calibration?.spread ?? 0,
@@ -420,8 +424,9 @@ for (const s of subjects) {
   if (row.error) {
     console.log(`  -> ERROR: ${row.error}`);
   } else {
+    const potRunsText = row.potentialRuns?.length ? `/${row.potentialRuns.map((x) => x ?? '–').join('/')}` : '';
     console.log(
-      `  -> ${row.overall} (pot ${row.potential}, runs ${row.runs.join('/')}, spread ${row.spread}) | pub ${row.published ?? '–'} | ${row.placement}`,
+      `  -> ${row.overall} (pot ${row.potential}${potRunsText}, runs ${row.runs.join('/')}, spread ${row.spread}) | pub ${row.published ?? '–'} | ${row.placement}`,
     );
   }
 }

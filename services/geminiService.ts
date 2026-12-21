@@ -810,6 +810,7 @@ const rateDossier = async (params: {
     evidence: string;
     evidenceBrief: string[];
     ratingRationale: string;
+    potentialRationale: string;
     pool: PlayerProfile[];
   }> => {
     const freshReferencedDossiers = referencedDossiers
@@ -875,6 +876,7 @@ const rateDossier = async (params: {
         evidence: rated.evidence,
         evidenceBrief: rated.evidenceBrief,
         ratingRationale: rated.ratingRationale,
+        potentialRationale: rated.potentialRationale,
         pool: synthesisPeerLedger,
       };
     } catch (e) {
@@ -990,6 +992,7 @@ const rateDossier = async (params: {
       evidence: grounding.foundationText,
       evidenceBrief: fallbackBrief,
       ratingRationale: '',
+      potentialRationale: '',
       pool: synthesisPeerLedger,
     };
   };
@@ -999,6 +1002,7 @@ const rateDossier = async (params: {
     evidence: string;
     evidenceBrief: string[];
     ratingRationale: string;
+    potentialRationale: string;
     pool: PlayerProfile[];
   };
   try {
@@ -1046,6 +1050,7 @@ const rateDossier = async (params: {
     isHistorical,
     evidenceBrief: rated.evidenceBrief,
     raterRationale: rated.ratingRationale,
+    raterPotentialRationale: rated.potentialRationale,
     liveCards: rated.pool,
     ownSlugs,
     generate: params.calibrationGenerate,

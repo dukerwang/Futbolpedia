@@ -450,6 +450,70 @@ await test('when the calibration panel fails, the placement fallback holds the O
   assert.doesNotMatch(held.reply, /holds this version at/);
 });
 
+await test('challenging a veteran current card down keeps Potential equal to Overall when patch omits potential', async () => {
+  const vetCurrent: PlayerProfile = {
+    ...RONALDINHO,
+    basicInfo: {
+      name: 'Kevin De Bruyne',
+      age: 34,
+      nationality: 'Belgium',
+      club: 'Manchester City',
+      position: 'Attacking Midfielder',
+      height: "5'11\"",
+      weight: '154 lbs',
+    },
+    ratings: { overall: 90, potential: 90 },
+    evaluationDate: '2026-12-20',
+    version: { id: 'kdb-current', type: 'current', label: 'Current Form (Dec 2026)', evaluationDate: '2026-12-20', seasonOrEra: '2026-27' },
+  };
+  const vetHistory: ChatMessage[] = [
+    { id: '1', sender: 'user', content: 'Rate Kevin De Bruyne' },
+    { id: '2', sender: 'ai', content: vetCurrent },
+  ];
+  for (const [panelOverall, echoedPotential] of [
+    [88, undefined],
+    [87, undefined],
+    [88, 90],
+    [87, 90],
+  ] as const) {
+    calls = [];
+    route = { ...challengeRoute, targetPlayers: ['Kevin De Bruyne'] };
+    challengeReply = `Fair point: moving Kevin De Bruyne to **${panelOverall}**.`;
+    challengePatch = {
+      targetPlayerName: 'Kevin De Bruyne',
+      overall: 88,
+      ...(echoedPotential !== undefined ? { potential: echoedPotential } : {}),
+      peerPlacement: NO_PLACEMENT,
+    };
+    retryReply = `Revised: the card now sits at **${panelOverall}**.`;
+    retryPatch = {
+      targetPlayerName: 'Kevin De Bruyne',
+      overall: panelOverall,
+      ...(echoedPotential !== undefined ? { potential: echoedPotential } : {}),
+      peerPlacement: NO_PLACEMENT,
+    };
+    calibrationOverall = panelOverall;
+    let updated: PlayerProfile | undefined;
+    try {
+      await quietly(() =>
+        sendMessageToAI('Drop De Bruyne to 88 overall', vetHistory, undefined, [vetCurrent], [], {
+          challengeCardKey: getCardKey(vetCurrent),
+          onDossierUpdated: (p: PlayerProfile) => {
+            updated = p;
+          },
+        }),
+      );
+      assert.equal(updated?.ratings.overall, panelOverall);
+      assert.equal(updated?.ratings.potential, panelOverall);
+    } finally {
+      challengePatch = null;
+      retryPatch = null;
+      retryReply = '';
+      calibrationOverall = null;
+    }
+  }
+});
+
 await test('card trait rules say an injury record is not a weakness', async () => {
   const { CARD_TRAIT_RULES } = await import('../prompts/dossierPrompt');
   assert.match(CARD_TRAIT_RULES, /injury record, missed matches or a lack of durability is not a weakness/);
