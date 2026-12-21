@@ -470,13 +470,28 @@ await test('challenging a veteran current card down keeps Potential equal to Ove
     { id: '1', sender: 'user', content: 'Rate Kevin De Bruyne' },
     { id: '2', sender: 'ai', content: vetCurrent },
   ];
-  for (const panelOverall of [88, 87]) {
+  for (const [panelOverall, echoedPotential] of [
+    [88, undefined],
+    [87, undefined],
+    [88, 90],
+    [87, 90],
+  ] as const) {
     calls = [];
     route = { ...challengeRoute, targetPlayers: ['Kevin De Bruyne'] };
     challengeReply = `Fair point: moving Kevin De Bruyne to **${panelOverall}**.`;
-    challengePatch = { targetPlayerName: 'Kevin De Bruyne', overall: 88, peerPlacement: NO_PLACEMENT };
+    challengePatch = {
+      targetPlayerName: 'Kevin De Bruyne',
+      overall: 88,
+      ...(echoedPotential !== undefined ? { potential: echoedPotential } : {}),
+      peerPlacement: NO_PLACEMENT,
+    };
     retryReply = `Revised: the card now sits at **${panelOverall}**.`;
-    retryPatch = { targetPlayerName: 'Kevin De Bruyne', overall: panelOverall, peerPlacement: NO_PLACEMENT };
+    retryPatch = {
+      targetPlayerName: 'Kevin De Bruyne',
+      overall: panelOverall,
+      ...(echoedPotential !== undefined ? { potential: echoedPotential } : {}),
+      peerPlacement: NO_PLACEMENT,
+    };
     calibrationOverall = panelOverall;
     let updated: PlayerProfile | undefined;
     try {
