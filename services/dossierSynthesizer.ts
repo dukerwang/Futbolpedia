@@ -45,6 +45,7 @@ import {
   formatEraQualifier,
   formatPrimeWindow,
   formWindowFor,
+  isRealizedPeakCard,
   isValidEvaluationDate,
   seasonMatches,
   todayIso,
@@ -800,7 +801,7 @@ function enforceCalibrationInvariants(
 ): PlayerProfile {
   const tierBandId = raw.calibration?.tierBand;
   const tierDef = tierBandId ? TIER_BAND_MAP[tierBandId] : undefined;
-  const isRealizedPeak = isHistorical && profile.version?.type !== 'season_snapshot';
+  const isRealizedPeak = isRealizedPeakCard(profile, isHistorical);
 
   if (tierDef && profile.ratings.overall > 0) {
     if (profile.ratings.overall < tierDef.min - 1) {

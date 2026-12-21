@@ -114,6 +114,14 @@ export const isPrimeCard = (p: PlayerProfile): boolean => {
   return EDITION_NAME_RE.test(p.basicInfo?.name ?? '');
 };
 
+/** Prime and era cards rate a realized level so Potential always equals Overall; current and season_snapshot cards project a ceiling. */
+export function isRealizedPeakCard(profile: PlayerProfile, isHistorical: boolean): boolean {
+  const vType = profile.version?.type;
+  if (vType === 'season_snapshot') return false;
+  if (vType === 'prime' || vType === 'era' || vType === 'retro') return true;
+  return isHistorical;
+}
+
 /**
  * The season a message names, if any: "2005/06", "2005-2006" and "2005–06" become "2005-06";
  * a bare year ("Henry 2006") stays "2006", since it could mean either season it touches.

@@ -789,6 +789,10 @@ ${challengeInstructions()}
           }
           reply = alignStatedOverall(alignStatedOverall(reply, revisedTarget.ratings.overall, placed), proposed, placed);
         }
+        const explicitPotential =
+          typeof result.dossierPatch?.potential === 'number' &&
+          Number.isFinite(result.dossierPatch.potential) &&
+          result.dossierPatch.potential > 0;
         revisedTarget = applyCalibrationResult(
           revisedTarget,
           { finalOverall: placed, runs: cal.runs, spread: cal.spread, needsReview: cal.needsReview },
@@ -799,6 +803,7 @@ ${challengeInstructions()}
             excludeBaseSlugs: new Set([targetSlug]),
             evidenceBrief: targetDossier.calibration?.evidenceBrief ?? [],
             reasons: cal.reasons,
+            ...(explicitPotential ? {} : { baselineRatings: targetDossier.ratings }),
           },
         );
       } else {

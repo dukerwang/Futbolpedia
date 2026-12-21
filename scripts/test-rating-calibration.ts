@@ -24,10 +24,11 @@ import {
   withoutMixedNote,
 } from '../services/ratingCalibration';
 import { toPublicCard } from '../services/publicCard';
-import { createDefaultProfile } from '../services/dossierSynthesizer';
+import { createDefaultProfile, finishSynthesisDraft } from '../services/dossierSynthesizer';
+import { applyDossierPatch } from '../services/dossierPatch';
 import { serializeProfileForHistory } from '../services/dossierContext';
 import { formatCardsInPlay } from '../services/pastTurn';
-import { resolvePlacement } from '../services/ratingPlacement';
+import { placeRevisedOverall, resolvePlacement } from '../services/ratingPlacement';
 
 const makeCard = (
   name: string,
@@ -591,6 +592,111 @@ async function run() {
   });
   assert.equal(vetApplied.ratings.overall, 88);
   assert.equal(vetApplied.ratings.potential, 88);
+
+  // Challenged veteran current card (90/90, age 34) patched to { overall: 88 } (no potential):
+  // baselineRatings prevents leftover pre-patch potential (90) from turning into phantom upside.
+  const vet90 = makeCard('Veteran Star', 'Attacking Midfielder', 90, {
+    basicInfo: { name: 'Veteran Star', age: 34, nationality: 'Belgium', club: 'Manchester City', position: 'Attacking Midfielder' },
+    ratings: { overall: 90, potential: 90 },
+    version: { id: 'vet-current', type: 'current', label: 'Current Form (Dec 2026)', evaluationDate: '2026-12-20', seasonOrEra: '2026-27' },
+  });
+  const vetPatched = applyDossierPatch(vet90, { targetPlayerName: 'Veteran Star', overall: 88 });
+  const vetPanel88 = applyCalibrationResult(
+    vetPatched,
+    { finalOverall: 88, runs: [88, 88, 88], spread: 0, needsReview: false },
+    { isHistorical: false, primary: 'am', baselineRatings: vet90.ratings },
+  );
+  assert.equal(vetPanel88.ratings.overall, 88);
+  assert.equal(vetPanel88.ratings.potential, 88);
+  const vetPanel87 = applyCalibrationResult(
+    vetPatched,
+    { finalOverall: 87, runs: [88, 87, 87], spread: 1, needsReview: false },
+    { isHistorical: false, primary: 'am', baselineRatings: vet90.ratings },
+  );
+  assert.equal(vetPanel87.ratings.overall, 87);
+  assert.equal(vetPanel87.ratings.potential, 87);
+  // Same veteran challenge on the no-ladder placeRevisedOverall fallback keeps Potential === Overall
+  const lowerPeerAm = makeCard('Lower Mid', 'Attacking Midfielder', 87, {
+    version: { id: 'lower-mid-current', type: 'current', label: 'Current Form', evaluationDate: '2026-12-20', seasonOrEra: '2026-27' },
+  });
+  const vetFallback = placeRevisedOverall(
+    vet90,
+    vetPatched,
+    { betterThan: [], levelWith: ['Lower Mid'], notAsGoodAs: [] },
+    [lowerPeerAm],
+  );
+  assert.equal(vetFallback.profile.ratings.overall, 87);
+  assert.equal(vetFallback.profile.ratings.potential, 87);
+  // Explicit potential patch on the same card (baselineRatings omitted) is respected
+  const vetExplicit = applyCalibrationResult(
+    applyDossierPatch(vet90, { targetPlayerName: 'Veteran Star', overall: 88, potential: 92 }),
+    { finalOverall: 88, runs: [88, 88, 88], spread: 0, needsReview: false },
+    { isHistorical: false, primary: 'am' },
+  );
+  assert.equal(vetExplicit.ratings.overall, 88);
+  assert.equal(vetExplicit.ratings.potential, 92);
+
+  // Season snapshot card with a resolving peer placement preserves Potential above Overall
+  const vardyPeer = makeCard('Jamie Vardy', 'Centre Forward', 88, {
+    version: { id: 'vardy-season', type: 'season_snapshot', label: 'Season (2015–16)', evaluationDate: '2016-05-15', seasonOrEra: '2015-16' },
+  });
+  const rooneyRaw = {
+    version: {
+      type: 'season_snapshot',
+      label: 'Season (2005–06)',
+      evaluationDate: '2006-05-15',
+      seasonOrEra: '2005-06',
+      peakContext: 'Explosive 20-year-old campaign for Manchester United.',
+    },
+    calibration: {
+      tierBand: '87_89_BORDERLINE_WC',
+      peerBenchmark: 'Jamie Vardy (88)',
+      peerPlacement: { betterThan: ['Jamie Vardy'], levelWith: [], notAsGoodAs: [] },
+      signatureSpikes: ['acceleration', 'finishing', 'strength'],
+      genuineFlaws: ['tackling', 'interceptions'],
+      verifiedCurrentHeadCoach: null,
+      conflictingManagerReports: [],
+    },
+    basicInfo: {
+      name: 'Wayne Rooney',
+      age: 20,
+      nationality: 'England',
+      club: 'Manchester United',
+      primaryPosition: 'Centre Forward',
+      secondaryPosition: 'None',
+      height: "5'9\"",
+      weight: '183 lbs',
+    },
+    ratings: { overall: 88, potential: 95 },
+    attributes: { ...createDefaultProfile().attributes, acceleration: 92, finishing: 90, strength: 91, tackling: 60, interceptions: 58 },
+    strengths: [{ title: 'Explosive Channel Bursts', mechanics: 'Accelerates past centre-backs from deep.', impact: 'Breaks defensive lines.' }],
+    weaknesses: [
+      { title: 'Rash Discipline Spells', situations: 'When frustrated in tight matches.', cost: 'Concedes avoidable fouls.' },
+      { title: 'Impatient Long Shots', situations: 'Outside the box against compact blocks.', cost: 'Ends promising moves early.' },
+    ],
+    playstyleAndRole: { playstyle: { archetype: 'Explosive All-Action Forward', description: 'Dynamic forward with blistering burst and ball-striking.' }, bestRoles: ['Second Striker'] },
+    shortBio: 'Young English forward starring for Manchester United in 2005–06.',
+    latestUpdate: '',
+    confidence: { grade: 'A', sampleSize: 'Full 2005–06 campaign.', dataGaps: [], verdict: 'Strong sample.' },
+  };
+  const rooneyFinished = finishSynthesisDraft(rooneyRaw as any, {
+    isHistorical: true,
+    requestedSeason: '2005-06',
+    peerLedgerCards: [vardyPeer],
+    verifiedFacts: null,
+    foundationText: '',
+  });
+  assert.equal(rooneyFinished.profile.version?.type, 'season_snapshot');
+  assert.equal(rooneyFinished.profile.ratings.overall, 89); // lifted above 88 peer by resolving placement
+  assert.equal(rooneyFinished.profile.ratings.potential, 95); // season Potential preserved, not collapsed to 89
+  const rooneyPlaced = placeRevisedOverall(
+    rooneyFinished.profile,
+    applyDossierPatch(rooneyFinished.profile, { targetPlayerName: 'Wayne Rooney', overall: 90 }),
+    { betterThan: ['Jamie Vardy'], levelWith: [], notAsGoodAs: [] },
+    [vardyPeer],
+  );
+  assert.equal(rooneyPlaced.profile.ratings.overall, 90);
+  assert.equal(rooneyPlaced.profile.ratings.potential, 95);
 
   // Calibrating a young prospect's current Overall down preserves his projected ceiling
   const youth = makeCard('Estêvão', 'Right Winger', 81, {

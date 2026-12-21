@@ -14,7 +14,7 @@ import {
 } from '../constants/ratingTiers';
 import { MASTERY_AND_IMPACT_RULE } from '../prompts/scoutCore';
 import { generateStructured } from './aiClient';
-import { isPrimeCard, toBasePlayerSlug } from './dossierCards';
+import { isPrimeCard, isRealizedPeakCard, toBasePlayerSlug } from './dossierCards';
 import { isQuarantinedCurrentCard } from './dossierLedger';
 import { reconcileOutfieldAttributes } from './dossierSynthesizer';
 import { LADDER_GROUP_NAMES, positionGroups, primaryAndSecondaryGroups, type LadderGroup } from './positionGroups';
@@ -52,13 +52,7 @@ export const CALIBRATION_JUDGE_RULES =
 export const CALIBRATION_POTENTIAL_RULES =
   `Potential Calibration (Realistic High-End Sustained Peak): Potential measures this player's realistic high-end sustained peak—the level his best 2–3-year prime could reach on this same 1–99 scale and locked anchor ladder if his strongest scalable traits maximize and his coachable limitations mature—NEVER a conservative median forecast, a small fixed delta off Overall, or a rigid age-bracket cap. Judge Potential independently of current Overall from his signature weapons, scalable athletic, technical, and mental tools, fixed versus coachable limitations, and where he sits in his own individual career arc. A young player with elite scalable weapons and senior top-flight or senior international proof can project far above his current Overall even while his minutes or physical frame are still developing; equally, do not inflate ordinary prospects whose edge relies on physicality against weaker opposition. Every player's prime window is individual: if his tools and trajectory leave genuine runway to reach a higher prime anchor—including Generational Icon (96+) territory when backed by a genuine Generational Weapon—project him there rather than stopping at 95 out of caution. If his game has already plateaued or passed its individual athletic apex with no realistic higher gear ahead, set Potential equal to Overall. Potential is never below Overall.`;
 
-/** Prime and era cards rate a realized level so Potential always equals Overall; current and season_snapshot cards project a ceiling. */
-export function isRealizedPeakCard(profile: PlayerProfile, isHistorical: boolean): boolean {
-  const vType = profile.version?.type;
-  if (vType === 'season_snapshot') return false;
-  if (vType === 'prime' || vType === 'era' || vType === 'retro') return true;
-  return isHistorical;
-}
+export { isRealizedPeakCard };
 
 // ---------------------------------------------------------------------------------------------
 // Scrubbing and serializing cards for blind calibration reads
@@ -509,25 +503,33 @@ export function applyCalibrationResult(
     reasons?: string[];
     potentialCombined?: CombinedPotentialScores | null;
     potentialReasons?: string[];
+    /**
+     * Pre-patch ratings when calibrating a challenged card without panel Potential reads, so a
+     * lowered Overall patch on a player who was already at his ceiling never leaves his old
+     * Potential behind as phantom upside.
+     */
+    baselineRatings?: { overall: number; potential: number };
   },
 ): PlayerProfile {
   const prevOverall = profile.ratings.overall;
   const prevPotential = profile.ratings.potential ?? prevOverall;
-  const gap = Math.max(0, prevPotential - prevOverall);
+  const refOverall = options.baselineRatings?.overall ?? prevOverall;
+  const refPotential = options.baselineRatings?.potential ?? prevPotential;
+  const refGap = Math.max(0, refPotential - refOverall);
   const realizedPeak = isRealizedPeakCard(profile, options.isHistorical);
 
   let potential = combined.finalOverall;
   if (!realizedPeak) {
     if (options.potentialCombined) {
       potential = Math.max(combined.finalOverall, Math.min(99, options.potentialCombined.finalPotential));
-    } else if (prevPotential <= prevOverall) {
+    } else if (refPotential <= refOverall) {
       // Card was already judged at its ceiling: keep Potential equal to the settled Overall.
       potential = combined.finalOverall;
-    } else if (combined.finalOverall < prevOverall) {
+    } else if (combined.finalOverall < refOverall) {
       // Calibrating current Overall down does not shrink his projected ceiling.
-      potential = Math.min(99, Math.max(prevPotential, combined.finalOverall));
+      potential = Math.min(99, Math.max(refPotential, combined.finalOverall));
     } else {
-      potential = Math.min(99, combined.finalOverall + gap);
+      potential = Math.min(99, combined.finalOverall + refGap);
     }
   }
 
