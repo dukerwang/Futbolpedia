@@ -23,6 +23,8 @@ cd packages/engine && npm ci && npm test   # outlook engine + manager-fidelity v
 
 CI (`.github/workflows/ci.yml`) runs all of the above plus `npm run build` on every PR and push to `main`. The tests need no network or API keys; add new offline checks to `npm test`.
 
+On an 8 GB Mac, heavy jobs in parallel sessions push everything into swap. Use `npm run typecheck` and `npm run build`, not `tsc` or `vite build` directly: they take turns across sessions (`scripts/run-one-at-a-time.mjs`). Type check after a batch of edits, not after each one, and stop any dev server you started when you finish with it.
+
 ## Deploying
 
 For shared conversation links or social drafts, see [the shared conversation handoff](docs/shared-conversations.md) and, if present, the ignored `Futbolpedia-X.local` in the project root.

@@ -20,6 +20,8 @@ npm test            # offline checks, feeds and Gemini faked (see package.json f
 npm run eval:live   # scores the live question set with a grader model; needs the network and GEMINI_API_KEY
 ```
 
+On an 8 GB Mac, heavy jobs in parallel sessions push everything into swap. Use `npm run typecheck` and `npm run build`, not `tsc` or `vite build` directly: they take turns across sessions (`scripts/run-one-at-a-time.mjs`). Type check after a batch of edits, not after each one, and stop any dev server you started when you finish with it.
+
 ## Environment Variables
 
 - `API_KEY` — Google Gemini API key (used by `services/geminiService.ts`)
