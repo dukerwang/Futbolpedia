@@ -576,6 +576,34 @@ async function main() {
     assert.ok(typeof card.rerateAt === 'number' && card.rerateAt > CALIBRATION_EPOCH_MS);
   });
 
+  await test('"rerate" on a current card regenerates from scratch and stamps rerateAt', async () => {
+    const { sanitizeProfileData } = await import('../services/dossierSynthesizer');
+    const { CALIBRATION_EPOCH_MS } = await import('../services/dossierStore');
+    const oldCurrent: PlayerProfile = {
+      ...sanitizeProfileData({
+        basicInfo: { name: 'Tomas Lindqvist', age: 21, nationality: 'Sweden', club: 'Chelsea', position: 'Right Winger' },
+        ratings: { overall: 79, potential: 90 },
+      }),
+      evaluationDate: '2026-12-19',
+      createdAt: CALIBRATION_EPOCH_MS + 1,
+      version: { id: 'tomas-lindqvist-current-2026-12-19', type: 'current', label: 'Current Form (December 2026)', evaluationDate: '2026-12-19', seasonOrEra: '2026-27' },
+    };
+    scenario = { status: 'ACTIVE', name: 'Tomas Lindqvist', search: () => '- [2026-12-22] Active player digest.' };
+
+    // Inside the 30-day window, "rate" serves the existing current card without synthesizing.
+    calls = [];
+    const served = await rate('rate Tomas Lindqvist', [oldCurrent]);
+    assert.equal(served.ratings.overall, 79);
+    assert.equal(calls.filter((c) => c.structured && c.prompt.includes('synthesis_instructions')).length, 0);
+
+    // "rerate" overrides the window, regenerates from scratch, and stamps rerateAt.
+    calls = [];
+    const card = await rate('rerate Tomas Lindqvist', [oldCurrent]);
+    assert.doesNotMatch(synthesisPrompt(), /prior_authored_dossiers/);
+    assert.equal(card.version?.type, 'current');
+    assert.ok(typeof card.rerateAt === 'number' && card.rerateAt > CALIBRATION_EPOCH_MS);
+  });
+
   await test('a rerate reads the closest peers at his position in full, never his own cards', async () => {
     const { sanitizeProfileData } = await import('../services/dossierSynthesizer');
     const { CALIBRATION_EPOCH_MS } = await import('../services/dossierStore');

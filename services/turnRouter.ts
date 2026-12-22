@@ -67,7 +67,7 @@ export interface TurnRoute {
   wantsCurrentForm?: boolean;
   wantsRegeneration: boolean;
   needsSearch: boolean;
-  /** An explicit "rerate": a prime card is regenerated from scratch instead of served. */
+  /** An explicit "rerate": a current or prime card is regenerated from scratch instead of served. */
   rerate?: boolean;
 }
 

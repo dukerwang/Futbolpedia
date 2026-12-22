@@ -397,6 +397,81 @@ try {
     assert.ok((adminRerate as PlayerProfile).rerateAt! >= firstRerate.rerateAt!);
   });
 
+  await test('current rerate overrides a freshly rated current card, enforces a separate 30-day cooldown, and lets admin bypass', async () => {
+    resetPublishedRatingState();
+    currentPlayerName = 'Nico Darieux';
+    geminiPrompts = [];
+    synthesisCalls = 0;
+    synthesisDelayMs = 0;
+    const db = createMemorySupabase();
+    useServerSupabase(db.client);
+    useServerSupabaseWriter(db.client);
+
+    const today = new Date().toISOString().slice(0, 10);
+    const freshCurrentNoRerate = sanitizeProfileData({
+      basicInfo: { name: 'Nico Darieux', age: 21, nationality: 'France', club: 'Lyon', position: 'Central Midfielder' },
+      ratings: { overall: 80, potential: 88 },
+      shortBio: 'Newly rated current card, never rerated.',
+      evaluationDate: today,
+      createdAt: Date.now() - 24 * 60 * 60 * 1000,
+      version: {
+        id: `nico-darieux-current-${today}`,
+        type: 'current',
+        label: 'Current Form',
+        evaluationDate: today,
+        seasonOrEra: '2026-27',
+      },
+    });
+    const recentPrimeRerate = sanitizeProfileData({
+      basicInfo: { name: 'Nico Darieux', age: 25, nationality: 'France', club: 'Lyon', position: 'Central Midfielder' },
+      ratings: { overall: 88, potential: 88 },
+      shortBio: 'Prime card re-rated recently.',
+      evaluationDate: '2020-05-20',
+      createdAt: Date.now() - 2 * 24 * 60 * 60 * 1000,
+      rerateAt: Date.now() - 24 * 60 * 60 * 1000,
+      version: {
+        id: 'nico-darieux-prime-2018-20',
+        type: 'prime',
+        label: 'Prime Zenith (2018-20)',
+        evaluationDate: '2020-05-20',
+        seasonOrEra: '2018-20',
+      },
+    });
+    db.profiles.set(toDossierCardSlug('Nico Darieux', false), {
+      player_slug: toDossierCardSlug('Nico Darieux', false),
+      player_data: freshCurrentNoRerate,
+      updated_at: new Date().toISOString(),
+    });
+    db.profiles.set(toDossierCardSlug('Nico Darieux', true), {
+      player_slug: toDossierCardSlug('Nico Darieux', true),
+      player_data: recentPrimeRerate,
+      updated_at: new Date().toISOString(),
+    });
+
+    // 1. A recent prime rerate does not block a current-form rerate; a freshly rated current card can be overridden once.
+    const ctx1 = createTurnContext({ visitorId: 'v-cur-rerate-1', trustedServer: true });
+    const firstRerate = (await runWithTurnContext(ctx1, () => sendMessageToAI('rerate Nico Darieux', []))) as PlayerProfile;
+    assert.equal(typeof firstRerate, 'object');
+    assert.equal(firstRerate.version?.type, 'current');
+    assert.equal(synthesisCalls, 1);
+    assert.ok(firstRerate.rerateAt);
+
+    // 2. Second current rerate within 30 days by a visitor -> refused with 0 model calls.
+    const ctx2 = createTurnContext({ visitorId: 'v-cur-rerate-2', trustedServer: true });
+    const secondRerate = await runWithTurnContext(ctx2, () => sendMessageToAI('rerate Nico Darieux', []));
+    assert.equal(typeof secondRerate, 'string');
+    assert.match(secondRerate as string, /current card.*30 days/i);
+    assert.equal(synthesisCalls, 1);
+    assert.equal(ctx2.meter.snapshot().calls, 0);
+
+    // 3. The signed-in owner bypasses the 30-day cooldown on current cards too.
+    const ctx3 = createTurnContext({ visitorId: 'v-cur-rerate-admin', trustedServer: true, isAdmin: true });
+    const adminRerate = await runWithTurnContext(ctx3, () => sendMessageToAI('rerate Nico Darieux', []));
+    assert.equal(typeof adminRerate, 'object');
+    assert.equal(synthesisCalls, 2);
+    assert.ok((adminRerate as PlayerProfile).rerateAt! >= firstRerate.rerateAt!);
+  });
+
   await test('hostile route name and era fields are sanitized before grounding and synthesis', async () => {
     resetPublishedRatingState();
     currentPlayerName = 'Soren Halvorsen';
