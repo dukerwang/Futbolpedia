@@ -31,6 +31,7 @@ import { setDisagreementSink } from "./services/cardDisagreements";
 import { readCardRows, servedPool } from "./services/cardReview";
 import { createProxyLimiter } from "./services/rateLimiter";
 import { applyServerKey } from "./services/serverKey";
+import { formatHeight } from "./services/height";
 import { createKbStore, supabaseKbDb } from "./services/kb/store";
 import { KB_GLOBAL_PER_DAY, KB_PER_DAY, KB_PER_MINUTE, whoIsHandler } from "./services/kb/route";
 import { createTimelineStore, memoryKbEventsDb, startFplWatch, supabaseKbEventsDb } from "./services/kb/timelineStore";
@@ -546,21 +547,6 @@ async function startServer() {
     return entry;
   };
 
-  const formatHeightImperial = (raw: string | null | undefined): string | null => {
-    if (!raw) return null;
-    const cmMatch = String(raw).match(/(\d{2,3})\s*cm/i);
-    if (cmMatch) {
-      const cm = parseInt(cmMatch[1], 10);
-      if (cm > 100) {
-        const totalInches = Math.round(cm / 2.54);
-        const feet = Math.floor(totalInches / 12);
-        const inches = totalInches % 12;
-        return `${feet}'${inches}"`;
-      }
-    }
-    return String(raw).trim() || null;
-  };
-
   const formatWeightLbs = (raw: string | null | undefined): string | null => {
     if (!raw) return null;
     const kgMatch = String(raw).match(/(\d{2,3})\s*kg/i);
@@ -710,7 +696,7 @@ async function startServer() {
           lastname: basePlayer.lastname,
           age: basePlayer.age ?? null,
           nationality: basePlayer.nationality ?? null,
-          height: formatHeightImperial(basePlayer.height),
+          height: formatHeight(basePlayer.height),
           weight: formatWeightLbs(basePlayer.weight),
           position: basePlayer.position ?? null,
           currentClub,
