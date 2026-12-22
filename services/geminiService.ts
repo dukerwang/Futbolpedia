@@ -132,15 +132,17 @@ export {
 const isFreshlyCalibrated = (p?: PlayerProfile): boolean =>
   Boolean(p?.createdAt && p.createdAt >= CALIBRATION_EPOCH_MS);
 
-/** Global server cooldown for prime rerates: at most one rerate per player every 30 days. */
+/** Global server cooldown for rerates: at most one rerate per player edition every 30 days. */
 export const PRIME_RERATE_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
 const inFlightRatings = new Map<string, { job: Promise<string | PlayerProfile>; drain: Promise<void> }>();
-const recentPrimeRerates = new Map<string, number>();
+const recentRerates = new Map<string, number>();
+const rerateCooldownKey = (baseSlug: string, historical: boolean): string =>
+  `${baseSlug}:${historical ? 'prime' : 'current'}`;
 
-/** Clears in-flight rating joins and prime-rerate cooldown timestamps (for tests). */
+/** Clears in-flight rating joins and rerate cooldown timestamps (for tests). */
 export const resetPublishedRatingState = (): void => {
   inFlightRatings.clear();
-  recentPrimeRerates.clear();
+  recentRerates.clear();
 };
 
 /**
@@ -435,9 +437,10 @@ const rateDossier = async (params: {
   // What the request says about which player a shared name means (a club era, a season), read
   // only when the knowledge base finds several footballers by the name.
   const identityHint = [season, era].filter(Boolean).join(', ');
-  // An explicit "rerate" of a prime card regenerates it from scratch and replaces the frozen
-  // shared card. Read after the retirement check too, since that can turn a request historical.
-  const reratingPrime = (): boolean => Boolean(route.rerate) && isHistorical && !season && !era;
+  // An explicit "rerate" of a current or prime card regenerates it from scratch and replaces the
+  // stored shared card. Read after the retirement check too, since that can turn a request historical.
+  const reratingCard = (): boolean => Boolean(route.rerate) && !season && !era;
+  const reratingPrime = (): boolean => reratingCard() && isHistorical;
 
   // An era named after the club he plays for now is his current form, unless he has retired.
   if (era && primaryPlayer && !imageData) {
@@ -592,31 +595,36 @@ const rateDossier = async (params: {
     return null;
   };
 
-  // On a shared server, prime rerates are capped at one per player every 30 days across all visitors.
-  // Only an earlier rerate (`rerateAt`) starts the cooldown; a freshly rated prime can still be rerated once.
+  // On a shared server, rerates are capped at one per player edition every 30 days across all visitors.
+  // Only an earlier rerate (`rerateAt`) starts the cooldown; a freshly rated card can still be rerated once.
   // The signed-in owner (`isAdmin`) skips it, as the limiter already lifts the owner's rating quotas.
-  if (serverPublish && !callerCtx?.isAdmin && !imageData && !blind && reratingPrime()) {
+  const checkRerateCooldown = async (historical: boolean): Promise<string | null> => {
+    if (!serverPublish || callerCtx?.isAdmin || imageData || blind) return null;
     const rawSlug = toPlayerSlug(primaryPlayer) || extractCandidateSlug(message);
-    if (rawSlug) {
-      const baseSlug = toBasePlayerSlug(primaryPlayer || rawSlug);
-      const cachedPrime =
-        (await findSharedCard(true, rawSlug)) ??
-        (await findSharedCard(true, ...(await identityNames())));
-      const lastRerate = Math.max(
-        recentPrimeRerates.get(baseSlug) ?? 0,
-        cachedPrime?.rerateAt ?? 0,
-      );
-      if (lastRerate > 0 && Date.now() - lastRerate < PRIME_RERATE_COOLDOWN_MS) {
-        perf('prime rerate cooldown active');
-        const label = cachedPrime?.basicInfo.name || primaryPlayer;
-        return `${label}'s prime card was already re-rated recently and can only be re-rated once every 30 days.`;
-      }
+    if (!rawSlug) return null;
+    const baseSlug = toBasePlayerSlug(primaryPlayer || rawSlug);
+    const cached =
+      (await findSharedCard(historical, rawSlug)) ??
+      (await findSharedCard(historical, ...(await identityNames())));
+    const lastRerate = Math.max(
+      recentRerates.get(rerateCooldownKey(baseSlug, historical)) ?? 0,
+      cached?.rerateAt ?? 0,
+    );
+    if (lastRerate > 0 && Date.now() - lastRerate < PRIME_RERATE_COOLDOWN_MS) {
+      perf(`${historical ? 'prime' : 'current'} rerate cooldown active`);
+      const label = cached?.basicInfo.name || primaryPlayer;
+      return `${label}'s ${historical ? 'prime' : 'current'} card was already re-rated recently and can only be re-rated once every 30 days.`;
     }
+    return null;
+  };
+  if (reratingCard()) {
+    const cooldownMessage = await checkRerateCooldown(isHistorical);
+    if (cooldownMessage) return cooldownMessage;
   }
 
   // Shared cards: one current card per player per month, and prime cards are frozen, so even a
   // regeneration request gets the published card while it's in its refresh window. The one
-  // exception is consensus: enough people independently challenging it the same way.
+  // exception is consensus: enough people independently challenging it the same way (or "rerate").
   let supersede = false;
   if (!imageData && !blind && season) {
     const seasonCard =
@@ -634,7 +642,7 @@ const rateDossier = async (params: {
       perf('supabase era card hit');
       return eraCard;
     }
-  } else if (!imageData && !blind && !reratingPrime()) {
+  } else if (!imageData && !blind && !reratingCard()) {
     const rawSlug = toPlayerSlug(primaryPlayer) || extractCandidateSlug(message);
     if (rawSlug) {
       let cached =
@@ -738,10 +746,15 @@ const rateDossier = async (params: {
   const status = careerStatus === 'unknown' ? identity.status : careerStatus;
   const askedCurrent = !isHistorical && !season && !era;
   const rawSlug = toPlayerSlug(primaryPlayer) || extractCandidateSlug(message);
-  /** Turns the request to his prime: his published prime when there is one, else null and the prime is rated. */
-  const switchToPrime = async (): Promise<PlayerProfile | null> => {
+  /** Turns the request to his prime: his published prime when there is one, a cooldown refusal string, else null and the prime is rated. */
+  const switchToPrime = async (): Promise<PlayerProfile | string | null> => {
+    const wasCurrent = !isHistorical;
     isHistorical = true;
     perf('retired player: rating his prime');
+    if (wasCurrent && reratingPrime()) {
+      const cooldownMessage = await checkRerateCooldown(true);
+      if (cooldownMessage) return cooldownMessage;
+    }
     const primeCard = reratingPrime()
       ? null
       : await findSharedCard(
@@ -776,7 +789,7 @@ const rateDossier = async (params: {
     !supersede &&
     !season &&
     !era &&
-    !reratingPrime() &&
+    !reratingCard() &&
     canonicalName &&
     toPlayerSlug(canonicalName) !== toPlayerSlug(primaryPlayer)
   ) {
@@ -824,7 +837,7 @@ const rateDossier = async (params: {
       positionHint: apiPlayer?.position ?? undefined,
       wholeLibrary: true,
       historical: isHistorical,
-      exclude: blind || reratingPrime() ? (p: PlayerProfile) => ownSlugs.has(toBasePlayerSlug(p.basicInfo.name)) : undefined,
+      exclude: blind || reratingCard() ? (p: PlayerProfile) => ownSlugs.has(toBasePlayerSlug(p.basicInfo.name)) : undefined,
     };
     await fetchSupabaseCalibratedPool();
     const synthesisPeerLedger = selectPositionalPeerLedger(
@@ -837,7 +850,7 @@ const rateDossier = async (params: {
     const peerCentre = blind ? null : replacedForPeers?.ratings.overall ?? null;
     const replacedSlug = replacedForPeers ? toVersionedSlug(replacedForPeers) : null;
     const replacedCardChallenges = challengeRows.filter((r) => r.card_slug === replacedSlug);
-    const ownCardsInView = !(blind || reratingPrime());
+    const ownCardsInView = !(blind || reratingCard());
     const priorTrajectoryBlock = ownCardsInView
       ? buildPriorDossierTrajectoryBlock(priorDossiers, apiPlayer?.name || subjectName || 'player') +
         buildRevisionProposalsBlock(replacedCardChallenges)
@@ -1102,17 +1115,14 @@ const rateDossier = async (params: {
   }
 
   const now = Date.now();
-  const stampedProfile = stampDossier(reratingPrime() ? { ...profile, rerateAt: now } : profile, now);
+  const stampedProfile = stampDossier(reratingCard() ? { ...profile, rerateAt: now } : profile, now);
   if (!params.hold) {
     const targetSlug = toDossierCardSlug(stampedProfile.basicInfo.name, isHistorical);
     if (serverPublish) {
       const { writtenSlug, skipped } = await upsertCachedDossier(targetSlug, stampedProfile, {
-        supersede: supersede || reratingPrime(),
+        supersede: supersede || reratingCard(),
         throwOnError: true,
       });
-      if (reratingPrime()) {
-        recentPrimeRerates.set(toBasePlayerSlug(stampedProfile.basicInfo.name), now);
-      }
       if (isSupabaseReady()) {
         const readSlug = writtenSlug ?? targetSlug;
         const persisted = await getCachedDossier(readSlug, false);
@@ -1123,11 +1133,20 @@ const rateDossier = async (params: {
         if (getCardKey(persisted) !== getCardKey(stampedProfile)) {
           throw new Error(`Published card read-back mismatch for ${readSlug}`);
         }
+        if (reratingCard() && persisted.rerateAt !== stampedProfile.rerateAt) {
+          throw new Error(`Published card read-back mismatch for ${readSlug}`);
+        }
+        if (reratingCard()) {
+          recentRerates.set(rerateCooldownKey(toBasePlayerSlug(stampedProfile.basicInfo.name), isHistorical), now);
+        }
         return markCardTrusted(persisted);
+      }
+      if (reratingCard()) {
+        recentRerates.set(rerateCooldownKey(toBasePlayerSlug(stampedProfile.basicInfo.name), isHistorical), now);
       }
       return markCardTrusted(stampedProfile);
     }
-    void upsertCachedDossier(targetSlug, stampedProfile, { supersede: supersede || reratingPrime() });
+    void upsertCachedDossier(targetSlug, stampedProfile, { supersede: supersede || reratingCard() });
   }
   return serverPublish ? markCardTrusted(stampedProfile) : stampedProfile;
   } finally {
