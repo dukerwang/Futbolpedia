@@ -137,11 +137,13 @@ const stabilitySubjects = skipStability ? [] : subjects.filter((s) => s.stabilit
 const anchoringSubjects = skipAnchoring ? [] : subjects.filter((s) => s.anchoringBias);
 const totalRuns = subjects.length + stabilitySubjects.length + anchoringSubjects.length;
 
-// Modelled per-rating estimate: ~3 rater rounds + 2 calibration reads + 1 trait pass (~45k in, ~6k out, ~1.5 searches)
-const estCallsPerRating = 6;
-const estInputPerRating = 45_000;
-const estOutputPerRating = 6_000;
-const estSearchesPerRating = 1.5;
+// Per-rating estimate, measured on 2026-12-21 over two runs of 8 ratings (at bcc4964 and on the #181
+// branch): 9.3-9.8 calls, 111-118k input, 10.5-11.3k output plus thinking, 3.9-4.4 searches. The #182
+// figure check fix came later and may cut input by an estimated 15%; that's unmeasured, so not subtracted.
+const estCallsPerRating = 10;
+const estInputPerRating = 115_000;
+const estOutputPerRating = 11_000;
+const estSearchesPerRating = 4;
 
 const estCalls = totalRuns * estCallsPerRating;
 const estInput = totalRuns * estInputPerRating;
@@ -151,6 +153,8 @@ const estCost =
   (estInput / 1_000_000) * ASSUMED_PRICES.inputPerMillion +
   (estOutput / 1_000_000) * ASSUMED_PRICES.outputPerMillion +
   estSearches * ASSUMED_PRICES.perGroundedSearch;
+// Headroom for ratings that return a card or fall back to the fixed pipeline. Not a hard cap, and the
+// worst case is unmeasured.
 const ceilingCost = estCost * 2.2;
 
 if (flags.dryRun) {
