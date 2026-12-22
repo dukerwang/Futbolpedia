@@ -280,6 +280,7 @@ export function parseMatchIncidents(json: any, teamId: string, teamName: string,
   let goalsRecorded = 0;
   for (const event of entries) {
     const type = event?.type?.type;
+    const regularGoal = type === 'goal' || (typeof type === 'string' && type.startsWith('goal---') && event.scoringPlay === true);
     const minute = event?.clock?.displayValue;
     if (typeof minute !== 'string' || !minute.trim() || event?.period?.number >= 5) continue;
     const id = String(event?.team?.id ?? '');
@@ -290,7 +291,7 @@ export function parseMatchIncidents(json: any, teamId: string, teamName: string,
     const second = name(people[1]);
     if (!first) continue;
     let description: string;
-    if (type === 'goal') {
+    if (regularGoal) {
       description = `Goal: ${first}${second ? ` (assist: ${second})` : ''}`;
       goalsRecorded++;
     } else if (type === 'penalty-goal') {
@@ -310,7 +311,15 @@ export function parseMatchIncidents(json: any, teamId: string, teamName: string,
     // a scorer and an assist alone cannot tell us where a shot went or how the move began.
     const detail = typeof event.text === 'string' ? event.text.replace(/\s+/g, ' ').trim() : '';
     if (detail && detail !== event?.type?.text) description += `. ${detail.length > 400 ? `${detail.slice(0, 400)}…` : detail}`;
-    if (type === 'goal' && detail && detail !== event?.type?.text) goalDetails.push({ scorer: first, minute, text: detail });
+    if (regularGoal && detail && detail !== event?.type?.text) goalDetails.push({ scorer: first, minute, text: detail });
+    // The immediately preceding play-by-play can identify a restart or attacking phase absent
+    // from the scoring event. It records chronology, not an inferred uninterrupted possession.
+    if (regularGoal && typeof event.clock?.value === 'number' && Array.isArray(json?.commentary)) {
+      const preceding = json.commentary.filter((comment: any) => typeof comment?.time?.value === 'number' && comment.time.value < event.clock.value && comment.time.value >= event.clock.value - 60 && typeof comment.text === 'string' && /\b(?:corner|attempt|free kick|throw.in|offside|intercept|tackle|dispossess|win[s]? the ball)\b/i.test(comment.text))
+        .sort((a: any, b: any) => a.time.value - b.time.value).slice(-3)
+        .map((comment: any) => `${comment.time.displayValue ?? ''} ${comment.text.replace(/\s+/g, ' ').slice(0, 220)}`.trim());
+      if (preceding.length) description += ` Preceding commentary (chronology only): ${preceding.join(' / ')}`;
+    }
     events.push(`${minute} ${team} — ${description}`);
   }
   return events.length ? { match, events, goalsRecorded, ...(goalDetails.length ? { goalDetails } : {}) } : null;
