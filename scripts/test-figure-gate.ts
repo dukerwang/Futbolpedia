@@ -407,5 +407,44 @@ test('comma-grouped counts and decimals are normalized and never split across pu
   assert.deepEqual(cuts('He averages 0.95 assists per 90.', ev), ['0.95']);
 });
 
+// The false rejections found in the rating logs: true figures the gate couldn't recognise.
+const TABLES = [
+  'Club | Season | League Division | League Apps | League Goals | Total Apps | Total Goals',
+  'Northside | 2025–26 | Premier League | 17 | 1 | 30 | 2',
+  'International appearances and goals:',
+  'National team | Year | Apps | Goals',
+  'England | 2026 | 14 | 12',
+].join('\n');
+
+test('a figure from a career table is read by its column', () => {
+  assert.deepEqual(cuts('He made 30 appearances and 17 league appearances in 2025-26.', expandTables(TABLES)), []);
+  assert.deepEqual(cuts('He won 14 England caps and scored 12 goals.', expandTables(TABLES)), []);
+});
+
+test('a column name does not lend its noun to the cell before it', () => {
+  // 17 is league appearances; "League Goals" is the next cell's name.
+  assert.deepEqual(cuts('He scored 17 league goals.', expandTables(TABLES)), ['17 league goals']);
+  assert.deepEqual(cuts('He scored 30 goals.', expandTables(TABLES)), ['30 goals']);
+  assert.deepEqual(cuts('He made 2 starts.', 'Goals 2; starts 9'), ['2 starts']);
+});
+
+test('a decimal that ends a sentence of the evidence still counts', () => {
+  const fpl = 'Premier League this season: 7 starts, xG 3.63, xA 1.20. Status: available.';
+  assert.deepEqual(cuts('He has posted 1.20 xA so far.', fpl), []);
+  assert.deepEqual(cuts('He has posted 1.2 xA so far.', fpl), []);
+  assert.deepEqual(cuts('He has posted 1.21 xA so far.', fpl), ['1.21']);
+});
+
+test('the second half of a season label is not a count', () => {
+  assert.deepEqual(findFigures('Limited 2026-27 league starts, and fewer 2025–26 league minutes.'), []);
+  // A range is still a count.
+  assert.deepEqual(findFigures('Across 596–599 minutes.').map((c) => c.value), ['599']);
+});
+
+test('the length of a match is not a tally', () => {
+  assert.deepEqual(findFigures('He covers ground across all 90 minutes, the full 120 minutes too.'), []);
+  assert.deepEqual(findFigures('He has played 90 minutes this season.').map((c) => c.value), ['90']);
+});
+
 console.log(`${passes} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

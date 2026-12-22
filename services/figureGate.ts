@@ -54,6 +54,9 @@ const statWords = (noun: string): { near: string[]; suffix: string[] } => {
 const STAT_NOUN_SOURCE =
   "goals?|assists?|appearances|apps|starts|minutes|clean sheets?|points|pts|shots(?: on target)?|dribbles|tackles|interceptions|key passes|passes|chances(?: created)?|big chances|saves|offsides|pressures|recoveries|duels|touches|crosses|blocks|clearances|fouls|wins|victories|draws|defeats|losses|caps|hat-tricks?|titles|trophies|honours|awards|ballon d'ors|selections|finals";
 
+/** A stat noun just before a number, which names what the number counts. */
+const LABEL = new RegExp(`\\b(?:${STAT_NOUN_SOURCE})\\s+$`, 'i');
+
 /** Honours are counted with longer phrases between number and noun ("three consecutive Serie A titles"). */
 const HONOUR_NOUN_SOURCE = "titles|trophies|honours|awards|ballon d'ors|selections|finals|caps";
 const NUMBER_WORDS = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
@@ -64,8 +67,12 @@ const wordValue = (w: string) => String(NUMBER_WORDS.indexOf(w.toLowerCase()) + 
  * A count never starts right after a slash, decimal point, or digit-comma: the "4" of "3/4 starts"
  * is half of a fraction, "85" of "0.85 assists" is a decimal fraction (checked by the decimal rule),
  * and "217" of "1,217 minutes" is the tail of a comma-grouped thousand (captured whole below).
+ * Nor is the second half of a season label a count: "2026-27 league starts" says nothing about 27.
  */
-const COUNT_START = '(?<![\\d.,/])\\b';
+const COUNT_START = '(?<![\\d.,/])(?<!(?:19|20)\\d\\d[-–—])\\b';
+
+/** The words that make "90 minutes" or "120 minutes" the length of a match rather than a tally. */
+const MATCH_LENGTH_LEAD = /\b(?:all|the|full|whole|entire|per|every)\s+$/i;
 
 /** "3/4 starts": one figure, both numbers. A bare "1/1" is left alone, like any small count. */
 const fraction = (m: RegExpMatchArray) =>
@@ -104,6 +111,7 @@ const PATTERNS: Pattern[] = [
       // "the 2 goals" and "1 assist" are too common to judge; a bare small count is left alone.
       // Ignore 4-digit calendar years before non-minute nouns ("2025 appearances").
       if (n < 2) return null;
+      if ((n === 90 || n === 120) && /^minutes$/i.test(m[2]) && MATCH_LENGTH_LEAD.test(m.input.slice(0, m.index))) return null;
       if (n >= 1900 && n <= 2099 && !m[1].includes(',') && !/^minutes?$/i.test(m[2])) return null;
       return { value: raw, ...statWords(m[2].toLowerCase()) };
     },
@@ -207,7 +215,9 @@ export function expandTables(text: string): string {
       header = cells;
       continue;
     }
-    rows.push(cells.map((c, i) => (header![i] && c && c !== '–' ? `${header![i]} ${c}` : '')).filter(Boolean).join('; '));
+    // A national team's table heads its caps column "Apps", which a reply calls caps.
+    const label = (h: string) => (h === 'Apps' && header![0] === 'National team' ? 'Caps Apps' : h);
+    rows.push(cells.map((c, i) => (header![i] && c && c !== '–' ? `${label(header![i])} ${c}` : '')).filter(Boolean).join('; '));
   }
   flush();
   return out.join('\n');
@@ -396,8 +406,9 @@ export function isSupported(claim: FigureClaim, evidence: string, scope?: Figure
     const opening = words.slice(0, 6).join(' ');
     return opening.length > 0 && corpus.replace(/\n/g, ' ').replace(/[^a-z0-9' ]/g, '').includes(opening);
   }
-  // A decimal may be written rounded ("2.3" for 2.34); anything else must match exactly.
-  const tail = claim.kind === 'decimal' ? '\\d*(?![\\d.])' : '(?![\\d]|\\.\\d)';
+  // A decimal may be written rounded ("2.3" for 2.34); anything else must match exactly. A full
+  // stop after either ends the evidence's sentence, not the number.
+  const tail = claim.kind === 'decimal' ? '\\d*(?!\\d|\\.\\d)' : '(?![\\d]|\\.\\d)';
   const isFraction = claim.value.includes('/');
   const countsStarts = claim.near.includes('start');
   if (countsStarts && !isFraction && fitsSeasonList(claim, chunk)) {
@@ -412,8 +423,15 @@ export function isSupported(claim: FigureClaim, evidence: string, scope?: Figure
     if (scope && !fitsScope(corpus, at, end, scope)) continue;
     if (claim.near.length === 0 && !claim.suffix?.length) return true;
     if (isFraction && countsStarts && inStartsList(corpus, at)) return true;
-    const before = corpus.slice(Math.max(0, at - BEFORE), at);
-    const after = corpus.slice(end, end + AFTER);
+    let before = corpus.slice(Math.max(0, at - BEFORE), at);
+    let after = corpus.slice(end, end + AFTER);
+    // A labelled table cell ("League Apps 17; League Goals 1") owns its number, so the next cell's
+    // column name says nothing about it.
+    const cell = before.slice(before.lastIndexOf(';') + 1);
+    if (/^(?:;|\n|$)/.test(after) && LABEL.test(cell)) {
+      before = cell;
+      after = '';
+    }
     if (claim.near.some((w) => new RegExp(w, 'i').test(before) || new RegExp(w, 'i').test(after))) return true;
     if (claim.suffix?.some((w) => new RegExp(`^${w}`, 'i').test(after))) return true;
   }

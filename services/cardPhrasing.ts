@@ -13,7 +13,7 @@ import { Type } from '@google/genai';
 import type { PlayerProfile } from '../types';
 import { generateStructured } from './aiClient';
 import { toBasePlayerSlug } from './dossierCards';
-import { gateFigureFindings } from './figureGate';
+import { expandTables, gateFigureFindings } from './figureGate';
 import { registerLeakCorpusSources } from './promptLeakGate';
 import type { StructuredCall } from './ratingCalibration';
 
@@ -672,7 +672,7 @@ export function applyPhrasingRewrites(
       continue;
     }
     // Check that the replacement introduces no figure absent from the original sentence and card evidence.
-    const allowedEvidence = [item.sentence, item.fieldText, evidence ?? ''].filter(Boolean).join('\n');
+    const allowedEvidence = [item.sentence, item.fieldText, expandTables(evidence ?? '')].filter(Boolean).join('\n');
     const gated = gateFigureFindings(next, allowedEvidence, [], { scoped: isHistorical });
     if (gated.findings.length > 0) {
       keptOriginal += 1;

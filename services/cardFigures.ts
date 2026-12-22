@@ -7,7 +7,7 @@
  * attributes and structured fields (names, dates, windows) are never touched. No model call.
  */
 import type { PlayerProfile } from '../types';
-import { gateFigureFindings } from './figureGate';
+import { expandTables, gateFigureFindings } from './figureGate';
 
 /** One unsupported figure on a card: the field, the sentence that carries it and the figure. */
 export interface CardFigureFinding {
@@ -77,13 +77,15 @@ export function checkCardFigures(
   if (evidence === undefined) return { profile: card, findings: [] };
   const profile: PlayerProfile = structuredClone(card);
   const findings: CardFigureFinding[] = [];
+  // Career tables are read by their columns, as chat reads them.
+  const readable = expandTables(evidence);
   for (const f of proseFields(profile)) {
     const isTraitField = f.field.startsWith('strengths[') || f.field.startsWith('weaknesses[');
     const traitMatch = isTraitField ? f.text.match(TRAIT_PREFIX_RE) : null;
     const prefix = traitMatch ? traitMatch[1] : '';
     const body = traitMatch ? traitMatch[2] : f.text;
     // Past windows are checked as past answers are: each figure's competition and season too.
-    const gated = gateFigureFindings(body, evidence, [], { scoped: options.historical });
+    const gated = gateFigureFindings(body, readable, [], { scoped: options.historical });
     if (!gated.findings.length) continue;
     for (const finding of gated.findings) findings.push({ field: f.field, sentence: finding.sentence.trim(), figure: finding.claim.text });
     const remaining = gated.text.trim();

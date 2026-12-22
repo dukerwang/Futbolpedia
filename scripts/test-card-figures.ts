@@ -120,5 +120,15 @@ await test('stripping an unsupported figure in the first sentence of a trait pre
   assert.equal(profile.weaknesses[0], '**Back-Post Tracking:** He occasionally loses runners arriving late.');
 });
 
+await test('a season total read off the career table stays on the card', () => {
+  const table = [
+    'Club | Season | League Apps | League Goals | Total Apps | Total Goals',
+    'Northside | 2025–26 | 17 | 1 | 30 | 2',
+  ].join('\n');
+  const c = card({ shortBio: 'He made 30 appearances in 2025-26.', scoutingDebate: undefined });
+  const { profile } = checkCardFigures(c, table, { historical: false });
+  assert.equal(profile.shortBio, 'He made 30 appearances in 2025-26.');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

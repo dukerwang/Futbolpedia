@@ -18,7 +18,7 @@ import {
 } from './dossierSynthesizer';
 import { eraEntry, liveEraSnapshots, type EraSnapshotSource } from './eraSnapshots';
 import { addEvidence, addGap, emptyLedger, formatLedger, logLookup, type EvidenceEntry, type EvidenceLedger } from './evidenceLedger';
-import { gateFigureFindings } from './figureGate';
+import { expandTables, gateFigureFindings } from './figureGate';
 import { formatApiFootballFactSheetBlock, type ApiFootballPlayerFactSheet } from './groundingService';
 import { lookUpRecord, PLAYER_RECORD_DECLARATION, POSITION_PERCENTILES_DECLARATION, runRecordTool, type RecordLookUp } from './kb/recordsTool';
 import { lookUpTeamStrength, runTeamStrength, TEAM_STRENGTH_DECLARATION } from './kb/teamStrengthTool';
@@ -623,7 +623,7 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     const briefFindings: CardFigureFinding[] = [];
     const gatedBrief: string[] = [];
     for (let i = 0; i < cleanedBrief.length; i++) {
-      const gated = gateFigureFindings(cleanedBrief[i], evidenceForCheck, [], { scoped: params.isHistorical });
+      const gated = gateFigureFindings(cleanedBrief[i], expandTables(evidenceForCheck), [], { scoped: params.isHistorical });
       for (const f of gated.findings) {
         briefFindings.push({ field: `evidenceBrief[${i}]`, sentence: f.sentence.trim(), figure: f.claim.text });
       }
