@@ -29,7 +29,7 @@ SQUAD STATUS
 - Active/Bench count toward roster (commonly 22).
 - IR (Injured Reserve): parking for injured players; common cap 2 (3 for a club that bought the Club Facilities upgrade); does not count toward active roster. Cannot place an auction bid while a healthy player sits on IR.
 - Academy: U21 prospect stash (commonly 3 slots, up to 5 with Club Facilities upgrades); not counted in active roster.
-- Loaned out / loaned in. A player loaned out still counts toward the LENDER's squad, not the borrower's.
+- Loaned out / loaned in. A player on loan takes no squad place at either club; the loan-out and loan-in caps limit loans instead.
 - Held: a player who arrived when the squad was full (loan expiry, retained player returning to the PL, an auction won when no bidder with room bid). Still owned, off the squad, not counted. See HELD PLAYERS.
 - On Loan Abroad: a player who left the PL on loan. Uses no squad place and no retained slot, gets no compensation, rejoins automatically on return. See FINANCE / ACADEMY / DEPARTURES.
 - Full common capacity roughly 22 + 3 Academy + 2 IR (more for clubs with facility upgrades).
@@ -45,8 +45,8 @@ HELD PLAYERS
 
 CLUB FACILITIES
 - One-time, permanent upgrades bought with Club Balance, per club. No upkeep, never sold back, carried every season. Visible to other managers. The money is destroyed, not paid to anyone.
-- Academy: 3 → 4 slots for €60m, 4 → 5 for €90m (needs slot 4 first).
-- Injured Reserve: 2 → 3 slots for €60m.
+- Academy: 3 → 4 slots for €50m, 4 → 5 for €75m (needs slot 4 first).
+- Injured Reserve: 2 → 3 slots for €50m.
 - Loans Out: 1 → 2 for €30m. The loan-in cap never changes.
 - Active roster size can't be bought.
 
@@ -85,7 +85,7 @@ MARKET, TRADES, LOANS (CONCEPTUAL)
   - System-opened auctions (new-arrival or promoted-club sweeps, re-auction after a drop, post-departure return auction, season-kickoff sweep) pay no Scout's Fee even if a manager bid first; the whole 20% is solidarity.
   - Severance and loan slot buyback fees also send 20% to solidarity, with no Scout's Fee.
 - Trades: any mix of players + Club Balance; accept/reject/counter; no commissioner veto / no trade deadline. Deferred if a involved player already kicked off this GW.
-- Loans: 4–16 GWs; caps commonly 1 out / 2 in (a club can buy a second loan-out slot); fees + optional performance bonus; recall / slot buyback exist. Recalling needs room and is refused while holding a player. A loan ending into a full squad makes the returning player held.
+- Loans: 4–16 GWs; caps commonly 1 out / 2 in (a club can buy a second loan-out slot); an upfront fee + optional performance bonus. The upfront fee has a minimum of €1m per €20m of market value per 4 GWs of the loan, rounded up, never under €1m; bonuses don't count toward it. Recall / slot buyback exist. Recalling needs room and is refused while holding a player. A loan ending into a full squad makes the returning player held.
 
 PL-ONLY & DYNASTY
 - Roster pool is Premier League. Exit from the PL ends usable roster eligibility and materially hurts dynasty value; PL arrivals are acquisition opportunities.
