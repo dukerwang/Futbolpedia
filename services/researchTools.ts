@@ -181,7 +181,11 @@ export const liveToolset = (cardPool: PlayerProfile[], get: LiveGet = getLive): 
     const dated = query.includes(String(year)) ? query : `[Date: ${month} ${year}] ${query}`;
     const result = await runGroundedSearch(dated, { digest: 'evidence', context: options?.context });
     if (result.error) return none('failed', result.error);
-    return result.text ? found({ kind: 'web', label: query, content: result.text, sources: result.sources }) : none('empty');
+    if (!result.text) return none('empty');
+    // A model can answer with search enabled but no grounding returned. Its own prose is not a
+    // source; filing it as found would let unsupported match details become verified evidence.
+    if (!result.sources.length) return none('failed', 'search returned no grounding sources');
+    return found({ kind: 'web', label: query, content: result.text, sources: result.sources });
   },
   async card(name, edition) {
     const hit = await lookUpDossier(name, cardPool, edition === 'prime').catch(() => null);

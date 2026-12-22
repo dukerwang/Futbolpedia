@@ -109,7 +109,10 @@ globalThis.fetch = (async (input: any, init?: any) => {
         : scenario.search(prompt);
     return new Response(
       JSON.stringify({
-        candidates: [{ content: { role: 'model', parts: text ? [{ text }] : [] }, finishReason: 'STOP' }],
+        candidates: [{
+          content: { role: 'model', parts: text ? [{ text }] : [] }, finishReason: 'STOP',
+          ...(text && JSON.stringify(body.tools ?? []).includes('googleSearch') ? { groundingMetadata: { groundingChunks: [{ web: { uri: 'https://example.com/player-record' } }] } } : {}),
+        }],
         usageMetadata: {},
       }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },

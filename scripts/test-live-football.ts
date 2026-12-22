@@ -9,6 +9,7 @@
  *   npx tsx scripts/test-live-football.ts
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   createLiveFootball,
   describeFplStatus,
@@ -25,9 +26,11 @@ import {
   parseClubSchedule,
   parseEspnTeams,
   parseFpl,
+  parseMatchIncidents,
   parseMatchLineup,
 } from '../services/liveFootball';
-import { runCalls, type ResearchToolset } from '../services/researchTools';
+import { liveToolset, runCalls, type ResearchToolset } from '../services/researchTools';
+import { setSearchCache } from '../services/aiClient';
 import { firstChoiceXI } from '../services/situationSnapshot';
 import { emptyLedger } from '../services/evidenceLedger';
 import { gateUnsupportedFigures } from '../services/figureGate';
@@ -224,6 +227,72 @@ await test('a lineup prints back to front, left to right, with its subs', () => 
     'Keeper One (GK) | Left Back (LB), Centre Left (CD-L), Centre Right (CD-R), Right Back (RB) | Pivot Left (LM), Pivot Right (RM) | Wide Left (AM-L), Ten Man (AM), Wide Right (AM-R) | Ben Striker (F)',
   );
   assert.equal(parseMatchLineup({ rosters: [] }, '1', match), null);
+});
+
+await test('a real ESPN match summary retains each goal, credited assist and substitution', () => {
+  const fixture = JSON.parse(readFileSync(new URL('./fixtures/kb/espn-match-summaries.json', import.meta.url), 'utf8'));
+  const json = fixture.summaries['401879232'];
+  const match = {
+    ...parseClubSchedule(schedule, '1')[0], id: '401879232', date: '2026-11-21',
+    home: false, opponent: 'Newcastle United', goalsFor: 2, goalsAgainst: 2,
+  };
+  const incidents = parseMatchIncidents(json, '359', 'Arsenal', match);
+  assert.ok(incidents);
+  assert.deepEqual(incidents.events.filter((line) => line.includes(' — Goal:')), [
+    "33' Arsenal — Goal: Eberechi Eze (assist: Kai Havertz)",
+    "49' Newcastle United — Goal: Harvey Barnes (assist: William Osula)",
+    "62' Newcastle United — Goal: Malick Thiaw (assist: Joe Willock)",
+    "78' Arsenal — Goal: Noni Madueke (assist: Martin Ødegaard)",
+  ]);
+  assert.equal(incidents.goalsRecorded, 4);
+  assert.ok(incidents.events.includes("90'+4' Arsenal — Substitution: Viktor Gyökeres on for Kai Havertz"));
+});
+
+await test('the live club lookup exposes goal details even when the feed has no lineup', async () => {
+  const fixture = {
+    header: { competitions: [{ competitors: [competitor('1', 'Club United', 'away'), competitor('6', 'Fleetwood Town', 'home')] }] },
+    rosters: [],
+    keyEvents: [
+      { type: { type: 'red-card', text: 'Red Card' }, clock: { displayValue: "88'" }, period: { number: 2 }, team: { id: '6' }, participants: [{ athlete: { displayName: 'Away Defender' } }] },
+      { type: { type: 'goal', text: 'Goal' }, clock: { displayValue: "90'+4'" }, period: { number: 2 }, team: { id: '1' }, participants: [{ athlete: { displayName: 'Ben Striker' } }, { athlete: { displayName: 'Wide Left' } }], text: 'Header from the central area of the goalmouth.' },
+      { type: { type: 'goal', text: 'Goal' }, clock: { displayValue: "120'" }, period: { number: 5 }, team: { id: '1' }, participants: [{ athlete: { displayName: 'Penalty Taker' } }] },
+      { type: { type: 'goal', text: 'Goal' }, clock: { displayValue: "90'" }, team: { id: '1' }, participants: [] },
+    ],
+  };
+  const log: string[] = [];
+  const live = createLiveFootball(fakeFeeds({ [`${ESPN_SITE}/all/summary?event=e2`]: fixture }, log));
+  const result = await live.club('Club United');
+  assert.ok(result.found);
+  assert.equal(result.report.lineups.length, 2);
+  assert.deepEqual(result.report.matchIncidents?.[0].events, [
+    "88' Fleetwood Town — Sent off: Away Defender",
+    "90'+4' Club United — Goal: Ben Striker (assist: Wide Left). Header from the central area of the goalmouth.",
+  ]);
+  assert.match(result.text, /2026-10-12 Carabao Cup.*90'\+4' Club United — Goal: Ben Striker \(assist: Wide Left\)/);
+  assert.match(result.text, /goal events do not match the final score; verify the scoring sequence separately/);
+  assert.doesNotMatch(result.text, /Penalty Taker/);
+  assert.equal(log.filter((url) => url.includes('/summary?event=e2')).length, 1);
+});
+
+await test('a search response without grounding sources cannot become evidence', async () => {
+  let sources: string[] = [];
+  setSearchCache({
+    get: async (query) => ({ query, text: 'A plausible but unverified description of the goal.', sources, formattedBlock: '' }),
+    set: async () => {},
+  });
+  try {
+    const tools = liveToolset([]);
+    const missing = await tools.webSearch('match report');
+    assert.equal(missing.status, 'failed');
+    assert.equal(missing.result, null);
+    assert.equal(missing.note, 'search returned no grounding sources');
+    sources = ['https://example.com/match-report'];
+    const found = await tools.webSearch('match report');
+    assert.equal(found.status, 'found');
+    assert.deepEqual(found.result?.sources, sources);
+  } finally {
+    setSearchCache(null);
+  }
 });
 
 await test('FPL teams and players match by name, preferring the one who plays more', () => {

@@ -175,7 +175,7 @@ const PINS: Record<string, string> = {
   "chat gaffa": 'e7e09f9465d7c4b92aef4f9e4b71f604115bfec4f1a36457269737635d55ea9a', // 2026-12-15: the league tools: moves, clubs and scores
   // 2026-12-17: a moved Overall is checked by the locked-ladder calibration panel; reply explains standing strictly in football terms without exposing internal anchors/ladder/panel.
   "challenge": 'bcb5af9b4d62a16575c5934e3789f34aa453c206a618ef134e70310f159e6731',
-  "researchRules": '3a51b3274adab09eff4f17655786e371920c8028883ad375595fbdc0a53b6e3d', // 2026-11-30: views are drawn before the text that refers to them
+  "researchRules": '6affda363ecb0c47e174b804096916b857ef0c2d2657e3834d9d7c040a3b46c6', // 2026-12-22: specific match incidents and date-specific table permutations require evidence
   "lockedDossiers": '3ffe99ef18557cdb462c8ba157a36603189bd3f41db0476f8a20db8cbe37992f',
   "savedDossiers": '97c351563c4a3e9f56e9f25df0be73f1876c69dab353401289bc837383d491ee',
   "savedArchive": '5a8a8e5a33893fd8c4ccd22894c0c1a2fd2d8e34abe71f7372c62445aabc2177',
