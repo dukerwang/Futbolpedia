@@ -261,6 +261,7 @@ export interface LiveMatchIncidents {
   match: ClubMatch;
   events: string[];
   goalsRecorded: number;
+  goalDetails?: { scorer: string; minute: string; text: string }[];
 }
 
 /** Keep the match record even when ESPN has no lineup. The second participant in a goal event
@@ -275,6 +276,7 @@ export function parseMatchIncidents(json: any, teamId: string, teamName: string,
   const opponentId = opponent?.team?.id;
   const name = (p: any): string | null => typeof p?.athlete?.displayName === 'string' && p.athlete.displayName.trim() ? p.athlete.displayName : null;
   const events: string[] = [];
+  const goalDetails: NonNullable<LiveMatchIncidents['goalDetails']> = [];
   let goalsRecorded = 0;
   for (const event of entries) {
     const type = event?.type?.type;
@@ -308,9 +310,10 @@ export function parseMatchIncidents(json: any, teamId: string, teamName: string,
     // a scorer and an assist alone cannot tell us where a shot went or how the move began.
     const detail = typeof event.text === 'string' ? event.text.replace(/\s+/g, ' ').trim() : '';
     if (detail && detail !== event?.type?.text) description += `. ${detail.length > 400 ? `${detail.slice(0, 400)}…` : detail}`;
+    if (type === 'goal' && detail && detail !== event?.type?.text) goalDetails.push({ scorer: first, minute, text: detail });
     events.push(`${minute} ${team} — ${description}`);
   }
-  return events.length ? { match, events, goalsRecorded } : null;
+  return events.length ? { match, events, goalsRecorded, ...(goalDetails.length ? { goalDetails } : {}) } : null;
 }
 
 /** The club's XI from `/all/summary?event={id}`; null when ESPN has no lineup for it. */

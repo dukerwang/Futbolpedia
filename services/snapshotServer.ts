@@ -50,6 +50,8 @@ export function inProcessGet(routes: { live: LiveFootball; history: HistoryFootb
             return { data: (await routes.live.table(q('league'), q('country') || undefined)) as T };
           case '/api/history/club-season':
             return { data: (await routes.history.clubSeason(q('club'), q('season'))) as T };
+          case '/api/history/premier-league-survival':
+            return { data: (await routes.history.premierLeagueSurvival(q('date'))) as T };
           case '/api/history/player':
             return { data: (await routes.history.playerCareer(q('name'))) as T };
           default:
