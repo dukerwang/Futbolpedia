@@ -3,11 +3,12 @@ import type { ChatDossierRef } from '../../types';
 import { positionCodes } from '../../constants/ratingTiers';
 import { isCardedEntry, type RankingEntry, type RankingViewData } from './viewData';
 import { CAPTION_TEXT, SkeletonBar, ViewFrame } from './ViewFrame';
-import { ScoutAction, VersionPill } from './viewParts';
+import { overallText } from '../hub/editionInk';
+import { ScoutAction, VersionLabel } from './viewParts';
 
 /**
  * An ordered list of players for a question of who was better, or who did more. A player with a
- * card shows his place in the order, name, version pill and Overall, and opens the card; one
+ * card shows his place in the order, name, version and Overall, and opens the card; one
  * nobody has rated shows his name and a Scout action. When the order was moved to match the
  * cards, the moves are listed under it, so the reader sees the order isn't only the model's.
  */
@@ -28,15 +29,12 @@ const CardedRow: React.FC<{ entry: ChatDossierRef; n: number; onOpen?: (d: ChatD
       <span className="min-w-0 flex-1 text-left">
         <span className="block font-serif font-bold text-[15px] leading-tight text-charcoal dark:text-cream-50 truncate">{entry.name}</span>
         <span className="mt-1 flex items-center gap-2 min-w-0">
-          <VersionPill label={entry.versionLabel} />
+          <VersionLabel label={entry.versionLabel} className="shrink-0" />
           {meta && <span className="min-w-0 truncate text-[11px] font-sans text-charcoal/60 dark:text-cream-400/70">{meta}</span>}
         </span>
       </span>
       {typeof entry.overall === 'number' && entry.overall > 0 && (
-        <span className="shrink-0 flex flex-col items-end">
-          <span className="font-mono font-medium text-xl leading-none tabular-nums text-charcoal dark:text-cream-50">{entry.overall}</span>
-          <span className="mt-1 text-[9px] font-sans font-bold uppercase tracking-widest text-charcoal/45 dark:text-cream-400/50">OVR</span>
-        </span>
+        <span className={`shrink-0 font-serif font-extrabold text-[28px] leading-none tracking-[-0.03em] [font-variant-numeric:lining-nums_tabular-nums] ${overallText(entry.overall)}`}>{entry.overall}</span>
       )}
     </>
   );

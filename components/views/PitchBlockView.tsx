@@ -30,7 +30,7 @@ export const PitchSkeleton: React.FC<{ caption?: Array<string | null | undefined
   <div className="max-w-md">
   <ViewFrame kind="pitch" pending caption={parts} label="First-choice XI, loading">
     <div className="p-3 flex flex-col gap-2">
-      <div className="h-5 flex items-center justify-between gap-3">
+      <div className="h-[22px] flex items-center justify-between gap-3">
         <SkeletonBar className="h-4 w-32" />
         <SkeletonBar className="h-2.5 w-20" />
       </div>
