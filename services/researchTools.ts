@@ -108,6 +108,8 @@ export interface ResearchToolset {
   card(name: string, edition?: 'current' | 'prime'): Promise<ToolOutcome>;
   /** A past season of a club (Wikipedia and ESPN). */
   clubSeason(club: string, season: string): Promise<ToolOutcome>;
+  /** Dated Premier League safety arithmetic for completed archived seasons. */
+  premierLeagueSurvival?(date: string): Promise<ToolOutcome>;
   /** A player's career record (Wikipedia). */
   playerCareer(name: string): Promise<ToolOutcome>;
   /**
@@ -178,7 +180,7 @@ export const liveToolset = (cardPool: PlayerProfile[], get: LiveGet = getLive): 
   },
   async webSearch(query, options) {
     const { month, year } = getCurrentSeasonInfo();
-    const dated = query.includes(String(year)) ? query : `[Date: ${month} ${year}] ${query}`;
+    const dated = /\b(?:19|20)\d{2}\b/.test(query) ? query : `[Date: ${month} ${year}] ${query}`;
     const result = await runGroundedSearch(dated, { digest: 'evidence', context: options?.context });
     if (result.error) return none('failed', result.error);
     if (!result.text) return none('empty');
@@ -195,6 +197,11 @@ export const liveToolset = (cardPool: PlayerProfile[], get: LiveGet = getLive): 
   },
   async clubSeason(club, season) {
     const res = await get<HistoryResult>(`/api/history/club-season?${new URLSearchParams({ club, season })}`, HISTORY_TIMEOUT_MS);
+    if ('error' in res) return none('failed', res.error);
+    return historyOutcome(res.data, 'season_record');
+  },
+  async premierLeagueSurvival(date) {
+    const res = await get<HistoryResult>(`/api/history/premier-league-survival?${new URLSearchParams({ date })}`, 20_000);
     if ('error' in res) return none('failed', res.error);
     return historyOutcome(res.data, 'season_record');
   },

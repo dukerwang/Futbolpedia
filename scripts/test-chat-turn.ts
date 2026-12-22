@@ -190,6 +190,33 @@ const responsesOf = (s: Sent): ChatToolResponse[] => (Array.isArray(s.message) ?
 
 // --- The loop ---------------------------------------------------------------------------------
 
+await test('a specific dated match preloads commentary and reviews the answer before showing it', async () => {
+  const { tools, events } = fakeTools({ t: 0 });
+  const realReport: LiveClubReport = {
+    ...report,
+    matchIncidents: [{ match: report.results[0], goalsRecorded: 3, events: ["90'+4' Southside — Goal: Main Nine. Header from the centre of the box to the high centre of the goal."], goalDetails: [{ scorer: 'Main Nine', minute: "90'+4'", text: 'Header from the centre of the box to the high centre of the goal.' }] }],
+  };
+  tools.clubRecentTeam = async () => ({ status: 'found', result: { kind: 'club_context', label: 'Southside match', content: formatClubReport(realReport), club: realReport }, missing: [] });
+  const fake = fakeModel([answer('Main Nine headed into the top-left corner.')]);
+  const streamed: string[] = [];
+  let verified = false;
+  const reply = await quietly(() => runChatTurn({ ...baseParams('How did Southside score the late winner in their match on 25 October 2026?'), onStreamChunk: (chunk) => streamed.push(chunk) }, {
+    model: fake.model, tools, snapshots: null, managers: async () => [],
+    matchReview: async ({ evidence, segments }) => {
+      assert.match(evidence, /high centre of the goal/);
+      assert.match(segments.join(' '), /top-left corner/);
+      verified = true;
+      // The reviewer still got the placement wrong; the provider's record is conclusive.
+      return { segments: ['Main Nine sent his header into the top-left corner.'] };
+    },
+  }));
+  assert.ok(verified);
+  assert.match(String(fake.sent[0].message), /high centre of the goal/);
+  assert.ok(events.some((event) => event.startsWith('start search ')));
+  assert.match(reply, /high centre/);
+  assert.ok(streamed.every((chunk) => !chunk.includes('top-left')));
+});
+
 await test('every tool result ends with the budget line, and the prompt states the budget', async () => {
   const clock = { t: 0 };
   const { tools } = fakeTools(clock, 4_000);

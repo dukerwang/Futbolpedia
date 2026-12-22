@@ -1217,6 +1217,7 @@ async function startServer() {
           case "/api/live/match":
           case "/api/live/availability":
           case "/api/live/table":
+          case "/api/history/premier-league-survival":
             return await liveGet<T>(url, timeoutMs);
           case "/api/history/club-season": {
             const out = await liveGet<any>(url, timeoutMs);

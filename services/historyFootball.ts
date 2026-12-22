@@ -18,6 +18,7 @@ import {
   type LiveMissing,
   type LiveStatus,
 } from './liveFootball';
+import { premierLeagueSurvivalEvidence, type SeasonClubResults } from './datedMatchResearch';
 
 /**
  * Facts about past seasons from two free, keyless sources:
@@ -703,6 +704,34 @@ export function createHistoryFootball(options: {
     });
   }
 
+  /** Rebuild a completed Premier League season's table on a date from ESPN's archived schedules. */
+  async function premierLeagueSurvival(date: string): Promise<HistoryResult> {
+    const seasonStart = Number(date.slice(0, 4)) - (Number(date.slice(5, 7)) < 7 ? 1 : 0);
+    const unavailable = (reason: string): HistoryResult => ({ found: false, status: 'not_covered', reason, missing: [] });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || seasonStart < ESPN_FIRST_SEASON || seasonStart >= options.currentSeasonStart()) {
+      return unavailable('A completed Premier League season with archived match results is required.');
+    }
+    return remembered(`premier-league-survival:${date}`, Infinity, async () => {
+      const standings = await settle(fetchOnce(`${ESPN_STANDINGS}/eng.1/standings?season=${seasonStart}`));
+      const entries: any[] = standings?.children?.[0]?.standings?.entries ?? [];
+      if (entries.length !== 20) return unavailable('The completed season table is unavailable.');
+      const clubs = await Promise.all(entries.map(async (entry): Promise<SeasonClubResults | null> => {
+        const id = entry?.team?.id;
+        const team = entry?.team?.displayName;
+        const stat = (name: string) => entry?.stats?.find((s: any) => s.name === name)?.value;
+        const played = stat('gamesPlayed'), points = stat('points'), goalDifference = stat('pointDifferential');
+        if (typeof id !== 'string' || typeof team !== 'string' || ![played, points, goalDifference].every(Number.isFinite) || Number(stat('deductions') ?? 0) !== 0) return null;
+        const schedule = await settle(fetchOnce(`${ESPN_SITE}/all/teams/${id}/schedule?season=${seasonStart}`));
+        const matches = parseClubSchedule(schedule, id).filter((m) => m.leagueSlug === 'eng.1');
+        return { team, matches, played, points, goalDifference };
+      }));
+      const valid = clubs.filter((club): club is SeasonClubResults => club !== null);
+      const text = premierLeagueSurvivalEvidence(valid, date);
+      return text ? { found: true, title: `Premier League safety on ${date}`, text, sources: ['ESPN archived league schedules and standings'], missing: [] }
+        : unavailable('The season results do not reconcile with the final table; the dated calculation cannot be verified.');
+    });
+  }
+
   /** A footballer's article, by its title when known, else by searching his name. */
   async function playerArticle(name: string, title?: string | null): Promise<{ page: WikiPage } | { status: LiveStatus; reason: string }> {
     let pick = title ?? null;
@@ -729,5 +758,5 @@ export function createHistoryFootball(options: {
     });
   }
 
-  return { clubSeason, playerCareer, playerArticle };
+  return { clubSeason, playerCareer, playerArticle, premierLeagueSurvival };
 }

@@ -8,6 +8,7 @@
  *   npx tsx scripts/test-history-research.ts
  */
 import assert from 'node:assert/strict';
+import { dateInMatchQuestion, premierLeagueSurvivalEvidence, type SeasonClubResults } from '../services/datedMatchResearch';
 import type { PlayerProfile } from '../types';
 import {
   cellText,
@@ -525,6 +526,26 @@ await test('the eval reads its question set, paraphrase pairs and the grader rep
   assert.deepEqual(prompts, [false, true]);
   assert.equal(check?.stated, 2);
   assert.deepEqual(check?.wrong, [{ claim: 'Henry won 5 titles in 2003-04', note: 'two titles' }]);
+});
+
+await test('dated survival tables use only the matches played by that date and reconcile the full archive', () => {
+  assert.equal(dateInMatchQuestion('What happened on 16 May 2015?'), '2015-05-16');
+  assert.equal(dateInMatchQuestion('May 16, 2015'), '2015-05-16');
+  assert.equal(dateInMatchQuestion('31 February 2015'), null);
+  const clubs: SeasonClubResults[] = Array.from({ length: 20 }, (_, index) => ({ team: `Club ${index}`, played: 38, points: 38, goalDifference: 0, matches: [] }));
+  for (let i = 0; i < clubs.length; i++) for (let j = i + 1; j < clubs.length; j++) {
+    for (const leg of [0, 1]) {
+      const fixture = { id: `${i}-${j}-${leg}`, date: leg === 1 && j === (i ^ 1) ? '2015-05-16' : '2015-05-09', competition: 'Premier League', leagueSlug: 'eng.1', completed: true, goalsFor: 0, goalsAgainst: 0, penaltiesFor: null, penaltiesAgainst: null };
+      clubs[i].matches.push({ ...fixture, home: leg === 0, opponent: clubs[j].team });
+      clubs[j].matches.push({ ...fixture, home: leg === 1, opponent: clubs[i].team });
+    }
+  }
+  const evidence = premierLeagueSurvivalEvidence(clubs, '2015-05-16');
+  assert.match(evidence ?? '', /37 games played, 37 points, GD 0, 1 matches left, maximum 40 points/);
+  assert.match(evidence ?? '', /Points-only safety target: 41 points .*4 additional points/);
+  assert.match(evidence ?? '', /38 games played, 38 points, GD 0, 0 matches left, maximum 38 points/);
+  clubs[0].matches.pop();
+  assert.equal(premierLeagueSurvivalEvidence(clubs, '2015-05-16'), null);
 });
 
 console.log(`${passes} passed, ${failures} failed`);

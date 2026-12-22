@@ -56,6 +56,7 @@ import {
   type EvidenceLedger,
 } from './evidenceLedger';
 import { expandTables, type FigureClaim } from './figureGate';
+import { datedMatchBlock, DATED_MATCH_INSTRUCTIONS, enforceRecordedGoalPlacement, liveMatchReview, planDatedMatchResearch, reviewedSegments, survivalLookup, type MatchReviewModel } from './datedMatchResearch';
 import type { AvailabilityFetcher } from './gaffaAvailability';
 import { buildGaffaTurn, finishGaffaReply, formatGaffaClubBlock, leagueFocusOf, type GaffaTurn } from './gaffaTurn';
 import { inferInvolvedGaffaPlayers } from './gaffaLineupAudit';
@@ -840,6 +841,8 @@ export interface ChatTurnDeps {
   onStats?: (stats: TurnStats) => void;
   /** The gate feedback round's model, for tests. */
   gateFeedback?: CorrectionModel;
+  /** The focused dated-match review, for tests. */
+  matchReview?: MatchReviewModel;
   /** Reads a stored team-strength rating, for tests. Defaults to the app's route. */
   teamStrength?: (args: { club: string; date?: string; season?: string }) => Promise<TeamStrengthResult>;
   /** Read the stored match records, for tests. Default to the app's routes. */
@@ -1023,6 +1026,15 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   // Free context: each spotted club's stored snapshot and today's coaches, waited for briefly. A
   // question about the Gaffa squad adds the Premier League clubs most of its starters play for.
   const routeClubs = isArchive ? [] : route.targetClubs?.length ? route.targetClubs : extractThreadClubs(message, history);
+  const matchPlan = isArchive || gaffaBag ? null : planDatedMatchResearch(message, routeClubs, seasonStartDate(seasonStartYear));
+  let focusedSearchesLeft = budget.searches;
+  const matchCalls = matchPlan?.calls.filter((call, index) => index < budget.calls && (call.tool !== 'web_search' || focusedSearchesLeft-- > 0)) ?? [];
+  const focusedResearch = matchPlan ? Promise.all(matchCalls.map(async (call): Promise<ToolOutcome> =>
+    (await within(executeCall(call, tools), Math.min(18_000, budget.ms)).catch(() => null)) ?? { status: 'failed', result: null, missing: [], note: 'focused lookup timed out' }
+  )) : Promise.resolve([]);
+  const survivalResearch = matchPlan && matchPlan.survival && /\bPremier League\b/i.test(message) && budget.calls > matchCalls.length
+    ? within(survivalLookup(tools, matchPlan), Math.min(20_000, budget.ms)).catch(() => null)
+    : Promise.resolve(null);
   const spottedClubs = [...new Set([...routeClubs, ...(gaffaTurn?.squadClubs ?? [])])].slice(0, MAX_CONTEXT_CLUBS);
   const managerJobs: Promise<VerifiedClubManager[]>[] = [];
   const startManagers = (clubs: string[]): Promise<VerifiedClubManager[]> => {
@@ -1078,12 +1090,14 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
     !isArchive && cardReviewsSource && (lockedCards.length || turnPlayers.length)
       ? fileCardReviews(emptyLedger(), { cardKeys: lockedCards.map(getCardKey), players: turnPlayers }, cardReviewsSource, now()).catch(() => emptyLedger())
       : Promise.resolve(emptyLedger());
-  const [storedRaw, managersAtStart, pastContext, scoutNotesLedger, cardReviewsLedger] = await Promise.all([
+  const [storedRaw, managersAtStart, pastContext, scoutNotesLedger, cardReviewsLedger, focusedOutcomes, survivalOutcome] = await Promise.all([
     Promise.all(storedJobs),
     within(firstManagers, contextWaitMs),
     pastJob,
     scoutNotesJob,
     cardReviewsJob,
+    focusedResearch,
+    survivalResearch,
   ]);
   const loadedSnapshots = storedRaw.filter((s): s is LoadedSnapshot => Boolean(s));
   const stored = loadedSnapshots.map((s) => s.snapshot);
@@ -1177,6 +1191,9 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
       refreshedClubs.map((r) => r.outcome),
     );
   }
+  if (matchCalls.length) fileResearchOutcomes(matchCalls, focusedOutcomes);
+  if (survivalOutcome?.result) ledger = addEvidence(ledger, survivalOutcome.result);
+  else if (survivalOutcome) ledger = addGap(ledger, `Dated Premier League survival calculation (${survivalOutcome.note ?? survivalOutcome.status})`, survivalOutcome.status === 'found' ? 'empty' : survivalOutcome.status);
   // The records fetched before the first round, and the stored era snapshots, are evidence like any
   // lookup: the model reads them and the figure gate counts them. A past turn's records only: on a
   // present turn comparing versions the model reads what it needs.
@@ -1229,11 +1246,13 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
     : '';
   const gapNote = gaps.length ? ` ${gaps.map(editionGapNote).join(' ')}` : '';
   const anchoredBlocks = anchored ? [formatCardsInPlay(standingsOf(lockedCards)), formatSettledVerdicts(pastContext?.settled ?? [])].filter(Boolean).join('\n') : '';
+  const focusedBlock = matchPlan ? datedMatchBlock(matchPlan, ledger) : '';
   const prompt = `<context>System Date: ${month} ${year}. Season: ${currentSeason}</context>
 ${gaffaBlock}
 ${ongoingThread}
 ${storedBlock}
 ${priorFoundation}
+${matchPlan ? `${DATED_MATCH_INSTRUCTIONS}\n${focusedBlock}` : ''}
 ${formatVerifiedManagersBlock(managersAtStart ?? [])}
 ${params.peerLedgerBlock ?? ''}
 ${params.lockedDossiersBlock}
@@ -1254,8 +1273,8 @@ ${
   });
 
   // Budget. The trade scorecard's season records were lookups too.
-  let calls = tradeCalls.length;
-  let searches = 0;
+  let calls = tradeCalls.length + matchCalls.length + (survivalOutcome ? 1 : 0);
+  let searches = matchCalls.filter((call) => call.tool === 'web_search').length;
   let rounds = 0;
   const left = (): ResearchBudget => ({
     ms: start + budget.ms - now(),
@@ -1347,7 +1366,7 @@ ${
     if (log && removed) console.info(`[kb] observations: removed ${removed} sentences that quoted an excerpt at length`);
     return out;
   };
-  composer.setGate((segments) => gateSegments(segments, clean).map((t) => finishGaffa(unquoted(t))));
+  composer.setGate((segments) => matchPlan ? segments.map(() => '') : gateSegments(segments, clean).map((t) => finishGaffa(unquoted(t))));
 
   // Share one in-flight map across parallel tool calls in a round (including pitch/table view
   // builds) so `get_club_recent_team` + `show_pitch` or `get_league_table` + `show_table` perform
@@ -1722,6 +1741,8 @@ ${
     params.onStreamChunk?.(composer.displayText());
   };
   const onText = (roundText: string, final: boolean) => {
+    // A dated match answer waits for its evidence review before any prose reaches the reader.
+    if (matchPlan) return;
     if (!params.onStreamChunk || (!final && !streamed && roundText.length < STREAM_HOLD_CHARS)) return;
     streamed = true;
     if (firstToken) {
@@ -1870,7 +1891,16 @@ ${
       if (removed.length) console.info(`[FigureGate] Removed ${removed.length} figures from a chat reply: ${removed.map((r) => r.text).join('; ')}`);
     },
   };
-  const segments = composer.rawProse();
+  let segments = composer.rawProse();
+  if (matchPlan && left().calls > 0 && left().ms > 0) {
+    params.onStageChange?.('Checking the match details...');
+    calls++;
+    const evidence = `${datedMatchBlock(matchPlan, ledger)}\n\nOther turn evidence:\n${formatLedger(ledger)}`;
+    const reviewed = await within((deps.matchReview ?? liveMatchReview)({ question: message, evidence, segments }), Math.min(15_000, left().ms)).catch(() => null);
+    const corrected = reviewedSegments(reviewed, segments);
+    if (corrected) segments = corrected;
+  }
+  if (matchPlan) segments = enforceRecordedGoalPlacement(matchPlan, ledger, segments);
   let finalJoined: string;
   let feedback: GateFeedbackStats | null = null;
   const spent = left();
@@ -1952,6 +1982,7 @@ export async function runPlainAnswerFallback(
   const model = deps.fallbackModel ?? liveChatModel;
   const now = deps.now ?? Date.now;
   const { year, month, currentSeason, seasonStartYear } = getCurrentSeasonInfo();
+  const matchPlan = planDatedMatchResearch(message, route.targetClubs ?? [], seasonStartDate(seasonStartYear));
 
   const isArchive = state ? state.isArchive : route.intent === 'archive_inventory';
   const past = state ? state.past : !isArchive && Boolean(params.historical);
@@ -2056,7 +2087,7 @@ ${instructions}
     if (log && removed) console.info(`[kb] observations: removed ${removed} sentences that quoted an excerpt at length`);
     return out;
   };
-  composer.setGate((segments) => gateSegments(segments, clean).map((t) => finishGaffa(unquoted(t))));
+  composer.setGate((segments) => matchPlan ? segments.map(() => '') : gateSegments(segments, clean).map((t) => finishGaffa(unquoted(t))));
 
   let firstToken = true;
   const onText = (roundText: string) => {
@@ -2083,7 +2114,15 @@ ${instructions}
       if (removed.length) console.info(`[FigureGate] Removed ${removed.length} figures from a fallback reply: ${removed.map((r) => r.text).join('; ')}`);
     },
   };
-  const segments = composer.rawProse();
+  let segments = composer.rawProse();
+  if (matchPlan && ledger.entries.length) {
+    params.onStageChange?.('Checking the match details...');
+    const evidence = `${datedMatchBlock(matchPlan, ledger)}\n\nOther turn evidence:\n${formatLedger(ledger)}`;
+    const reviewed = await within((deps.matchReview ?? liveMatchReview)({ question: message, evidence, segments }), 15_000).catch(() => null);
+    const corrected = reviewedSegments(reviewed, segments);
+    if (corrected) segments = corrected;
+  }
+  if (matchPlan) segments = enforceRecordedGoalPlacement(matchPlan, ledger, segments);
   let finalJoined: string;
   let feedback: GateFeedbackStats | null = null;
   if (gateFeedbackEnabled()) {

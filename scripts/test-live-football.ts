@@ -274,6 +274,19 @@ await test('the live club lookup exposes goal details even when the feed has no 
   assert.equal(log.filter((url) => url.includes('/summary?event=e2')).length, 1);
 });
 
+await test('typed header goals are counted and retain the preceding play-by-play', () => {
+  const match = { ...parseClubSchedule(schedule, '1')[0], goalsFor: 1, goalsAgainst: 0 };
+  const json = {
+    header: { competitions: [{ competitors: [competitor('1', 'Club United', 'away'), competitor('6', 'Fleetwood Town', 'home')] }] },
+    keyEvents: [{ type: { type: 'goal---header', text: 'Goal - Header' }, scoringPlay: true, clock: { displayValue: "90'+4'", value: 5630 }, period: { number: 2 }, team: { id: '1' }, participants: [{ athlete: { displayName: 'Ben Striker' } }, { athlete: { displayName: 'Wide Left' } }], text: 'Goal! Ben Striker header from the centre of the box to the high centre of the goal.' }],
+    commentary: [{ time: { value: 5600, displayValue: "90'+3'" }, text: 'Corner, Club United.' }],
+  };
+  const incidents = parseMatchIncidents(json, '1', 'Club United', match);
+  assert.equal(incidents?.goalsRecorded, 1);
+  assert.match(incidents?.events[0] ?? '', /Goal: Ben Striker \(assist: Wide Left\).*high centre.*Preceding commentary.*Corner, Club United/);
+  assert.match(incidents?.goalDetails?.[0].text ?? '', /high centre/);
+});
+
 await test('a search response without grounding sources cannot become evidence', async () => {
   let sources: string[] = [];
   setSearchCache({
