@@ -883,7 +883,7 @@ export function createTurnHandlers(deps: TurnApiDeps) {
       }
     }
 
-    const isPrimeRerate = Boolean(sanitized.rerate && (sanitized.edition === 'prime' || sanitized.edition === 'auto'));
+    const isPrimeRerate = Boolean(sanitized.rerate && sanitized.edition === 'prime');
     // Read-only peek so uncached requests past daily quota get a clean pre-stream HTTP 429 with zero DB writes.
     const quotaPeek = await deps.limiter.checkRatingQuota(visitor, { isPrimeRerate });
     if (isLimitRefusal(quotaPeek)) {

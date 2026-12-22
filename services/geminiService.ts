@@ -1123,9 +1123,6 @@ const rateDossier = async (params: {
         supersede: supersede || reratingCard(),
         throwOnError: true,
       });
-      if (reratingCard()) {
-        recentRerates.set(rerateCooldownKey(toBasePlayerSlug(stampedProfile.basicInfo.name), isHistorical), now);
-      }
       if (isSupabaseReady()) {
         const readSlug = writtenSlug ?? targetSlug;
         const persisted = await getCachedDossier(readSlug, false);
@@ -1136,7 +1133,16 @@ const rateDossier = async (params: {
         if (getCardKey(persisted) !== getCardKey(stampedProfile)) {
           throw new Error(`Published card read-back mismatch for ${readSlug}`);
         }
+        if (reratingCard() && persisted.rerateAt !== stampedProfile.rerateAt) {
+          throw new Error(`Published card read-back mismatch for ${readSlug}`);
+        }
+        if (reratingCard()) {
+          recentRerates.set(rerateCooldownKey(toBasePlayerSlug(stampedProfile.basicInfo.name), isHistorical), now);
+        }
         return markCardTrusted(persisted);
+      }
+      if (reratingCard()) {
+        recentRerates.set(rerateCooldownKey(toBasePlayerSlug(stampedProfile.basicInfo.name), isHistorical), now);
       }
       return markCardTrusted(stampedProfile);
     }

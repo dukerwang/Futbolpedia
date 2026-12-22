@@ -7,6 +7,8 @@
  * Offline: Gemini and Supabase faked in memory.
  */
 import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { PlayerProfile } from '../types';
 import { ATTRIBUTE_KEYS } from '../constants/ratingTiers';
 
@@ -470,6 +472,82 @@ try {
     assert.equal(typeof adminRerate, 'object');
     assert.equal(synthesisCalls, 2);
     assert.ok((adminRerate as PlayerProfile).rerateAt! >= firstRerate.rerateAt!);
+  });
+
+  await test('a same-day silent trigger drop throws on read-back and does not start the 30-day cooldown', async () => {
+    resetPublishedRatingState();
+    currentPlayerName = 'Sami Benali';
+    geminiPrompts = [];
+    synthesisCalls = 0;
+    synthesisDelayMs = 0;
+    const db = createMemorySupabase();
+    const today = new Date().toISOString().slice(0, 10);
+    const pointerSlug = toDossierCardSlug('Sami Benali', false);
+    const existing = sanitizeProfileData({
+      basicInfo: { name: 'Sami Benali', age: 22, nationality: 'France', club: 'Lyon', position: 'Central Midfielder' },
+      ratings: { overall: 81, potential: 87 },
+      shortBio: 'Existing same-day card.',
+      evaluationDate: today,
+      createdAt: Date.now() - 10_000,
+      version: {
+        id: `sami-benali-current-${today}`,
+        type: 'current',
+        label: 'Current Form',
+        evaluationDate: today,
+        seasonOrEra: '2026-27',
+      },
+    });
+    db.profiles.set(pointerSlug, {
+      player_slug: pointerSlug,
+      player_data: existing,
+      updated_at: new Date().toISOString(),
+    });
+    // Simulate Postgres BEFORE UPDATE trigger returning NULL on the pointer row.
+    const rawFrom = db.client.from.bind(db.client);
+    const droppingClient = {
+      from(table: string) {
+        const q = rawFrom(table);
+        if (table === 'player_profiles') {
+          const origUpsert = q.upsert.bind(q);
+          q.upsert = async (rows: any[]) => origUpsert(rows.filter((r) => r.player_slug !== pointerSlug));
+        }
+        return q;
+      },
+    };
+    useServerSupabase(db.client);
+    useServerSupabaseWriter(droppingClient);
+
+    const ctx1 = createTurnContext({ visitorId: 'v-drop-1', trustedServer: true });
+    await assert.rejects(
+      () => runWithTurnContext(ctx1, () => sendMessageToAI('rerate Sami Benali', [])),
+      /read-back mismatch/i,
+    );
+
+    // Once the trigger accepts writes again, the failed rerate did NOT lock the visitor out for 30 days.
+    useServerSupabaseWriter(db.client);
+    const ctx2 = createTurnContext({ visitorId: 'v-drop-2', trustedServer: true });
+    const retried = (await runWithTurnContext(ctx2, () => sendMessageToAI('rerate Sami Benali', []))) as PlayerProfile;
+    assert.equal(typeof retried, 'object');
+    assert.ok(retried.rerateAt);
+  });
+
+  await test('latest enforce_dossier_refresh_window migration keeps recalibration, peerPlacement, and both rerate editions', () => {
+    const migrationsDir = join(process.cwd(), 'supabase', 'migrations');
+    const triggerMigrations = readdirSync(migrationsDir)
+      .filter((f) => f.endsWith('.sql'))
+      .sort()
+      .filter((f) => readFileSync(join(migrationsDir, f), 'utf8').includes('create or replace function public.enforce_dossier_refresh_window()'));
+    assert.ok(triggerMigrations.length > 0);
+    const latest = triggerMigrations.at(-1)!;
+    const sql = readFileSync(join(migrationsDir, latest), 'utf8');
+    // Must preserve 20261217120000_ladder_recalibration_writes clauses.
+    assert.match(sql, /-\s*'peerPlacement'/, `${latest} must preserve - 'peerPlacement' in-place clause`);
+    assert.match(sql, /current_user\s*=\s*'service_role'[\s\S]*calibrationVersion/, `${latest} must preserve service_role calibrationVersion clause`);
+    // Must allow edition-matched rerateAt overrides for both prime and current cards.
+    assert.match(sql, /dossier_is_prime\(old\.player_data\)[\s\S]*'prime'[\s\S]*'current'[\s\S]*rerateAt/, `${latest} must allow both prime and current rerateAt overrides`);
+    // Matching rollback file must exist.
+    const rollbackFile = join(process.cwd(), 'supabase', 'rollbacks', latest.replace(/\.sql$/, '_rollback.sql'));
+    assert.ok(existsSync(rollbackFile), `Missing rollback file for ${latest}`);
   });
 
   await test('hostile route name and era fields are sanitized before grounding and synthesis', async () => {

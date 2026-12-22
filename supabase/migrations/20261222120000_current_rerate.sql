@@ -2,7 +2,11 @@
 -- refresh window the same way "rerate prime <player>" overrides frozen prime cards. A card
 -- stamped with a strictly newer rerateAt (ms) replaces the stored pointer and archive row of the
 -- same edition (prime -> prime or current -> current, never mixing editions).
--- Same function as 20261116150000_card_fact_fills otherwise; change them together.
+--
+-- Rebased on 20261217120000_ladder_recalibration_writes.sql (keeps both the `- 'peerPlacement'`
+-- in-place server clause and the `service_role` `calibrationVersion` recalibration/restore clause).
+--
+-- Rollback: supabase/rollbacks/20261222120000_current_rerate_rollback.sql
 
 create or replace function public.enforce_dossier_refresh_window()
 returns trigger
@@ -21,16 +25,24 @@ begin
     return new;
   end if;
 
-  -- The server may rewrite a card's strengths and weaknesses in place, pointer and archive rows
-  -- alike (scripts/backfill-card-traits.ts), and fill its data gaps from a stored record: the
-  -- gaps listed under confidence.dataGaps and the facts that filled them under filledGaps (card
-  -- review's fill_facts). Nothing else about the card may change, its rating included. Browsers
-  -- update this table as anon, so only the secret key's service_role gets through here.
+  -- The server may rewrite a card's strengths, weaknesses, peerPlacement, and data gaps in place
+  -- (pointer and archive rows alike) without changing ratings, attributes, or window.
   if current_user = 'service_role'
     and new.player_slug = old.player_slug
     and new.updated_at is not distinct from old.updated_at
-    and ((new.player_data - 'strengths' - 'weaknesses' - 'filledGaps') #- '{confidence,dataGaps}')
-      = ((old.player_data - 'strengths' - 'weaknesses' - 'filledGaps') #- '{confidence,dataGaps}')
+    and ((new.player_data - 'strengths' - 'weaknesses' - 'filledGaps' - 'peerPlacement') #- '{confidence,dataGaps}')
+      = ((old.player_data - 'strengths' - 'weaknesses' - 'filledGaps' - 'peerPlacement') #- '{confidence,dataGaps}')
+  then
+    return new;
+  end if;
+
+  -- Server-side library recalibration or backup restore across calibration versions
+  -- (for example pre-ladder -> ladder-v1 on --apply, or ladder-v1 -> pre-ladder on --restore).
+  -- Same-version cards stay guarded by the refresh window and prime immutability rules below.
+  if current_user = 'service_role'
+    and new.player_slug = old.player_slug
+    and coalesce(new.player_data->>'calibrationVersion', '')
+      is distinct from coalesce(old.player_data->>'calibrationVersion', '')
   then
     return new;
   end if;
