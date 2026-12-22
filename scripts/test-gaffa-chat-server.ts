@@ -189,8 +189,8 @@ await test('follow-up state is per conversation, and goes after an hour idle', (
 let searches = 0;
 const writerPrompts: string[] = [];
 const realFetch = globalThis.fetch;
-const respondParts = (parts: unknown[], streaming = false) => {
-  const payload = JSON.stringify({ candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }], usageMetadata: {} });
+const respondParts = (parts: unknown[], streaming = false, grounded = false) => {
+  const payload = JSON.stringify({ candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP', ...(grounded ? { groundingMetadata: { groundingChunks: [{ web: { uri: 'https://example.com/southside-news' } }] } } : {}) }], usageMetadata: {} });
   return streaming
     ? new Response(`data: ${payload}\n\n`, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
     : new Response(payload, { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -212,7 +212,7 @@ globalThis.fetch = (async (input: any, init?: any) => {
   if (structured) return respond('{}', streaming);
   if (raw.includes('googleSearch') && !raw.includes('functionDeclarations')) {
     searches++;
-    return respond(searches === 1 ? '[2026-11-10] ALPHA FACT: Southside changed shape.' : '[2026-11-11] Southside won again.', streaming);
+    return respondParts([{ text: searches === 1 ? '[2026-11-10] ALPHA FACT: Southside changed shape.' : '[2026-11-11] Southside won again.' }], streaming, true);
   }
   writerPrompts.push(prompt);
   // First round of the opening question in the chat loop searches Southside news.

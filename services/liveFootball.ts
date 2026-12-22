@@ -256,6 +256,63 @@ export interface LiveLineup {
   bench?: string[];
 }
 
+/** The scored goals, substitutions and dismissals ESPN recorded for a finished match. */
+export interface LiveMatchIncidents {
+  match: ClubMatch;
+  events: string[];
+  goalsRecorded: number;
+}
+
+/** Keep the match record even when ESPN has no lineup. The second participant in a goal event
+ * is the credited assist, when supplied. The provider's clock includes stoppage time. */
+export function parseMatchIncidents(json: any, teamId: string, teamName: string, match: ClubMatch): LiveMatchIncidents | null {
+  if (!match.completed) return null;
+  const entries = Array.isArray(json?.keyEvents) ? json.keyEvents : [];
+  const competitors = json?.header?.competitions?.[0]?.competitors;
+  const opponent = Array.isArray(competitors)
+    ? competitors.find((c: any) => c?.team?.id != null && String(c.team.id) !== teamId)
+    : null;
+  const opponentId = opponent?.team?.id;
+  const name = (p: any): string | null => typeof p?.athlete?.displayName === 'string' && p.athlete.displayName.trim() ? p.athlete.displayName : null;
+  const events: string[] = [];
+  let goalsRecorded = 0;
+  for (const event of entries) {
+    const type = event?.type?.type;
+    const minute = event?.clock?.displayValue;
+    if (typeof minute !== 'string' || !minute.trim() || event?.period?.number >= 5) continue;
+    const id = String(event?.team?.id ?? '');
+    const team = id === teamId ? teamName : opponentId != null && id === String(opponentId) ? match.opponent : null;
+    if (!team) continue;
+    const people = Array.isArray(event?.participants) ? event.participants : [];
+    const first = name(people[0]);
+    const second = name(people[1]);
+    if (!first) continue;
+    let description: string;
+    if (type === 'goal') {
+      description = `Goal: ${first}${second ? ` (assist: ${second})` : ''}`;
+      goalsRecorded++;
+    } else if (type === 'penalty-goal') {
+      description = `Penalty goal: ${first}`;
+      goalsRecorded++;
+    } else if (type === 'own-goal') {
+      description = `Own goal: ${first}`;
+      goalsRecorded++;
+    } else if (type === 'substitution' && second) {
+      description = `Substitution: ${first} on for ${second}`;
+    } else if (type === 'red-card' || type === 'second-yellow-card' || type === 'yellow-red-card') {
+      description = `Sent off: ${first}`;
+    } else {
+      continue;
+    }
+    // Some summaries include the provider's actual account of the play. Preserve it if present;
+    // a scorer and an assist alone cannot tell us where a shot went or how the move began.
+    const detail = typeof event.text === 'string' ? event.text.replace(/\s+/g, ' ').trim() : '';
+    if (detail && detail !== event?.type?.text) description += `. ${detail.length > 400 ? `${detail.slice(0, 400)}…` : detail}`;
+    events.push(`${minute} ${team} — ${description}`);
+  }
+  return events.length ? { match, events, goalsRecorded } : null;
+}
+
 /** The club's XI from `/all/summary?event={id}`; null when ESPN has no lineup for it. */
 export function parseMatchLineup(json: any, teamId: string, match: ClubMatch): LiveLineup | null {
   const rosters = Array.isArray(json?.rosters) ? json.rosters : [];
@@ -589,6 +646,8 @@ export interface LiveClubReport {
   league: string;
   lineups: LiveLineup[];
   results: ClubMatch[];
+  /** Recent finished matches with an incident record, when the summary includes one. */
+  matchIncidents?: LiveMatchIncidents[];
   fixtures: ClubMatch[];
   /** Premier League clubs only; null elsewhere. */
   fplPlayers: FplPlayer[] | null;
@@ -623,6 +682,14 @@ export function formatClubReport(r: LiveClubReport): string {
     lines.push(
       `Recent results, all competitions, most recent first: ${r.results.map((m) => `${m.date} ${m.competition}, ${describeMatch(m)}`).join('; ')}.`,
     );
+  }
+  if (r.matchIncidents?.length) {
+    lines.push('Recorded match incidents (ESPN; coverage may be incomplete):');
+    for (const { match, events, goalsRecorded } of r.matchIncidents) {
+      const scoreTotal = match.goalsFor !== null && match.goalsAgainst !== null ? match.goalsFor + match.goalsAgainst : null;
+      const gap = scoreTotal !== null && goalsRecorded !== scoreTotal ? ' (goal events do not match the final score; verify the scoring sequence separately)' : '';
+      lines.push(`  - ${match.date} ${match.competition}, ${describeMatch(match)}${gap}: ${events.join('; ')}.`);
+    }
   }
   if (r.lineups.length) {
     lines.push('Starting XIs, most recent first (ESPN labels each starter by formation slot, listed back to front and left to right):');
@@ -753,11 +820,15 @@ export function createLiveFootball(getJson: GetJson, now: () => number = Date.no
     ]);
     const played = parseClubSchedule(schedule, team.id).filter((m) => m.completed).reverse();
     const fixtures = parseClubSchedule(upcoming, team.id).filter((m) => !m.completed).slice(0, NEXT_FIXTURES);
-    const lineups = (
-      await Promise.all(
-        played.slice(0, RECENT_XI_MATCHES).map(async (m) => parseMatchLineup(await settle(cached(`${ESPN_SITE}/all/summary?event=${m.id}`, 24 * 60 * MINUTE)), team.id, m)),
-      )
-    ).filter((l): l is LiveLineup => l !== null);
+    const details = await Promise.all(played.slice(0, RECENT_XI_MATCHES).map(async (match) => {
+      const summary = await settle(cached(`${ESPN_SITE}/all/summary?event=${match.id}`, 24 * 60 * MINUTE));
+      return {
+        lineup: parseMatchLineup(summary, team.id, match),
+        incidents: parseMatchIncidents(summary, team.id, team.name, match),
+      };
+    }));
+    const lineups = details.flatMap(({ lineup }) => lineup ? [lineup] : []);
+    const matchIncidents = details.flatMap(({ incidents }) => incidents ? [incidents] : []);
     const fplTeam = fplData ? findFplTeam(team, fplData) : null;
     const missing: LiveMissing[] = [
       ...(schedule ? [] : [{ item: `Recent matches for ${team.name} (ESPN didn't answer)`, status: 'failed' as const }]),
@@ -773,6 +844,7 @@ export function createLiveFootball(getJson: GetJson, now: () => number = Date.no
       league,
       lineups,
       results: played.slice(0, RECENT_RESULTS),
+      ...(matchIncidents.length ? { matchIncidents } : {}),
       fixtures,
       fplPlayers: fplTeam ? fplData!.players.filter((p) => p.teamId === fplTeam.id && p.status !== 'u') : null,
       asOf: today(),
