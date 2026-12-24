@@ -339,7 +339,7 @@ export async function buildGaffaTurn(params: {
     if (bid) blocks.push(bid);
   }
   let scorecard: GaffaTradeScorecard | null = null;
-  if (focus === 'trade' && params.scorecard !== false) {
+  if (focus === 'trade' && params.scorecard !== false && looksLikeAssetTrade(message)) {
     const { buildTradeScorecard, formatScorecardBlock, SCORECARD_FAILED_BLOCK } = await import('./gaffaChatService');
     const score = params.buildScorecard ?? buildTradeScorecard;
     try {
@@ -366,7 +366,7 @@ export async function buildGaffaTurn(params: {
 const TRADE_PROSE_MAX_WORDS = 120;
 const TRADE_PROSE_MAX_PARAS = 2;
 
-/** Keep scorecard replies short so prose cannot out-talk the lock. */
+/** Keep scorecard replies short without collapsing Markdown or leaving orphan headings. */
 export function capGaffaTradeProse(text: string): string {
   const paras = text
     .trim()
@@ -374,22 +374,52 @@ export function capGaffaTradeProse(text: string): string {
     .map((p) => p.trim())
     .filter(Boolean)
     .slice(0, TRADE_PROSE_MAX_PARAS);
-  let limited = paras.join('\n\n');
-  const wordCount = limited.split(/\s+/).filter(Boolean).length;
-  if (wordCount <= TRADE_PROSE_MAX_WORDS) return limited;
+  const limited = paras.join('\n\n');
+  if (limited.split(/\s+/).filter(Boolean).length <= TRADE_PROSE_MAX_WORDS) return limited;
 
-  const sentences = limited.match(/[^.!?]+[.!?]+(?:["')\]]+)?|[^.!?]+$/g) ?? [limited];
-  const kept: string[] = [];
+  const keptParas: string[] = [];
   let count = 0;
-  for (const raw of sentences) {
-    const sentence = raw.trim();
-    if (!sentence) continue;
-    const w = sentence.split(/\s+/).filter(Boolean).length;
-    if (count + w > TRADE_PROSE_MAX_WORDS && kept.length > 0) break;
-    kept.push(sentence);
-    count += w;
+  for (const para of paras) {
+    const paraWords = para.split(/\s+/).filter(Boolean).length;
+    if (count + paraWords <= TRADE_PROSE_MAX_WORDS) {
+      keptParas.push(para);
+      count += paraWords;
+      continue;
+    }
+    // Trim inside this paragraph while keeping line breaks (e.g. a heading line above a bullet).
+    const lines = para.split('\n');
+    const keptLines: string[] = [];
+    for (const line of lines) {
+      const trimmedLine = line.trim();
+      if (!trimmedLine) continue;
+      const lineWords = trimmedLine.split(/\s+/).filter(Boolean).length;
+      if (count + lineWords <= TRADE_PROSE_MAX_WORDS) {
+        keptLines.push(line);
+        count += lineWords;
+        continue;
+      }
+      // Never start a heading whose body won't fit.
+      if (/^#{1,6}\s/.test(trimmedLine)) break;
+      const sentences = line.match(/[^.!?]+[.!?]+(?:["')\]]+)?|[^.!?]+$/g) ?? [line];
+      const keptSentences: string[] = [];
+      for (const raw of sentences) {
+        const sentence = raw.trim();
+        if (!sentence) continue;
+        const w = sentence.split(/\s+/).filter(Boolean).length;
+        if (count + w > TRADE_PROSE_MAX_WORDS && (keptParas.length > 0 || keptLines.length > 0 || keptSentences.length > 0)) break;
+        keptSentences.push(sentence);
+        count += w;
+      }
+      if (keptSentences.length) keptLines.push(keptSentences.join(' '));
+      break;
+    }
+    if (keptLines.length) keptParas.push(keptLines.join('\n'));
+    break;
   }
-  return kept.join(' ').trim();
+  while (keptParas.length && /^#{1,6}\s+[^\n]*$/.test(keptParas[keptParas.length - 1].trim())) {
+    keptParas.pop();
+  }
+  return keptParas.join('\n\n').trim();
 }
 
 // ---------------------------------------------------------------------------------------------

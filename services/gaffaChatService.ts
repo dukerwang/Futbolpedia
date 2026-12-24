@@ -24,7 +24,7 @@ const VERDICT_BANDS: ReadonlyArray<readonly [number, GaffaTradeVerdict]> = [
 ];
 
 /** 5 = favors taking the incoming package; starter_leverage 5 = favors keeping the outgoing. */
-function deriveTradeVerdict(card: Pick<GaffaTradeScorecardRaw, 'replacement' | 'coverage' | 'cash_deployable' | 'starter_leverage'>): {
+export function deriveTradeVerdict(card: Pick<GaffaTradeScorecardRaw, 'replacement' | 'coverage' | 'cash_deployable' | 'starter_leverage'>): {
   verdict: GaffaTradeVerdict;
   confidence: 'low' | 'medium';
   net: number;
@@ -37,9 +37,11 @@ function deriveTradeVerdict(card: Pick<GaffaTradeScorecardRaw, 'replacement' | '
   const net = replacement + coverage + cash - leverage;
   const verdict = VERDICT_BANDS.find(([maxNet]) => net <= maxNet)?.[1] ?? 'take';
 
-  // Mixed factors (quality drop vs unused cash vs starter leverage) stay uncertain.
+  // Invert leverage so all four factors point the same way (high = take) before checking spread.
+  const alignedLeverage = 6 - leverage;
   const spread =
-    Math.max(replacement, coverage, cash, leverage) - Math.min(replacement, coverage, cash, leverage);
+    Math.max(replacement, coverage, cash, alignedLeverage) -
+    Math.min(replacement, coverage, cash, alignedLeverage);
   const confidence: 'low' | 'medium' =
     verdict === 'toss_up' || spread >= 3 || Math.abs(net - 8.5) <= 2 ? 'low' : 'medium';
 
@@ -93,10 +95,20 @@ function isSlotPlayer(p: GaffaRosterPlayer, slot: string): boolean {
   return p.primary_position === slot || (p.secondary_positions ?? []).includes(slot);
 }
 
+function formatRosterStatus(status: string): string {
+  if (status === 'ir') return 'on IR';
+  if (status === 'bench') return 'on the bench';
+  if (status === 'taxi' || status === 'academy') return 'academy';
+  if (status === 'loan_out') return 'out on loan';
+  if (status === 'loan_in') return 'on loan';
+  if (status === 'held' || status === 'pending_activation') return 'held';
+  return 'active';
+}
+
 function slotCoverSummary(bag: GaffaContextBag, slot: string): string {
   const named = (bag.roster ?? [])
     .filter((p) => isSlotPlayer(p, slot))
-    .map((p) => `${p.display_name || p.name} [${p.status}]`);
+    .map((p) => `${p.display_name || p.name} (${formatRosterStatus(p.status)})`);
   const xi = (bag.lineup?.starters ?? []).filter((s) => s.slot === slot).map((s) => s.name);
   const bench = (bag.lineup?.bench ?? []).map((s) => `${s.name} (${s.slot})`);
   return `XI ${slot}: ${xi.join(', ') || 'none'}. Roster ${slot}: ${named.join(', ') || 'none listed'}. Bench: ${bench.join(', ') || 'none'}.`;
@@ -149,8 +161,10 @@ export async function buildTradeScorecard(params: {
   bag: GaffaContextBag;
   ongoingThread: string;
 }): Promise<GaffaTradeScorecard> {
-  const combinedQuery = [params.message, params.ongoingThread].filter(Boolean).join(' ');
-  const involvedSlots = inferInvolvedGaffaSlots(combinedQuery, params.bag);
+  const currentSlots = inferInvolvedGaffaSlots(params.message, params.bag, { fallbackToDefault: false });
+  const involvedSlots = currentSlots.length
+    ? currentSlots
+    : inferInvolvedGaffaSlots(params.ongoingThread, params.bag);
   const rosterCapacityNote = buildRosterCapacityNote(params.bag);
 
   const connected = params.bag.connected
@@ -165,13 +179,14 @@ export async function buildTradeScorecard(params: {
 
   const raw = await generateJsonWithSchema<GaffaTradeScorecardRaw>({
     temperature: 0.15,
-    systemInstruction: `You score Gaffa dynasty trades (1-for-1 or multi-asset packages). Integers 1-5 only. Do not pick a final verdict.
+    systemInstruction: `You score Gaffa dynasty moves (1-for-1 swaps, drop-and-add FA nominations, or multi-asset trade packages). Integers 1-5 only. Do not pick a final verdict.
 CURRENT CLUB: use foundation + locked roster PL club; never last season's club.
 SLOTS INVOLVED: ${involvedSlots.join(', ')}. Evaluate replacement and coverage at the actual slot(s) involved.
-ROSTER CAPACITY & HELD LOCK: if a 2-for-1 incoming package is proposed into a full squad, factor the forced drop + 20% MV severance into coverage/replacement; if a held player lock is active, note that net-in multi-player trades are blocked until the held player is resolved.
-cash_deployable: score 1 or 2 if the club already has a large balance AND the user named no spend target AND there is no bid-able listing, live auction, or unowned FA player in the locked market. If OTHER clubs have listings, there are live auctions, or free_agents is a non-empty list, (b) spend path exists — typically 3, not 1. Nominating an unowned FA player is a spend path. Extra cash on a pile is not automatically 4–5. Listings marked YOURS are not a spend path.
+ROSTER CAPACITY & HELD LOCK: when the squad is full, a net-in multi-player package (such as 2-for-1 incoming) requires a prior drop + 20% MV severance (min €2m); a 1-for-1 swap or drop-and-add replaces the outgoing spot directly. If a held player lock is active, note that net-in multi-player trades are blocked until the held player is resolved.
+FREE-AGENT MOVE VS TRADE: if the incoming player is unowned in the FA pool, treat it as a drop-and-add / FA nomination, not a club-to-club trade. Do not mention a severance penalty on a 1-for-1 drop-and-add as though it were a 2-for-1 trade.
+cash_deployable: score 1 or 2 if the club already has a large balance AND the user named no spend target AND there is no bid-able listing, live auction, or unowned FA player in the locked market. If OTHER clubs have listings, there are live auctions, or free_agents is a non-empty list, (b) spend path exists — typically 3, not 1. Nominating an unowned FA player is a spend path. Extra cash on a pile is not automatically 4–5. Listings marked YOURS are not a spend path. Do not pad cash_note with raw FA pool counts (like "431 unowned FAs") or unrelated auctions.
 replacement: elite clinical starter vs a lower-ceiling option at ${involvedSlots[0] ?? 'the slot'} is typically 2, not 4.
-coverage: academy/developmental-only backup at ${involvedSlots.join('/')} is 1–2, not 4. coverage_note MUST name the actual backups from Roster ${involvedSlots.join('/')} (name + status). Never claim there is no other option if bench/academy names are listed.
+coverage: academy/developmental-only backup at ${involvedSlots.join('/')} is 1–2, not 4. coverage_note MUST name the actual backups from Roster ${involvedSlots.join('/')} in plain English (never raw bracketed status tags like [active] or [bench]). Never claim there is no other option if bench/academy names are listed.
 starter_leverage: locked starting difference-maker on a top-table club is 4–5.
 Notes: one short clause, max 22 words.
 what_would_flip: a realistic new fact that would change THIS call given the locked bag. With a large unused balance, selling the outgoing to fund some other position is NOT a flip — they can already buy that player. Good flips: a named target they cannot afford without this extra cash; outgoing long-term unavailable; incoming clearly matching outgoing quality. Start with "If".`,

@@ -75,5 +75,27 @@ test('slot inference uses the same matching', () => {
   assert.deepEqual(inferInvolvedGaffaSlots('trade for odegaard', bag).includes('AM'), true);
 });
 
+test('shared surnames disambiguate by given-name prefix and explicit slot', () => {
+  const martinezBag: GaffaContextBag = {
+    ...bag,
+    roster: [
+      { player_id: 'emi', name: 'Emiliano Martínez', primary_position: 'GK', status: 'bench', pl_team: 'Chelsea' },
+    ],
+    free_agents: [
+      fa('Konstantinos Tzolakis', 'GK'),
+      fa('Alisson Becker', 'GK'),
+      fa('Lisandro Martínez', 'CB'),
+    ],
+  };
+  assert.deepEqual(
+    inferInvolvedGaffaSlots("i'm probably going to drop emi martinez for tzolakis or alisson", martinezBag),
+    ['GK'],
+  );
+  assert.deepEqual(
+    inferInvolvedGaffaSlots('replace my goalkeeper and drop martinez for tzolakis', martinezBag),
+    ['GK'],
+  );
+});
+
 console.log(`${passes} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);
