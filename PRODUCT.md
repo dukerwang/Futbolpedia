@@ -29,7 +29,7 @@ Ratings are the model's judgment of footballing ability on one all-era scale, pl
 
 - Rating a player takes roughly 20-40 seconds when no card exists (grounding, then synthesis). A published card is served in under a second.
 - Shared cards live in Supabase. A current card is the shared card for 30 days; prime, era and season cards are frozen.
-- A separate Gaffa mode answers fantasy-league questions with its own rules and context.
+- A Gaffa club is context on a normal chat: attach one, and fantasy-league questions are answered with that league's rules, squads and market.
 
 ## Capabilities and Constraints
 
