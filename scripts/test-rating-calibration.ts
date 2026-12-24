@@ -1,3 +1,9 @@
+/**
+ * Calibration (services/ratingCalibration.ts, constants/ratingLadders.ts): the eight locked ladders,
+ * position groups, rating numbers scrubbed from what the blind calls read, the median of the
+ * rater and the calls, live peers of the same version only, Potential, challenges, placement and
+ * attribute reconciliation. The model is faked.
+ */
 import assert from 'node:assert/strict';
 import type { PlayerProfile } from '../types';
 import {

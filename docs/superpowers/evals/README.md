@@ -10,7 +10,7 @@ stops at the first 429, saves answers without grading unless you ask, and report
 
 | Set | Flag | What it measures |
 | --- | --- | --- |
-| Live questions | none, `--stage` | One answer per question to a present-day question ([live-questions.md](live-questions.md)). With `--grade`, scored on stale facts, invented facts, what changed, decisiveness and hedged roles. |
+| Live questions | none | One answer per question to a present-day question ([live-questions.md](live-questions.md)). With `--grade`, scored on stale facts, invented facts, what changed, decisiveness and hedged roles. |
 | Repeat runs | `--repeat N` | How far answers vary between runs of the same question (see Repeat Runs below). |
 | Historical questions | `--set historical` | Past seasons and all-time debates, each run once ([historical-questions.md](historical-questions.md)). With `--grade`, scored on figures, blended seasons, myths and criteria. |
 | Conversations | `--conversations` | Multi-turn cases. With `--grade`, graded for conduct. |
@@ -47,7 +47,7 @@ limit, an invalid key or a network failure also ends the run there, each with it
 
 During a run, the first 429 or spending-cap error stops every later model call at once. The call
 that got it isn't retried, the pipeline's own retries are skipped, and every later call throws
-without reaching the network (a chat turn that would fall back to the stage pipeline can't spend
+without reaching the network (a chat turn that would fall back to a plain answer can't spend
 there either). Each runner (the live set, repeat runs, the historical set and the conversations)
 keeps the report it has written so far, notes where it stopped, and exits with status 1. The report
 is rewritten after every question or run, so a crash keeps what finished too.
@@ -64,10 +64,9 @@ is rewritten after every question or run, so a crash keeps what finished too.
 
 The runner has no store for era snapshots (`db: null` in `createSnapshotServer`), so a build never
 completes in an eval whether or not you pass `--builds`. The flag restores the app's behavior and
-costs nothing today. Club snapshot builds on the stage pipeline (`--stage`, and the stage fallback)
-still run in memory and still cost calls; the estimate counts them.
+costs nothing today.
 
-`--past-mode` makes one settle call for each new question a run settles. `--warm` answers every
+The historical set makes one settle call for each new question a run settles. `--warm` answers every
 question twice. Both stay as they were, and both show in the usage totals.
 
 ### Search Cache
@@ -83,9 +82,8 @@ the pipeline through `setSearchCache` in `services/aiClient.ts`. The app never c
 neither reads nor writes the cache; `scripts/test-eval-costs.ts` pins that. The smoke test bypasses
 the cache, since its point is to time the model.
 
-Searches made outside `runGroundedSearch` stay uncached: the club coach lookup (`clubManagers.ts`),
-the player identity lookup (`groundingService.ts`) and the search the stage writer can run inside its
-own turn. They still count in the usage totals.
+Searches made outside `runGroundedSearch` stay uncached: the club coach lookup (`clubManagers.ts`)
+and the player identity lookup (`groundingService.ts`). They still count in the usage totals.
 
 ### Usage
 
@@ -102,7 +100,7 @@ dry run reads them back (see Dry Run).
 
 `--dry-run` prices any set with no key and no call: calls, input and output tokens, grounded
 searches and cost, expected and at the ceiling. It reflects `--grade`, `--figure-check`, `--repeat`,
-`--stage`, `--past-mode`, `--only`, `--max-questions` and `--builds`.
+`--only`, `--max-questions` and `--builds`.
 
 ```bash
 npm run eval:live -- --dry-run --only 11,4,1                          # the live set
@@ -147,7 +145,7 @@ hits the cap still leaves the first ones. For a change to the past-question path
 historical questions the same way:
 
 ```bash
-npm run eval:live -- --set historical --past-mode --only 1,3,5 --label past-check
+npm run eval:live -- --set historical --only 1,3,5 --label past-check
 ```
 
 Add flags only when the question needs them:
@@ -162,6 +160,41 @@ Add flags only when the question needs them:
 These are the dry run's figures with the placeholder prices; run `--dry-run` for your own flags.
 Don't run the whole historical set twice with the figure check on a shared budget: the estimate is
 about $4.69 expected and $8.61 at the ceiling.
+
+## Reading a Report
+
+The grader is the same Flash model that writes the answers, so compare runs with each other instead of
+reading scores as absolute. A plain run has no stored snapshots and measures cold turns; `--warm`
+answers each question once first, to measure turns that reuse them. Each row names the path the answer
+took, any fallback, the views it drew and what the gates corrected.
+
+## Historical Set
+
+- Questions run through the chat loop in past mode, with the shared cards read through a read-only
+  client (`scripts/eval-history.ts`). The run stops before asking anything if the card store has no
+  client.
+- Settled verdicts are kept in memory for the run, so a second run or a paraphrase reads what the
+  first one settled. `--no-prior` empties them for every question.
+- `--regrade <report.json>` reruns the figure check on saved answers.
+- The report includes each run's research and commitment, and what the settle step answered. Code
+  compares committed verdicts beside the grader's comparison.
+
+## Conversations
+
+`--conversations` replays each tested turn with its recorded history, or chains from live answers where
+none is recorded (`scripts/eval-conversations.ts`). C1, C5 and C6 need a Gaffa club: set
+`EVAL_GAFFA_CLUB=<leagueId>/<clubId>` and `FUTBOLPEDIA_READ_SECRET`, so no manager's ids sit in the repo.
+
+## Other Scripts That Spend
+
+Each needs approval before a real run and reads `EVAL_GEMINI_API_KEY`.
+
+| Script | What it does |
+| --- | --- |
+| `npx tsx scripts/smoke-model.ts <model-id> --out r.json` | A handful of live calls to compare models. Prints its real usage. |
+| `npx tsx scripts/eval-ladder-rating.ts --dry-run --players "A,B"` | Prices the ladder rating eval. Nothing is published. |
+| `npx tsx scripts/build-ladders.ts --dry-run` | Prices the baseline builder for `constants/ratingLadders.ts`. |
+| `npx tsx scripts/recalibrate-ladder.ts` | Recalibrates the library in stages. `--backup` and `--mode placements --apply` call no model and need `SUPABASE_SECRET_KEY`. See Library Recalibration in [background-jobs.md](../../architecture/background-jobs.md). |
 
 ## Repeat Runs
 
@@ -191,7 +224,7 @@ which comes from the turns' own logs; the measures marked below need `--grade`.
 - **Lookups.** The tools each run called (the chat loop's tool calls, view tools left out), how
   often, and what the non-search lookups were about (the `[Perf] lookup` lines). The report counts
   the questions where the runs used different tools, different numbers of calls or different
-  subjects, and where a chat turn fell back to the stage pipeline in one run and not in another.
+  subjects, and where a chat turn fell back to a plain answer in one run and not in another.
   Web searches count by tool only, since a query's wording always differs.
 - **Card mentions** (`--grade`). A cheap scan finds sentences that might quote a rating, a tier or an
   attribute score. A grader call (without search) runs only for an answer the scan flags, so
@@ -215,7 +248,6 @@ which comes from the turns' own logs; the measures marked below need `--grade`.
 | `--shared-cards` | Read the shared cards and stored club snapshots from Supabase through a read-only client. Without it no card is ever in play, so card mentions can't happen. |
 | `--no-card-mentions` | Skip card scoring. |
 | `--card-mentions` | With `--repeat 1`, score card mentions on a single run (needs `--grade`). |
-| `--stage` | Send each question to the stage pipeline, as for the live set. |
 
 `--only` also keeps its order, and `--max-questions` applies, in the plain live run.
 
