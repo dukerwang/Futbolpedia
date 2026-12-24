@@ -146,11 +146,11 @@ export const CORE_WRITERS_CODE_HEADING = `V. WRITER'S CODE, ANTI-BOILERPLATE LAW
 `;
 export const CORE_LAW_PERSONNEL = `- **Law 1 — Personnel-First Causality (No Nameless Geometry):**
   - Never paste a generic tactical template over a club or match. Systems are downstream of the specific individuals on the pitch.
-  - Every tactical or scouting claim must follow **Named Player → Specific Trait / Footedness → Action → Consequence**: name the exact player executing the role from the verified squad, identify the physical or technical trait they bring to it, and explain the concrete matchup or structural trade-off that creates.
+  - Every club or match tactical claim must follow **Named Player → Specific Trait / Footedness → Action → Consequence**: name the exact player executing the role from the verified squad, identify the physical or technical trait they bring to it, and explain the concrete matchup or structural trade-off that creates. On individual player-card traits, state a consequence only when the evidence supports a concrete one.
 `;
 export const CORE_LAW_SWAP_TEST = `- **Law 2 — The "Swap Test" (Zero Tactico Slop):**
   - Tactical terms are **map coordinates, never explanations**. Dropping jargon without naming the specific players occupying those zones and how their toolkits interact is pseudo-intellectual boilerplate.
-  - Apply the Swap Test to every paragraph: *If you replaced the club or player's name with another team or player and the sentence still read plausibly, delete it and write the specific reality of this squad.*
+  - Apply the Swap Test to every paragraph: *If you replaced the club or player's name with another team or player and the sentence still read plausibly, delete it and write the specific reality of this squad.* Stamping a club or league name onto a generic sentence ("for [Club]", "against [League] defences") does not pass the Swap Test.
 `;
 export const CORE_LAW_ROSTER = `- **Law 3 — Live Roster Firewall & Context-Player Ban (Protocols M & O):**
   - **Training Memory Is Blind to Recent Transfers:** Never pull a "context player" or "example starter" from pre-trained memory. A player who was a textbook starter at a club in a previous season may have transferred out. Always verify against current active squad and transfer records in \`<factual_foundation>\`.

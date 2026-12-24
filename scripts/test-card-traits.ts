@@ -16,11 +16,13 @@ import {
   findTraitsToReview,
   formatTrait,
   reviseCardTraits,
+  STRENGTH_ITEM_SCHEMA,
   takenTraitTitles,
   titleSimilarity,
   titleWords,
   toTraitLines,
   traitTitle,
+  WEAKNESS_ITEM_SCHEMA,
 } from '../services/cardTraits';
 import { sanitizeProfileData } from '../services/dossierSynthesizer';
 import { DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION } from '../prompts/dossierPrompt';
@@ -108,6 +110,16 @@ await test('structured items become one bold-titled line each', () => {
     toTraitLines([{ title: '**Legacy Key:**', whereItShows: 'In deep blocks', cost: 'Loses space' }], 'weakness'),
     ['**Legacy Key:** In deep blocks. Loses space.'],
   );
+  assert.deepEqual(
+    toTraitLines([{ title: 'Delayed Release', method: 'Holds the pass a beat longer than defenders expect', impact: '' }], 'strength'),
+    ['**Delayed Release:** Holds the pass a beat longer than defenders expect.'],
+  );
+  assert.deepEqual(
+    toTraitLines([{ title: 'Slow Turn', situations: 'When pressed from behind' }], 'weakness'),
+    ['**Slow Turn:** When pressed from behind.'],
+  );
+  assert.deepEqual(STRENGTH_ITEM_SCHEMA.required, ['title', 'method']);
+  assert.deepEqual(WEAKNESS_ITEM_SCHEMA.required, ['title', 'situations']);
   assert.equal(formatTrait('Title', 'Ends with a question?'), '**Title:** Ends with a question?');
   assert.deepEqual(toTraitLines('not an array', 'weakness'), []);
 });
@@ -128,6 +140,9 @@ await test('the synthesis prompt says a skill his role never asked of him is not
   assert.match(DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION, /two to four plain words a football fan would use/);
   assert.match(DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION, /never his only weakness/);
   assert.match(DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION, /Never mention his rating, a tier, a band or where he ranks/);
+  assert.match(DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION, /Match every claim to its sample size/);
+  assert.match(DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION, /never tack on filler about helping his team/);
+  assert.match(DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION, /Stamping a club or league name onto a generic sentence/);
   assert.doesNotMatch(DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION, /below the band above/);
   assert.doesNotMatch(DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION, /\$\{/);
 });

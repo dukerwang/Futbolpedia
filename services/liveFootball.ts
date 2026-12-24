@@ -554,6 +554,9 @@ export function findFplRosterPlayer(name: string, fpl: FplData, teamId: number |
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+/** Matches PER90_MIN_MINUTES in services/kb/appearances.ts: below this, season totals say more about variance than the player. */
+export const FPL_SMALL_SAMPLE_MINUTES = 450;
+
 /** A player's FPL season as one line, under the name the user knows him by when it is part of his full name. */
 export function formatFplPlayer(p: FplPlayer, knownAs?: string): string {
   const name = knownAs && inOrder(nameTokens(p.fullName), nameTokens(knownAs)) ? knownAs.trim() : p.fullName;
@@ -566,7 +569,11 @@ export function formatFplPlayer(p: FplPlayer, knownAs?: string): string {
     ...(p.xa !== null ? [`xA ${p.xa.toFixed(2)}`] : []),
     ...(p.position === 'Goalkeeper' || p.position === 'Defender' ? [count(p.cleanSheets, 'clean sheet')] : []),
   ].join(', ');
-  return `${name} — ${p.team}, ${p.position}. Premier League this season (Fantasy Premier League data): ${line}. Status: ${describeFplStatus(p)}.`;
+  const sampleNote =
+    p.minutes < FPL_SMALL_SAMPLE_MINUTES
+      ? ` Note: small current-season sample (${count(p.minutes, 'minute')} so far); judge traits from earlier football too, not these totals alone.`
+      : '';
+  return `${name} — ${p.team}, ${p.position}. Premier League this season (Fantasy Premier League data): ${line}. Status: ${describeFplStatus(p)}.${sampleNote}`;
 }
 
 // ---------------------------------------------------------------------------------------------

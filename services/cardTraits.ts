@@ -43,14 +43,15 @@ export const STRENGTH_ITEM_SCHEMA = {
     method: {
       type: Type.STRING,
       description:
-        'One or two natural sentences: how he does it, in which situations, and what sets his way of doing it apart from other players strong in the same area.',
+        'One or two natural sentences: how he does it, in which situations, and what sets his way of doing it apart from other players strong in the same area. Leave club or league phrasing out unless it genuinely matters to the point.',
     },
     impact: {
       type: Type.STRING,
-      description: 'One sentence: what it changes in matches for his team, with the evidence for it.',
+      description:
+        'Optional second sentence (leave empty unless the evidence adds something concrete): a real match effect or supporting figure proportional to the sample. Never pad with generic phrases about helping his team or naming the club or league, and never treat a small current-season sample as a verdict.',
     },
   },
-  required: ['title', 'method', 'impact'],
+  required: ['title', 'method'],
 };
 
 export const WEAKNESS_ITEM_SCHEMA = {
@@ -64,15 +65,15 @@ export const WEAKNESS_ITEM_SCHEMA = {
     situations: {
       type: Type.STRING,
       description:
-        'One or two natural sentences: the match situations, phases or opponents that expose this limitation in the role this card rates, and what it looks like on the pitch.',
+        'One or two natural sentences: the match situations, phases or opponents that expose this limitation in the role this card rates, and what it looks like on the pitch. Leave club or league phrasing out unless it genuinely matters to the point.',
     },
     cost: {
       type: Type.STRING,
       description:
-        'One sentence: what it cost his team, how opponents played on it or what his team had to build around, with the evidence for it.',
+        'Optional second sentence (leave empty unless the evidence adds something concrete): how opponents exploit it or a supporting figure proportional to the sample. Never pad with generic team-reliance phrasing or claim a tiny current-season sample kept him out of a role.',
     },
   },
-  required: ['title', 'situations', 'cost'],
+  required: ['title', 'situations'],
 };
 
 const endSentence = (s: string): string => {
@@ -400,15 +401,15 @@ const REVISION_SCHEMA = {
           detail: {
             type: Type.STRING,
             description:
-              'For a strength: how he does it and what sets his way apart. For a weakness: where it shows and what it looks like.',
+              'For a strength: how he does it and what sets his way apart. For a weakness: where it shows and what it looks like on the pitch. Leave club or league phrasing out unless it genuinely matters.',
           },
           consequence: {
             type: Type.STRING,
             description:
-              'For a strength: what it changes in matches, with the evidence. For a weakness: what it cost his team or how opponents played on it, with the evidence.',
+              'Optional second sentence (leave empty unless the evidence adds something concrete): a real match effect, how opponents exploited it, or a supporting figure proportional to the sample. Never force generic team-impact phrasing or turn a tiny current-season sample into a verdict.',
           },
         },
-        required: ['id', 'drop', 'title', 'detail', 'consequence'],
+        required: ['id', 'drop', 'title', 'detail'],
       },
     },
   },
@@ -464,8 +465,8 @@ ${CARD_TRAIT_RULES}
 ${takenBlock(taken)}
 </taken_lines>
 <task>
-The lines marked [REWRITE] read the same as lines already on several other players' cards, so they describe the position or the attribute rather than this player. For each one, return a revision with its id: either the same trait written about him specifically (a new title in his own terms, and both sentences), or, when that trait doesn't hold up for him, a different trait of the same kind that does. A weakness written again in other words is still the stock line: keep its trait only when the evidence says what it cost him; otherwise give a different limitation of his, or drop it.
-The lines marked [CHECK] are his other weaknesses. Test each against the rules: leave one that meets them out of your reply. One that breaks them (a skill his role never asked of him, a quality worded as a flaw, a limitation that never cost him, or a limitation most players at his position share that the evidence doesn't show costing him in particular) gets a revision with its id: a different, real limitation of his from the card and the evidence. A line that meets them except that it mentions his rating, a tier or where he ranks gets a revision with the same trait and that part left out.
+The lines marked [REWRITE] read the same as lines already on several other players' cards, so they describe the position or the attribute rather than this player. For each one, return a revision with its id: either the same trait written about him specifically (a new title in his own terms, in one or two direct sentences without forced team-impact or league filler), or, when that trait doesn't hold up for him, a different trait of the same kind that does. A weakness written again in other words is still the stock line: replace it with a real limitation of his from the evidence (including earlier seasons when current-season minutes are thin), or drop it.
+The lines marked [CHECK] are his other weaknesses. Test each against the rules: leave one that meets them out of your reply. One that breaks them (a skill his role never asked of him, a quality worded as a flaw, a limitation most players at his position share without anything specific to him, forced filler about helping or hurting his team or playing in a named league, or a season-level or causal verdict built on a thin current-season sample when earlier football should carry the point) gets a revision with its id: either a cleaned version of the same real limitation, or a different limitation of his from the card and the evidence. A line that meets them except that it mentions his rating, a tier or where he ranks gets a revision with the same trait and that part left out.
 <taken_lines> lists the lines already on other players' cards: the most common ones, and those at his position. No new line may make the same point as one of them, even in other words or about a different part of the pitch, unless the evidence shows it is distinctively his; then name what is his alone. A team sitting deep, crowding him or marking him tightly happens to most good players: it is his only when the evidence says how it beat him in particular.
 Set drop to true only for a weakness that breaks the rules when the evidence gives no real limitation to put in its place, and only when the card keeps two other weaknesses that meet the rules; otherwise replace it. Never replace a weakness with one another line already names.
 The card ends with at least two weaknesses. When it has fewer, add one with id NEW: a limitation particular to his game, from the card and the evidence. It can be a recurring pattern in how he plays rather than one match, as long as it is his and the evidence supports it. It names a different part of his game from the weaknesses he already has, never the same point in other words. A limitation many players at his position share may stay when the evidence shows it cost him, but never as his only weakness, so the NEW line is never that kind. Nor is it about opponents defending deep, compactly or in numbers against him: that point is already on many cards.
