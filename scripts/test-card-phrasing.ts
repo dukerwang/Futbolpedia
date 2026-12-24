@@ -1,4 +1,10 @@
 #!/usr/bin/env npx tsx
+/**
+ * Repeated wording on cards (services/cardPhrasing.ts): shared phrases and openers flagged against
+ * other players' cards, stacked frames, football vocabulary never flagged, rewrites that leave
+ * everything else untouched or are rejected, and the card kept as written when the call fails.
+ * The model is faked.
+ */
 import assert from 'node:assert/strict';
 import type { PlayerProfile } from '../types';
 import {
