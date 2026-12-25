@@ -58,7 +58,7 @@ import {
 import { expandTables, type FigureClaim } from './figureGate';
 import { datedMatchBlock, DATED_MATCH_INSTRUCTIONS, enforceRecordedGoalPlacement, liveMatchReview, planDatedMatchResearch, reviewedSegments, survivalLookup, type MatchReviewModel } from './datedMatchResearch';
 import type { AvailabilityFetcher } from './gaffaAvailability';
-import { buildGaffaTurn, finishGaffaReply, formatGaffaClubBlock, leagueFocusOf, looksLikeAssetTrade, type GaffaTurn } from './gaffaTurn';
+import { buildGaffaTurn, finishGaffaReply, formatGaffaClubBlock, leagueFocusOf, shouldScoreGaffaTrade, type GaffaTurn } from './gaffaTurn';
 import { inferInvolvedGaffaPlayers } from './gaffaLineupAudit';
 import type { GaffaLeagueReads } from './gaffaLeagueReads';
 import { GAFFA_CLUB_DECLARATION, GAFFA_TRANSACTIONS_DECLARATION, runGaffaClub, runGaffaTransactions, type GaffaToolOutcome } from './gaffaValueTools';
@@ -977,7 +977,7 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
     : null;
   if (gaffaBag) {
     const focusHint = leagueFocusOf(message, history, gaffaBag);
-    const scoresTrade = focusHint === 'trade' && looksLikeAssetTrade(message);
+    const scoresTrade = shouldScoreGaffaTrade(message, focusHint);
     params.onStageChange?.(scoresTrade ? 'Scoring the trade...' : 'Reading your Gaffa club...');
     let scorecardFoundation = priorGrounding;
     if (scoresTrade) {

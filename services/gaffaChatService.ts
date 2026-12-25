@@ -155,16 +155,37 @@ function marketSpendSummary(bag: GaffaContextBag): string {
 const NOTE_MAX_WORDS = 22;
 const FLIP_MAX_WORDS = 36;
 
+/**
+ * Resolve slots for a trade scorecard. A fresh trade takes slots from the message alone when it
+ * names any (ignoring unrelated earlier turns). A changed-deal follow-up merges slots from both the
+ * message and the thread so the scorecard covers the whole revised deal.
+ */
+export function resolveScorecardSlots(
+  message: string,
+  ongoingThread: string,
+  bag: GaffaContextBag,
+  includeThreadSlots = false,
+): string[] {
+  const currentSlots = inferInvolvedGaffaSlots(message, bag, { fallbackToDefault: false });
+  if (!includeThreadSlots && currentSlots.length) return currentSlots;
+  const threadSlots = inferInvolvedGaffaSlots(ongoingThread, bag, { fallbackToDefault: false });
+  const merged = includeThreadSlots ? [...new Set([...currentSlots, ...threadSlots])] : threadSlots;
+  return merged.length ? merged.slice(0, 4) : ['ST'];
+}
+
 export async function buildTradeScorecard(params: {
   message: string;
   factualFoundation: string;
   bag: GaffaContextBag;
   ongoingThread: string;
+  includeThreadSlots?: boolean;
 }): Promise<GaffaTradeScorecard> {
-  const currentSlots = inferInvolvedGaffaSlots(params.message, params.bag, { fallbackToDefault: false });
-  const involvedSlots = currentSlots.length
-    ? currentSlots
-    : inferInvolvedGaffaSlots(params.ongoingThread, params.bag);
+  const involvedSlots = resolveScorecardSlots(
+    params.message,
+    params.ongoingThread,
+    params.bag,
+    Boolean(params.includeThreadSlots),
+  );
   const rosterCapacityNote = buildRosterCapacityNote(params.bag);
 
   const connected = params.bag.connected

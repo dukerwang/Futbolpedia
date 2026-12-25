@@ -193,6 +193,22 @@ export function leagueFocusOf(message: string, history: ChatMessage[], bag: Gaff
   return 'none';
 }
 
+const MONEY_AMOUNT_RE = /€|\$\s*\d|£\s*\d|\b\d+(?:\.\d+)?\s*(?:m|mil|million)\b/i;
+const DEAL_CHANGE_RE =
+  /\b(?:add(?:ing)?|includ(?:e|ing)|throw(?:ing)?\s+in|toss(?:ing)?\s+in|remov(?:e|ing)|drop(?:ping)?|take\s+out|leave\s+out|swap(?:ping)?|replac(?:e|ing)|instead|on\s+top|plus|minus|extra|sweeten)\b/i;
+const CASH_CHANGE_RE = /\b(?:without|cut|lose|scrap|keep)\b[\s\S]{0,20}\b(?:cash|money|fee)\b/i;
+
+/**
+ * Shared check for whether a Gaffa turn builds a trade scorecard (used by both `chatTurn.ts` and
+ * `buildGaffaTurn` so stage labels, season-record lookups, and scorecard emission always agree).
+ * Scores fresh trades and follow-ups in a trade thread that add, remove, or swap a player or change the cash.
+ */
+export function shouldScoreGaffaTrade(message: string, focus: LeagueFocus): boolean {
+  if (focus !== 'trade') return false;
+  if (looksLikeAssetTrade(message)) return true;
+  return MONEY_AMOUNT_RE.test(message) || DEAL_CHANGE_RE.test(message) || CASH_CHANGE_RE.test(message);
+}
+
 /**
  * Whether a turn with a club attached is a trade: its focus (which a follow-up in a trade thread
  * keeps) or its own wording.
@@ -300,6 +316,7 @@ export async function buildGaffaTurn(params: {
     factualFoundation: string;
     bag: GaffaContextBag;
     ongoingThread: string;
+    includeThreadSlots?: boolean;
   }) => Promise<GaffaTradeScorecard>;
   /** Set false to skip the scorecard call even when focus is `trade`. */
   scorecard?: boolean;
@@ -339,7 +356,7 @@ export async function buildGaffaTurn(params: {
     if (bid) blocks.push(bid);
   }
   let scorecard: GaffaTradeScorecard | null = null;
-  if (focus === 'trade' && params.scorecard !== false && looksLikeAssetTrade(message)) {
+  if (params.scorecard !== false && shouldScoreGaffaTrade(message, focus)) {
     const { buildTradeScorecard, formatScorecardBlock, SCORECARD_FAILED_BLOCK } = await import('./gaffaChatService');
     const score = params.buildScorecard ?? buildTradeScorecard;
     try {
@@ -348,6 +365,7 @@ export async function buildGaffaTurn(params: {
         factualFoundation: params.factualFoundation ?? '',
         bag,
         ongoingThread: params.ongoingThread,
+        includeThreadSlots: !looksLikeAssetTrade(message),
       });
       blocks.push(formatScorecardBlock(scorecard));
     } catch (err) {

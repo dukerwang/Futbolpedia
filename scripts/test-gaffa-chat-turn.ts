@@ -48,7 +48,7 @@ const { sendMessageToAI } = await import('../services/geminiService');
 const { takesChatLoop, CHAT_GAFFA_RULE, FALLBACK_STAGE_LABEL, GAFFA_PANEL_BUDGET } = await import('../services/chatTurn');
 const { PAST_RESEARCH_NOTE } = await import('../services/pastTurn');
 const { gateGaffaMarket, finishGaffaReply, isGaffaTrade, capGaffaTradeProse } = await import('../services/gaffaTurn');
-const { deriveTradeVerdict } = await import('../services/gaffaChatService');
+const { deriveTradeVerdict, resolveScorecardSlots } = await import('../services/gaffaChatService');
 const { buildRosterCapacityNote } = await import('../services/gaffaLineupAudit');
 const { readConversations, historyFor } = await import('./eval-conversations');
 type ChatModel = import('../services/chatTurn').ChatModel;
@@ -422,7 +422,7 @@ const fakeScorecard: import('../types').GaffaTradeScorecard = {
   net: 2,
 };
 
-await test('a Gaffa trade builds the scorecard before round 1 and caps prose; follow-ups stay in context without repeating the card', async () => {
+await test('a Gaffa trade builds the scorecard before round 1 and caps prose; changed-deal follow-ups re-score while other follow-ups do not', async () => {
   const longProse = [
     'Hold Saka here because he is your premier starter at right wing and the drop to Rogers is meaningful across a full season.',
     'You already sit on a massive Club Balance so ten million in cash does nothing for your XI today and leaves a clear hole on the right flank.',
@@ -441,25 +441,68 @@ await test('a Gaffa trade builds the scorecard before round 1 and caps prose; fo
   assert.ok(!t.opened!.declarations.includes('show_table'));
   assert.ok(!t.reply.includes('third paragraph'), 'finishGaffaReply trade cap trimmed past 2 paragraphs');
 
-  let followUpScored = false;
-  const followUp = await sendGaffa('and if I add Rice?', [answer(longProse)], {
-    history: [user('Would you trade Saka and €10m for Morgan Rogers?'), ai('Not at that price.')],
-    gaffaScorecard: async () => ((followUpScored = true), fakeScorecard),
-  });
-  assert.ok(followUp.opened, 'a follow-up in a trade thread takes the loop too');
-  assert.deepEqual(followUp.paths, [{ path: 'chat' }]);
-  assert.equal(followUp.gaffaTurn?.focus, 'trade', 'keeps trade context');
-  assert.equal(followUp.scorecards.length, 0, 'follow-up does not repeat the scorecard');
-  assert.equal(followUpScored, false, 'follow-up does not spend a scorecard model call');
-  assert.ok(!followUp.first.includes('<locked_scorecard>'));
-  assert.ok(followUp.reply.includes('third paragraph'), 'follow-up prose is not capped by scorecard rules');
+  const tradeHistory = [user('Would you trade Saka and €10m for Morgan Rogers?'), ai('Not at that price.')];
+  for (const dealChange of [
+    'and if I add Rice?',
+    'what if they throw in €10m?',
+    'would you do it for Palmer instead?',
+  ]) {
+    let calls = 0;
+    let sawIncludeThreadSlots: boolean | undefined;
+    const rescored = await sendGaffa(dealChange, [answer(longProse)], {
+      history: tradeHistory,
+      gaffaScorecard: async (args) => {
+        calls++;
+        sawIncludeThreadSlots = args.includeThreadSlots;
+        return fakeScorecard;
+      },
+    });
+    assert.ok(rescored.opened, `${dealChange} takes the loop`);
+    assert.deepEqual(rescored.paths, [{ path: 'chat' }]);
+    assert.equal(rescored.gaffaTurn?.focus, 'trade', `${dealChange} keeps trade context`);
+    assert.equal(calls, 1, `${dealChange} scores once`);
+    assert.equal(rescored.scorecards.length, 1, `${dealChange} emits a new scorecard`);
+    assert.equal(sawIncludeThreadSlots, true, `${dealChange} includes thread slots for the revised deal`);
+    assert.ok(rescored.stages.includes('Scoring the trade...'), `${dealChange} shows Scoring stage`);
+    assert.match(rescored.first, /<locked_scorecard>/);
+    assert.ok(!rescored.reply.includes('third paragraph'), `${dealChange} caps prose under the scorecard`);
+  }
 
+  let followUpScored = false;
   const questionMark = await sendGaffa('?', [answer('Here is the rest of the answer.')], {
-    history: [user('Would you trade Saka and €10m for Morgan Rogers?'), ai('Hold.')],
+    history: tradeHistory,
     gaffaScorecard: async () => ((followUpScored = true), fakeScorecard),
   });
   assert.equal(questionMark.scorecards.length, 0, '? does not re-emit the scorecard');
   assert.equal(followUpScored, false, '? does not re-score the trade');
+
+  const unchangedFollowUp = await sendGaffa('who is better long term?', [answer(longProse)], {
+    history: tradeHistory,
+    gaffaScorecard: async () => ((followUpScored = true), fakeScorecard),
+  });
+  assert.equal(unchangedFollowUp.gaffaTurn?.focus, 'trade', 'keeps trade context');
+  assert.equal(unchangedFollowUp.scorecards.length, 0, 'unchanged follow-up does not emit a scorecard');
+  assert.equal(followUpScored, false, 'unchanged follow-up does not spend a scorecard model call');
+  assert.ok(!unchangedFollowUp.first.includes('<locked_scorecard>'));
+  assert.ok(unchangedFollowUp.reply.includes('third paragraph'), 'unchanged follow-up prose is not capped');
+
+  const slotBag: GaffaContextBag = {
+    ...bag,
+    roster: [
+      { player_id: 'saka', name: 'Bukayo Saka', primary_position: 'RW', status: 'active', pl_team: 'Arsenal' },
+      { player_id: 'rice', name: 'Declan Rice', primary_position: 'DM', status: 'active', pl_team: 'Arsenal' },
+      { player_id: 'gk', name: 'Antonín Kinský', primary_position: 'GK', status: 'active', pl_team: 'Spurs' },
+    ],
+    free_agents: [{ player_id: 'rogers', name: 'Morgan Rogers', position: 'AM', pl_team: 'Aston Villa', market_value_eur_m: 50 }],
+  };
+  assert.deepEqual(
+    resolveScorecardSlots('and if I add Rice?', 'Would you trade Saka and €10m for Morgan Rogers?', slotBag, true).sort(),
+    ['AM', 'DM', 'RW'],
+  );
+  assert.deepEqual(
+    resolveScorecardSlots('Would you trade Saka for Morgan Rogers?', 'How is Kinský in goal?', slotBag, false).sort(),
+    ['AM', 'RW'],
+  );
 });
 
 await test('capGaffaTradeProse preserves Markdown breaks and drops orphan headings', () => {
