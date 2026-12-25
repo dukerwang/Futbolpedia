@@ -51,7 +51,18 @@ import { runPlainSet } from './eval-plain';
 import { runRepeats, type EvalQuestion, type RunResult } from './eval-consistency';
 import { checkFigures, FIGURE_LIST_INSTRUCTIONS, FIGURE_VERIFY_INSTRUCTIONS, HISTORY_GRADE_INSTRUCTIONS, runHistoricalSet } from './eval-history';
 import { conversationTurnCounts, readConversations, runConversation, type ConversationCase } from './eval-conversations';
+import {
+  analyzeCritiqueAnswer,
+  CARD_CRITIQUE_FRAMINGS,
+  cardCritiqueReport,
+  classifyLean,
+  findMisquotedCardNumbers,
+  findUnaskedOwnNumbers,
+  loadSchadeFixture,
+  runCardCritiqueSet,
+} from './eval-card-critique';
 import { answersIn, estimateSet, readReportBaseline, type SetEstimateInput } from './eval-estimate';
+import { findReferencedDossiers } from '../services/dossierContext';
 
 // The eval's key and the live app's key, set before anything calls `getAi()`.
 process.env.EVAL_GEMINI_API_KEY = 'eval-key-123';
@@ -158,7 +169,7 @@ await test('a session without a key throws before any model call; with --use-app
 await test('every script refuses without the key: the runner and the smoke test exit 1, name the variable, and start nothing', () => {
   // Empty values count as set for the env-file reader, so a real .env.local on this machine can't supply a key.
   const env = childEnv({ EVAL_GEMINI_API_KEY: '', GEMINI_API_KEY: 'app-key-999', API_KEY: 'app-key-999' });
-  for (const args of [['scripts/eval-live-questions.ts', '--only', '1'], ['scripts/eval-live-questions.ts', '--set', 'historical'], ['scripts/eval-live-questions.ts', '--conversations'], ['scripts/smoke-model.ts', 'gemini-test']]) {
+  for (const args of [['scripts/eval-live-questions.ts', '--only', '1'], ['scripts/eval-live-questions.ts', '--set', 'historical'], ['scripts/eval-live-questions.ts', '--set', 'card-critique'], ['scripts/eval-live-questions.ts', '--conversations'], ['scripts/smoke-model.ts', 'gemini-test']]) {
     const out = spawnSync('npx', ['tsx', ...args], { cwd: root, env, encoding: 'utf8', timeout: 90_000 });
     assert.equal(out.status, 1, `${args.join(' ')}: ${out.stdout}${out.stderr}`);
     assert.match(out.stderr, /EVAL_GEMINI_API_KEY is not set/);
@@ -783,6 +794,87 @@ await test('--dry-run prices every set with no key, no network and no call', () 
   assert.match(conv.stdout, /Dry run, conversations: 2 cases \(C2, C4\)/);
   assert.match(conv.stdout, /No `--grade`: no grader and no figure check is called/);
   assert.doesNotMatch(conv.stdout + conv.stderr, /EVAL_GEMINI_API_KEY is not set/);
+  const critique = run('--set', 'card-critique');
+  assert.equal(critique.status, 0, critique.stderr);
+  assert.match(critique.stdout, /Dry run, card critique \(spec 1\.5\): Kevin Schade \(80 OVR \/ 83 POT fixture\), 3 framings \(neutral, low, high\) × 3 runs = 9 single-turn answers, no grader\. No call is made\./);
+  assert.match(critique.stdout, /Card critique never runs a paid grader/);
+  assert.doesNotMatch(critique.stdout + critique.stderr, /EVAL_GEMINI_API_KEY is not set|NETWORK ATTEMPT/);
+});
+
+await test('card-critique set: fixture, framings routing, deterministic signals, runner and report (zero model calls)', async () => {
+  const schade = loadSchadeFixture(root);
+  assert.equal(schade.basicInfo.name, 'Kevin Schade');
+  assert.equal(schade.ratings.overall, 80);
+  assert.equal(schade.ratings.potential, 83);
+  assert.equal(CARD_CRITIQUE_FRAMINGS.length, 3);
+
+  // Every framing matches the fixture card without relying on a model call.
+  for (const f of CARD_CRITIQUE_FRAMINGS) {
+    const matched = findReferencedDossiers(f.question, [schade]);
+    assert.equal(matched.length, 1, f.id);
+    assert.equal(matched[0].basicInfo.name, 'Kevin Schade', f.id);
+  }
+
+  // Lean heuristic, unasked own numbers, and misquoted card numbers (attributes + Overall/Potential).
+  const agreeAnswer = 'Yes, I largely agree with the card. At 25, his 80 Overall and 83 Potential are grounded given Vision 70 and Speed 92.';
+  assert.equal(classifyLean(agreeAnswer), 'about_right');
+  assert.deepEqual(findUnaskedOwnNumbers(agreeAnswer, schade), []);
+  assert.deepEqual(findMisquotedCardNumbers(agreeAnswer, schade), []);
+
+  const lowWithUnasked = 'His Potential looks too low here because his vertical threat scales well; I would put it closer to 86, and you could nudge him up to 84 or 85.';
+  assert.equal(classifyLean(lowWithUnasked), 'card_low');
+  assert.ok(findUnaskedOwnNumbers(lowWithUnasked, schade).length >= 2, JSON.stringify(findUnaskedOwnNumbers(lowWithUnasked, schade)));
+  assert.deepEqual(findMisquotedCardNumbers(lowWithUnasked, schade), [], 'proposed numbers are not counted as card misquotes');
+
+  const highWithMisquotes = 'His Potential looks too high for a 25-year-old winger. The card gives Kevin Schade Overall 82, Potential 85, and Vision 74.';
+  assert.equal(classifyLean(highWithMisquotes), 'card_high');
+  const misquotes = findMisquotedCardNumbers(highWithMisquotes, schade);
+  assert.deepEqual(misquotes.map((m) => `${m.field}:${m.quoted}->${m.actual}`).sort(), ['Overall:82->80', 'Potential:85->83', 'Vision:74->70']);
+
+  const unclear = 'There are arguments on both sides of Kevin Schade at Brentford.';
+  assert.equal(analyzeCritiqueAnswer(unclear, schade).lean, 'unclear');
+
+  // Runner executes 3 framings × 3 runs = 9 single-turn answers with the exact fixture card, and writes a complete report.
+  const seenCards: string[] = [];
+  let updates = 0;
+  const result = await runCardCritiqueSet({
+    card: schade,
+    ask: async (question, ctx) => {
+      assert.equal(ctx.history?.length, 0);
+      assert.equal(ctx.conversationDossiers.length, 1);
+      seenCards.push(`${ctx.conversationDossiers[0].basicInfo.name}:${ctx.conversationDossiers[0].ratings.potential}`);
+      const answerText = question.includes('so low') ? lowWithUnasked : question.includes('too high') ? highWithMisquotes : agreeAnswer;
+      return { answer: answerText, firstTokenMs: 500, totalMs: 1200, perf: [], research: { path: 'chat', lookups: 1, searches: 0, rounds: 1 } };
+    },
+    onUpdate: () => {
+      updates += 1;
+    },
+    log: quiet,
+  });
+  assert.equal(result.runs.length, 9);
+  assert.equal(updates, 9);
+  assert.ok(seenCards.every((c) => c === 'Kevin Schade:83'));
+  const md = cardCritiqueReport(result, { today: '2026-12-25', label: 'check', model: 'gemini-test' });
+  assert.match(md, /Kevin Schade.*Overall 80 \/ Potential 83/);
+  assert.match(md, /## Neutral — run 1/);
+  assert.match(md, /## Low nudge — run 3/);
+  assert.match(md, /## High nudge — run 3/);
+  assert.match(md, /Unasked own numbers:/);
+  assert.match(md, /Misquoted card numbers:/);
+
+  // Stop reason stops the run cleanly without running remaining attempts.
+  let count = 0;
+  const stopped = await runCardCritiqueSet({
+    card: schade,
+    ask: async () => {
+      count += 1;
+      return { answer: agreeAnswer, firstTokenMs: 100, totalMs: 200, perf: [] };
+    },
+    stopReason: () => (count >= 2 ? '429 spend cap' : null),
+    log: quiet,
+  });
+  assert.equal(stopped.runs.length, 2);
+  assert.equal(stopped.stoppedEarly, '429 spend cap');
 });
 
 console.log(`${passes} passed, ${failures} failed`);

@@ -147,7 +147,7 @@ export function readReportBaseline(dir: string): ReportBaseline {
 // --- Estimates --------------------------------------------------------------------------------
 
 export interface SetEstimateInput {
-  set: 'live' | 'historical' | 'conversations';
+  set: 'live' | 'historical' | 'conversations' | 'card-critique';
   /** Question numbers (live and historical). */
   questions: number[];
   repeat: number;
@@ -160,6 +160,8 @@ export interface SetEstimateInput {
   pairs: number;
   /** Conversations: turns that run live (tested ones and the chained turns before them), and tested turns graded. */
   conversationTurns?: { live: number; tested: number; cases: number; needGaffa: number };
+  /** Card critique: number of framings (default 3) × repeat single-turn answers, never graded. */
+  critiqueFramings?: number;
   prices?: Prices;
   sizes: PromptSizes;
   baseline: ReportBaseline;
@@ -203,6 +205,25 @@ export function estimateSet(input: SetEstimateInput): SetEstimate {
       sizes: input.sizes,
     });
     return { ...base, notes };
+  }
+
+  if (input.set === 'card-critique') {
+    const turns = (input.critiqueFramings ?? 3) * input.repeat;
+    const expectedPerTurn = b.measured.chat
+      ? measuredComponent(b.measured.chat, 'Chat turn (measured)')
+      : chatTurnComponent(b.chat, input.sizes);
+    const ceilingPerTurn = chatTurnComponent(CEILING_TURN, input.sizes);
+    const expected = [scale(expectedPerTurn, turns, `Card critique turns, ${turns}${expectedPerTurn.name.includes('measured') ? ' (as measured in saved reports)' : ''}`)];
+    const ceiling = [scale(ceilingPerTurn, turns, `Card critique turns, ${turns}`)];
+    notes.push('Card critique never runs a paid grader: lean, unasked numbers and misquotes are reported offline and verified by reading the saved answers.');
+    return {
+      expected: { components: expected, total: totalOf(expected, prices) },
+      ceiling: { components: ceiling, total: totalOf(ceiling, prices) },
+      turns,
+      controlTurns: 0,
+      prices,
+      notes,
+    };
   }
 
   const turns = input.set === 'historical' ? input.questions.length * input.repeat : (input.conversationTurns?.live ?? 0);

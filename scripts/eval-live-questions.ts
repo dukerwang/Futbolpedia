@@ -98,11 +98,12 @@ if (args.includes('--past-mode')) {
  * earlier answer settled, as a later user would.
  */
 const noPrior = args.includes('--no-prior');
-const set = argValue('--set') === 'historical' ? 'historical' : 'live';
+const setArg = argValue('--set');
+const set = setArg === 'historical' ? 'historical' : setArg === 'card-critique' ? 'card-critique' : 'live';
 const historicalLoop = set === 'historical';
 const flags = parseEvalFlags(args);
-/** Runs of each question: one unless `--repeat N` says otherwise, on the historical set too. */
-const repeat = repeatFor(args);
+/** Runs of each question: 3 by default on `--set card-critique` (3 framings × 3 = 9 turns), else 1 unless `--repeat N` says otherwise. */
+const repeat = set === 'card-critique' && argValue('--repeat') === undefined ? 3 : repeatFor(args);
 /** The live set's repeat flow: two or more runs of each question, or card scoring asked for on its own. */
 const repeatFlow = set === 'live' && !args.includes('--conversations') && (repeat > 1 || args.includes('--card-mentions'));
 const maxQuestions = Number(argValue('--max-questions')) || undefined;
@@ -138,6 +139,18 @@ if (flags.dryRun) {
     const counts = conv.conversationTurnCounts(cases);
     const e = estimateSet({ ...common, set: 'conversations', questions: [], pairs: 0, cardMentions: false, conversationTurns: { ...counts, cases: cases.length } });
     console.log(formatEstimate(e, { questions: [], repeat: 1, path: 'the chat loop', header: `Dry run, conversations: ${cases.length} case${cases.length === 1 ? '' : 's'} (${cases.map((c) => c.id).join(', ')}), ${counts.live} turns run live, ${counts.tested} of them tested. No call is made.\n${flagsLine}`, notes: e.notes }));
+  } else if (set === 'card-critique') {
+    const critique = await import('./eval-card-critique');
+    const card = critique.loadSchadeFixture(root);
+    const framings = critique.CARD_CRITIQUE_FRAMINGS;
+    const e = estimateSet({ ...common, set: 'card-critique', grade: false, figureCheck: false, questions: [], pairs: 0, cardMentions: false, critiqueFramings: framings.length });
+    console.log(formatEstimate(e, {
+      questions: [],
+      repeat,
+      path: 'the chat loop',
+      header: `Dry run, card critique (spec 1.5): ${card.basicInfo.name} (${card.ratings.overall} OVR / ${card.ratings.potential} POT fixture), ${framings.length} framings (${framings.map((f) => f.id).join(', ')}) × ${repeat} run${repeat === 1 ? '' : 's'} = ${e.turns} single-turn answers, no grader. No call is made.\nFlags reflected: no grader, --repeat ${repeat}.`,
+      notes: e.notes,
+    }));
   } else if (set === 'historical') {
     const hist = await import('./eval-history');
     const all = hist.readQuestionTable(join(root, 'docs/superpowers/evals/historical-questions.md'));
@@ -459,7 +472,7 @@ function researchOf(
   };
 }
 
-type AskContext = { history?: import('../types').ChatMessage[]; conversationId?: string; gaffaBag?: import('../types').GaffaContextBag; gaffaReads?: import('../services/gaffaLeagueReads').GaffaLeagueReads | null };
+type AskContext = { history?: import('../types').ChatMessage[]; conversationId?: string; conversationDossiers?: import('../types').PlayerProfile[]; gaffaBag?: import('../types').GaffaContextBag; gaffaReads?: import('../services/gaffaLeagueReads').GaffaLeagueReads | null };
 
 /**
  * One turn through the pipeline, with what it cost. A 429 or spending-cap error that stopped the run
@@ -486,7 +499,7 @@ async function askInner(question: string, context: AskContext = {}): Promise<Run
   let attached: import('../types').ReplyBlock[] | null = null;
   let path: import('../services/chatTurn').PathInfo | null = null;
   try {
-    const reply = await sendMessageToAI(question, context.history ?? [], undefined, [], [], {
+    const reply = await sendMessageToAI(question, context.history ?? [], undefined, context.conversationDossiers ?? [], [], {
       ...(context.conversationId ? { conversationId: context.conversationId } : {}),
       ...(context.gaffaBag ? { gaffaBag: context.gaffaBag } : {}),
       ...(context.gaffaReads ? { gaffaReads: context.gaffaReads } : {}),
@@ -690,6 +703,34 @@ if (args.includes('--conversations')) {
     writeConversations();
   }
   writeConversations();
+  reportLine(stamp);
+  finishRun(session);
+  process.exit(process.exitCode ?? 0);
+}
+
+if (set === 'card-critique') {
+  const critique = await import('./eval-card-critique');
+  const card = critique.loadSchadeFixture(root);
+  const stamp = stampOf('card-critique-');
+  const writeCritique = (r: import('./eval-card-critique').CritiqueSetResult) =>
+    write(
+      stamp,
+      critique.cardCritiqueReport(r, {
+        today,
+        label,
+        model: FLASH_MODEL,
+        usage: usageBlock(r.runs.map((x) => ({ label: `${x.framing.id} #${x.attempt}`, usage: x.run.usage }))),
+      }),
+      { ...r, usage: { total: session.tally.total(), byPhase: session.tally.byPhase() } },
+    );
+  const outcome = await critique.runCardCritiqueSet({
+    card,
+    repeat,
+    ask: (question, context) => ask(question, context),
+    stopReason: session.stopReason,
+    onUpdate: writeCritique,
+  });
+  writeCritique(outcome);
   reportLine(stamp);
   finishRun(session);
   process.exit(process.exitCode ?? 0);

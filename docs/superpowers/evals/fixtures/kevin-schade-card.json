@@ -1,0 +1,173 @@
+{
+  "ratings": {
+    "overall": 80,
+    "potential": 83
+  },
+  "version": {
+    "id": "kevin-schade-current-2026-12-25",
+    "type": "current",
+    "label": "Current Form (December 2026)",
+    "formWindow": {
+      "to": "2026-12-25",
+      "from": "2025-12-25"
+    },
+    "peakContext": null,
+    "seasonOrEra": "2026-27",
+    "evaluationDate": "2026-12-25"
+  },
+  "shortBio": "Kevin Schade climbed through the youth ranks at SV Babelsberg and Energie Cottbus before joining SC Freiburg in 2018, breaking into the Bundesliga side after productive spells with Freiburg II in the Regionalliga Südwest and 3. Liga. Brentford brought him to the Premier League on loan in early 2023 and completed a permanent deal that summer. After an injury-interrupted 2023–24 campaign, he established himself as a regular contributor across the 2024–25 (38 league appearances, 11 goals) and 2025–26 (35 appearances, 8 goals) seasons, earning seven senior caps for Germany including two in 2026. Entering his mid-twenties, he stands as a proven top-flight attacker fighting to cement a permanent starting role amid growing wide competition at Brentford.",
+  "basicInfo": {
+    "age": 25,
+    "club": "Brentford",
+    "name": "Kevin Schade",
+    "height": "185 cm",
+    "weight": "74 kg",
+    "position": "Left Winger/Centre Forward",
+    "nationality": "Germany"
+  },
+  "createdAt": 1798177308683,
+  "shareLine": "A blistering vertical winger whose pace and channel runs stretch Premier League defenses, though tight-space craft caps his ceiling.",
+  "strengths": [
+    "**Blistering Runs In Behind:** Schade attacks space in behind immediately on transition, relying on sharp initial acceleration and long-striding top speed to pull away from markers down the left touchline or outside-left channel. He forces opposition full-backs to drop early and opens space for Brentford's central attackers to receive between the lines.",
+    "**Far-Post Box Timing:** He times diagonal darts from the left flank toward the far post and central six-yard box, pairing his 185 cm frame with quick acceleration to beat static defenders to low cutbacks and crosses. His 4 goals on 3.82 xG in 1,007 Premier League minutes this season, following 11 league goals in 2024–25 and 8 in 2025–26, reflect steady end-product from open-play runs.",
+    "**Flexible Front-Line Outlet:** Comfortable starting on either flank or as a left-sided central striker, he stretches the last line and competes aerially on direct outlets, as seen in his central start against Arsenal. Brentford can switch between a 4-2-3-1 wide outlet and a 4-4-2 front two without sacrificing transitional speed or physical presence."
+  ],
+  "attributes": {
+    "flair": 72,
+    "speed": 92,
+    "clutch": 70,
+    "vision": 70,
+    "agility": 77,
+    "stamina": 82,
+    "delivery": 70,
+    "strength": 76,
+    "tackling": 61,
+    "composure": 72,
+    "dribbling": 76,
+    "finishing": 75,
+    "retention": 70,
+    "firstTouch": 73,
+    "footballIQ": 73,
+    "leadership": 64,
+    "consistency": 74,
+    "acceleration": 88,
+    "aerialProwess": 78,
+    "interceptions": 62,
+    "combinationPlay": 71,
+    "pressingIntensity": 77,
+    "progressivePassing": 67,
+    "defensivePositioning": 68,
+    "offensivePositioning": 79
+  },
+  "confidence": {
+    "grade": "A",
+    "verdict": "The established multi-season Premier League sample supports a confident rating, though granular 2025–26 underlying metrics are incomplete.",
+    "dataGaps": [
+      "Match-by-match box scores prior to August 2026 in the 12-month window rely on Wikipedia season totals (apps and goals only).",
+      "Underlying passing, carrying, and defensive action metrics are unavailable in the tool feeds.",
+      "No journalist observation excerpts were stored for this evaluation."
+    ],
+    "sampleSize": "Over 80 senior Premier League appearances across 2023–27, including 35 in 2025–26 and 16 (10 starts, 1,007 FPL minutes) in 2026–27, plus 29 Bundesliga appearances and 7 Germany caps."
+  },
+  "weaknesses": [
+    "**Inconsistent Final-Ball Quality:** His progressive passing and crossing delivery remain inconsistent under pressure, with only 0.78 xA across 1,007 Premier League minutes in 2026–27 despite frequent wide isolation. Brentford lose possession in promising final-third zones when he delays the release or attempts forced low-percentage passes.",
+    "**Early Offside Triggers:** Eager to jump early on vertical balls in transition, he occasionally sets off before the passer releases, mistiming the shoulder-to-shoulder line. Promising attacking moves are regularly halted, contributing to his 6 offsides in 16 Premier League appearances during 2026–27."
+  ],
+  "calibration": {
+    "runs": [
+      80,
+      79,
+      80
+    ],
+    "spread": 1,
+    "reasons": [
+      "Schade sits squarely in the Strong Top-Flight band (80_83_QUALITY_STARTER) at 80 Overall. His proven multi-season Premier League output, explosive transition speed, and dual-role flexibility place him level with Jack Harrison (80), just below Brennan Johnson (81) in back-post finishing consistency, and comfortably above Jacob Murphy (78) and Adama Traoré (77).",
+      "Schade delivers consistent Premier League goal threat through blistering runs in behind, far-post timing, and a 185 cm frame that makes him a dangerous transition and aerial outlet, placing him above Jacob Murphy (78). However, his limited final-ball quality (0.78 xA in 1,007 minutes), struggles in tight spaces against low blocks, and frequent offside triggers keep him just below Jack Harrison (80) and Brennan Johnson (81).",
+      "Schade's blistering runs in behind, far-post timing, and proven Premier League goal output (11 in 2024-25, 8 in 2025-26, and 4 in ~1,007 minutes this season) establish him as a reliable Strong Top-Flight transition threat above Jacob Murphy. However, his inconsistent final-ball quality (0.78 xA), frequent offsides, and limitations against settled low blocks keep him level with Jack Harrison and just shy of Brennan Johnson."
+    ],
+    "needsReview": false,
+    "evidenceBrief": [
+      "Kevin Schade, age 25 (born 2001-11-27), right-footed, 185 cm / 74 kg, Germany international (7 caps, 0 goals; 2 caps in 2026).",
+      "Plays for Brentford (Premier League) as a left winger and secondary centre-forward; verified head coach is Keith Andrews.",
+      "2026–27 Premier League (FPL): 10 starts, 1,007 minutes, 4 goals, 2 assists, 3.82 xG, 0.78 xA; status: available.",
+      "2026–27 ESPN match logs (Aug 22 – Dec 19, 2026): 16 PL apps (10 starts), 1,011 min, 4 goals, 0 assists, 28 shots (2.34/90), 10 on target (0.84/90), 6 offsides; plus 2 League Cup sub apps (64 min).",
+      "Prior season 2025–26 (Wikipedia): 35 Premier League appearances, 8 goals (following 38 apps, 11 goals in 2024–25).",
+      "Recent December 2026 role: mainly impact sub behind Anthony, Ouattara, and Thiago in 4-2-3-1, with a central start in 4-4-2 vs Arsenal on 2026-12-02."
+    ],
+    "potentialRuns": [
+      83,
+      83,
+      83
+    ],
+    "potentialSpread": 0,
+    "potentialReasons": [
+      "At 25, Schade still has realistic room to reach 83 if he refines his final-ball consistency, offside timing, and close-control play in tighter spaces to lock down a permanent starting role. His explosive pace and physical frame are already Premier League elite, giving him a high-end peak slightly above his current level if his technical execution catches up.",
+      "At 25, Schade already possesses elite, scalable physical weapons in his long-striding pace and aerial presence alongside three straight seasons of productive Premier League goal returns. If he sharpens his offside timing, improves his composure and decision-making in the final third, and becomes more reliable against settled defenses, his prime could realistically reach the Strong Top-Flight impact of Kaoru Mitoma (83).",
+      "At 25, Schade already possesses elite top-flight athleticism, aerial flexibility, and repeatable box movement; if he sharpens his offside discipline and adds more consistent final-ball delivery and decision-making in tight spaces, his realistic peak could reach the 83 level."
+    ]
+  },
+  "cardVersion": 2,
+  "clubManager": {
+    "name": "Keith Andrews",
+    "sourceUrl": null,
+    "verifiedOn": "2026-12-25"
+  },
+  "genuineFlaws": [
+    "progressivePassing",
+    "combinationPlay",
+    "delivery"
+  ],
+  "latestUpdate": "In the 2026–27 Premier League campaign through 2026-12-19, Schade has 10 starts and 1,007 minutes (16 appearances in ESPN match logs), contributing 4 goals and 2 assists on 3.82 xG and 0.78 xA (FPL). He also made 2 substitute appearances in the League Cup without scoring. Recent December usage has tilted toward impact minutes off the bench behind Jaidon Anthony, Dango Ouattara, and Igor Thiago in Brentford's 4-2-3-1, though he started at centre-forward alongside Ouattara in a 4-4-2 draw with Arsenal on 2026-12-02. FPL lists him as fully available with no injury or suspension.",
+  "outputSummary": {
+    "asOf": "2026-12-25",
+    "metrics": [
+      {
+        "label": "Apps",
+        "value": "18"
+      },
+      {
+        "label": "Minutes",
+        "value": "1,075"
+      },
+      {
+        "label": "Goals",
+        "value": "4"
+      },
+      {
+        "label": "Assists",
+        "value": "0"
+      }
+    ],
+    "windowLabel": "2026-27 · as of 25 Dec"
+  },
+  "peerBenchmark": "Jack Harrison (80) and Brennan Johnson (81)",
+  "peerPlacement": {
+    "levelWith": [],
+    "betterThan": [
+      "Aiden McGeady (2007-10)"
+    ],
+    "notAsGoodAs": [
+      "Estêvão"
+    ]
+  },
+  "evaluationDate": "2026-12-25",
+  "definingMoments": [],
+  "signatureSpikes": [
+    "speed",
+    "acceleration",
+    "offensivePositioning",
+    "stamina"
+  ],
+  "playstyleAndRole": {
+    "bestRoles": [
+      "Direct Inside Forward",
+      "Channel-Running Winger",
+      "Wide Target Option"
+    ],
+    "playstyle": {
+      "archetype": "Long-Striding Vertical Channel Runner",
+      "description": "Schade plays as a direct, high-speed wide forward who thrives when attacking open grass behind a back line rather than orchestrating in congestion. Standing 185 cm, he covers ground rapidly with long, forceful strides, drifting off the left flank or splitting centre-backs to collect balls in the inside channel. When space tightens against a settled low block, his game becomes more predictable: his short passing and tight-space combinations lag behind his athletic threat, and he relies heavily on angled bursts and back-post timing rather than subtle close-control manipulation. Out of possession, he brings honest pressing energy and the recovery speed to chase back along the touchline, though his defensive reading and tackling remain secondary to his transitional danger."
+    }
+  },
+  "calibrationVersion": "ladder-v1"
+}
