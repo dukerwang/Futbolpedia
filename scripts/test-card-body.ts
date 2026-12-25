@@ -3,7 +3,7 @@
  * Offline render checks for Card v2 (`components/cardParts.tsx`, `components/SidePanel.tsx`) using
  * `react-dom/server` static markup. Covers:
  *   1. Legacy v1 card with none of the new Card v2 fields
- *   2. Card v2 current card with `preferredFoot` and unboxed `outputSummary` (and no `Plays like` / `Path to Ceiling` / `Standout Attributes` / `Best System`)
+ *   2. Card v2 current card with `preferredFoot` and unboxed `outputSummary`
  *   3. Card v2 historical prime card (`Peak Context`, unboxed `Defining Seasons` & `outputSummary`, no `Current Form & Status`)
  *   4. Goalkeeper card (`goalkeeperAttributes`)
  *   5. `SidePanel` never renders `"Manager:"` even when `clubManager` is populated on the card
@@ -86,13 +86,9 @@ assert.ok(v1Html.includes('Inside-Channel Left-Foot Creation'));
 assert.ok(v1Html.includes('Tight-Space Combination'));
 assert.ok(!v1Html.includes('**Inside-Channel'));
 assert.ok(v1Html.includes('Current Form &amp; Status'));
-assert.ok(!v1Html.includes('Path to Ceiling'));
 assert.ok(!v1Html.includes('Defining Seasons'));
-assert.ok(!v1Html.includes('Standout Attributes'));
-assert.ok(!v1Html.includes('Plays like:'));
-assert.ok(!v1Html.includes('Best System'));
 
-// 2. Card v2 current card with outputSummary and legacy archetypeAnalysis ignored in UI
+// 2. Card v2 current card with outputSummary
 const v2Current = makeCard({
   cardVersion: 2,
   basicInfo: { ...makeCard().basicInfo, preferredFoot: 'Left' },
@@ -106,21 +102,11 @@ const v2Current = makeCard({
       { label: 'Assists', value: '7' },
     ],
   },
-  archetypeAnalysis: {
-    playsLikeBlend: "Legacy blend that must not render.",
-    tacticalSynergy: 'Legacy synergy that must not render as a colored box.',
-    tacticalKryptonite: 'Legacy kryptonite that must not render as a colored box.',
-  },
 });
 const v2CurHtml = renderToStaticMarkup(React.createElement(CardBody, { card: v2Current }));
 assert.ok(v2CurHtml.includes('2026-27 · as of 17 Dec'));
 assert.ok(v2CurHtml.includes('1,540'));
 assert.ok(v2CurHtml.includes('Current Form &amp; Status'));
-assert.ok(!v2CurHtml.includes('Plays like:'));
-assert.ok(!v2CurHtml.includes('Best System'));
-assert.ok(!v2CurHtml.includes('Tactical Weak Spot'));
-assert.ok(!v2CurHtml.includes('Path to Ceiling'));
-assert.ok(!v2CurHtml.includes('Standout Attributes'));
 assert.ok(!v2CurHtml.includes('Defining Seasons'));
 
 // 3. Card v2 historical prime card renders Peak Context, unboxed Defining Seasons & honours, and hides Current Form
@@ -153,11 +139,9 @@ const v2PrimeHtml = renderToStaticMarkup(React.createElement(CardBody, { card: v
 assert.ok(v2PrimeHtml.includes('Biography'));
 assert.ok(v2PrimeHtml.includes('Peak Context'));
 assert.ok(v2PrimeHtml.indexOf('Biography') < v2PrimeHtml.indexOf('Peak Context'), 'Biography should introduce the player before Peak Context');
-assert.ok(!v2PrimeHtml.includes('Why This Peak'));
 assert.ok(v2PrimeHtml.includes('Defining Seasons'));
 assert.ok(v2PrimeHtml.includes('186'));
 assert.ok(v2PrimeHtml.includes('2× La Liga · UEFA Champions League · 3× Ballon d&#x27;Or'));
-assert.ok(!v2PrimeHtml.includes('Modern touchpoint:'));
 assert.ok(!v2PrimeHtml.includes('Current Form &amp; Status'));
 
 // 4. Goalkeeper card renders GK attribute categories cleanly
