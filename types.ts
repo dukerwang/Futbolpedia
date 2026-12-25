@@ -194,6 +194,16 @@ export interface CardCalibrationMeta {
   potentialReasons?: string[];
 }
 
+/** Why a card carries its rating: the reasons, what was already weighed, and what would move it. */
+export interface RatingCase {
+  overall: string;
+  potential: string;
+  firmness: string;
+  alreadyWeighed: string[];
+  wouldRaise: string;
+  wouldLower: string;
+}
+
 export interface PlayerProfile {
   basicInfo: BasicInfo;
   ratings: Ratings;
@@ -237,6 +247,8 @@ export interface PlayerProfile {
   calibrationVersion?: string;
   /** Server-internal calibration audit trail (stripped from public card responses). */
   calibration?: CardCalibrationMeta;
+  /** The rating's own case, read by chat (experiment: only the eval fixture carries one). */
+  ratingCase?: RatingCase;
   /** Evidence grade and sample size evaluation */
   confidence?: DossierConfidence;
   /**

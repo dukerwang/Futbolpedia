@@ -169,5 +169,19 @@
       "description": "Schade plays as a direct, high-speed wide forward who thrives when attacking open grass behind a back line rather than orchestrating in congestion. Standing 185 cm, he covers ground rapidly with long, forceful strides, drifting off the left flank or splitting centre-backs to collect balls in the inside channel. When space tightens against a settled low block, his game becomes more predictable: his short passing and tight-space combinations lag behind his athletic threat, and he relies heavily on angled bursts and back-post timing rather than subtle close-control manipulation. Out of possession, he brings honest pressing energy and the recovery speed to chase back along the touchline, though his defensive reading and tackling remain secondary to his transitional danger."
     }
   },
-  "calibrationVersion": "ladder-v1"
+  "calibrationVersion": "ladder-v1",
+  "ratingCase": {
+    "overall": "A reliable top-flight transition threat: blistering runs in behind, far-post timing and a proven multi-season Premier League goal return. Limited final-ball quality, struggles in tight spaces against low blocks and frequent offsides keep him from sitting higher.",
+    "potential": "His pace, frame and box movement are already elite Premier League tools, so the room above his current level is modest and comes from execution: offside timing, composure and decision-making in the final third, and more consistent final-ball delivery in tight spaces. The rating is his realistic peak if those sharpen, not a prediction that they will.",
+    "firmness": "Potential is firm, not a close call. Overall is firm, with a shade lower considered.",
+    "alreadyWeighed": [
+      "age 25",
+      "11 league goals in 2024–25 and 8 in 2025–26",
+      "4 goals on 3.82 xG and 0.78 xA in 1,007 Premier League minutes in 2026–27",
+      "6 offsides in 16 league appearances",
+      "recent use mainly as an impact substitute, with one central start against Arsenal"
+    ],
+    "wouldRaise": "Clear growth in his final ball and close control against settled defences, beyond cleaner timing and finishing, while holding a permanent starting role.",
+    "wouldLower": "A sustained run of football in which his timing, composure and decisions in the final third stall or slip, or his pace declines."
+  }
 }
