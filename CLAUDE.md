@@ -24,13 +24,13 @@ When you change how something works, update its file in the same PR. Describe wh
 ```bash
 npm run dev         # Express and Vite on port 3000
 npm run typecheck   # run `npm ci` in packages/engine first, for its vitest types
-npm test            # offline app checks: every script in the package.json `test` line
+npm test            # offline app checks: every script in the package.json `test:serial` line
 npx tsx scripts/test-<area>.ts                    # one check; its header says what it covers
 cd packages/engine && npm ci && npm test          # outlook engine and manager-fidelity tests
 npm run build       # production build to /dist
 ```
 
-The tests need no network and no keys. Add a new offline check to the `test` line in `package.json`. CI runs the type check, both test suites, the build and `scripts/check-dist-clean.ts` on every PR.
+The tests need no network and no keys. Add a new offline check to the `test:serial` line in `package.json`. `npm test` runs that list through `scripts/run-app-tests.mjs`: one file at a time locally, four at a time in CI. CI runs the type check, both test suites, the build and `scripts/check-dist-clean.ts` on every PR.
 
 Duke's Mac has 8 GB of memory. Use `npm run typecheck` and `npm run build`, never `tsc` or `vite build` directly: the npm scripts take turns across sessions. Type check after a batch of edits, not after each one. Stop any dev server you started when you finish with it.
 
