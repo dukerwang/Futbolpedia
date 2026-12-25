@@ -855,7 +855,7 @@ export interface ChatTurnDeps {
   /** Reads a Gaffa squad's FPL availability, for tests. */
   gaffaAvailability?: AvailabilityFetcher;
   /** Builds a Gaffa trade scorecard, for tests. */
-  gaffaScorecard?: (args: { message: string; factualFoundation: string; bag: GaffaContextBag; ongoingThread: string }) => Promise<GaffaTradeScorecard>;
+  gaffaScorecard?: (args: { message: string; factualFoundation: string; bag: GaffaContextBag; ongoingThread: string; includeThreadSlots?: boolean }) => Promise<GaffaTradeScorecard>;
   /** Called with the Gaffa turn the loop built, for tests. */
   onGaffaTurn?: (turn: GaffaTurn) => void;
   /** Optional card lookup resolver override (defaults to `lookUpDossier`), for tests. */
