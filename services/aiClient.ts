@@ -504,7 +504,7 @@ export const GREP_GAFFA_MARKET_DECLARATION = {
 export const LOOK_UP_DOSSIER_DECLARATION = {
   name: 'look_up_dossier',
   description:
-    'Reads the published Futbolpedia dossier card for one player from the user’s dossiers and every shared card: Overall, Potential, all attributes, archetype, strengths and weaknesses. Call it before judging, ranking or describing a player who is not already in <locked_dossiers>, and judge from everything on it, consistent with its numbers; quote numbers only where they help the reader, for the version under discussion. Returns found: false when nobody has rated him yet; then answer from grounding without inventing card numbers, and Futbolpedia offers the user a rating.',
+    'Reads the published Futbolpedia dossier card for one player from the user’s dossiers and every shared card: Overall, Potential, all attributes, archetype, strengths and weaknesses. Call it before judging, ranking or describing a player who is not already in <reference_cards>, and read what is on it alongside the evidence; quote any card figure accurately, only where it helps the reader, for the version under discussion. Returns found: false when nobody has rated him yet; then answer from grounding without inventing card numbers, and Futbolpedia offers the user a rating.',
   parameters: {
     type: Type.OBJECT,
     properties: {
@@ -526,7 +526,7 @@ export const LOOK_UP_DOSSIER_DECLARATION = {
 export const SHOW_DOSSIER_DECLARATION = {
   name: 'show_dossier',
   description:
-    'Shows a player’s dossier card to the user in your reply. Use it when the user asks to see a player or his card, or when the card itself answers what they asked. Only for players whose card you have, in <locked_dossiers> or from look_up_dossier. Never repeat the whole card in prose after showing it.',
+    'Shows a player’s dossier card to the user in your reply. Use it when the user asks to see a player or his card, or when the card itself answers what they asked. Only for players whose card you have, in <reference_cards> or from look_up_dossier. Never repeat the whole card in prose after showing it.',
   parameters: {
     type: Type.OBJECT,
     properties: {

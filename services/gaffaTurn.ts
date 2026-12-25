@@ -193,6 +193,97 @@ export function leagueFocusOf(message: string, history: ChatMessage[], bag: Gaff
   return 'none';
 }
 
+const VALUE_QUESTION_RE = /\b(?:worth|valued?|market\s+value|cost|price|overpay|fair)\b/i;
+const DEAL_VERB_MONEY_RE =
+  /\b(?:add(?:ing)?|includ(?:e|ing)|throw(?:ing)?\s+in|toss(?:ing)?\s+in|remov(?:e|ing)|drop(?:ping)?|take\s+out|leave\s+out|without|cut|scrap|plus|minus|extra|sweeten|on\s+top|instead\s+of|for)\b[\s\S]{0,20}(?:(?:€|\$|£)\s*\d|\b\d+(?:\.\d+)?\s*(?:m|mil|million)\b|\bcash\b|\bmoney\b)/i;
+const MONEY_TRAILING_CHANGE_RE =
+  /(?:(?:€|\$|£)\s*\d|\b\d+(?:\.\d+)?\s*(?:m|mil|million)\b|\bcash\b|\bmoney\b)[\s\S]{0,16}\b(?:on\s+top|extra|instead|added|included|more|less)\b/i;
+const BARE_AMOUNT_RE = /^\+?\s*(?:€|\$|£)\s*\d+(?:\.\d+)?\s*(?:m|mil|million)?\s*\??$/i;
+const CASH_CHANGE_RE = /\b(?:without|cut|lose|scrap)\b[\s\S]{0,20}\b(?:cash|money|fee)\b/i;
+const JOINER_WORDS = new Set([
+  'ok', 'okay', 'fine', 'alright', 'sure', 'yes', 'yeah', 'no', 'wait',
+  'and', 'or', 'plus', 'with', 'without', 'what', 'how', 'about', 'if',
+  'too', 'also', 'then', 'instead', 'make', 'it', 'add', 'include',
+  'drop', 'remove', 'throw', 'in', 'keep', 'swap', 'for', 'the', 'a', 'an', 'him', 'i', 'they', 'them', 'we', 'my',
+]);
+
+const NOT_PLAYER_NAME_WORD = /\b(?:who|what|why|when|where|how|which|is|are|was|were|better|worse|long|term|should|would|could|does|do)\b/i;
+
+/** Folded player names and keys (4+ chars) from the bag and route targets, longest first. */
+function tradePlayerNames(bag: GaffaContextBag | undefined, targetPlayers: readonly string[] = []): string[] {
+  const names = new Set<string>();
+  const addName = (raw: string | undefined, strictTarget = false) => {
+    if (!raw || raw.trim().length < 3) return;
+    if (strictTarget && (raw.trim().split(/\s+/).length > 4 || NOT_PLAYER_NAME_WORD.test(raw))) return;
+    const folded = foldPlayerName(raw.trim()).replace(/\s+/g, ' ');
+    if (folded.length >= 3) names.add(folded);
+    const parts = folded.split(' ');
+    const surname = parts[parts.length - 1];
+    if (surname.length >= 4) names.add(surname);
+  };
+  if (bag) {
+    for (const p of bag.roster ?? []) {
+      addName(p.name);
+      addName(p.display_name);
+    }
+    for (const p of bag.free_agents ?? []) {
+      addName(p.name);
+      addName(p.display_name);
+    }
+    for (const p of bag.open_listings ?? []) addName(p.name);
+    for (const p of bag.open_auctions ?? []) addName(p.name);
+  }
+  for (const name of targetPlayers) addName(name, true);
+  return [...names].sort((a, b) => b.length - a.length);
+}
+
+/**
+ * Shared check for whether a Gaffa turn builds a trade scorecard (used by both `chatTurn.ts` and
+ * `buildGaffaTurn` so stage labels, season-record lookups, and scorecard emission always agree).
+ * Scores fresh trades and follow-ups where a named player or an amount is added, removed, or swapped.
+ * When unclear, returns false.
+ */
+export function shouldScoreGaffaTrade(
+  message: string,
+  focus: LeagueFocus,
+  context: { bag?: GaffaContextBag; targetPlayers?: readonly string[] } = {},
+): boolean {
+  if (focus !== 'trade') return false;
+  if (looksLikeAssetTrade(message)) return true;
+
+  const trimmed = message.trim();
+  if (!VALUE_QUESTION_RE.test(trimmed)) {
+    if (BARE_AMOUNT_RE.test(trimmed) || DEAL_VERB_MONEY_RE.test(trimmed) || MONEY_TRAILING_CHANGE_RE.test(trimmed) || CASH_CHANGE_RE.test(trimmed)) {
+      return true;
+    }
+  }
+
+  const folded = foldPlayerName(trimmed).replace(/\s+/g, ' ');
+  const playerKeys = tradePlayerNames(context.bag, context.targetPlayers);
+  const matchedPlayers = playerKeys.filter((key) =>
+    new RegExp(`(?<![a-z0-9])${escapeRegExp(key)}(?![a-z0-9])`).test(folded),
+  );
+  if (matchedPlayers.length === 0) return false;
+
+  for (const key of matchedPlayers) {
+    const escaped = escapeRegExp(key);
+    const verbThenPlayer = new RegExp(
+      `\\b(?:add(?:ing)?|includ(?:e|ing)|throw(?:ing)?\\s+in|toss(?:ing)?\\s+in|remov(?:e|ing)|drop(?:ping)?|take\\s+out|leave\\s+out|swap(?:ping)?|replac(?:e|ing)|make\\s+it|switch\\s+to|change\\s+to)\\s+(?:in\\s+|out\\s+|the\\s+|my\\s+)?${escaped}(?![a-z0-9])`,
+    );
+    const forPlayerInstead = new RegExp(`\\b(?:for|with)\\s+(?:the\\s+|my\\s+)?${escaped}\\s+instead\\b`);
+    if (verbThenPlayer.test(folded) || forPlayerInstead.test(folded)) return true;
+  }
+
+  // A short follow-up that is little more than joining words and a named player counts as a change.
+  let remainder = folded;
+  for (const key of matchedPlayers) {
+    remainder = remainder.replace(new RegExp(`(?<![a-z0-9])${escapeRegExp(key)}(?![a-z0-9])`, 'g'), ' ');
+  }
+  const leftWords = remainder.match(/[a-z0-9]+/g) ?? [];
+  const totalWords = folded.match(/[a-z0-9]+/g) ?? [];
+  return totalWords.length <= 6 && leftWords.length > 0 && leftWords.every((w) => JOINER_WORDS.has(w));
+}
+
 /**
  * Whether a turn with a club attached is a trade: its focus (which a follow-up in a trade thread
  * keeps) or its own wording.
@@ -300,9 +391,12 @@ export async function buildGaffaTurn(params: {
     factualFoundation: string;
     bag: GaffaContextBag;
     ongoingThread: string;
+    includeThreadSlots?: boolean;
   }) => Promise<GaffaTradeScorecard>;
   /** Set false to skip the scorecard call even when focus is `trade`. */
   scorecard?: boolean;
+  /** Target players identified by the router, used to spot changed-deal follow-ups. */
+  targetPlayers?: readonly string[];
   /** Reads the league from Gaffa, for the bid calculator's comparable fees. */
   reads?: GaffaLeagueReads | null;
 }): Promise<GaffaTurn> {
@@ -339,7 +433,7 @@ export async function buildGaffaTurn(params: {
     if (bid) blocks.push(bid);
   }
   let scorecard: GaffaTradeScorecard | null = null;
-  if (focus === 'trade' && params.scorecard !== false) {
+  if (params.scorecard !== false && shouldScoreGaffaTrade(message, focus, { bag, targetPlayers: params.targetPlayers })) {
     const { buildTradeScorecard, formatScorecardBlock, SCORECARD_FAILED_BLOCK } = await import('./gaffaChatService');
     const score = params.buildScorecard ?? buildTradeScorecard;
     try {
@@ -348,6 +442,7 @@ export async function buildGaffaTurn(params: {
         factualFoundation: params.factualFoundation ?? '',
         bag,
         ongoingThread: params.ongoingThread,
+        includeThreadSlots: !looksLikeAssetTrade(message),
       });
       blocks.push(formatScorecardBlock(scorecard));
     } catch (err) {
@@ -366,30 +461,101 @@ export async function buildGaffaTurn(params: {
 const TRADE_PROSE_MAX_WORDS = 120;
 const TRADE_PROSE_MAX_PARAS = 2;
 
-/** Keep scorecard replies short so prose cannot out-talk the lock. */
-export function capGaffaTradeProse(text: string): string {
-  const paras = text
+const isHeadingLine = (line: string): boolean => /^#{1,6}\s/.test(line.trim());
+
+/** Remove trailing heading lines (and blank lines left above them) from any Markdown snippet. */
+function stripTrailingHeadings(text: string): string {
+  const lines = text.split('\n');
+  while (lines.length && (!lines[lines.length - 1].trim() || isHeadingLine(lines[lines.length - 1]))) {
+    lines.pop();
+  }
+  return lines.join('\n').trim();
+}
+
+/** Split a line into sentences without breaking decimals like "€18.5m". */
+function splitSentencesPreservingDecimals(line: string): string[] {
+  return line
     .trim()
+    .split(/(?<=[.!?]["')\]]*)\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** Keep scorecard replies short without collapsing Markdown, breaking decimals, or leaving orphan headings. */
+export function capGaffaTradeProse(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  const rawParas = trimmed
     .split(/\n{2,}/)
     .map((p) => p.trim())
-    .filter(Boolean)
-    .slice(0, TRADE_PROSE_MAX_PARAS);
-  let limited = paras.join('\n\n');
-  const wordCount = limited.split(/\s+/).filter(Boolean).length;
-  if (wordCount <= TRADE_PROSE_MAX_WORDS) return limited;
+    .filter(Boolean);
 
-  const sentences = limited.match(/[^.!?]+[.!?]+(?:["')\]]+)?|[^.!?]+$/g) ?? [limited];
-  const kept: string[] = [];
-  let count = 0;
-  for (const raw of sentences) {
-    const sentence = raw.trim();
-    if (!sentence) continue;
-    const w = sentence.split(/\s+/).filter(Boolean).length;
-    if (count + w > TRADE_PROSE_MAX_WORDS && kept.length > 0) break;
-    kept.push(sentence);
-    count += w;
+  // Attach standalone heading blocks to the body block after them so a heading never counts as a paragraph.
+  const paras: string[] = [];
+  let pendingHeading: string[] = [];
+  for (const block of rawParas) {
+    if (block.split('\n').every((l) => !l.trim() || isHeadingLine(l))) {
+      pendingHeading.push(block);
+      continue;
+    }
+    paras.push(pendingHeading.length ? `${pendingHeading.join('\n\n')}\n\n${block}` : block);
+    pendingHeading = [];
   }
-  return kept.join(' ').trim();
+  const limitedParas = paras.slice(0, TRADE_PROSE_MAX_PARAS);
+  const limited = stripTrailingHeadings(limitedParas.join('\n\n'));
+  if (limited && limited.split(/\s+/).filter(Boolean).length <= TRADE_PROSE_MAX_WORDS) return limited;
+
+  const keptParas: string[] = [];
+  let count = 0;
+  for (const para of limitedParas) {
+    const paraWords = para.split(/\s+/).filter(Boolean).length;
+    if (count + paraWords <= TRADE_PROSE_MAX_WORDS) {
+      keptParas.push(para);
+      count += paraWords;
+      continue;
+    }
+    // Trim inside this paragraph while keeping line breaks (e.g. a heading line above a bullet).
+    const lines = para.split('\n');
+    const keptLines: string[] = [];
+    for (const line of lines) {
+      const trimmedLine = line.trim();
+      if (!trimmedLine) {
+        if (keptLines.length) keptLines.push('');
+        continue;
+      }
+      const lineWords = trimmedLine.split(/\s+/).filter(Boolean).length;
+      if (count + lineWords <= TRADE_PROSE_MAX_WORDS) {
+        keptLines.push(line);
+        count += lineWords;
+        continue;
+      }
+      // Never start a heading whose body won't fit.
+      if (isHeadingLine(trimmedLine)) break;
+      const sentences = splitSentencesPreservingDecimals(line);
+      const keptSentences: string[] = [];
+      for (const sentence of sentences) {
+        const w = sentence.split(/\s+/).filter(Boolean).length;
+        if (count + w > TRADE_PROSE_MAX_WORDS && (keptParas.length > 0 || keptLines.some((l) => l.trim() && !isHeadingLine(l)) || keptSentences.length > 0)) break;
+        keptSentences.push(sentence);
+        count += w;
+      }
+      if (keptSentences.length) keptLines.push(keptSentences.join(' '));
+      break;
+    }
+    const cleaned = stripTrailingHeadings(keptLines.join('\n'));
+    if (cleaned) keptParas.push(cleaned);
+    break;
+  }
+
+  const out = stripTrailingHeadings(keptParas.join('\n\n'));
+  if (out) return out;
+  // Fallback: never return empty for non-empty input.
+  for (const line of trimmed.split('\n')) {
+    const t = line.trim();
+    if (!t || isHeadingLine(t)) continue;
+    return splitSentencesPreservingDecimals(t)[0] ?? t;
+  }
+  return trimmed;
 }
 
 // ---------------------------------------------------------------------------------------------

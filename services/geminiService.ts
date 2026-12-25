@@ -24,6 +24,7 @@ import {
 import type { GaffaLeagueReads } from './gaffaLeagueReads';
 import {
   CALIBRATION_EPOCH_MS,
+  buildChatSavedDossiersBlock,
   buildHistoryContents,
   buildLockedDossiersBlock,
   buildPositionalPeerLedgerBlock,
@@ -236,11 +237,13 @@ interface TurnContext {
   conversationDossiers: PlayerProfile[];
   savedResult: ReturnType<typeof resolveSavedDossiersForRequest>;
   savedDossiersBlock: string;
+  chatSavedDossiersBlock: string;
   referencedDossiers: PlayerProfile[];
   lockedDossiersBlock: string;
   peerLedgerOptions: { targetPlayers: string[]; message: string };
   peerLedger: PlayerProfile[];
   peerLedgerBlock: string;
+  chatPeerLedgerBlock: string;
 }
 
 /** Resolves conversation-locked and saved-archive dossiers and the peer ledger for a turn. */
@@ -257,6 +260,10 @@ const buildTurnContext = (
     route.targetPlayers,
   );
   const savedDossiersBlock = buildSavedDossiersBlock(
+    savedResult.dossiers,
+    savedResult.inventoryOnly,
+  );
+  const chatSavedDossiersBlock = buildChatSavedDossiersBlock(
     savedResult.dossiers,
     savedResult.inventoryOnly,
   );
@@ -292,15 +299,23 @@ const buildTurnContext = (
     peerLedgerOptions,
     peerLedger,
   );
+  const chatPeerLedgerBlock = buildPositionalPeerLedgerBlock(
+    savedDossiers,
+    conversationDossiers,
+    { ...peerLedgerOptions, referenceOnly: true },
+    peerLedger,
+  );
   return {
     conversationDossiers,
     savedResult,
     savedDossiersBlock,
+    chatSavedDossiersBlock,
     referencedDossiers,
     lockedDossiersBlock,
     peerLedgerOptions,
     peerLedger,
     peerLedgerBlock,
+    chatPeerLedgerBlock,
   };
 };
 
@@ -1322,7 +1337,7 @@ export const sendMessageToAI = async (
 
   // 4. Resolve conversation-locked and saved-archive dossiers
   const context = buildTurnContext(message, route, conversationDossiers, turnDossiers);
-  const { lockedDossiersBlock, savedDossiersBlock, peerLedgerBlock } = context;
+  const { referencedDossiers, chatSavedDossiersBlock, chatPeerLedgerBlock } = context;
 
   // 5. The chat loop handles every chat turn (present, past, archive, images, Gaffa trades, and
   // Gaffa's panel); button-initiated challenges run their own structured handler when a card is
@@ -1337,9 +1352,10 @@ export const sendMessageToAI = async (
     isEAFCRequest,
     conversationDossiers,
     savedDossiers: turnDossiers,
-    lockedDossiersBlock,
-    savedDossiersBlock,
-    peerLedgerBlock,
+    lockedDossiersBlock: '',
+    referenceCards: referencedDossiers,
+    savedDossiersBlock: chatSavedDossiersBlock,
+    peerLedgerBlock: chatPeerLedgerBlock,
     imageData,
     // A thread about the past runs without the club.
     gaffaBag: historicalThread ? undefined : options?.gaffaBag,

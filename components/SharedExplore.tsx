@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { ChatMessage } from '../types';
 import { fetchCardOutlines, type CardOutline } from '../services/cardClient';
-import { sharedPlayers, sharedTopic, relatedQuestions } from '../services/sharedExplore';
+import { sharedPlayers, sharedTopic, sharedIsGaffa, relatedQuestions } from '../services/sharedExplore';
 import { positionCodes } from '../constants/ratingTiers';
 import { overallText } from './hub/editionInk';
 import { VersionLabel } from './views/viewParts';
 
 interface Props {
   messages: ChatMessage[];
+  gaffa?: boolean;
   onOpenCard: (path: string) => void;
   onAsk: (question: string) => void;
 }
@@ -54,7 +55,7 @@ function PlayerLink({ card, onOpenCard, compact }: {
   );
 }
 
-export function SharedExplore({ messages, onOpenCard, onAsk }: Props) {
+export function SharedExplore({ messages, gaffa, onOpenCard, onAsk }: Props) {
   const [library, setLibrary] = useState<CardOutline[] | null>(null);
   useEffect(() => {
     let active = true;
@@ -64,7 +65,9 @@ export function SharedExplore({ messages, onOpenCard, onAsk }: Props) {
   }, []);
   const { question, answer } = useMemo(() => sharedTopic(messages), [messages]);
   const cards = useMemo(() => sharedPlayers(question, answer, library ?? []), [question, answer, library]);
-  const questions = relatedQuestions(question, answer, cards);
+  const inferredGaffa = useMemo(() => sharedIsGaffa(messages), [messages]);
+  const isGaffa = Boolean(gaffa) || inferredGaffa;
+  const questions = relatedQuestions(question, answer, cards, { gaffa: isGaffa });
   return (
     <aside aria-label="Explore this conversation" className="contents @[960px]:block @[960px]:col-start-2 @[960px]:row-start-1 @[960px]:row-span-2">
       {cards.length > 0 && (

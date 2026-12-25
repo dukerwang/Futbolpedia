@@ -36,9 +36,9 @@ const route = (intent: string) => ({ intent, targetPlayers: [], targetClubs: [],
 // Wordings that told the writer to bring cards into an answer whether or not the user asked.
 const PUSHY = [/explicitly cite/i, /ground every follow-up/i, /cite their approximate overall/i, /answer from the card.s numbers/i, /stay 100%/i, /through the evidence and the 25-attribute framework(?! put in football terms)/i];
 
-await test('the mandate carries one shared rule: use cards fully, quote them with judgment, for the right version', () => {
+await test('the mandate carries one shared rule: use cards as reference records, quote them with judgment, for the right version', () => {
   assert.ok(CONVERSATIONAL_SCOUT_MANDATE.includes('Used With Judgment'));
-  assert.ok(/Always reason from everything on them/.test(CONVERSATIONAL_SCOUT_MANDATE));
+  assert.ok(/Read what is on them closely alongside the turn's evidence/.test(CONVERSATIONAL_SCOUT_MANDATE));
   assert.ok(/Whether to quote a rating, tier or score is your call/.test(CONVERSATIONAL_SCOUT_MANDATE));
   assert.ok(/Quote only the version the discussion is about/.test(CONVERSATIONAL_SCOUT_MANDATE));
   assert.ok(/current-form numbers are about now/.test(CONVERSATIONAL_SCOUT_MANDATE));
@@ -51,10 +51,11 @@ await test('no mode forbids quoting a rating outright: the choice is left to the
   }
 });
 
-await test('the rules that need a card named (a challenge, a contradicted earlier verdict) are untouched', () => {
+await test('the rules that need a card named (a challenge, cards on file, own earlier verdicts) stay intact without forced card obedience', () => {
   assert.ok(CONVERSATIONAL_SCOUT_MANDATE.includes('Questions, Pushback & Rating Challenges'));
+  assert.ok(CONVERSATIONAL_SCOUT_MANDATE.includes('Cards on File & Continuity'));
   assert.ok(CONVERSATIONAL_SCOUT_MANDATE.includes('Own Your Earlier Verdicts'));
-  assert.ok(CONVERSATIONAL_SCOUT_MANDATE.includes('Ratings Follow the Verdict'));
+  assert.ok(!CONVERSATIONAL_SCOUT_MANDATE.includes('Ratings Follow the Verdict'));
 });
 
 await test('no part of the mandate tells the writer to cite cards unprompted', () => {
@@ -68,9 +69,10 @@ await test('no mode guidance tells the writer to cite cards unprompted', () => {
   }
 });
 
-await test('the locked cards block keeps the numbers exact but leaves quoting to the model', () => {
+await test('the locked and reference card blocks keep numbers exact but leave quoting to the model', () => {
   const source = readFileSync(new URL('../services/dossierContext.ts', import.meta.url), 'utf8');
   assert.ok(source.includes('quote their numbers only where they help the reader, for the version under discussion'));
+  assert.ok(source.includes('Quote card numbers only where they help the reader, for the version under discussion'));
   assert.ok(!source.includes('are LAW'));
 });
 

@@ -47,7 +47,9 @@ globalThis.fetch = (async (input: any, init?: RequestInit) => {
 const { sendMessageToAI } = await import('../services/geminiService');
 const { takesChatLoop, CHAT_GAFFA_RULE, FALLBACK_STAGE_LABEL, GAFFA_PANEL_BUDGET } = await import('../services/chatTurn');
 const { PAST_RESEARCH_NOTE } = await import('../services/pastTurn');
-const { gateGaffaMarket, finishGaffaReply, isGaffaTrade } = await import('../services/gaffaTurn');
+const { gateGaffaMarket, finishGaffaReply, isGaffaTrade, capGaffaTradeProse, shouldScoreGaffaTrade } = await import('../services/gaffaTurn');
+const { deriveTradeVerdict, resolveScorecardSlots } = await import('../services/gaffaChatService');
+const { buildRosterCapacityNote } = await import('../services/gaffaLineupAudit');
 const { readConversations, historyFor } = await import('./eval-conversations');
 type ChatModel = import('../services/chatTurn').ChatModel;
 type ChatRoundReply = import('../services/chatTurn').ChatRoundReply;
@@ -420,7 +422,7 @@ const fakeScorecard: import('../types').GaffaTradeScorecard = {
   net: 2,
 };
 
-await test('a Gaffa trade (and follow-up) takes the loop, builds the scorecard before round 1, disables view tools, and caps prose', async () => {
+await test('a Gaffa trade builds the scorecard before round 1 and caps prose; changed-deal follow-ups re-score while other follow-ups do not', async () => {
   const longProse = [
     'Hold Saka here because he is your premier starter at right wing and the drop to Rogers is meaningful across a full season.',
     'You already sit on a massive Club Balance so ten million in cash does nothing for your XI today and leaves a clear hole on the right flank.',
@@ -439,13 +441,158 @@ await test('a Gaffa trade (and follow-up) takes the loop, builds the scorecard b
   assert.ok(!t.opened!.declarations.includes('show_table'));
   assert.ok(!t.reply.includes('third paragraph'), 'finishGaffaReply trade cap trimmed past 2 paragraphs');
 
-  const followUp = await sendGaffa('and if I add Rice?', [answer('Still a hold.')], {
-    history: [user('Would you trade Saka and €10m for Morgan Rogers?'), ai('Not at that price.')],
-    gaffaScorecard: async () => fakeScorecard,
+  const tradeBag: GaffaContextBag = {
+    ...bag,
+    free_agents: [...(bag.free_agents ?? []), fa('f-palmer', 'Cole Palmer', 'AM', 'Chelsea', 90, 24)],
+  };
+  const tradeHistory = [user('Would you trade Saka and €10m for Morgan Rogers?'), ai('Not at that price.')];
+  for (const dealChange of [
+    'and if I add Rice?',
+    'what if they throw in €10m?',
+    'would you do it for Palmer instead?',
+  ]) {
+    let calls = 0;
+    let sawIncludeThreadSlots: boolean | undefined;
+    const rescored = await sendGaffa(dealChange, [answer(longProse)], {
+      bag: tradeBag,
+      history: tradeHistory,
+      gaffaScorecard: async (args) => {
+        calls++;
+        sawIncludeThreadSlots = args.includeThreadSlots;
+        return fakeScorecard;
+      },
+    });
+    assert.ok(rescored.opened, `${dealChange} takes the loop`);
+    assert.deepEqual(rescored.paths, [{ path: 'chat' }]);
+    assert.equal(rescored.gaffaTurn?.focus, 'trade', `${dealChange} keeps trade context`);
+    assert.equal(calls, 1, `${dealChange} scores once`);
+    assert.equal(rescored.scorecards.length, 1, `${dealChange} emits a new scorecard`);
+    assert.equal(sawIncludeThreadSlots, true, `${dealChange} includes thread slots for the revised deal`);
+    assert.ok(rescored.stages.includes('Scoring the trade...'), `${dealChange} shows Scoring stage`);
+    assert.match(rescored.first, /<locked_scorecard>/);
+    assert.ok(!rescored.reply.includes('third paragraph'), `${dealChange} caps prose under the scorecard`);
+  }
+
+  for (const nonChange of [
+    'what does Rogers add to my attack?',
+    'how much extra does he score at home?',
+    'plus he is 31, does that matter?',
+    'should i drop him next year?',
+    'who starts instead of Saka this week?',
+    'is he really worth €40m?',
+  ]) {
+    assert.equal(
+      shouldScoreGaffaTrade(nonChange, 'trade', { bag: tradeBag }),
+      false,
+      `"${nonChange}" must not score`,
+    );
+  }
+  for (const shortChange of ['make it Palmer', 'ok and Rice?', 'what about with Rice too?']) {
+    assert.equal(
+      shouldScoreGaffaTrade(shortChange, 'trade', { bag: tradeBag }),
+      true,
+      `"${shortChange}" must score`,
+    );
+  }
+  assert.equal(
+    shouldScoreGaffaTrade('make it Palmer', 'trade', { bag, targetPlayers: ['Cole Palmer'] }),
+    true,
+    'route targetPlayers count for short deal-change follow-ups even outside the bag',
+  );
+
+  let followUpScored = false;
+  const questionMark = await sendGaffa('?', [answer('Here is the rest of the answer.')], {
+    history: tradeHistory,
+    gaffaScorecard: async () => ((followUpScored = true), fakeScorecard),
   });
-  assert.ok(followUp.opened, 'a follow-up in a trade thread takes the loop too');
-  assert.deepEqual(followUp.paths, [{ path: 'chat' }]);
-  assert.equal(followUp.scorecards.length, 1);
+  assert.equal(questionMark.scorecards.length, 0, '? does not re-emit the scorecard');
+  assert.equal(followUpScored, false, '? does not re-score the trade');
+
+  const unchangedFollowUp = await sendGaffa('who is better long term?', [answer(longProse)], {
+    history: tradeHistory,
+    gaffaScorecard: async () => ((followUpScored = true), fakeScorecard),
+  });
+  assert.equal(unchangedFollowUp.gaffaTurn?.focus, 'trade', 'keeps trade context');
+  assert.equal(unchangedFollowUp.scorecards.length, 0, 'unchanged follow-up does not emit a scorecard');
+  assert.equal(followUpScored, false, 'unchanged follow-up does not spend a scorecard model call');
+  assert.ok(!unchangedFollowUp.first.includes('<locked_scorecard>'));
+  assert.ok(unchangedFollowUp.reply.includes('third paragraph'), 'unchanged follow-up prose is not capped');
+
+  const slotBag: GaffaContextBag = {
+    ...bag,
+    roster: [
+      { player_id: 'saka', name: 'Bukayo Saka', primary_position: 'RW', status: 'active', pl_team: 'Arsenal' },
+      { player_id: 'rice', name: 'Declan Rice', primary_position: 'DM', status: 'active', pl_team: 'Arsenal' },
+      { player_id: 'gk', name: 'Antonín Kinský', primary_position: 'GK', status: 'active', pl_team: 'Spurs' },
+    ],
+    free_agents: [{ player_id: 'rogers', name: 'Morgan Rogers', position: 'AM', pl_team: 'Aston Villa', market_value_eur_m: 50 }],
+  };
+  assert.deepEqual(
+    resolveScorecardSlots('and if I add Rice?', 'Would you trade Saka and €10m for Morgan Rogers?', slotBag, true).sort(),
+    ['AM', 'DM', 'RW'],
+  );
+  assert.deepEqual(
+    resolveScorecardSlots('Would you trade Saka for Morgan Rogers?', 'How is Kinský in goal?', slotBag, false).sort(),
+    ['AM', 'RW'],
+  );
+});
+
+await test('capGaffaTradeProse preserves Markdown breaks and drops orphan headings', () => {
+  const md = [
+    'With a multi-season horizon, **Tzolakis** is the clearer move even at €18m over both alternatives in goal right now because of his age and starting runway.',
+    [
+      '### Why Tzolakis separates himself long term',
+      '* **Age and contract runway:** At 24, Tzolakis is entering his prime on a long-term deal at Hull City with multi-year Premier League security ahead of two older keepers. He also clears the ball well, commands his box aggressively, claims high crosses calmly, and keeps his composure under sustained aerial pressure across difficult away fixtures against top-half sides every single weekend.',
+      '* **Extra bullet:** This second bullet should be trimmed cleanly because the word limit is already reached before it begins, without collapsing the heading above into the opening paragraph. Adding several extra words here ensures the sample paragraph reliably clears the one hundred and twenty word ceiling enforced for scorecard replies so trimming is actually exercised.',
+    ].join('\n'),
+  ].join('\n\n');
+  const capped = capGaffaTradeProse(md);
+  assert.ok(capped.includes('\n\n### Why Tzolakis separates himself long term\n'), capped);
+  assert.ok(!capped.includes('Extra bullet'), capped);
+
+  const orphan = [
+    'word '.repeat(116).trim() + '.',
+    '### Heading that should never dangle empty\n* First bullet pushed well past the one hundred and twenty word limit for sure.',
+  ].join('\n\n');
+  assert.ok(!capGaffaTradeProse(orphan).includes('### Heading'), capGaffaTradeProse(orphan));
+
+  // A standalone heading block before bullets doesn't count as its own paragraph under 120 words.
+  const headingPara = 'Take it.\n\n### Why he fits\n\n* Younger.\n* Starts.';
+  assert.equal(capGaffaTradeProse(headingPara), headingPara);
+
+  // Trailing heading attached after a short line is stripped on every return path.
+  assert.equal(capGaffaTradeProse('Short line here.\n### Next'), 'Short line here.');
+
+  // Heading + single 130-word sentence never collapses to an empty string or orphan heading.
+  const longSingle = `### Verdict\n\n${'word '.repeat(130).trim()}.`;
+  const longOut = capGaffaTradeProse(longSingle);
+  assert.ok(longOut.length > 0 && longOut.includes('word ') && !longOut.trim().endsWith('### Verdict'), longOut);
+
+  // Sentence splitting preserves decimals like €18.5m.
+  const feeLine = `Pay €18.5m now. ${'extra '.repeat(120).trim()}.`;
+  assert.equal(capGaffaTradeProse(feeLine), 'Pay €18.5m now.');
+});
+
+await test('deriveTradeVerdict aligns leverage before spread, and buildRosterCapacityNote handles 1-for-1 moves', () => {
+  assert.deepEqual(
+    deriveTradeVerdict({ replacement: 5, coverage: 5, cash_deployable: 3, starter_leverage: 1 }),
+    { verdict: 'take', confidence: 'medium', net: 12 },
+  );
+  assert.equal(
+    deriveTradeVerdict({ replacement: 2, coverage: 4, cash_deployable: 3, starter_leverage: 5 }).confidence,
+    'low',
+  );
+  const fullRoster = Array.from({ length: 22 }, (_, i) => ({
+    player_id: `p-${i}`,
+    name: `Player ${i}`,
+    primary_position: 'CM',
+    status: 'active' as const,
+    pl_team: 'Test FC',
+  }));
+  const note = buildRosterCapacityNote({ ...bag, roster: fullRoster });
+  assert.ok(!note.includes('2-for-1'), note);
+  assert.match(note, /1-for-1 swap or drop-and-add/);
+  assert.match(note, /20% MV severance/);
 });
 
 await test("a trade's scorecard reads the traded players' season records first, and the loop reads them as evidence", async () => {

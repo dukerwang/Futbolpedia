@@ -39,7 +39,18 @@ import {
   wantsPrimeOf,
   type FigureCheck,
 } from './conversationalScout';
-import { buildHistoryContents, getCardKey, grepDossiers, mergeAllCalibratedDossiers, serializeProfileForHistory, type DossierGrepParams } from './dossierStore';
+import {
+  buildHistoryContents,
+  buildReferenceCardsBlock,
+  collectChatReferenceCards,
+  getCardKey,
+  grepDossiers,
+  mergeAllCalibratedDossiers,
+  REFERENCE_CARD_HEADER,
+  REFERENCE_CARDS_INTRO,
+  serializeCardForReference,
+  type DossierGrepParams,
+} from './dossierStore';
 import { toBasePlayerSlug } from './dossierCards';
 import type { DossierLookup } from './dossierLookup';
 import { leagueKey, nameTokens, sameLeagueName } from './liveFootball';
@@ -58,7 +69,7 @@ import {
 import { expandTables, type FigureClaim } from './figureGate';
 import { datedMatchBlock, DATED_MATCH_INSTRUCTIONS, enforceRecordedGoalPlacement, liveMatchReview, planDatedMatchResearch, reviewedSegments, survivalLookup, type MatchReviewModel } from './datedMatchResearch';
 import type { AvailabilityFetcher } from './gaffaAvailability';
-import { buildGaffaTurn, finishGaffaReply, formatGaffaClubBlock, leagueFocusOf, type GaffaTurn } from './gaffaTurn';
+import { buildGaffaTurn, finishGaffaReply, formatGaffaClubBlock, leagueFocusOf, shouldScoreGaffaTrade, type GaffaTurn } from './gaffaTurn';
 import { inferInvolvedGaffaPlayers } from './gaffaLineupAudit';
 import type { GaffaLeagueReads } from './gaffaLeagueReads';
 import { GAFFA_CLUB_DECLARATION, GAFFA_TRANSACTIONS_DECLARATION, runGaffaClub, runGaffaTransactions, type GaffaToolOutcome } from './gaffaValueTools';
@@ -781,6 +792,8 @@ export interface ChatTurnParams {
   conversationDossiers: PlayerProfile[];
   savedDossiers: PlayerProfile[];
   lockedDossiersBlock: string;
+  /** Additional cards referenced for this chat turn (bundled into `<reference_cards>` alongside history and conversation cards). */
+  referenceCards?: PlayerProfile[];
   savedDossiersBlock: string;
   peerLedgerBlock?: string;
   /** Optional base64 data URL image attached to this turn's message. */
@@ -811,6 +824,8 @@ export interface ChatTurnFallbackState {
   isArchive: boolean;
   analyticalMode: string;
   cardsInPlay: PlayerProfile[];
+  referenceCards: PlayerProfile[];
+  referenceCardsBlock: string;
   storedBlock: string;
   gaffaBag?: GaffaContextBag;
   gaffaTurn: GaffaTurn | null;
@@ -855,7 +870,7 @@ export interface ChatTurnDeps {
   /** Reads a Gaffa squad's FPL availability, for tests. */
   gaffaAvailability?: AvailabilityFetcher;
   /** Builds a Gaffa trade scorecard, for tests. */
-  gaffaScorecard?: (args: { message: string; factualFoundation: string; bag: GaffaContextBag; ongoingThread: string }) => Promise<GaffaTradeScorecard>;
+  gaffaScorecard?: (args: { message: string; factualFoundation: string; bag: GaffaContextBag; ongoingThread: string; includeThreadSlots?: boolean }) => Promise<GaffaTradeScorecard>;
   /** Called with the Gaffa turn the loop built, for tests. */
   onGaffaTurn?: (turn: GaffaTurn) => void;
   /** Optional card lookup resolver override (defaults to `lookUpDossier`), for tests. */
@@ -943,7 +958,29 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   // The cards in play, as the default path picks them.
   const allCalibrated = mergeAllCalibratedDossiers(params.savedDossiers, params.conversationDossiers);
   const { matchedCards, lockedCards } = cardsForTurn(message, route.targetPlayers, allCalibrated, past);
+  // Every card from this turn's matches, the history window (including legacy comparisons), and
+  // unposted conversation cards rides in `<reference_cards>` on the user turn side, each once.
+  const referenceCards = collectChatReferenceCards({
+    referenced: [...lockedCards, ...(params.referenceCards ?? [])],
+    history,
+    conversationProfiles: params.conversationDossiers,
+  });
+  const referenceCardsBlock = buildReferenceCardsBlock(referenceCards);
+  // Keep `cardsInPlay` strictly to the turn's matched cards (plus cards looked up during rounds).
+  // The number gate reads every provided card (`cardsInPlay` + `referenceCards`) so a valid quote
+  // from another edition in `<reference_cards>` is never overwritten.
   const cardsInPlay: PlayerProfile[] = [...lockedCards];
+  const gateCards = (): PlayerProfile[] => {
+    const seen = new Set<string>();
+    const out: PlayerProfile[] = [];
+    for (const c of [...cardsInPlay, ...referenceCards]) {
+      const key = getCardKey(c);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(c);
+    }
+    return out;
+  };
   const tools = deps.tools ?? liveToolset([...lockedCards, ...allCalibrated]);
   const gaps = editionGaps(lockedCards, past, message, matchedCards);
   // The cards anchor a judgment on a past turn, and on a present one comparing two or more carded versions.
@@ -977,9 +1014,10 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
     : null;
   if (gaffaBag) {
     const focusHint = leagueFocusOf(message, history, gaffaBag);
-    params.onStageChange?.(focusHint === 'trade' ? 'Scoring the trade...' : 'Reading your Gaffa club...');
+    const scoresTrade = shouldScoreGaffaTrade(message, focusHint, { bag: gaffaBag, targetPlayers: route.targetPlayers });
+    params.onStageChange?.(scoresTrade ? 'Scoring the trade...' : 'Reading your Gaffa club...');
     let scorecardFoundation = priorGrounding;
-    if (focusHint === 'trade') {
+    if (scoresTrade) {
       const named = [...inferInvolvedGaffaPlayers(message, gaffaBag), ...inferInvolvedGaffaPlayers(ongoingThread, gaffaBag), ...route.targetPlayers];
       const seen = new Set<string>();
       const players = named.filter((n) => {
@@ -1014,6 +1052,7 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
       fetchAvailability: deps.gaffaAvailability,
       buildScorecard: deps.gaffaScorecard,
       scorecard: true,
+      targetPlayers: route.targetPlayers,
       reads: params.gaffaReads,
     });
     if (gaffaTurn.scorecard) params.onGaffaScorecard?.(gaffaTurn.scorecard);
@@ -1255,6 +1294,7 @@ ${priorFoundation}
 ${matchPlan ? `${DATED_MATCH_INSTRUCTIONS}\n${focusedBlock}` : ''}
 ${formatVerifiedManagersBlock(managersAtStart ?? [])}
 ${params.peerLedgerBlock ?? ''}
+${referenceCardsBlock}
 ${params.lockedDossiersBlock}
 ${params.savedDossiersBlock}${anchoredBlocks ? `\n${anchoredBlocks}` : ''}
 ${
@@ -1297,6 +1337,7 @@ ${
       [
         storedBlock,
         expandTables(formatLedger(ledger)),
+        referenceCardsBlock,
         params.lockedDossiersBlock,
         params.peerLedgerBlock ?? '',
         params.savedDossiersBlock,
@@ -1304,7 +1345,7 @@ ${
         gaffaBlock,
         ongoingThread,
         message,
-        ...cardsInPlay.map(serializeProfileForHistory),
+        ...cardsInPlay.map(serializeCardForReference),
         ...toolResults,
       ].join('\n'),
     grounded: [],
@@ -1352,7 +1393,7 @@ ${
   }
   // A past answer names past coaches only from its evidence: today's coach scrub would rewrite them.
   const managerContext = () => ({ verifiedFacts: [formatLedger(ledger)].filter(Boolean), clubManagers: verified, ...(past ? { past: true } : {}) });
-  const clean = (text: string) => sanitizeScoutProse(text, managerContext(), cardsInPlay, figureCheck);
+  const clean = (text: string) => sanitizeScoutProse(text, managerContext(), gateCards(), figureCheck);
 
   // The reply's prose passes the gates a segment at a time, together, so a view stays where the model
   // called it however much a segment loses.
@@ -1395,9 +1436,13 @@ ${
 
   // The loop's text always streams from the model, so views and cards sit inside the reply.
   const cardCache = new Map<string, Promise<DossierLookup>>();
-  const alreadyProvidedCardKeys = new Set<string>(params.lockedDossiersBlock.trim() ? lockedCards.map(getCardKey) : []);
+  const alreadyProvidedCardKeys = new Set<string>([
+    ...referenceCards.map(getCardKey),
+    ...(params.lockedDossiersBlock.trim() ? lockedCards.map(getCardKey) : []),
+  ]);
   const dossierTools = createDossierTools({
     cardsInPlay,
+    referenceCards,
     localCards: allCalibrated,
     historical: past,
     composer,
@@ -1790,6 +1835,8 @@ ${
     isArchive,
     analyticalMode,
     cardsInPlay,
+    referenceCards,
+    referenceCardsBlock,
     storedBlock,
     gaffaBag,
     gaffaTurn,
@@ -1907,7 +1954,7 @@ ${
   if (gateFeedbackEnabled() && spent.calls > 0 && spent.ms > 0) {
     const corrected = await correctReply({
       raw: joinSegments(segments),
-      sanitize: (text) => sanitizeScoutProseDetailed(text, managerContext(), cardsInPlay, finalFigures),
+      sanitize: (text) => sanitizeScoutProseDetailed(text, managerContext(), gateCards(), finalFigures),
       strip: stripScoutMarkup,
       correct: deps.gateFeedback,
       onCorrecting: () => params.onStageChange?.(GATE_FEEDBACK_STAGE_LABEL),
@@ -1918,9 +1965,9 @@ ${
     finalJoined = corrected.text;
     if (feedback) perf?.(`gate feedback: ${formatGateFeedback(feedback)}`);
   } else {
-    finalJoined = sanitizeScoutProse(joinSegments(segments), managerContext(), cardsInPlay, finalFigures);
+    finalJoined = sanitizeScoutProse(joinSegments(segments), managerContext(), gateCards(), finalFigures);
   }
-  const parts = (splitSegments(finalJoined, segments.length) ?? segments.map((seg) => sanitizeScoutProse(seg, managerContext(), cardsInPlay, finalFigures))).map((part) =>
+  const parts = (splitSegments(finalJoined, segments.length) ?? segments.map((seg) => sanitizeScoutProse(seg, managerContext(), gateCards(), finalFigures))).map((part) =>
     finishGaffa(unquoted(part, true), true),
   );
   composer.settle(parts);
@@ -1988,8 +2035,30 @@ export async function runPlainAnswerFallback(
   const past = state ? state.past : !isArchive && Boolean(params.historical);
   const allCalibrated = mergeAllCalibratedDossiers(params.savedDossiers, params.conversationDossiers);
   const fallbackCards = state ? null : cardsForTurn(message, route.targetPlayers, allCalibrated, past);
-  const cardsInPlay: PlayerProfile[] = state ? [...state.cardsInPlay] : [...(fallbackCards?.lockedCards ?? [])];
-  const anchored = state ? state.anchored : !isArchive && (past || comparesVersions(cardsInPlay));
+  const turnLockedCards = fallbackCards?.lockedCards ?? [];
+  const fallbackReferenceCards = state
+    ? state.referenceCards
+    : collectChatReferenceCards({
+        referenced: [...turnLockedCards, ...(params.referenceCards ?? [])],
+        history,
+        conversationProfiles: params.conversationDossiers,
+      });
+  const referenceCardsBlock = state?.referenceCardsBlock ?? buildReferenceCardsBlock(fallbackReferenceCards);
+  // Keep `cardsInPlay` strictly to the turn's matched cards (like the loop) so `editionGaps` and
+  // `<cards_in_play>` never treat unrelated conversation cards as the subject of the turn.
+  const cardsInPlay: PlayerProfile[] = state ? [...state.cardsInPlay] : [...turnLockedCards];
+  const gateCards: PlayerProfile[] = (() => {
+    const seen = new Set<string>();
+    const out: PlayerProfile[] = [];
+    for (const c of [...cardsInPlay, ...fallbackReferenceCards]) {
+      const key = getCardKey(c);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(c);
+    }
+    return out;
+  })();
+  const anchored = state ? state.anchored : !isArchive && (past || comparesVersions(turnLockedCards));
   const ongoingThread = state ? state.ongoingThread : buildOngoingThreadBlock(history);
   const gaffaBag = state ? state.gaffaBag : !isArchive && !past && params.gaffaBag?.connected ? params.gaffaBag : undefined;
   const gaffaTurn = state ? state.gaffaTurn : null;
@@ -1997,7 +2066,7 @@ export async function runPlainAnswerFallback(
   // Keep a trade scorecard already built by the loop before it gave up.
   if (gaffaTurn?.scorecard) composer.setScorecard(gaffaTurn.scorecard);
   const storedBlock = state?.storedBlock ?? '';
-  const anchoredBlocks = state?.anchoredBlocks ?? (anchored ? formatCardsInPlay(standingsOf(cardsInPlay)) : '');
+  const anchoredBlocks = state?.anchoredBlocks ?? (anchored ? formatCardsInPlay(standingsOf(turnLockedCards)) : '');
   const ledger: EvidenceLedger = state ? state.getLedger() : emptyLedger();
   const toolResults: string[] = state ? [...state.getToolResults()] : [];
   const commitState: PastCommitState | null = state ? state.getCommitState() : null;
@@ -2018,7 +2087,7 @@ export async function runPlainAnswerFallback(
 
   let notes = state?.notes ?? '';
   if (!state) {
-    const gaps = editionGaps(cardsInPlay, past, message, fallbackCards?.matchedCards ?? cardsInPlay);
+    const gaps = editionGaps(turnLockedCards, past, message, fallbackCards?.matchedCards ?? turnLockedCards);
     const shownNames = composer.cards.map((c) => c.basicInfo.name);
     const shownNote = shownNames.length
       ? ` The user sees the dossier card of ${shownNames.join(' and ')} under your reply, so answer from it without reciting its attributes.`
@@ -2046,6 +2115,7 @@ ${storedBlock}
 ${factualFoundation}
 ${formatVerifiedManagersBlock(verified)}
 ${params.peerLedgerBlock ?? ''}
+${referenceCardsBlock}
 ${params.lockedDossiersBlock}
 ${params.savedDossiersBlock}${anchoredBlocks ? `\n${anchoredBlocks}` : ''}
 ${instructions}
@@ -2065,6 +2135,7 @@ ${instructions}
       [
         storedBlock,
         expandTables(formatLedger(ledger)),
+        referenceCardsBlock,
         params.lockedDossiersBlock,
         params.peerLedgerBlock ?? '',
         params.savedDossiersBlock,
@@ -2072,14 +2143,14 @@ ${instructions}
         gaffaBlock,
         ongoingThread,
         message,
-        ...cardsInPlay.map(serializeProfileForHistory),
+        ...cardsInPlay.map(serializeCardForReference),
         ...toolResults,
       ].join('\n'),
     grounded: [],
     ...(past ? { options: budget ? { scoped: true, budget } : { scoped: true } } : {}),
   };
   const managerContext = { verifiedFacts: [formatLedger(ledger)].filter(Boolean), clubManagers: verified, ...(past ? { past: true } : {}) };
-  const clean = (text: string) => sanitizeScoutProse(text, managerContext, cardsInPlay, figureCheck);
+  const clean = (text: string) => sanitizeScoutProse(text, managerContext, gateCards, figureCheck);
   const finishGaffa = (text: string, log = false) => finishGaffaReply(text, gaffaBag, gaffaTurn, log);
   const unquoted = (text: string, log = false) => {
     const excerpts = ledger.entries.filter((e) => e.kind === 'observation').map((e) => e.content.replace(/^"|"$/g, ''));
@@ -2128,7 +2199,7 @@ ${instructions}
   if (gateFeedbackEnabled()) {
     const corrected = await correctReply({
       raw: joinSegments(segments),
-      sanitize: (text) => sanitizeScoutProseDetailed(text, managerContext, cardsInPlay, finalFigures),
+      sanitize: (text) => sanitizeScoutProseDetailed(text, managerContext, gateCards, finalFigures),
       strip: stripScoutMarkup,
       correct: deps.gateFeedback,
       onCorrecting: () => params.onStageChange?.(GATE_FEEDBACK_STAGE_LABEL),
@@ -2138,9 +2209,9 @@ ${instructions}
     finalJoined = corrected.text;
     if (feedback) perf?.(`fallback gate feedback: ${formatGateFeedback(feedback)}`);
   } else {
-    finalJoined = sanitizeScoutProse(joinSegments(segments), managerContext, cardsInPlay, finalFigures);
+    finalJoined = sanitizeScoutProse(joinSegments(segments), managerContext, gateCards, finalFigures);
   }
-  const parts = (splitSegments(finalJoined, segments.length) ?? segments.map((seg) => sanitizeScoutProse(seg, managerContext, cardsInPlay, finalFigures))).map((part) =>
+  const parts = (splitSegments(finalJoined, segments.length) ?? segments.map((seg) => sanitizeScoutProse(seg, managerContext, gateCards, finalFigures))).map((part) =>
     finishGaffa(unquoted(part, true), true),
   );
   composer.settle(parts);
@@ -2158,6 +2229,8 @@ ${instructions}
 registerLeakCorpusSources([
   ...extractDeclarationTexts(CHAT_DECLARATIONS),
   ...extractDeclarationTexts(GAFFA_LEAGUE_DECLARATIONS),
+  REFERENCE_CARD_HEADER,
+  REFERENCE_CARDS_INTRO,
   researchRules(DEFAULT_RESEARCH_BUDGET),
   researchRules(PAST_BUDGET),
   researchRules(GAFFA_PANEL_BUDGET, false),
