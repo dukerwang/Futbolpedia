@@ -432,6 +432,8 @@ export function cardsForTurn(
  */
 export function createDossierTools(args: {
   cardsInPlay: PlayerProfile[];
+  /** Additional cards already provided in `<reference_cards>`, available to `show_dossier`. */
+  referenceCards?: PlayerProfile[];
   localCards: PlayerProfile[];
   historical: boolean;
   composer?: ReplyComposer;
@@ -448,7 +450,7 @@ export function createDossierTools(args: {
   /** Optional lookup implementation override (defaults to `lookUpDossier`), for tests. */
   resolve?: (name: string, pool: PlayerProfile[], historical: boolean) => Promise<DossierLookup>;
 }): DossierToolHandlers {
-  const { cardsInPlay, localCards, historical: isHistoricalThread, composer } = args;
+  const { cardsInPlay, referenceCards = [], localCards, historical: isHistoricalThread, composer } = args;
   const now = args.now ?? Date.now;
   const resolve = args.resolve ?? ((name, pool, historical) => lookUpDossier(name, pool, historical));
   const cache = args.cache ?? new Map<string, Promise<DossierLookup>>();
@@ -542,7 +544,8 @@ export function createDossierTools(args: {
       if (!name) return { error: 'Missing name' };
       const card =
         readCards.get(toBasePlayerSlug(name)) ??
-        pickCardPerPlayer(findReferencedDossiers(name, cardsInPlay, [name]), isHistoricalThread)[0];
+        pickCardPerPlayer(findReferencedDossiers(name, cardsInPlay, [name]), isHistoricalThread)[0] ??
+        pickCardPerPlayer(findReferencedDossiers(name, referenceCards, [name]), isHistoricalThread)[0];
       if (!card) return { shown: false, reason: 'No card in this turn for that player; look it up first.' };
       if (composer) composer.showCard(card, { inline: args.inline });
       return { shown: true };

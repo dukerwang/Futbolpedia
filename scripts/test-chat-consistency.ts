@@ -255,6 +255,121 @@ await test('look_up_dossier and liveToolset().card serialize cards with neutral 
   assert.doesNotMatch(String(outcome.result?.content), /DOSSIER YOU/);
 });
 
+const currentCard = (name: string, club: string, position: string, overall: number, flair: number): PlayerProfile => ({
+  ...SALAH,
+  basicInfo: { name, age: 25, nationality: 'N/A', club, position },
+  ratings: { overall, potential: overall },
+  attributes: { ...SALAH.attributes, flair },
+  evaluationDate: '2026-12-20',
+  version: {
+    id: `${name}-current-2026-12-20`,
+    type: 'current',
+    label: 'Current Form (December 2026)',
+    evaluationDate: '2026-12-20',
+    seasonOrEra: '2026-27',
+  },
+});
+
+await test('number gate preserves a correct quote from another provided edition in both loop and fallback', async () => {
+  const SALAH_CURRENT = currentCard('Mohamed Salah', 'Liverpool', 'Right Winger', 87, 80);
+  const SAKA_CURRENT = currentCard('Bukayo Saka', 'Arsenal', 'Right Winger', 89, 85);
+
+  // Direct gate check: keeps Salah's prime Flair 89 while still correcting Saka's misquoted Flair 84 -> 85.
+  const direct = reconcileDossierNumbers(
+    'In his prime, Salah had Flair 89, while Saka sits at Flair 84.',
+    [SAKA_CURRENT, SALAH, SALAH_CURRENT],
+  );
+  assert.equal(direct.text, 'In his prime, Salah had Flair 89, while Saka sits at Flair 85.');
+
+  const turnParams = {
+    message: 'How does Bukayo Saka attack the right half-space this season?',
+    route: {
+      intent: 'tactical_chat' as const,
+      analyticalMode: 'player_qa' as const,
+      targetPlayers: ['Bukayo Saka'],
+      targetClubs: [],
+      isHistorical: false,
+      wantsRegeneration: false,
+      needsSearch: false,
+    },
+    history: [],
+    isEAFCRequest: false,
+    conversationDossiers: [SALAH, SALAH_CURRENT, SAKA_CURRENT],
+    savedDossiers: [],
+    lockedDossiersBlock: '',
+    savedDossiersBlock: '',
+    historical: false,
+    conversationId: `test-multi-edition-${Math.random()}`,
+  };
+  const stubModel = {
+    open() {
+      return {
+        async send() {
+          return { text: 'In his prime, Salah had Flair 89.', calls: [] };
+        },
+      };
+    },
+  };
+
+  const loopReply = await quietly(() =>
+    runChatTurn(turnParams, { model: stubModel as any, snapshots: null, managers: async () => [], scoutNotes: null, cardReviews: null }),
+  );
+  assert.equal(loopReply, 'In his prime, Salah had Flair 89.');
+
+  const fallbackReply = await quietly(() =>
+    runPlainAnswerFallback(turnParams, null, { fallbackModel: stubModel as any }),
+  );
+  assert.equal(fallbackReply, 'In his prime, Salah had Flair 89.');
+});
+
+await test('cold fallback keeps editionGaps and <cards_in_play> scoped to the turn subjects, not unrelated conversation cards', async () => {
+  const SAKA_CURRENT = currentCard('Bukayo Saka', 'Arsenal', 'Right Winger', 89, 85);
+  const RICE_CURRENT = currentCard('Declan Rice', 'Arsenal', 'Defensive Midfielder', 89, 75);
+  let capturedPrompt = '';
+  const stubModel = {
+    open() {
+      return {
+        async send(message: string | unknown[]) {
+          if (!capturedPrompt && typeof message === 'string') capturedPrompt = message;
+          return { text: 'Prime Salah was relentless off the right.', calls: [] };
+        },
+      };
+    },
+  };
+
+  await quietly(() =>
+    runPlainAnswerFallback(
+      {
+        message: 'How good was prime Mohamed Salah?',
+        route: {
+          intent: 'tactical_chat',
+          analyticalMode: 'player_qa',
+          targetPlayers: ['Mohamed Salah'],
+          targetClubs: [],
+          isHistorical: true,
+          wantsRegeneration: false,
+          needsSearch: false,
+        },
+        history: [],
+        isEAFCRequest: false,
+        conversationDossiers: [SALAH, SAKA_CURRENT, RICE_CURRENT],
+        savedDossiers: [],
+        lockedDossiersBlock: '',
+        savedDossiersBlock: '',
+        historical: true,
+        conversationId: `test-cold-fallback-${Math.random()}`,
+      },
+      null,
+      { fallbackModel: stubModel as any },
+    ),
+  );
+
+  assert.match(capturedPrompt, /<reference_cards>[\s\S]*Name: Mohamed Salah[\s\S]*Name: Bukayo Saka[\s\S]*Name: Declan Rice[\s\S]*<\/reference_cards>/);
+  assert.doesNotMatch(capturedPrompt, /No prime card exists for Bukayo Saka/);
+  assert.doesNotMatch(capturedPrompt, /No prime card exists for Declan Rice/);
+  assert.doesNotMatch(capturedPrompt, /<cards_in_play>/);
+});
+
 await test('the most recently shown card is found through its stub', () => {
   const history: ChatMessage[] = [stub(SALAH, true), stub(RONALDINHO, true)];
   assert.equal(mostRecentlyShownCard(history, [SALAH, RONALDINHO]), RONALDINHO);

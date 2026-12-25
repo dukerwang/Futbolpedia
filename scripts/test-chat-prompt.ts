@@ -35,6 +35,7 @@ import {
 } from '../services/dossierContext';
 import { challengeInstructions } from '../services/conversationalScout';
 import { CHAT_DECLARATIONS, DEFAULT_RESEARCH_BUDGET, chatInstructions, researchRules } from '../services/chatTurn';
+import { LOOK_UP_DOSSIER_DECLARATION, SHOW_DOSSIER_DECLARATION } from '../services/aiClient';
 import { RATER_BUDGET, RATER_DECLARATIONS } from '../services/agenticRater';
 import { raterRules } from '../prompts/raterPrompt';
 import { formatSituation } from '../services/situationSnapshot';
@@ -204,7 +205,7 @@ const PINS: Record<string, string> = {
   "savedArchive": '5a8a8e5a33893fd8c4ccd22894c0c1a2fd2d8e34abe71f7372c62445aabc2177',
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
   "gaffaReasoning": 'cfa2be2077619ba41ada9bc5d010d02b211cc819d24deff8ac1e273ae4850540', // 2026-12-15: value against the league's fees, points in context, a trade on both horizons
-  "chatTools": '317496ee28da170b14717bfa1f4296374428594aae38b58ff50ef0365c754d75', // 2026-11-30: views are drawn before the text that refers to them
+  "chatTools": 'c5e37625884296a52b16c11fdc0fc0d834f7dc622e5a8d5d6e082d4eef773019', // 2026-12-25: look_up_dossier & show_dossier point to <reference_cards> and drop forced-consistency wording
   // 2026-12-18: Light editorial Card v2 schema & rater prompt; 2026-12-19: weakness `whereItShows` renamed to `situations`, and evidenceBrief notes injury/rotation-shortened seasons; 2026-12-20: add `potentialRationale` and ladder-grounded Potential calibration.
   "raterRules": '7c2ed1cd84711e8fb17efe58ac56160185770d5dd28bbf17217a435fd762250b',
   "raterTools": '09d3be4c4f233b06dd08ae2aac466873971784f6322987236c747ff416b355fd',
@@ -218,6 +219,10 @@ await test('rating-path card serialization is untouched while chat and challenge
   assert.doesNotMatch(serializeCardForReference(sample), /DOSSIER YOU/);
   assert.match(serializeCardForChallenge(sample), /CARD UNDER REVIEW/);
   assert.doesNotMatch(serializeCardForChallenge(sample), /DOSSIER YOU/);
+  assert.match(LOOK_UP_DOSSIER_DECLARATION.description, /<reference_cards>/);
+  assert.doesNotMatch(LOOK_UP_DOSSIER_DECLARATION.description, /<locked_dossiers>|consistent with its numbers/);
+  assert.match(SHOW_DOSSIER_DECLARATION.description, /<reference_cards>/);
+  assert.doesNotMatch(SHOW_DOSSIER_DECLARATION.description, /<locked_dossiers>/);
 });
 
 await test('every path builds the instructions it always did', () => {

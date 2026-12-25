@@ -1,6 +1,6 @@
 import type { Attributes, PlayerProfile } from '../types';
 import { ATTRIBUTE_LABELS } from '../constants/ratingTiers';
-import { foldPlayerName } from './dossierCards';
+import { foldPlayerName, toBasePlayerSlug } from './dossierCards';
 
 /**
  * Keeps the attribute numbers in chat prose equal to the stored cards. A reply that quotes a
@@ -155,10 +155,17 @@ function resolveSpan(
       if (owner) quoted.add(owner);
       else wrong.push(m);
     }
-    const unquoted = holders.filter((c) => !quoted.has(c));
+    const quotedSlugs = new Set([...quoted].map((c) => toBasePlayerSlug(c.basicInfo.name)));
+    const unquoted = holders.filter((c) => !quoted.has(c) && !quotedSlugs.has(toBasePlayerSlug(c.basicInfo.name)));
     for (const m of wrong) {
       const card = unquoted.length === 1 ? unquoted[0] : nearestNamed(unquoted, sentence, m.start - sentenceStart);
       if (!card) continue;
+      const slug = toBasePlayerSlug(card.basicInfo.name);
+      const samePlayerEditions = holders.filter((c) => toBasePlayerSlug(c.basicInfo.name) === slug);
+      // Never overwrite a value that matches another provided edition of this player, and never
+      // guess between conflicting editions of the same player.
+      if (samePlayerEditions.some((c) => valueOf(c, key) === m.value)) continue;
+      if (new Set(samePlayerEditions.map((c) => valueOf(c, key))).size > 1) continue;
       unquoted.splice(unquoted.indexOf(card), 1);
       const to = valueOf(card, key)!;
       edits.push({
