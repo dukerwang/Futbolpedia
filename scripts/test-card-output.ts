@@ -255,4 +255,32 @@ assert.equal(evidenceConfirmsFoot('Strong foot: Right', 'Right', 'Thierry Henry'
 assert.equal(evidenceConfirmsFoot('Ousmane Dembélé is genuinely two-footed and ambidextrous.', 'Two-footed', 'Ousmane Dembele'), true);
 assert.equal(evidenceConfirmsFoot('Henry favors his stronger right when curling far-post shots.', 'Right', 'Thierry Henry'), true);
 
+// 9. formatFplPlayer flags small current-season samples (< 450 minutes) and leaves full samples clean
+const smallSampleFpl = formatFplPlayer(
+  {
+    id: 2,
+    webName: 'Prospect',
+    fullName: 'Test Prospect',
+    teamId: 2,
+    team: 'Chelsea',
+    position: 'Midfielder',
+    status: 'a',
+    news: '',
+    newsAdded: null,
+    chance: 100,
+    chanceThisRound: 100,
+    minutes: 134,
+    starts: 1,
+    goals: 0,
+    assists: 0,
+    cleanSheets: 0,
+    xg: 0.21,
+    xa: 0.03,
+  },
+  'Test Prospect',
+);
+assert.match(smallSampleFpl, /Small sample: 134 minutes so far\./);
+assert.doesNotMatch(smallSampleFpl, /judge traits/);
+assert.doesNotMatch(realFplText, /Small sample:/);
+
 console.log('test-card-output: all checks passed');

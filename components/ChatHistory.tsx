@@ -247,7 +247,7 @@ export const ChatHistory: React.FC<ChatHistoryProps> = ({
               />
             ))}
           </div>
-          {reading && <SharedExplore messages={messages} onOpenCard={onOpenCard} onAsk={onAsk} />}
+          {reading && <SharedExplore messages={messages} gaffa={Boolean(gaffaClub)} onOpenCard={onOpenCard} onAsk={onAsk} />}
 
           {isLoading && (
                <div className="w-full flex gap-3 sm:gap-6 py-4 sm:py-6 border-b border-cream-300/30 dark:border-charcoal-border/30" aria-live="polite">

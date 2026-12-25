@@ -23,7 +23,7 @@ import type { StandingsRow } from '../services/liveFootball';
 import type { BuildContext } from '../services/replyBlocks';
 import { pitchBlock } from '../services/replyBlocks/pitch';
 import { sharedOpeningReply } from '../services/replyBlocks/blocksOf';
-import { relatedQuestions, sharedPlayers, sharedTopic } from '../services/sharedExplore';
+import { relatedQuestions, sharedIsGaffa, sharedPlayers, sharedTopic } from '../services/sharedExplore';
 import type { CardOutline } from '../services/cardTypes';
 import { buildHistoryContents } from '../services/dossierContext';
 import { toChatDossierRef } from '../services/dossierRefs';
@@ -198,6 +198,10 @@ await test('shared scoring questions offer a new angle and explicit comparisons 
   assert.ok(suggestions.every(q => q.includes('Haaland')));
   assert.ok(!relatedQuestions(question + ' ' + suggestions[0], answer, [h]).includes(suggestions[0]));
   assert.match(relatedQuestions('Kane vs Haaland for goals?', '', [k, h])[0], /Harry Kane.*Erling Haaland/);
+  assert.equal(sharedIsGaffa([{ id: 'g', sender: 'ai', content: 'Take.', gaffaScorecard: scorecard }]), true);
+  assert.equal(sharedIsGaffa([{ id: 'g2', sender: 'ai', content: 'Take.', blocks: [{ kind: 'scorecard', id: 's', status: 'ready', data: scorecard }] }]), true);
+  assert.equal(sharedIsGaffa([{ id: 'n', sender: 'ai', content: 'Plain.' }]), false);
+  assert.deepEqual(relatedQuestions('Should I replace my goalkeeper?', 'Lean take.', [], { gaffa: true }), []);
 });
 
 // --- Registry ---------------------------------------------------------------------------------

@@ -65,11 +65,12 @@ const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
  * `chat` and `chatWithEafc` updated on 2026-12-19 to drop the numbered 1-2-3-4 head-to-head phase checklist while keeping direct contrast across on-ball, out-of-possession, and transition phases.
  * All four updated on 2026-12-19 so `60–89` rating tiers in `constants/ratingTiers.ts` describe individual on-pitch ability rather than squad role or starter status.
  * All four updated on 2026-12-20 to remove rigid age-bracket Potential gates and calibrate Potential organically on the 1–99 scale and anchor ladder.
+ * `synthesis` updated on 2026-12-24 to remove forced team-impact/club/league padding on card traits and keep trait claims proportional to sample size (current-form cards with thin current-season minutes draw from the last 18 to 24 months).
  * `chat` and `chatWithEafc` updated on 2026-12-25 to separate chat analyst identity from stored cards (neutral reference framing, strict card-quote accuracy, direction+reason by default with own number only when asked, and dropping forced-card-obedience rules).
  */
 const PINNED = {
   core: 'a9c6bdfbf2b0fbdd989a3869d78f63ca4052f17428590788db999f65937fe160',
-  synthesis: '4a041f1d509227375fb75540759e5e9713df5a7dd865492efd70f98e3c348f92',
+  synthesis: '3e7b3cbf05653941ff8623d394555b71a8d0b81749640386cd5eb27a26198770',
   chat: 'e20c23ec0b3ac2819b6f6b49d51a0ca7cacd859a8bcfb59bd9f1f2ae00112997',
   chatWithEafc: '253c8301a1150223a76ddc18678e2ec2c26f3734061a8c0d41281a04eb276a16',
 };
@@ -206,9 +207,10 @@ const PINS: Record<string, string> = {
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
   "gaffaReasoning": 'cfa2be2077619ba41ada9bc5d010d02b211cc819d24deff8ac1e273ae4850540', // 2026-12-15: value against the league's fees, points in context, a trade on both horizons
   "chatTools": 'c5e37625884296a52b16c11fdc0fc0d834f7dc622e5a8d5d6e082d4eef773019', // 2026-12-25: look_up_dossier & show_dossier point to <reference_cards> and drop forced-consistency wording
-  // 2026-12-18: Light editorial Card v2 schema & rater prompt; 2026-12-19: weakness `whereItShows` renamed to `situations`, and evidenceBrief notes injury/rotation-shortened seasons; 2026-12-20: add `potentialRationale` and ladder-grounded Potential calibration.
-  "raterRules": '7c2ed1cd84711e8fb17efe58ac56160185770d5dd28bbf17217a435fd762250b',
-  "raterTools": '09d3be4c4f233b06dd08ae2aac466873971784f6322987236c747ff416b355fd',
+  // 2026-12-18: Light editorial Card v2 schema & rater prompt; 2026-12-19: weakness `whereItShows` renamed to `situations`, and evidenceBrief notes injury/rotation-shortened seasons; 2026-12-20: add `potentialRationale` and ladder-grounded Potential calibration; 2026-12-24: drop generic team-impact/club/league padding and use the last 18 to 24 months on current-form cards with thin current-season minutes.
+  "raterRules": '44c57749f6deb9ec6f7b2865d62e5951efbcdd74a9d5e098153e2f1e9d9c0e76',
+  // 2026-12-24: STRENGTH_ITEM_SCHEMA.impact and WEAKNESS_ITEM_SCHEMA.cost are now optional and drop forced team/league padding and sample phrases.
+  "raterTools": '7f4482aace8c4de6f3a0d9374d3c412bd5f47aa2d05f6ead15b882b40242232d',
 };
 
 await test('rating-path card serialization is untouched while chat and challenge use neutral headers', () => {
