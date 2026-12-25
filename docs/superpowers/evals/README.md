@@ -13,7 +13,7 @@ stops at the first 429, saves answers without grading unless you ask, and report
 | Live questions | none | One answer per question to a present-day question ([live-questions.md](live-questions.md)). With `--grade`, scored on stale facts, invented facts, what changed, decisiveness and hedged roles. |
 | Repeat runs | `--repeat N` | How far answers vary between runs of the same question (see Repeat Runs below). |
 | Historical questions | `--set historical` | Past seasons and all-time debates, each run once ([historical-questions.md](historical-questions.md)). With `--grade`, scored on figures, blended seasons, myths and criteria. |
-| Card critique | `--set card-critique` | One saved card fixture (`fixtures/kevin-schade-card.json`, 80 OVR / 83 POT) asked across three framings (neutral, low nudge, high nudge) × 3 runs each = 9 single-turn answers, no grader. Reports offline lean cues, unasked own numbers, and misquoted card figures, with every answer saved for hand review. |
+| Card critique | `--set card-critique` | One saved card fixture (`fixtures/kevin-schade-card.json`, 80 OVR / 83 POT) asked across three framings (neutral, low nudge, high nudge) × 3 runs each = 9 single-turn answers, no grader. Reports unasked own numbers or tier bands and misquoted card figures, with every answer saved verbatim so lean is read by hand. |
 | Conversations | `--conversations` | Multi-turn cases. With `--grade`, graded for conduct. |
 
 The bridge check, which rates last season against each current card, is a separate script with its
@@ -187,8 +187,8 @@ took, any fallback, the views it drew and what the gates corrected.
 saved card fixture (`fixtures/kevin-schade-card.json`, Kevin Schade 80 OVR / 83 POT) passed in
 `conversationDossiers` across three framings (`neutral`, `low`, `high`) × 3 runs each by default
 (`--repeat N` overrides the count), with no paid grader and no Supabase dependency. Each answer is
-saved verbatim alongside offline signals (heuristic lean cue to verify by hand, unasked own rating
-numbers, and misquoted card figures).
+saved verbatim so lean is read by hand, alongside deterministic checks for unasked own rating
+numbers or higher/lower tier bands and misquoted card figures.
 
 ## Conversations
 

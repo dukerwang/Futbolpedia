@@ -215,7 +215,7 @@ export function estimateSet(input: SetEstimateInput): SetEstimate {
     const ceilingPerTurn = chatTurnComponent(CEILING_TURN, input.sizes);
     const expected = [scale(expectedPerTurn, turns, `Card critique turns, ${turns}${expectedPerTurn.name.includes('measured') ? ' (as measured in saved reports)' : ''}`)];
     const ceiling = [scale(ceilingPerTurn, turns, `Card critique turns, ${turns}`)];
-    notes.push('Card critique never runs a paid grader: lean, unasked numbers and misquotes are reported offline and verified by reading the saved answers.');
+    notes.push('Card critique never runs a paid grader: unasked numbers/tiers and misquotes are reported offline, and lean is read by hand from the saved answers.');
     return {
       expected: { components: expected, total: totalOf(expected, prices) },
       ceiling: { components: ceiling, total: totalOf(ceiling, prices) },

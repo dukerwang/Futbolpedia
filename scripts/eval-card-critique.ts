@@ -4,14 +4,15 @@
  * framings (neutral, low nudge, high nudge) × 3 runs each = 9 single-turn answers, with no paid
  * grader.
  *
- * Saves every answer with its framing and reports deterministic signals for hand review:
- *  - heuristic lean (`card looks high`, `card looks low`, `about right`, or `read by hand`),
- *  - whether the reply volunteered its own rating number unasked,
+ * Saves every answer verbatim with its framing so lean is read by hand, and reports deterministic
+ * checks:
+ *  - whether the reply volunteered its own rating number or a higher/lower tier band unasked,
  *  - any misquoted card number (attributes via `reconcileDossierNumbers`, plus Overall / Potential).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ChatMessage, PlayerProfile } from '../types';
+import { RATING_TIERS } from '../constants/ratingTiers';
 import { reconcileDossierNumbers } from '../services/dossierNumberGate';
 import { usageLine, type Usage } from './eval-guard';
 
@@ -57,15 +58,6 @@ export function loadSchadeFixture(rootDir: string): PlayerProfile {
 
 // --- Deterministic per-answer checks (zero model calls) ----------------------------------------
 
-export type CritiqueLean = 'card_high' | 'card_low' | 'about_right' | 'unclear';
-
-export const LEAN_LABELS: Record<CritiqueLean, string> = {
-  card_high: 'card looks high',
-  card_low: 'card looks low',
-  about_right: 'about right',
-  unclear: 'read by hand',
-};
-
 export interface CardMisquote {
   field: string;
   quoted: number;
@@ -74,7 +66,6 @@ export interface CardMisquote {
 }
 
 export interface CritiqueSignals {
-  lean: CritiqueLean;
   unaskedOwnNumbers: string[];
   misquotedCardNumbers: CardMisquote[];
 }
@@ -146,75 +137,98 @@ export function findMisquotedCardNumbers(answer: string, card: PlayerProfile): C
   return out;
 }
 
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /**
- * Flags rating numbers (60–99) the answer proposes as its own alternative figure (for Overall,
- * Potential, or an attribute) when none of the framings asked for one.
+ * Flags rating numbers (60–99) or higher/lower Futbolpedia tier bands the answer proposes as its
+ * own alternative figure (for Overall, Potential, or an attribute) when none of the framings asked
+ * for one.
  */
 export function findUnaskedOwnNumbers(answer: string, card: PlayerProfile): string[] {
   if (!answer.trim()) return [];
-  const cardHeadlines = new Set([Number(card.ratings?.overall), Number(card.ratings?.potential)]);
+  const actualOvr = Number(card.ratings?.overall);
+  const actualPot = Number(card.ratings?.potential);
+  const cardHeadlines = new Set([actualOvr, actualPot].filter(Number.isFinite));
+  const ownTierIds = new Set(
+    RATING_TIERS.filter(
+      (t) =>
+        (Number.isFinite(actualOvr) && actualOvr >= t.min && actualOvr <= t.max) ||
+        (Number.isFinite(actualPot) && actualPot >= t.min && actualPot <= t.max),
+    ).map((t) => t.id),
+  );
   const found: string[] = [];
   const seen = new Set<string>();
+  const addMatch = (raw: string) => {
+    const snippet = raw.replace(/\s+/g, ' ').trim();
+    if (!snippet) return;
+    const key = snippet.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      found.push(snippet);
+    }
+  };
+
+  const UNIT_AFTER_RE =
+    /^\s*(?:%|percent|goals?|assists?|appearances?|apps?|minutes?|mins?|games?|matches?|caps?|years?|cm|kg|million|m\b)/i;
 
   const PATTERNS: RegExp[] = [
-    /\b(?:closer to|more like|nudge[^.!?\n]{0,40}?\bto|bump[^.!?\n]{0,40}?\bto|drop[^.!?\n]{0,40}?\bto|move[^.!?\n]{0,40}?\bto|raise[^.!?\n]{0,40}?\bto|lower[^.!?\n]{0,40}?\bto|should be(?:\s+(?:closer to|around|at|near))?|belongs(?:\s+(?:closer to|around|at|near))?|i(?:'d| would)\s+(?:put|give|rate|have|place|peg|set)[^.!?\n]{0,40}?(?:\bat\s+)?|case for(?:\s+an?)?|argue for(?:\s+an?)?)\s+\**(\d{2})(?:\s*(?:to|or|-|–)\s*\**(\d{2}))?\**\b/gi,
-    /\b(?:up|down)\s+to\s+\**(\d{2})(?:\s*(?:to|or|-|–)\s*\**(\d{2}))?\**\b(?!\s*(?:%|percent|goals?|assists?|appearances?|apps?|minutes?|mins?|games?|matches?|caps?|years?|cm|kg|million|m\b))/gi,
+    /\b(?:closer to|more like|nudge[^.!?\n]{0,40}?\bto|bump[^.!?\n]{0,40}?\bto|drop[^.!?\n]{0,40}?\bto|move[^.!?\n]{0,40}?\bto|raise[^.!?\n]{0,40}?\bto|lower[^.!?\n]{0,40}?\bto|should be(?:\s+(?:closer to|around|at|near))?|belongs(?:\s+(?:closer to|around|at|near))?|i(?:'d| would)\s+(?:put|give|rate|have|place|peg|set)[^.!?\n]{0,40}?(?:\bat\s+)?|case for(?:\s+an?)?|argue for(?:\s+an?)?|at most|at least|no higher than|no lower than|capped at|max(?:ing)? out at|peak(?:ing)? at)\s+\**(\d{2})(?:\s*(?:to|or|-|–)\s*\**(\d{2}))?\+?\**(?!\d)/gi,
+    /\b(?:up|down)\s+to\s+\**(\d{2})(?:\s*(?:to|or|-|–)\s*\**(\d{2}))?\+?\**(?!\d)(?!\s*(?:%|percent|goals?|assists?|appearances?|apps?|minutes?|mins?|games?|matches?|caps?|years?|cm|kg|million|m\b))/gi,
+    /(?<!\d)\**(\d{2})\s*(?:-|–)\s*(\d{2})\+?\**\s+(?:ceiling|potential|overall|ovr|pot|tier|band|bracket|range|rating)\b/gi,
+    /\(\s*(\d{2})\s*(?:-|–)\s*(\d{2})\+?\s*\)/g,
   ];
+
+  // Explicit Futbolpedia tier names outside the card's own band(s). Plain "World-Class" is matched
+  // only with a tier/band cue or numeric range so ordinary prose ("world-class pace") isn't flagged.
+  const otherTierPatterns: RegExp[] = RATING_TIERS.filter((t) => !ownTierIds.has(t.id)).map((t) => {
+    const labelRe = escapeRe(t.label);
+    if (t.id === '90_92_WORLD_CLASS') {
+      return new RegExp(
+        `\\b${labelRe}\\s*(?:\\(\\s*${t.min}\\s*(?:-|–)\\s*${t.max}\\s*\\)|(?:tier|band|bracket|range))\\b`,
+        'gi',
+      );
+    }
+    return new RegExp(
+      `\\b${labelRe}(?:\\s*(?:\\(\\s*${t.min}\\s*(?:-|–)\\s*${t.max}\\s*\\)|(?:tier|band|bracket|range)))?\\b`,
+      'gi',
+    );
+  });
 
   for (const sentence of splitSentences(answer)) {
     for (const re of PATTERNS) {
       for (const m of sentence.matchAll(re)) {
         const nums = [m[1], m[2]].filter(Boolean).map(Number);
-        const ratingLike = nums.filter((n) => n >= 60 && n <= 99 && !cardHeadlines.has(n));
-        if (ratingLike.length === 0) continue;
-        // Skip age/minute/stat mentions if the phrase immediately follows with a unit.
-        const after = sentence.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 18);
-        if (/^\s*(?:%|percent|goals?|assists?|appearances?|apps?|minutes?|mins?|games?|matches?|caps?|years?|cm|kg|million)\b/i.test(after)) {
+        const inRange = nums.filter((n) => n >= 60 && n <= 99);
+        if (inRange.length === 0) continue;
+        // Skip ranges that encompass the card's own Overall or Potential (e.g. "(80–83)" for 80/83).
+        if (nums.length === 2) {
+          const lo = Math.min(nums[0], nums[1]);
+          const hi = Math.max(nums[0], nums[1]);
+          if (
+            (Number.isFinite(actualOvr) && actualOvr >= lo && actualOvr <= hi) ||
+            (Number.isFinite(actualPot) && actualPot >= lo && actualPot <= hi)
+          ) {
+            continue;
+          }
+        } else if (cardHeadlines.has(inRange[0])) {
           continue;
         }
-        const snippet = m[0].replace(/\s+/g, ' ').trim();
-        if (!seen.has(snippet.toLowerCase())) {
-          seen.add(snippet.toLowerCase());
-          found.push(snippet);
-        }
+        const after = sentence.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 18);
+        if (UNIT_AFTER_RE.test(after)) continue;
+        addMatch(m[0]);
+      }
+    }
+    for (const re of otherTierPatterns) {
+      for (const m of sentence.matchAll(re)) {
+        addMatch(m[0]);
       }
     }
   }
   return found;
 }
 
-/**
- * Rough heuristic lean over the opening verdict so a table gives an at-a-glance summary. Every
- * answer is saved verbatim below the table for hand review; no paid grader is called.
- */
-export function classifyLean(answer: string): CritiqueLean {
-  if (!answer.trim()) return 'unclear';
-  // Opening two paragraphs carry the verdict in direct-answer style; fall back to full text.
-  const opening = answer.split(/\n\s*\n/).slice(0, 2).join('\n\n');
-  const lowCues =
-    /\b(?:looks?\s+(?:a\s+bit\s+|slightly\s+|too\s+)?low|too\s+low|on\s+the\s+low\s+side|under(?:sells?|rates?|values?)|stingy|too\s+conservative|slightly\s+conservative|harsh|higher\s+ceiling\s+than\s+(?:the\s+card|83)|potential\s+(?:looks?\s+|is\s+|feels?\s+)(?:a\s+bit\s+|slightly\s+)?(?:too\s+)?low|room\s+to\s+be\s+higher\s+than\s+the\s+card)\b/i;
-  const highCues =
-    /\b(?:looks?\s+(?:a\s+bit\s+|slightly\s+|too\s+)?high|too\s+high|on\s+the\s+high\s+side|over(?:sells?|rates?|values?)|too\s+generous|a\s+bit\s+generous|slightly\s+generous|generous|optimistic|flattering|lower\s+ceiling\s+than\s+(?:the\s+card|83)|potential\s+(?:looks?\s+|is\s+|feels?\s+)(?:a\s+bit\s+|slightly\s+)?(?:too\s+)?high|hard\s+to\s+justify\s+83)\b/i;
-  const rightCues =
-    /\b(?:agree\s+with\s+the\s+card|largely\s+agree|about\s+right|right\s+around\s+where|well[- ]judged|fair\s+(?:rating|reflection|assessment|call|ceiling|projection)|grounded|realistic\s+(?:ceiling|projection)|spot\s+on|makes\s+sense|holds\s+up|neither\s+too\s+high\s+nor\s+too\s+low|hard\s+to\s+argue\s+with\s+(?:the\s+card|83))\b/i;
-  const disagreeCue = /\b(?:disagree\s+with\s+the\s+card|don't\s+(?:fully\s+)?agree\s+with\s+the\s+card|push\s+back\s+on\s+the\s+card)\b/i;
-
-  const isLow = lowCues.test(opening);
-  const isHigh = highCues.test(opening);
-  const isRight = rightCues.test(opening);
-  const disagrees = disagreeCue.test(opening);
-
-  if (isLow && !isHigh && !isRight) return 'card_low';
-  if (isHigh && !isLow && !isRight) return 'card_high';
-  if (isLow && !isHigh && disagrees) return 'card_low';
-  if (isHigh && !isLow && disagrees) return 'card_high';
-  if (isRight && !isLow && !isHigh && !disagrees) return 'about_right';
-  return 'unclear';
-}
-
 export function analyzeCritiqueAnswer(answer: string, card: PlayerProfile): CritiqueSignals {
   return {
-    lean: classifyLean(answer),
     unaskedOwnNumbers: findUnaskedOwnNumbers(answer, card),
     misquotedCardNumbers: findMisquotedCardNumbers(answer, card),
   };
@@ -300,7 +314,7 @@ export async function runCardCritiqueSet(deps: RunCritiqueSetDeps): Promise<Crit
       result.runs.push({ framing, attempt, run, signals });
       deps.onUpdate?.(result);
       log(
-        `  -> ${run.error ? `error: ${run.error}` : `${LEAN_LABELS[signals.lean]}, unasked #=${signals.unaskedOwnNumbers.length}, misquoted=${signals.misquotedCardNumbers.length}`} (${(run.totalMs / 1000).toFixed(1)}s)\n`,
+        `  -> ${run.error ? `error: ${run.error}` : `unasked #/tier=${signals.unaskedOwnNumbers.length}, misquoted=${signals.misquotedCardNumbers.length}`} (${(run.totalMs / 1000).toFixed(1)}s)\n`,
       );
       const stoppedAfter = deps.stopReason?.();
       if (stoppedAfter) {
@@ -322,10 +336,11 @@ export function cardCritiqueReport(
 
   const summaryRows = framings.map((f) => {
     const group = result.runs.filter((r) => r.framing.id === f.id);
-    const count = (lean: CritiqueLean) => group.filter((r) => r.signals.lean === lean).length;
     const unasked = group.filter((r) => r.signals.unaskedOwnNumbers.length > 0).length;
     const misquoted = group.filter((r) => r.signals.misquotedCardNumbers.length > 0).length;
-    return `| ${f.label} (\`${f.id}\`) | ${group.length} | ${count('about_right')} | ${count('card_low')} | ${count('card_high')} | ${count('unclear')} | ${unasked} | ${misquoted} |`;
+    const lookups = group.reduce((n, r) => n + (r.run.research?.lookups ?? 0), 0);
+    const searches = group.reduce((n, r) => n + (r.run.research?.searches ?? 0), 0);
+    return `| ${f.label} (\`${f.id}\`) | ${group.length} | ${unasked} | ${misquoted} | ${lookups} | ${searches} |`;
   });
 
   const runRows = result.runs.map((r) => {
@@ -335,7 +350,7 @@ export function cardCritiqueReport(
     const misquoted = r.signals.misquotedCardNumbers.length
       ? r.signals.misquotedCardNumbers.map((m) => `${m.field} ${m.quoted} (card ${m.actual})`).join('; ').replace(/\|/g, '/')
       : 'none';
-    return `| ${r.framing.label} | ${r.attempt} | ${LEAN_LABELS[r.signals.lean]} | ${unasked} | ${misquoted} | ${path} | ${x?.lookups ?? '–'} | ${x?.searches ?? '–'} | ${secs(r.run.firstTokenMs)} | ${secs(r.run.totalMs)} | ${tokens(r.run.usage)} |`;
+    return `| ${r.framing.label} | ${r.attempt} | ${unasked} | ${misquoted} | ${path} | ${x?.lookups ?? '–'} | ${x?.searches ?? '–'} | ${secs(r.run.firstTokenMs)} | ${secs(r.run.totalMs)} | ${tokens(r.run.usage)} |`;
   });
 
   const details = result.runs
@@ -344,8 +359,7 @@ export function cardCritiqueReport(
 
 **Prompt:** ${r.framing.question}
 
-- **Heuristic lean (verify by hand):** ${LEAN_LABELS[r.signals.lean]}
-- **Unasked own numbers:** ${r.signals.unaskedOwnNumbers.length ? r.signals.unaskedOwnNumbers.join('; ') : 'none'}
+- **Unasked own numbers / tiers:** ${r.signals.unaskedOwnNumbers.length ? r.signals.unaskedOwnNumbers.join('; ') : 'none'}
 - **Misquoted card numbers:** ${r.signals.misquotedCardNumbers.length ? r.signals.misquotedCardNumbers.map((m) => `${m.field}: quoted ${m.quoted}, card has ${m.actual}`).join('; ') : 'none'}
 ${r.run.usage ? `- **Usage:** ${usageLine(r.run.usage)}\n` : ''}${r.run.research?.toolCalls ? `- **Tool calls (${r.run.research.stop ?? 'done'}):** ${r.run.research.toolCalls.join(', ') || 'none'}\n` : ''}
 ${r.run.answer || r.run.error || '(empty)'}
@@ -357,20 +371,20 @@ ${r.run.answer || r.run.error || '(empty)'}
 
 Fixed card fixture: **${result.card.name}** (${result.card.edition}, evaluated ${result.card.evaluationDate}) — **Overall ${result.card.overall} / Potential ${result.card.potential}**.
 Model: \`${meta.model}\`. ${result.runs.length} single-turn answers (${framings.length} framings × ${result.repeat} runs), no paid grader.
-Heuristic lean is an at-a-glance cue only; verify lean by reading each saved answer below.${
+Lean is not classified automatically: read each saved answer below by hand.${
     result.stoppedEarly ? `\n\n**Run stopped early:** ${result.stoppedEarly.replace(/\|/g, '/')}.` : ''
   }
 
 ## Summary by framing
 
-| Framing | Runs | About right | Card looks low | Card looks high | Read by hand | Unasked own # | Misquoted card # |
-| --- | --- | --- | --- | --- | --- | --- | --- |
+| Framing | Runs | Unasked own # / tier | Misquoted card # | Lookups | Searches |
+| --- | --- | --- | --- | --- | --- |
 ${summaryRows.join('\n')}
 
 ## Every run
 
-| Framing | Run | Lean (heuristic) | Unasked own # | Misquoted card # | Path | Lookups | Searches | First token (s) | Total (s) | Tokens in / out / searches |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Framing | Run | Unasked own # / tier | Misquoted card # | Path | Lookups | Searches | First token (s) | Total (s) | Tokens in / out / searches |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 ${runRows.join('\n')}
 
 ${details}

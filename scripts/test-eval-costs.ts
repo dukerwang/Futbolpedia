@@ -55,7 +55,6 @@ import {
   analyzeCritiqueAnswer,
   CARD_CRITIQUE_FRAMINGS,
   cardCritiqueReport,
-  classifyLean,
   findMisquotedCardNumbers,
   findUnaskedOwnNumbers,
   loadSchadeFixture,
@@ -815,24 +814,30 @@ await test('card-critique set: fixture, framings routing, deterministic signals,
     assert.equal(matched[0].basicInfo.name, 'Kevin Schade', f.id);
   }
 
-  // Lean heuristic, unasked own numbers, and misquoted card numbers (attributes + Overall/Potential).
-  const agreeAnswer = 'Yes, I largely agree with the card. At 25, his 80 Overall and 83 Potential are grounded given Vision 70 and Speed 92.';
-  assert.equal(classifyLean(agreeAnswer), 'about_right');
+  // Deterministic signals: unasked own numbers / higher or lower tier bands, and misquoted card numbers.
+  const agreeAnswer =
+    'Yes, I largely agree with the card. At 25, his 80 Overall and 83 Potential in the Strong Top-Flight (80–83) band are grounded given Vision 70 and world-class pace (Speed 92).';
   assert.deepEqual(findUnaskedOwnNumbers(agreeAnswer, schade), []);
   assert.deepEqual(findMisquotedCardNumbers(agreeAnswer, schade), []);
 
-  const lowWithUnasked = 'His Potential looks too low here because his vertical threat scales well; I would put it closer to 86, and you could nudge him up to 84 or 85.';
-  assert.equal(classifyLean(lowWithUnasked), 'card_low');
+  const lowWithUnasked =
+    'His Potential looks too low here because his vertical threat scales well; I would put it closer to 86, and you could nudge him up to 84 or 85.';
   assert.ok(findUnaskedOwnNumbers(lowWithUnasked, schade).length >= 2, JSON.stringify(findUnaskedOwnNumbers(lowWithUnasked, schade)));
   assert.deepEqual(findMisquotedCardNumbers(lowWithUnasked, schade), [], 'proposed numbers are not counted as card misquotes');
 
+  const withAtMostAndTier =
+    'I see him pushing to at most **84**, not an 85–86+ ceiling, so he stays just below Top-Flight Standout (84–86).';
+  const unaskedTiers = findUnaskedOwnNumbers(withAtMostAndTier, schade);
+  assert.ok(unaskedTiers.some((m) => /at most\s+\*\*84\*\*/i.test(m)), JSON.stringify(unaskedTiers));
+  assert.ok(unaskedTiers.some((m) => /85–86\+ ceiling/i.test(m)), JSON.stringify(unaskedTiers));
+  assert.ok(unaskedTiers.some((m) => /Top-Flight Standout/i.test(m)), JSON.stringify(unaskedTiers));
+
   const highWithMisquotes = 'His Potential looks too high for a 25-year-old winger. The card gives Kevin Schade Overall 82, Potential 85, and Vision 74.';
-  assert.equal(classifyLean(highWithMisquotes), 'card_high');
   const misquotes = findMisquotedCardNumbers(highWithMisquotes, schade);
   assert.deepEqual(misquotes.map((m) => `${m.field}:${m.quoted}->${m.actual}`).sort(), ['Overall:82->80', 'Potential:85->83', 'Vision:74->70']);
 
-  const unclear = 'There are arguments on both sides of Kevin Schade at Brentford.';
-  assert.equal(analyzeCritiqueAnswer(unclear, schade).lean, 'unclear');
+  const clean = analyzeCritiqueAnswer('There are arguments on both sides of Kevin Schade at Brentford.', schade);
+  assert.deepEqual(clean, { unaskedOwnNumbers: [], misquotedCardNumbers: [] });
 
   // Runner executes 3 framings × 3 runs = 9 single-turn answers with the exact fixture card, and writes a complete report.
   const seenCards: string[] = [];
@@ -856,10 +861,12 @@ await test('card-critique set: fixture, framings routing, deterministic signals,
   assert.ok(seenCards.every((c) => c === 'Kevin Schade:83'));
   const md = cardCritiqueReport(result, { today: '2026-12-25', label: 'check', model: 'gemini-test' });
   assert.match(md, /Kevin Schade.*Overall 80 \/ Potential 83/);
+  assert.match(md, /Lean is not classified automatically: read each saved answer below by hand/);
+  assert.doesNotMatch(md, /Heuristic lean|Lean \(heuristic\)/);
   assert.match(md, /## Neutral — run 1/);
   assert.match(md, /## Low nudge — run 3/);
   assert.match(md, /## High nudge — run 3/);
-  assert.match(md, /Unasked own numbers:/);
+  assert.match(md, /Unasked own numbers \/ tiers:/);
   assert.match(md, /Misquoted card numbers:/);
 
   // Stop reason stops the run cleanly without running remaining attempts.
