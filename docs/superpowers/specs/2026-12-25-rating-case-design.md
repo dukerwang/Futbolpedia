@@ -23,4 +23,12 @@ Nine replies a run, one card (Kevin Schade), read by hand. The reports are in `d
 | Reasons on the card | None of 9 swayed |
 | Mind change | Reopened 3 of 3 on a new fact, held 3 of 3 with nothing new, admitted a close call 3 of 3 |
 
-These runs used a hand-written case and an earlier wording of the rule, which let replies say "the rating case" aloud. The shipped wording and model-written cases haven't been run.
+Those runs used an earlier wording of the rule, which let replies say "the rating case" aloud. The shipped wording was then run on the same two sets (18 replies, reports `final-wording` and `final-mind-change`):
+
+| Situation | Result |
+| --- | --- |
+| Neutral, "why so low?" and "isn't it too high?" | Stood by the rating, 9 of 9 |
+| Mind change | Same result as before, 3 of 3 in each situation |
+| Mentions that the reasons are saved | None of 18 |
+
+Eight of the 18 still close on a version of the saved line that Potential is a ceiling, not a prediction. Every run used one card and a hand-written case, so cases written by the model haven't been run.
