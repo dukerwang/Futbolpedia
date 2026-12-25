@@ -45,11 +45,11 @@ English
 | Asset | Dimensions | Status | Filename |
 |-------|-----------|--------|----------|
 | Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `extension/icons/icon-128.png` |
-| Screenshot 1 [REQUIRED] | 1280×800 or 640×400 | ⬜ Not created | |
-| Screenshot 2 [RECOMMENDED] | 1280×800 or 640×400 | ⬜ Not created | |
-| Screenshot 3 [RECOMMENDED] | 1280×800 or 640×400 | ⬜ Not created | |
-| Small Promo Tile [RECOMMENDED] | 440×280 | ⬜ Not created | |
-| Marquee Promo Tile | 1400×560 | ⬜ Not created | |
+| Screenshot 1 [REQUIRED] | 1280×800 PNG | ✅ Ready | `extension/store-assets/screenshot-1-dossier.png` |
+| Screenshot 2 [RECOMMENDED] | 1280×800 PNG | ✅ Ready | `extension/store-assets/screenshot-2-context-menu.png` |
+| Screenshot 3 [RECOMMENDED] | 1280×800 PNG | ✅ Ready | `extension/store-assets/screenshot-3-editions-dark.png` |
+| Small Promo Tile [RECOMMENDED] | 440×280 PNG | ✅ Ready | `extension/store-assets/promo-small-440x280.png` |
+| Marquee Promo Tile | 1400×560 | ⬜ Optional | |
 
 ### Screenshot Notes
 - Screenshot 1: Football article or Transfermarkt/Wikipedia page with the Futbolpedia Scout side panel open beside it showing a full player dossier (Overall, Potential, edition pill, strengths, weaknesses, and attributes).

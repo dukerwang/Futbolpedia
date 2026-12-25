@@ -42,9 +42,12 @@ function shouldBypass(url) {
   );
 }
 
-function isStaticAsset(pathname) {
+function isImmutableAsset(pathname) {
+  return pathname.startsWith('/assets/');
+}
+
+function isMutableStaticAsset(pathname) {
   return (
-    pathname.startsWith('/assets/') ||
     pathname.startsWith('/icons/') ||
     pathname === '/favicon.svg' ||
     pathname === '/manifest.webmanifest'
@@ -68,7 +71,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (isStaticAsset(url.pathname)) {
+  if (isImmutableAsset(url.pathname)) {
     event.respondWith(
       caches.match(request).then(async (cached) => {
         if (cached) return cached;
@@ -78,6 +81,25 @@ self.addEventListener('fetch', (event) => {
           cache.put(request, response.clone()).catch(() => {});
         }
         return response;
+      }),
+    );
+    return;
+  }
+
+  if (isMutableStaticAsset(url.pathname)) {
+    // Stale-while-revalidate so manifest and icon updates propagate without waiting for a cache bump.
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        const networkFetch = fetch(request)
+          .then(async (response) => {
+            if (response.ok && response.type === 'basic') {
+              const cache = await caches.open(CACHE_NAME);
+              cache.put(request, response.clone()).catch(() => {});
+            }
+            return response;
+          })
+          .catch(() => cached);
+        return cached || networkFetch;
       }),
     );
   }
