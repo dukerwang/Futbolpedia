@@ -24,7 +24,15 @@ import { DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION } from '../prompts/dossierPrompt';
 import { buildConversationalScoutInstruction } from '../prompts/chatPrompt';
 import type { PlayerProfile } from '../types';
 import { CALIBRATION_EPOCH_MS } from '../services/dossierCache';
-import { buildLockedDossiersBlock, buildSavedDossiersBlock } from '../services/dossierContext';
+import {
+  buildChatSavedDossiersBlock,
+  buildLockedDossiersBlock,
+  buildReferenceCardsBlock,
+  buildSavedDossiersBlock,
+  serializeCardForChallenge,
+  serializeCardForReference,
+  serializeProfileForHistory,
+} from '../services/dossierContext';
 import { challengeInstructions } from '../services/conversationalScout';
 import { CHAT_DECLARATIONS, DEFAULT_RESEARCH_BUDGET, chatInstructions, researchRules } from '../services/chatTurn';
 import { RATER_BUDGET, RATER_DECLARATIONS } from '../services/agenticRater';
@@ -56,12 +64,13 @@ const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
  * `chat` and `chatWithEafc` updated on 2026-12-19 to drop the numbered 1-2-3-4 head-to-head phase checklist while keeping direct contrast across on-ball, out-of-possession, and transition phases.
  * All four updated on 2026-12-19 so `60–89` rating tiers in `constants/ratingTiers.ts` describe individual on-pitch ability rather than squad role or starter status.
  * All four updated on 2026-12-20 to remove rigid age-bracket Potential gates and calibrate Potential organically on the 1–99 scale and anchor ladder.
+ * `chat` and `chatWithEafc` updated on 2026-12-25 to separate chat analyst identity from stored cards (neutral reference framing, strict card-quote accuracy, direction+reason by default with own number only when asked, and dropping forced-card-obedience rules).
  */
 const PINNED = {
   core: 'a9c6bdfbf2b0fbdd989a3869d78f63ca4052f17428590788db999f65937fe160',
   synthesis: '4a041f1d509227375fb75540759e5e9713df5a7dd865492efd70f98e3c348f92',
-  chat: 'd8d785046fabfb146880b098ab188dd2a6aea3c4e94179c34e468a305dc04ab1',
-  chatWithEafc: 'f2389732046438cbf9be936f9383e378c2d13734b0a619c48ef35d5191c6e710',
+  chat: 'e20c23ec0b3ac2819b6f6b49d51a0ca7cacd859a8bcfb59bd9f1f2ae00112997',
+  chatWithEafc: '253c8301a1150223a76ddc18678e2ec2c26f3734061a8c0d41281a04eb276a16',
 };
 
 await test('the scouting core is byte-identical to the single string it was', () => {
@@ -83,6 +92,15 @@ await test("chat explains an order between carded players from the cards, never 
   assert.match(chat, /head-to-head comparisons and the reasons given/);
   assert.match(chat, /Never introduce a criterion the cards don't state in order to defend it/);
   assert.match(chat, /point them to Challenge on the card/);
+});
+
+await test("chat's system instruction separates analyst identity from cards without exposing rating internals", () => {
+  const chat = buildConversationalScoutInstruction(false);
+  assert.match(chat, /not a verdict you authored or have to defend/);
+  assert.match(chat, /Any Overall, Potential or attribute number you state as the card's must match that card exactly/);
+  assert.match(chat, /only when the user asks for one/);
+  assert.doesNotMatch(chat, /Ratings Follow the Verdict/);
+  assert.doesNotMatch(chat, /Rating Desk/i);
 });
 
 await test('the sections compose the core in order, each starting with its heading', () => {
@@ -148,7 +166,9 @@ const pathOutputs = (): Record<string, string> => {
   out.challenge = challengeInstructions();
   out.researchRules = researchRules(DEFAULT_RESEARCH_BUDGET);
   out.lockedDossiers = buildLockedDossiersBlock([card('Player One')]);
+  out.referenceCards = buildReferenceCardsBlock([card('Player One')]);
   out.savedDossiers = buildSavedDossiersBlock([card('Player One')], false);
+  out.chatSavedDossiers = buildChatSavedDossiersBlock([card('Player One')], false);
   out.savedArchive = buildSavedDossiersBlock([card('Player One')], true);
   out.situation = formatSituation(situation);
   out.gaffaReasoning = GAFFA_MANAGER_REASONING;
@@ -164,20 +184,23 @@ const pathOutputs = (): Record<string, string> => {
  * the two were identical. A deliberate change to a builder updates its hash here.
  */
 const PINS: Record<string, string> = {
-  "chat head_to_head": 'f26470877551af744a93df5edc98ed289f5119bec2c065685ba95d3ecdf2cbc0',
+  // 2026-12-25: chat modes read `<reference_cards>` as neutral reference records, keep strict card-quote accuracy, and form independent evidence-backed judgment (direction+reason by default, own number only when asked).
+  "chat head_to_head": 'fb2127515e9cff6796a329254bde7d4101e6434b60ece7d497cbdaa465e76da0',
   "chat archive": 'd73b7880f0eacce29f9d1156716d30ddc02b8ec627a527770962ee7a6df6f5cd',
-  "chat player_qa": '32145f50eb5203c47b8feb8ff38e910a09e01fcdd1b8554802338bf300692852',
-  "chat ranking_or_tierlist": '2050814cbaa7b3ff347729572334da256122829bd59ce059a80e42f2a797ab13',
+  "chat player_qa": '83e95c4f60a96bc68ea43786c85c071d2e126683933bfbc90c779948615b4f05',
+  "chat ranking_or_tierlist": '23a6f2b66109aa112586fd91a1b03e8514d866f13a0f8cf1437e6c3aa39f4ea9',
   "chat tactical_or_system": 'dd828f986166b9b7677c46b63f15865923c7ee150a1d87662cf30fbb3558954f',
   "chat squad_or_recruitment": '0e55f3211a44ec7e1c44b87ee3c459510a4dd4d9c091f04685942d8270efda11',
-  "chat debate_or_verdict": 'bfb7d737d756393656eb4bf1ac51291daa331588f85b6334d104c37b7f398371',
-  "chat dossier": 'b793cf5f4dd78ce357ee255f680832bb6c9ee53935d09ab1b5dd0e9fc0448ff0',
+  "chat debate_or_verdict": 'f93f6224f898e3058437c23954fb3bb36252eddeec7b6799b5c4a254ce1ad711',
+  "chat dossier": '5d4b499e62c31a6128100be870d80b3213b2021b1ae0b26c65823880c7ab792a',
   "chat gaffa": 'e7e09f9465d7c4b92aef4f9e4b71f604115bfec4f1a36457269737635d55ea9a', // 2026-12-15: the league tools: moves, clubs and scores
-  // 2026-12-17: a moved Overall is checked by the locked-ladder calibration panel; reply explains standing strictly in football terms without exposing internal anchors/ladder/panel.
-  "challenge": 'bcb5af9b4d62a16575c5934e3789f34aa453c206a618ef134e70310f159e6731',
+  // 2026-12-17: a moved Overall is checked by the locked-ladder calibration panel; 2026-12-25: other cards travel in `<reference_cards>`.
+  "challenge": '1df708e75ebc8262be4c56da3d9452b3fcbb201ef4d613116884e0259adf0674',
   "researchRules": '6affda363ecb0c47e174b804096916b857ef0c2d2657e3834d9d7c040a3b46c6', // 2026-12-22: specific match incidents and date-specific table permutations require evidence
   "lockedDossiers": '3ffe99ef18557cdb462c8ba157a36603189bd3f41db0476f8a20db8cbe37992f',
+  "referenceCards": 'f5ca3ec1e13bd7199045230723eba3524599bf91940a1cb74a8677f40e474227', // 2026-12-25: chat's neutral reference block (rating path keeps lockedDossiers unchanged)
   "savedDossiers": '97c351563c4a3e9f56e9f25df0be73f1876c69dab353401289bc837383d491ee',
+  "chatSavedDossiers": '9ae596d182421ccd8cee30f74d2a2f9f373df2c6b791604ef7aa720aa2ea0977', // 2026-12-25: chat's neutral saved-card reference block
   "savedArchive": '5a8a8e5a33893fd8c4ccd22894c0c1a2fd2d8e34abe71f7372c62445aabc2177',
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
   "gaffaReasoning": 'cfa2be2077619ba41ada9bc5d010d02b211cc819d24deff8ac1e273ae4850540', // 2026-12-15: value against the league's fees, points in context, a trade on both horizons
@@ -186,6 +209,16 @@ const PINS: Record<string, string> = {
   "raterRules": '7c2ed1cd84711e8fb17efe58ac56160185770d5dd28bbf17217a435fd762250b',
   "raterTools": '09d3be4c4f233b06dd08ae2aac466873971784f6322987236c747ff416b355fd',
 };
+
+await test('rating-path card serialization is untouched while chat and challenge use neutral headers', () => {
+  const sample = card('Player One');
+  assert.equal(sha(serializeProfileForHistory(sample)), '2c43e6392e2a5c0ca2725c11663126c41fab78568ca51f5469bb9b4eb4e1e125');
+  assert.match(serializeProfileForHistory(sample), /DOSSIER YOU \(Futbolpedia\) PREVIOUSLY GENERATED/);
+  assert.match(serializeCardForReference(sample), /CARD ON FILE/);
+  assert.doesNotMatch(serializeCardForReference(sample), /DOSSIER YOU/);
+  assert.match(serializeCardForChallenge(sample), /CARD UNDER REVIEW/);
+  assert.doesNotMatch(serializeCardForChallenge(sample), /DOSSIER YOU/);
+});
 
 await test('every path builds the instructions it always did', () => {
   const outputs = pathOutputs();

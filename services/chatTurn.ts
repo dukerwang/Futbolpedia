@@ -39,7 +39,19 @@ import {
   wantsPrimeOf,
   type FigureCheck,
 } from './conversationalScout';
-import { buildHistoryContents, getCardKey, grepDossiers, mergeAllCalibratedDossiers, serializeProfileForHistory, type DossierGrepParams } from './dossierStore';
+import {
+  buildHistoryContents,
+  buildReferenceCardsBlock,
+  collectChatReferenceCards,
+  getCardKey,
+  grepDossiers,
+  mergeAllCalibratedDossiers,
+  pickCardPerPlayer,
+  REFERENCE_CARD_HEADER,
+  REFERENCE_CARDS_INTRO,
+  serializeCardForReference,
+  type DossierGrepParams,
+} from './dossierStore';
 import { toBasePlayerSlug } from './dossierCards';
 import type { DossierLookup } from './dossierLookup';
 import { leagueKey, nameTokens, sameLeagueName } from './liveFootball';
@@ -781,6 +793,8 @@ export interface ChatTurnParams {
   conversationDossiers: PlayerProfile[];
   savedDossiers: PlayerProfile[];
   lockedDossiersBlock: string;
+  /** Additional cards referenced for this chat turn (bundled into `<reference_cards>` alongside history and conversation cards). */
+  referenceCards?: PlayerProfile[];
   savedDossiersBlock: string;
   peerLedgerBlock?: string;
   /** Optional base64 data URL image attached to this turn's message. */
@@ -811,6 +825,7 @@ export interface ChatTurnFallbackState {
   isArchive: boolean;
   analyticalMode: string;
   cardsInPlay: PlayerProfile[];
+  referenceCardsBlock: string;
   storedBlock: string;
   gaffaBag?: GaffaContextBag;
   gaffaTurn: GaffaTurn | null;
@@ -943,8 +958,26 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   // The cards in play, as the default path picks them.
   const allCalibrated = mergeAllCalibratedDossiers(params.savedDossiers, params.conversationDossiers);
   const { matchedCards, lockedCards } = cardsForTurn(message, route.targetPlayers, allCalibrated, past);
+  // Every card from this turn's matches, the history window (including legacy comparisons), and
+  // unposted conversation cards rides in `<reference_cards>` on the user turn side, each once.
+  const referenceCards = collectChatReferenceCards({
+    referenced: [...lockedCards, ...(params.referenceCards ?? [])],
+    history,
+    conversationProfiles: params.conversationDossiers,
+  });
+  const referenceCardsBlock = buildReferenceCardsBlock(referenceCards);
+  // `lockedCards` drives `anchored` and `cards_in_play`; `cardsInPlay` also holds one card per
+  // other player in `<reference_cards>` so attribute quote checks and `show_dossier` cover them.
   const cardsInPlay: PlayerProfile[] = [...lockedCards];
-  const tools = deps.tools ?? liveToolset([...lockedCards, ...allCalibrated]);
+  const inPlaySlugs = new Set(cardsInPlay.map((c) => toBasePlayerSlug(c.basicInfo.name)));
+  for (const c of pickCardPerPlayer(referenceCards, past)) {
+    const slug = toBasePlayerSlug(c.basicInfo.name);
+    if (!inPlaySlugs.has(slug)) {
+      cardsInPlay.push(c);
+      inPlaySlugs.add(slug);
+    }
+  }
+  const tools = deps.tools ?? liveToolset([...cardsInPlay, ...allCalibrated]);
   const gaps = editionGaps(lockedCards, past, message, matchedCards);
   // The cards anchor a judgment on a past turn, and on a present one comparing two or more carded versions.
   const anchored = !isArchive && (past || comparesVersions(lockedCards));
@@ -1255,6 +1288,7 @@ ${priorFoundation}
 ${matchPlan ? `${DATED_MATCH_INSTRUCTIONS}\n${focusedBlock}` : ''}
 ${formatVerifiedManagersBlock(managersAtStart ?? [])}
 ${params.peerLedgerBlock ?? ''}
+${referenceCardsBlock}
 ${params.lockedDossiersBlock}
 ${params.savedDossiersBlock}${anchoredBlocks ? `\n${anchoredBlocks}` : ''}
 ${
@@ -1297,6 +1331,7 @@ ${
       [
         storedBlock,
         expandTables(formatLedger(ledger)),
+        referenceCardsBlock,
         params.lockedDossiersBlock,
         params.peerLedgerBlock ?? '',
         params.savedDossiersBlock,
@@ -1304,7 +1339,7 @@ ${
         gaffaBlock,
         ongoingThread,
         message,
-        ...cardsInPlay.map(serializeProfileForHistory),
+        ...cardsInPlay.map(serializeCardForReference),
         ...toolResults,
       ].join('\n'),
     grounded: [],
@@ -1395,7 +1430,10 @@ ${
 
   // The loop's text always streams from the model, so views and cards sit inside the reply.
   const cardCache = new Map<string, Promise<DossierLookup>>();
-  const alreadyProvidedCardKeys = new Set<string>(params.lockedDossiersBlock.trim() ? lockedCards.map(getCardKey) : []);
+  const alreadyProvidedCardKeys = new Set<string>([
+    ...referenceCards.map(getCardKey),
+    ...(params.lockedDossiersBlock.trim() ? lockedCards.map(getCardKey) : []),
+  ]);
   const dossierTools = createDossierTools({
     cardsInPlay,
     localCards: allCalibrated,
@@ -1790,6 +1828,7 @@ ${
     isArchive,
     analyticalMode,
     cardsInPlay,
+    referenceCardsBlock,
     storedBlock,
     gaffaBag,
     gaffaTurn,
@@ -1988,8 +2027,29 @@ export async function runPlainAnswerFallback(
   const past = state ? state.past : !isArchive && Boolean(params.historical);
   const allCalibrated = mergeAllCalibratedDossiers(params.savedDossiers, params.conversationDossiers);
   const fallbackCards = state ? null : cardsForTurn(message, route.targetPlayers, allCalibrated, past);
-  const cardsInPlay: PlayerProfile[] = state ? [...state.cardsInPlay] : [...(fallbackCards?.lockedCards ?? [])];
-  const anchored = state ? state.anchored : !isArchive && (past || comparesVersions(cardsInPlay));
+  const fallbackReferenceCards = state
+    ? []
+    : collectChatReferenceCards({
+        referenced: [...(fallbackCards?.lockedCards ?? []), ...(params.referenceCards ?? [])],
+        history,
+        conversationProfiles: params.conversationDossiers,
+      });
+  const referenceCardsBlock = state?.referenceCardsBlock ?? buildReferenceCardsBlock(fallbackReferenceCards);
+  const cardsInPlay: PlayerProfile[] = state
+    ? [...state.cardsInPlay]
+    : (() => {
+        const base = [...(fallbackCards?.lockedCards ?? [])];
+        const slugs = new Set(base.map((c) => toBasePlayerSlug(c.basicInfo.name)));
+        for (const c of pickCardPerPlayer(fallbackReferenceCards, past)) {
+          const slug = toBasePlayerSlug(c.basicInfo.name);
+          if (!slugs.has(slug)) {
+            base.push(c);
+            slugs.add(slug);
+          }
+        }
+        return base;
+      })();
+  const anchored = state ? state.anchored : !isArchive && (past || comparesVersions(fallbackCards?.lockedCards ?? []));
   const ongoingThread = state ? state.ongoingThread : buildOngoingThreadBlock(history);
   const gaffaBag = state ? state.gaffaBag : !isArchive && !past && params.gaffaBag?.connected ? params.gaffaBag : undefined;
   const gaffaTurn = state ? state.gaffaTurn : null;
@@ -2046,6 +2106,7 @@ ${storedBlock}
 ${factualFoundation}
 ${formatVerifiedManagersBlock(verified)}
 ${params.peerLedgerBlock ?? ''}
+${referenceCardsBlock}
 ${params.lockedDossiersBlock}
 ${params.savedDossiersBlock}${anchoredBlocks ? `\n${anchoredBlocks}` : ''}
 ${instructions}
@@ -2065,6 +2126,7 @@ ${instructions}
       [
         storedBlock,
         expandTables(formatLedger(ledger)),
+        referenceCardsBlock,
         params.lockedDossiersBlock,
         params.peerLedgerBlock ?? '',
         params.savedDossiersBlock,
@@ -2072,7 +2134,7 @@ ${instructions}
         gaffaBlock,
         ongoingThread,
         message,
-        ...cardsInPlay.map(serializeProfileForHistory),
+        ...cardsInPlay.map(serializeCardForReference),
         ...toolResults,
       ].join('\n'),
     grounded: [],
@@ -2158,6 +2220,8 @@ ${instructions}
 registerLeakCorpusSources([
   ...extractDeclarationTexts(CHAT_DECLARATIONS),
   ...extractDeclarationTexts(GAFFA_LEAGUE_DECLARATIONS),
+  REFERENCE_CARD_HEADER,
+  REFERENCE_CARDS_INTRO,
   researchRules(DEFAULT_RESEARCH_BUDGET),
   researchRules(PAST_BUDGET),
   researchRules(GAFFA_PANEL_BUDGET, false),

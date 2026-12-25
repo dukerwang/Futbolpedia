@@ -13,8 +13,11 @@ import type { Attributes, ChatMessage, PlayerProfile } from '../types';
 process.env.API_KEY = 'offline-test-key';
 
 const { reconcileDossierNumbers } = await import('../services/dossierNumberGate');
-const { buildHistoryContents, CALIBRATION_EPOCH_MS, getCardKey, mostRecentlyShownCard } =
+const { buildHistoryContents, CALIBRATION_EPOCH_MS, collectChatReferenceCards, getCardKey, mostRecentlyShownCard } =
   await import('../services/dossierStore');
+const { runChatTurn, runPlainAnswerFallback } = await import('../services/chatTurn');
+const { createDossierTools } = await import('../services/conversationalScout');
+const { liveToolset } = await import('../services/researchTools');
 
 function primeCard(
   name: string,
@@ -74,6 +77,16 @@ async function test(name: string, fn: () => void | Promise<void>): Promise<void>
   }
 }
 
+const quietly = async <T>(fn: () => Promise<T>): Promise<T> => {
+  const { log, info, warn } = console;
+  console.log = console.info = console.warn = () => {};
+  try {
+    return await fn();
+  } finally {
+    Object.assign(console, { log, info, warn });
+  }
+};
+
 // --- Number gate -------------------------------------------------------------------------
 
 await test('a misquoted attribute in a two-player sentence gets the stored value', () => {
@@ -130,7 +143,7 @@ const stub = (card: PlayerProfile, withKey: boolean): ChatMessage => ({
   ...(withKey ? { dossierKey: getCardKey(card) } : {}),
 });
 
-await test('a dossier stub is replaced by its card in the model history', () => {
+await test('model history keeps only short neutral card stubs and never injects full cards or unposted profiles', () => {
   const history: ChatMessage[] = [
     { id: 'u1', sender: 'user', content: 'rate prime ronaldinho' },
     stub(RONALDINHO, true),
@@ -139,10 +152,107 @@ await test('a dossier stub is replaced by its card in the model history', () => 
   ];
   const contents = buildHistoryContents(history, [RONALDINHO, SALAH]);
   const texts = contents.map((c) => c.parts?.map((p) => p.text).join('') ?? '');
-  assert.equal(contents.length, 4, 'cards are not appended a second time');
-  assert.match(texts[1], /Name: Ronaldinho[\s\S]*Flair 99/);
-  assert.match(texts[3], /Name: Mohamed Salah[\s\S]*Flair 89/);
-  assert.doesNotMatch(texts.join('\n'), /See the side panel/);
+  assert.equal(contents.length, 4, 'cards are not appended as extra model turns');
+  assert.equal(texts[1], '[shown: dossier card, Ronaldinho (Prime Zenith (2005-06)), Overall 95]');
+  assert.equal(texts[3], '[shown: dossier card, Mohamed Salah (Prime Zenith (2017-18)), Overall 95]');
+  assert.doesNotMatch(texts.join('\n'), /DOSSIER YOU|Flair 99|Flair 89|See the side panel/);
+
+  // Unposted conversation profiles never get appended as model turns; legacy comparisons stay as stubs too.
+  const legacyHistory: ChatMessage[] = [
+    { id: 'u1', sender: 'user', content: 'compare them' },
+    { id: 'a1', sender: 'ai', content: { summary: 'Two greats.', players: [RONALDINHO] } as any },
+  ];
+  const legacyContents = buildHistoryContents(legacyHistory, [SALAH]);
+  assert.equal(legacyContents.length, 2, 'unposted card is not appended as a model turn');
+  assert.deepEqual(
+    legacyContents[1].parts?.map((p) => p.text),
+    ['Two greats.', '[shown: dossier card, Ronaldinho (Prime Zenith (2005-06)), Overall 95]'],
+  );
+  assert.doesNotMatch(JSON.stringify(legacyContents), /COMPARISON YOU|DOSSIER YOU|Flair 99|Flair 89/);
+
+  // Every card from the history window (legacy comparisons included) and unposted profiles is collected once.
+  const collected = collectChatReferenceCards({ referenced: [RONALDINHO], history: legacyHistory, conversationProfiles: [RONALDINHO, SALAH] });
+  assert.deepEqual(collected.map((c) => c.basicInfo.name), ['Ronaldinho', 'Mohamed Salah']);
+});
+
+await test('a follow-up naming no player with two conversation cards delivers both once in <reference_cards> in loop and fallback', async () => {
+  const legacyHistory: ChatMessage[] = [
+    { id: 'u1', sender: 'user', content: 'compare prime ronaldinho and prime salah' },
+    { id: 'a1', sender: 'ai', content: { summary: 'Both were 95 at their best.', players: [RONALDINHO] } as any },
+  ];
+  const noPlayerRoute = {
+    intent: 'tactical_chat' as const,
+    analyticalMode: 'debate_or_verdict' as const,
+    targetPlayers: [],
+    targetClubs: [],
+    isHistorical: true,
+    wantsRegeneration: false,
+    needsSearch: false,
+  };
+  const turnParams = {
+    message: 'Which one had the better tight-space creativity?',
+    route: noPlayerRoute,
+    history: legacyHistory,
+    isEAFCRequest: false,
+    conversationDossiers: [SALAH], // unposted card held by the conversation
+    savedDossiers: [],
+    lockedDossiersBlock: '',
+    savedDossiersBlock: '',
+    historical: true,
+    conversationId: `test-followup-${Math.random()}`,
+  };
+  const captureModel = () => {
+    let openedHistory: any[] = [];
+    let firstPrompt = '';
+    const model = {
+      open({ history }: { history: any[] }) {
+        openedHistory = history;
+        return {
+          async send(message: string | unknown[]) {
+            if (!firstPrompt && typeof message === 'string') firstPrompt = message;
+            return { text: 'Ronaldinho had the sharper tight-space creativity.', calls: [] };
+          },
+        };
+      },
+    };
+    return { model, openedHistory: () => openedHistory, firstPrompt: () => firstPrompt };
+  };
+
+  const countOccurrences = (haystack: string, needle: string) => haystack.split(needle).length - 1;
+
+  // 1) Chat loop
+  const loopFake = captureModel();
+  await quietly(() => runChatTurn(turnParams, { model: loopFake.model as any, snapshots: null, managers: async () => [], eras: null, verdicts: null, scoutNotes: null, cardReviews: null }));
+  const loopHist = JSON.stringify(loopFake.openedHistory());
+  assert.doesNotMatch(loopHist, /DOSSIER YOU|COMPARISON YOU|Flair 99|Flair 89/);
+  assert.equal(countOccurrences(loopFake.firstPrompt(), 'Name: Ronaldinho'), 1, 'loop includes Ronaldinho once');
+  assert.equal(countOccurrences(loopFake.firstPrompt(), 'Name: Mohamed Salah'), 1, 'loop includes Salah once');
+  assert.match(loopFake.firstPrompt(), /<reference_cards>[\s\S]*Name: Ronaldinho[\s\S]*Name: Mohamed Salah[\s\S]*<\/reference_cards>/);
+  assert.doesNotMatch(loopFake.firstPrompt(), /DOSSIER YOU|<locked_dossiers>/);
+
+  // 2) Plain fallback (cold, with no loop state)
+  const fallbackFake = captureModel();
+  await quietly(() => runPlainAnswerFallback(turnParams, null, { fallbackModel: fallbackFake.model as any }));
+  const fallbackHist = JSON.stringify(fallbackFake.openedHistory());
+  assert.doesNotMatch(fallbackHist, /DOSSIER YOU|COMPARISON YOU|Flair 99|Flair 89/);
+  assert.equal(countOccurrences(fallbackFake.firstPrompt(), 'Name: Ronaldinho'), 1, 'fallback includes Ronaldinho once');
+  assert.equal(countOccurrences(fallbackFake.firstPrompt(), 'Name: Mohamed Salah'), 1, 'fallback includes Salah once');
+  assert.match(fallbackFake.firstPrompt(), /<reference_cards>[\s\S]*Name: Ronaldinho[\s\S]*Name: Mohamed Salah[\s\S]*<\/reference_cards>/);
+  assert.doesNotMatch(fallbackFake.firstPrompt(), /DOSSIER YOU|<locked_dossiers>/);
+});
+
+await test('look_up_dossier and liveToolset().card serialize cards with neutral reference headers', async () => {
+  const tools = createDossierTools({ cardsInPlay: [], localCards: [RONALDINHO], historical: true });
+  const looked = (await tools.lookUp({ name: 'Ronaldinho', edition: 'prime' })) as Record<string, unknown>;
+  assert.equal(looked.found, true);
+  assert.match(String(looked.card), /CARD ON FILE/);
+  assert.doesNotMatch(String(looked.card), /DOSSIER YOU/);
+
+  const toolset = liveToolset([RONALDINHO]);
+  const outcome = await toolset.card('Ronaldinho', 'prime');
+  assert.equal(outcome.status, 'found');
+  assert.match(String(outcome.result?.content), /CARD ON FILE/);
+  assert.doesNotMatch(String(outcome.result?.content), /DOSSIER YOU/);
 });
 
 await test('the most recently shown card is found through its stub', () => {
@@ -221,15 +331,6 @@ globalThis.fetch = (async (input: any, init?: any) => {
 }) as typeof fetch;
 
 const { sendMessageToAI } = await import('../services/geminiService');
-const quietly = async <T>(fn: () => Promise<T>): Promise<T> => {
-  const { log, info, warn } = console;
-  console.log = console.info = console.warn = () => {};
-  try {
-    return await fn();
-  } finally {
-    Object.assign(console, { log, info, warn });
-  }
-};
 
 const EARLIER_VERDICT =
   'However, in a direct, one-match, neutral-context vacuum: Ronaldinho holds the higher intrinsic footballing ceiling.';
@@ -266,7 +367,9 @@ await test('a challenge the user started sees every card in the debate and its o
   );
   const challengePrompt = calls.find((c) => c.structured && c.prompt.includes('active_dossier'))?.prompt ?? '';
   assert.ok(challengePrompt, 'the challenge path ran');
-  assert.match(challengePrompt, /locked_dossiers[\s\S]*Name: Mohamed Salah[\s\S]*Flair 89/);
+  assert.match(challengePrompt, /<active_dossier>[\s\S]*CARD UNDER REVIEW[\s\S]*Name: Ronaldinho/);
+  assert.match(challengePrompt, /reference_cards[\s\S]*Name: Mohamed Salah[\s\S]*Flair 89/);
+  assert.doesNotMatch(challengePrompt, /DOSSIER YOU|<locked_dossiers>\\n/);
   assert.match(challengePrompt, /Prime Zenith \(2017-18\)/);
   assert.ok(challengePrompt.includes('Ronaldinho holds the higher intrinsic footballing ceiling'));
   assert.equal(typeof reply, 'string');
@@ -301,7 +404,8 @@ await test('a debate turn locks both prime cards and corrects misquotes', async 
     sendMessageToAI(PUSHBACK, debateHistory, undefined, [RONALDINHO, SALAH], []),
   );
   const prosePrompt = calls.filter((c) => !c.structured).at(-1)?.prompt ?? '';
-  assert.match(prosePrompt, /locked_dossiers[\s\S]*Name: Ronaldinho[\s\S]*Name: Mohamed Salah/);
+  assert.match(prosePrompt, /reference_cards[\s\S]*Name: Ronaldinho[\s\S]*Name: Mohamed Salah/);
+  assert.doesNotMatch(prosePrompt, /DOSSIER YOU|<locked_dossiers>\\n/);
   assert.match(prosePrompt, /Answer the Argument, Not the Person/);
   assert.equal(reply, 'Salah offered Stamina 92 and Pressing Intensity 85 that Ronaldinho never did.');
 });
