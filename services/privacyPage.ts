@@ -136,14 +136,20 @@ export function renderPrivacyHtml(): string {
       <ul>
         <li>
           <strong>Local conversations and preferences:</strong> Your chat threads,
-          theme preference, and optional read-only Gaffa club connection stay in your
-          browser's local storage.
+          theme preference, and optional read-only Gaffa club connection are stored in
+          your browser's local storage. When you submit a question or rating request,
+          your messages are sent to Futbolpedia's server and Google Gemini to generate
+          the reply.
         </li>
         <li>
-          <strong>Abuse prevention and rate limits:</strong> Requests to Futbolpedia's
-          API use an anonymous first-party visitor cookie and a salted, one-way hash
-          of your network address (with IPv6 masked to its /64 prefix) to enforce
-          daily usage limits. Raw IP addresses are not stored in the database.
+          <strong>Abuse prevention, rate limits, and rating challenges:</strong>
+          Requests to Futbolpedia's API use an anonymous first-party visitor cookie
+          (valid for one year) and a salted, one-way hash of your network address
+          (with IPv6 masked to its /64 prefix) to enforce daily usage limits. When you
+          submit a rating challenge that is accepted, that same hashed address is also
+          stored as an anonymous <code>client_id</code> alongside the challenge's
+          rationale and evidence text so Futbolpedia can count distinct visitors
+          proposing a revision. Raw IP addresses are not stored in the database.
         </li>
         <li>
           <strong>Shared links:</strong> Published player cards and conversations you
@@ -158,7 +164,10 @@ export function renderPrivacyHtml(): string {
         embed cross-site tracking analytics. When you ask the web app's analyst a
         question or rate a new player on <code>futbolpedia.org</code>, the server
         processes your prompt using Google Gemini APIs and public football data
-        sources to generate the response.
+        sources to generate the response. Every page on the web app also loads web
+        fonts from Google Fonts (<code>fonts.googleapis.com</code> and
+        <code>fonts.gstatic.com</code>), which sends your browser's network address
+        to Google.
       </p>
 
       <h2>Changes and Contact</h2>

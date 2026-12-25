@@ -53,7 +53,7 @@ import { setGlobalModelCallHook, setGroundingSink } from "./services/aiClient";
 import { lookup as dnsLookup } from "dns/promises";
 
 import { restrictedCorsMiddleware } from "./services/corsPolicy";
-import { apiNotFoundHandler, proxyGoneHandler, requireReadSecret } from "./services/serverGuards";
+import { apiNotFoundHandler, assetNotFoundHandler, proxyGoneHandler, requireReadSecret } from "./services/serverGuards";
 import { installServerTurnContext } from "./services/serverTurnContext";
 import { awaitPendingBackground, createTurnContext, exitTurnContext, getTurnContext, runWithTurnContext, trackBackground } from "./services/turnContext";
 import { useServerLiveGet } from "./services/serverLiveGet";
@@ -1407,6 +1407,9 @@ async function startServer() {
         },
       }),
     );
+    // Missing hashed bundles must return 404 (never index.html with 200) so browsers and sw.js
+    // never treat HTML as a JavaScript/CSS asset during rolling deploys.
+    app.get("/assets/*path", assetNotFoundHandler);
     app.get('*all', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
