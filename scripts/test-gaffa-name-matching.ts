@@ -112,5 +112,26 @@ test('shared surnames disambiguate by given-name prefix and explicit slot', () =
   );
 });
 
+test('one-word display names that differ from the last name still match, and full names win over them', () => {
+  const aliasBag: GaffaContextBag = {
+    ...bag,
+    roster: [
+      { player_id: 'gab', name: 'Gabriel Magalhães', display_name: 'Gabriel', primary_position: 'CB', status: 'active', pl_team: 'Arsenal' },
+      { player_id: 'enzo', name: 'Enzo Fernández', display_name: 'Enzo', primary_position: 'CM', status: 'active', pl_team: 'Chelsea' },
+    ],
+    free_agents: [
+      fa('Alisson Becker', 'GK', { display_name: 'Alisson' }),
+      fa('Martín Zubimendi Ibáñez', 'DM', { display_name: 'Zubimendi' }),
+      fa('Gabriel Jesus', 'ST', { display_name: 'G.Jesus' }),
+    ],
+  };
+  assert.deepEqual(inferInvolvedGaffaSlots('trade gabriel', aliasBag), ['CB']);
+  assert.deepEqual(inferInvolvedGaffaSlots('swap alisson', aliasBag), ['GK']);
+  assert.deepEqual(inferInvolvedGaffaSlots('swap zubimendi', aliasBag), ['DM']);
+  assert.deepEqual(inferInvolvedGaffaSlots('should i trade enzo for a winger', aliasBag).sort(), ['CM', 'LW', 'RW']);
+  assert.deepEqual(inferInvolvedGaffaSlots('trade gabriel jesus', aliasBag), ['ST']);
+  assert.deepEqual(inferInvolvedGaffaSlots('trade gabriel for gabriel jesus', aliasBag).sort(), ['CB', 'ST']);
+});
+
 console.log(`${passes} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);
