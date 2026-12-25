@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  typecheck:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -35,12 +35,58 @@ jobs:
       - name: Type-check
         run: npm run typecheck
 
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: packages/engine/package-lock.json
+
+      - name: Install engine dependencies
+        run: npm ci
+        working-directory: packages/engine
+
       - name: Engine tests
         run: npm test
         working-directory: packages/engine
 
+  app-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install app dependencies
+        run: npm ci
+
       - name: App tests
         run: npm test
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install app dependencies
+        run: npm ci
 
       - name: Build
         run: npm run build
@@ -48,3 +94,18 @@ jobs:
       # Fail if any built file contains an API key, Supabase publishable key/URL, or server prompt text.
       - name: Verify browser build is clean
         run: npx tsx scripts/check-dist-clean.ts
+
+  # Same required name as the old single job, so branch protection keeps covering every check.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [typecheck, engine, app-tests, build]
+    if: always()
+    steps:
+      - name: All CI jobs passed
+        run: |
+          echo '${{ toJSON(needs) }}'
+          test "${{ needs.typecheck.result }}" = success
+          test "${{ needs.engine.result }}" = success
+          test "${{ needs.app-tests.result }}" = success
+          test "${{ needs.build.result }}" = success
