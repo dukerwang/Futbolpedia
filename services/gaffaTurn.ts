@@ -193,20 +193,95 @@ export function leagueFocusOf(message: string, history: ChatMessage[], bag: Gaff
   return 'none';
 }
 
-const MONEY_AMOUNT_RE = /€|\$\s*\d|£\s*\d|\b\d+(?:\.\d+)?\s*(?:m|mil|million)\b/i;
-const DEAL_CHANGE_RE =
-  /\b(?:add(?:ing)?|includ(?:e|ing)|throw(?:ing)?\s+in|toss(?:ing)?\s+in|remov(?:e|ing)|drop(?:ping)?|take\s+out|leave\s+out|swap(?:ping)?|replac(?:e|ing)|instead|on\s+top|plus|minus|extra|sweeten)\b/i;
-const CASH_CHANGE_RE = /\b(?:without|cut|lose|scrap|keep)\b[\s\S]{0,20}\b(?:cash|money|fee)\b/i;
+const VALUE_QUESTION_RE = /\b(?:worth|valued?|market\s+value|cost|price|overpay|fair)\b/i;
+const DEAL_VERB_MONEY_RE =
+  /\b(?:add(?:ing)?|includ(?:e|ing)|throw(?:ing)?\s+in|toss(?:ing)?\s+in|remov(?:e|ing)|drop(?:ping)?|take\s+out|leave\s+out|without|cut|scrap|plus|minus|extra|sweeten|on\s+top|instead\s+of|for)\b[\s\S]{0,20}(?:(?:€|\$|£)\s*\d|\b\d+(?:\.\d+)?\s*(?:m|mil|million)\b|\bcash\b|\bmoney\b)/i;
+const MONEY_TRAILING_CHANGE_RE =
+  /(?:(?:€|\$|£)\s*\d|\b\d+(?:\.\d+)?\s*(?:m|mil|million)\b|\bcash\b|\bmoney\b)[\s\S]{0,16}\b(?:on\s+top|extra|instead|added|included|more|less)\b/i;
+const BARE_AMOUNT_RE = /^\+?\s*(?:€|\$|£)\s*\d+(?:\.\d+)?\s*(?:m|mil|million)?\s*\??$/i;
+const CASH_CHANGE_RE = /\b(?:without|cut|lose|scrap)\b[\s\S]{0,20}\b(?:cash|money|fee)\b/i;
+const JOINER_WORDS = new Set([
+  'ok', 'okay', 'fine', 'alright', 'sure', 'yes', 'yeah', 'no', 'wait',
+  'and', 'or', 'plus', 'with', 'without', 'what', 'how', 'about', 'if',
+  'too', 'also', 'then', 'instead', 'make', 'it', 'add', 'include',
+  'drop', 'remove', 'throw', 'in', 'keep', 'swap', 'for', 'the', 'a', 'an', 'him', 'i', 'they', 'them', 'we', 'my',
+]);
+
+const NOT_PLAYER_NAME_WORD = /\b(?:who|what|why|when|where|how|which|is|are|was|were|better|worse|long|term|should|would|could|does|do)\b/i;
+
+/** Folded player names and keys (4+ chars) from the bag and route targets, longest first. */
+function tradePlayerNames(bag: GaffaContextBag | undefined, targetPlayers: readonly string[] = []): string[] {
+  const names = new Set<string>();
+  const addName = (raw: string | undefined, strictTarget = false) => {
+    if (!raw || raw.trim().length < 3) return;
+    if (strictTarget && (raw.trim().split(/\s+/).length > 4 || NOT_PLAYER_NAME_WORD.test(raw))) return;
+    const folded = foldPlayerName(raw.trim()).replace(/\s+/g, ' ');
+    if (folded.length >= 3) names.add(folded);
+    const parts = folded.split(' ');
+    const surname = parts[parts.length - 1];
+    if (surname.length >= 4) names.add(surname);
+  };
+  if (bag) {
+    for (const p of bag.roster ?? []) {
+      addName(p.name);
+      addName(p.display_name);
+    }
+    for (const p of bag.free_agents ?? []) {
+      addName(p.name);
+      addName(p.display_name);
+    }
+    for (const p of bag.open_listings ?? []) addName(p.name);
+    for (const p of bag.open_auctions ?? []) addName(p.name);
+  }
+  for (const name of targetPlayers) addName(name, true);
+  return [...names].sort((a, b) => b.length - a.length);
+}
 
 /**
  * Shared check for whether a Gaffa turn builds a trade scorecard (used by both `chatTurn.ts` and
  * `buildGaffaTurn` so stage labels, season-record lookups, and scorecard emission always agree).
- * Scores fresh trades and follow-ups in a trade thread that add, remove, or swap a player or change the cash.
+ * Scores fresh trades and follow-ups where a named player or an amount is added, removed, or swapped.
+ * When unclear, returns false.
  */
-export function shouldScoreGaffaTrade(message: string, focus: LeagueFocus): boolean {
+export function shouldScoreGaffaTrade(
+  message: string,
+  focus: LeagueFocus,
+  context: { bag?: GaffaContextBag; targetPlayers?: readonly string[] } = {},
+): boolean {
   if (focus !== 'trade') return false;
   if (looksLikeAssetTrade(message)) return true;
-  return MONEY_AMOUNT_RE.test(message) || DEAL_CHANGE_RE.test(message) || CASH_CHANGE_RE.test(message);
+
+  const trimmed = message.trim();
+  if (!VALUE_QUESTION_RE.test(trimmed)) {
+    if (BARE_AMOUNT_RE.test(trimmed) || DEAL_VERB_MONEY_RE.test(trimmed) || MONEY_TRAILING_CHANGE_RE.test(trimmed) || CASH_CHANGE_RE.test(trimmed)) {
+      return true;
+    }
+  }
+
+  const folded = foldPlayerName(trimmed).replace(/\s+/g, ' ');
+  const playerKeys = tradePlayerNames(context.bag, context.targetPlayers);
+  const matchedPlayers = playerKeys.filter((key) =>
+    new RegExp(`(?<![a-z0-9])${escapeRegExp(key)}(?![a-z0-9])`).test(folded),
+  );
+  if (matchedPlayers.length === 0) return false;
+
+  for (const key of matchedPlayers) {
+    const escaped = escapeRegExp(key);
+    const verbThenPlayer = new RegExp(
+      `\\b(?:add(?:ing)?|includ(?:e|ing)|throw(?:ing)?\\s+in|toss(?:ing)?\\s+in|remov(?:e|ing)|drop(?:ping)?|take\\s+out|leave\\s+out|swap(?:ping)?|replac(?:e|ing)|make\\s+it|switch\\s+to|change\\s+to)\\s+(?:in\\s+|out\\s+|the\\s+|my\\s+)?${escaped}(?![a-z0-9])`,
+    );
+    const forPlayerInstead = new RegExp(`\\b(?:for|with)\\s+(?:the\\s+|my\\s+)?${escaped}\\s+instead\\b`);
+    if (verbThenPlayer.test(folded) || forPlayerInstead.test(folded)) return true;
+  }
+
+  // A short follow-up that is little more than joining words and a named player counts as a change.
+  let remainder = folded;
+  for (const key of matchedPlayers) {
+    remainder = remainder.replace(new RegExp(`(?<![a-z0-9])${escapeRegExp(key)}(?![a-z0-9])`, 'g'), ' ');
+  }
+  const leftWords = remainder.match(/[a-z0-9]+/g) ?? [];
+  const totalWords = folded.match(/[a-z0-9]+/g) ?? [];
+  return totalWords.length <= 6 && leftWords.length > 0 && leftWords.every((w) => JOINER_WORDS.has(w));
 }
 
 /**
@@ -320,6 +395,8 @@ export async function buildGaffaTurn(params: {
   }) => Promise<GaffaTradeScorecard>;
   /** Set false to skip the scorecard call even when focus is `trade`. */
   scorecard?: boolean;
+  /** Target players identified by the router, used to spot changed-deal follow-ups. */
+  targetPlayers?: readonly string[];
   /** Reads the league from Gaffa, for the bid calculator's comparable fees. */
   reads?: GaffaLeagueReads | null;
 }): Promise<GaffaTurn> {
@@ -356,7 +433,7 @@ export async function buildGaffaTurn(params: {
     if (bid) blocks.push(bid);
   }
   let scorecard: GaffaTradeScorecard | null = null;
-  if (params.scorecard !== false && shouldScoreGaffaTrade(message, focus)) {
+  if (params.scorecard !== false && shouldScoreGaffaTrade(message, focus, { bag, targetPlayers: params.targetPlayers })) {
     const { buildTradeScorecard, formatScorecardBlock, SCORECARD_FAILED_BLOCK } = await import('./gaffaChatService');
     const score = params.buildScorecard ?? buildTradeScorecard;
     try {

@@ -47,7 +47,7 @@ globalThis.fetch = (async (input: any, init?: RequestInit) => {
 const { sendMessageToAI } = await import('../services/geminiService');
 const { takesChatLoop, CHAT_GAFFA_RULE, FALLBACK_STAGE_LABEL, GAFFA_PANEL_BUDGET } = await import('../services/chatTurn');
 const { PAST_RESEARCH_NOTE } = await import('../services/pastTurn');
-const { gateGaffaMarket, finishGaffaReply, isGaffaTrade, capGaffaTradeProse } = await import('../services/gaffaTurn');
+const { gateGaffaMarket, finishGaffaReply, isGaffaTrade, capGaffaTradeProse, shouldScoreGaffaTrade } = await import('../services/gaffaTurn');
 const { deriveTradeVerdict, resolveScorecardSlots } = await import('../services/gaffaChatService');
 const { buildRosterCapacityNote } = await import('../services/gaffaLineupAudit');
 const { readConversations, historyFor } = await import('./eval-conversations');
@@ -441,6 +441,10 @@ await test('a Gaffa trade builds the scorecard before round 1 and caps prose; ch
   assert.ok(!t.opened!.declarations.includes('show_table'));
   assert.ok(!t.reply.includes('third paragraph'), 'finishGaffaReply trade cap trimmed past 2 paragraphs');
 
+  const tradeBag: GaffaContextBag = {
+    ...bag,
+    free_agents: [...(bag.free_agents ?? []), fa('f-palmer', 'Cole Palmer', 'AM', 'Chelsea', 90, 24)],
+  };
   const tradeHistory = [user('Would you trade Saka and €10m for Morgan Rogers?'), ai('Not at that price.')];
   for (const dealChange of [
     'and if I add Rice?',
@@ -450,6 +454,7 @@ await test('a Gaffa trade builds the scorecard before round 1 and caps prose; ch
     let calls = 0;
     let sawIncludeThreadSlots: boolean | undefined;
     const rescored = await sendGaffa(dealChange, [answer(longProse)], {
+      bag: tradeBag,
       history: tradeHistory,
       gaffaScorecard: async (args) => {
         calls++;
@@ -467,6 +472,33 @@ await test('a Gaffa trade builds the scorecard before round 1 and caps prose; ch
     assert.match(rescored.first, /<locked_scorecard>/);
     assert.ok(!rescored.reply.includes('third paragraph'), `${dealChange} caps prose under the scorecard`);
   }
+
+  for (const nonChange of [
+    'what does Rogers add to my attack?',
+    'how much extra does he score at home?',
+    'plus he is 31, does that matter?',
+    'should i drop him next year?',
+    'who starts instead of Saka this week?',
+    'is he really worth €40m?',
+  ]) {
+    assert.equal(
+      shouldScoreGaffaTrade(nonChange, 'trade', { bag: tradeBag }),
+      false,
+      `"${nonChange}" must not score`,
+    );
+  }
+  for (const shortChange of ['make it Palmer', 'ok and Rice?', 'what about with Rice too?']) {
+    assert.equal(
+      shouldScoreGaffaTrade(shortChange, 'trade', { bag: tradeBag }),
+      true,
+      `"${shortChange}" must score`,
+    );
+  }
+  assert.equal(
+    shouldScoreGaffaTrade('make it Palmer', 'trade', { bag, targetPlayers: ['Cole Palmer'] }),
+    true,
+    'route targetPlayers count for short deal-change follow-ups even outside the bag',
+  );
 
   let followUpScored = false;
   const questionMark = await sendGaffa('?', [answer('Here is the rest of the answer.')], {

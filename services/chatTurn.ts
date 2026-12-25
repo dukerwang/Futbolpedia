@@ -977,7 +977,7 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
     : null;
   if (gaffaBag) {
     const focusHint = leagueFocusOf(message, history, gaffaBag);
-    const scoresTrade = shouldScoreGaffaTrade(message, focusHint);
+    const scoresTrade = shouldScoreGaffaTrade(message, focusHint, { bag: gaffaBag, targetPlayers: route.targetPlayers });
     params.onStageChange?.(scoresTrade ? 'Scoring the trade...' : 'Reading your Gaffa club...');
     let scorecardFoundation = priorGrounding;
     if (scoresTrade) {
@@ -1015,6 +1015,7 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
       fetchAvailability: deps.gaffaAvailability,
       buildScorecard: deps.gaffaScorecard,
       scorecard: true,
+      targetPlayers: route.targetPlayers,
       reads: params.gaffaReads,
     });
     if (gaffaTurn.scorecard) params.onGaffaScorecard?.(gaffaTurn.scorecard);
