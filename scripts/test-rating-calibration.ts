@@ -13,7 +13,7 @@ import {
   ladderPlacementNeighbours,
   RATING_LADDERS,
 } from '../constants/ratingLadders';
-import { RATING_TIERS } from '../constants/ratingTiers';
+import { getTierDefinition, RATING_TIERS } from '../constants/ratingTiers';
 import { LADDER_GROUPS, positionGroups, primaryAndSecondaryGroups } from '../services/positionGroups';
 import {
   applyCalibrationResult,
@@ -74,19 +74,25 @@ const makeCard = (
 };
 
 async function run() {
-  // 1. All 8 ladders populated, strictly non-increasing, spanning 75-99
+  // 1. All 8 groups populated with sparse band landmarks (6-8 entries, <= 1 per tier band), strictly descending, spanning 74-99
   assert.equal(LADDER_GROUPS.length, 8);
   for (const g of LADDER_GROUPS) {
     const entries = RATING_LADDERS[g];
-    assert.ok(entries.length >= 14 && entries.length <= 18, `${g} has ${entries.length} rungs`);
-    for (let i = 1; i < entries.length; i++) {
-      assert.ok(
-        entries[i - 1].overall >= entries[i].overall,
-        `${g} ladder out of order at ${entries[i].name}`,
-      );
+    assert.ok(entries.length >= 6 && entries.length <= 8, `${g} has ${entries.length} landmarks`);
+    const seenBands = new Set<string>();
+    for (let i = 0; i < entries.length; i++) {
+      const band = getTierDefinition(entries[i].overall).id;
+      assert.ok(!seenBands.has(band), `${g} has multiple landmarks in tier band ${band}`);
+      seenBands.add(band);
+      if (i > 0) {
+        assert.ok(
+          entries[i - 1].overall > entries[i].overall,
+          `${g} landmarks not strictly descending at ${entries[i].name}`,
+        );
+      }
     }
-    assert.ok(entries[0].overall >= 96, `${g} top rung >= 96`);
-    assert.ok(entries[entries.length - 1].overall <= 77, `${g} bottom rung <= 77`);
+    assert.ok(entries[0].overall >= 96, `${g} top landmark >= 96`);
+    assert.ok(entries[entries.length - 1].overall <= 77, `${g} bottom landmark <= 77`);
   }
   for (const tier of RATING_TIERS) {
     assert.doesNotMatch(
@@ -95,8 +101,6 @@ async function run() {
       `tier ${tier.id} must describe on-pitch ability, not squad role`,
     );
   }
-  assert.ok(RATING_LADDERS.wide.some((e) => e.overall === 83), 'wide ladder covers 82-84 gap');
-  assert.ok(RATING_LADDERS.am.some((e) => e.overall === 83), 'am ladder covers 82-84 gap');
 
   // 2. Position group parsing: 8 groups, dual-position, broad positions skip cleanly
   assert.deepEqual([...positionGroups('Centre-Back')], ['cb']);
@@ -119,9 +123,9 @@ async function run() {
     secondary: null,
   });
 
-  // 3. Self-exclusion on anchor ladders (rating a player who sits on a ladder never shows his own rung)
-  const cfWithoutLewa = anchorsForGroup('cf', new Set(['robert-lewandowski']));
-  assert.ok(!cfWithoutLewa.some((a) => a.name === 'Robert Lewandowski'));
+  // 3. Self-exclusion on band landmarks (rating a player who sits on a group never shows his own landmark)
+  const cfWithoutBenzema = anchorsForGroup('cf', new Set(['karim-benzema']));
+  assert.ok(!cfWithoutBenzema.some((a) => a.name === 'Karim Benzema'));
   const formatted = formatLadderForPrompt('am', 'wide', new Set(['lionel-messi', 'zinedine-zidane']));
   assert.ok(!formatted.includes('Zinedine Zidane'));
   assert.ok(formatted.includes('Secondary position reference'));
@@ -179,10 +183,17 @@ async function run() {
     scrubRatingNumbers('High potential winger who created 12 chances.'),
     'High potential winger who created 12 chances.',
   );
-  const serialized = serializeCardForCalibration(makeCard('Jude Bellingham', 'Attacking Midfielder', 93));
+  const serialized = serializeCardForCalibration(
+    makeCard('Jude Bellingham', 'Attacking Midfielder', 93, {
+      shortBio: 'Broke through at Dortmund and became Real Madrid talisman, rated at 93 OVR in World-Class Elite.',
+    }),
+  );
+  assert.ok(serialized.includes('Background: Broke through at Dortmund and became Real Madrid talisman'));
   assert.ok(!serialized.includes('91'));
   assert.ok(!serialized.includes('92'));
+  assert.ok(!serialized.includes('93'));
   assert.ok(!serialized.includes('World-Class level'));
+  assert.ok(!serialized.includes('World-Class Elite'));
 
   // Broad fallback context renders ladders for all matching groups when allowBroad is true
   const broadCtx = buildRatingContextBlock({ position: 'Midfielder', allowBroad: true });
@@ -237,7 +248,7 @@ async function run() {
   });
   assert.equal(ctxOff.livePeersShown, 0);
   assert.ok(!ctxOff.text.includes('Lamine Yamal'));
-  assert.ok(ctxOff.text.includes('Arjen Robben'));
+  assert.ok(ctxOff.text.includes('Eden Hazard'));
 
   // Live mode shows locked ladder primary + new-system live peer secondary
   const ctxOn = buildRatingContextBlock({

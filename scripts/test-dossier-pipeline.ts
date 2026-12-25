@@ -624,7 +624,7 @@ async function main() {
     calls = [];
     await rate('rerate prime Andrés Iniesta', [own, calibratedConductor, calibratedKeeper]);
     const prompt = synthesisPrompt();
-    assert.match(prompt, /<calibrated_anchor_ladder>[\s\S]*Xavi Hernández[\s\S]*<\/calibrated_anchor_ladder>/);
+    assert.match(prompt, /<calibrated_anchor_ladder>[\s\S]*Luka Modrić[\s\S]*<\/calibrated_anchor_ladder>/);
     assert.match(prompt, /<secondary_live_peers>[\s\S]*Peer Conductor[\s\S]*<\/secondary_live_peers>/);
     assert.doesNotMatch(prompt.slice(prompt.indexOf('<secondary_live_peers>')), /Peer Keeper[\s\S]*<\/secondary_live_peers>/);
     assert.doesNotMatch(prompt, /Weakness of Andrés Iniesta/);
@@ -690,7 +690,7 @@ async function main() {
     };
     const card = await rate('Rate prime Andrés Iniesta', [ownPrime, stamped(superseded), stamped(fresh), stamped(primePeer), stamped(eraPeer)]);
     const prompt = synthesisPrompt();
-    assert.match(blockOf(prompt, 'calibrated_anchor_ladder'), /Xavi Hernández/);
+    assert.match(blockOf(prompt, 'calibrated_anchor_ladder'), /Luka Modrić/);
     assert.match(blockOf(prompt, 'secondary_live_peers'), /Peer Prime/);
     assert.doesNotMatch(blockOf(prompt, 'secondary_live_peers'), /Stale Current|Fresh Current|Current Form/);
     assert.equal(card.ratings.overall, 91);
@@ -715,7 +715,7 @@ async function main() {
       loud();
     }
     const prompt = calls.find((c) => c.structured && c.prompt.includes('<active_dossier>'))?.prompt ?? '';
-    assert.match(blockOf(prompt, 'calibrated_anchor_ladder'), /Xavi Hernández/);
+    assert.match(blockOf(prompt, 'calibrated_anchor_ladder'), /Luka Modrić/);
     assert.ok(blockOf(prompt, 'secondary_live_peers').length > 0);
     assert.doesNotMatch(blockOf(prompt, 'secondary_live_peers'), /Stale Current|Fresh Current|Current Form/);
   });
