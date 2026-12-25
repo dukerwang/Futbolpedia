@@ -56,13 +56,13 @@ const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
  * `chat` and `chatWithEafc` updated on 2026-12-19 to drop the numbered 1-2-3-4 head-to-head phase checklist while keeping direct contrast across on-ball, out-of-possession, and transition phases.
  * All four updated on 2026-12-19 so `60–89` rating tiers in `constants/ratingTiers.ts` describe individual on-pitch ability rather than squad role or starter status.
  * All four updated on 2026-12-20 to remove rigid age-bracket Potential gates and calibrate Potential organically on the 1–99 scale and anchor ladder.
- * All four updated on 2026-12-24 to scope the Action -> Consequence chain to club/match tactics, clarify that stamping a club or league name does not pass the Swap Test, remove forced team-impact/league filler on card traits, and keep trait claims proportional to sample size (using prior football when current-season minutes are thin).
+ * `synthesis` updated on 2026-12-24 to remove forced team-impact/club/league padding on card traits and keep trait claims proportional to sample size (current-form cards with thin current-season minutes draw from the last 18 to 24 months). `core`, `chat`, and `chatWithEafc` stay unchanged.
  */
 const PINNED = {
-  core: 'f9e5653999dc313c4d2c3f7f0ea7b6792549bd90f4783735a916b869aa45b9a4',
-  synthesis: 'd1be28e778592cd9367042e5072e3f7203c65d8eae4cd26f7c73749d7b8424ed',
-  chat: '52946a9df564758bc2cb539e339d4838801f038dad5f25ba04cafa4e13e0ee67',
-  chatWithEafc: '7a7aeb7a6f94c3f8924ee8d4164bac435fc8439346290a36dfd1380fce3bcdb7',
+  core: 'a9c6bdfbf2b0fbdd989a3869d78f63ca4052f17428590788db999f65937fe160',
+  synthesis: '3e7b3cbf05653941ff8623d394555b71a8d0b81749640386cd5eb27a26198770',
+  chat: 'd8d785046fabfb146880b098ab188dd2a6aea3c4e94179c34e468a305dc04ab1',
+  chatWithEafc: 'f2389732046438cbf9be936f9383e378c2d13734b0a619c48ef35d5191c6e710',
 };
 
 await test('the scouting core is byte-identical to the single string it was', () => {
@@ -183,10 +183,10 @@ const PINS: Record<string, string> = {
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
   "gaffaReasoning": 'cfa2be2077619ba41ada9bc5d010d02b211cc819d24deff8ac1e273ae4850540', // 2026-12-15: value against the league's fees, points in context, a trade on both horizons
   "chatTools": '317496ee28da170b14717bfa1f4296374428594aae38b58ff50ef0365c754d75', // 2026-11-30: views are drawn before the text that refers to them
-  // 2026-12-18: Light editorial Card v2 schema & rater prompt; 2026-12-19: weakness `whereItShows` renamed to `situations`, and evidenceBrief notes injury/rotation-shortened seasons; 2026-12-20: add `potentialRationale` and ladder-grounded Potential calibration; 2026-12-24: drop forced team/league filler on traits and use prior football on thin current-season samples.
-  "raterRules": '41747c4c2635beddf467518c47ffadf181c80abdaf2ebe315c8855b5bf06d58a',
-  // 2026-12-24: STRENGTH_ITEM_SCHEMA.impact and WEAKNESS_ITEM_SCHEMA.cost are now optional and drop forced team/league framing.
-  "raterTools": 'b6f821a3ae9c0370f07fbac83538a474d3a5e6e05e4dc134012d6e5940c396eb',
+  // 2026-12-18: Light editorial Card v2 schema & rater prompt; 2026-12-19: weakness `whereItShows` renamed to `situations`, and evidenceBrief notes injury/rotation-shortened seasons; 2026-12-20: add `potentialRationale` and ladder-grounded Potential calibration; 2026-12-24: drop generic team-impact/club/league padding and use the last 18 to 24 months on current-form cards with thin current-season minutes.
+  "raterRules": '44c57749f6deb9ec6f7b2865d62e5951efbcdd74a9d5e098153e2f1e9d9c0e76',
+  // 2026-12-24: STRENGTH_ITEM_SCHEMA.impact and WEAKNESS_ITEM_SCHEMA.cost are now optional and drop forced team/league padding and sample phrases.
+  "raterTools": '7f4482aace8c4de6f3a0d9374d3c412bd5f47aa2d05f6ead15b882b40242232d',
 };
 
 await test('every path builds the instructions it always did', () => {

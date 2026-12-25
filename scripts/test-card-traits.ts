@@ -141,8 +141,8 @@ await test('the synthesis prompt says a skill his role never asked of him is not
   assert.match(DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION, /never his only weakness/);
   assert.match(DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION, /Never mention his rating, a tier, a band or where he ranks/);
   assert.match(DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION, /Match every claim to its sample size/);
-  assert.match(DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION, /never tack on filler about helping his team/);
-  assert.match(DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION, /Stamping a club or league name onto a generic sentence/);
+  assert.match(DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION, /leave out generic team-impact padding/);
+  assert.match(DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION, /last 18 to 24 months/);
   assert.doesNotMatch(DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION, /below the band above/);
   assert.doesNotMatch(DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION, /\$\{/);
 });
@@ -231,6 +231,8 @@ await test('reviseCardTraits marks stock lines to rewrite and other weaknesses t
   assert.match(geminiPrompts[0], /two to four plain words/);
   assert.match(geminiPrompts[0], /<taken_lines>/);
   assert.match(geminiPrompts[0], /On other cards at his position/);
+  assert.match(geminiPrompts[0], /a limitation that never cost him/);
+  assert.match(geminiPrompts[0], /keep its trait only when the evidence says what it cost him/);
   assert.match(geminiPrompts[0], /EVIDENCE TEXT/);
   assert.deepEqual(revised.weaknesses, [
     '**Switches Off:** Walks back when a move he started breaks down. His side defends the counter a man short.',

@@ -279,7 +279,8 @@ const smallSampleFpl = formatFplPlayer(
   },
   'Test Prospect',
 );
-assert.match(smallSampleFpl, /Note: small current-season sample \(134 minutes so far\); judge traits from earlier football too, not these totals alone\./);
-assert.doesNotMatch(realFplText, /small current-season sample/);
+assert.match(smallSampleFpl, /Small sample: 134 minutes so far\./);
+assert.doesNotMatch(smallSampleFpl, /judge traits/);
+assert.doesNotMatch(realFplText, /Small sample:/);
 
 console.log('test-card-output: all checks passed');

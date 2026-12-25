@@ -570,9 +570,7 @@ export function formatFplPlayer(p: FplPlayer, knownAs?: string): string {
     ...(p.position === 'Goalkeeper' || p.position === 'Defender' ? [count(p.cleanSheets, 'clean sheet')] : []),
   ].join(', ');
   const sampleNote =
-    p.minutes < FPL_SMALL_SAMPLE_MINUTES
-      ? ` Note: small current-season sample (${count(p.minutes, 'minute')} so far); judge traits from earlier football too, not these totals alone.`
-      : '';
+    p.minutes < FPL_SMALL_SAMPLE_MINUTES ? ` Small sample: ${count(p.minutes, 'minute')} so far.` : '';
   return `${name} — ${p.team}, ${p.position}. Premier League this season (Fantasy Premier League data): ${line}. Status: ${describeFplStatus(p)}.${sampleNote}`;
 }
 
