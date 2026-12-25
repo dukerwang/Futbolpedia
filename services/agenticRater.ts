@@ -248,7 +248,7 @@ const ratingDeclarations: FunctionDeclaration[] = [
   {
     name: 'rating_context',
     description:
-      'Returns sparse, curated band landmarks for the player\'s position (plus compact landmarks for an optional secondary position) to orient the 1–99 scale, along with up to 5 secondary live-peer references already rated under the same calibration version. Call this once you know his position from evidence, before calling submit_card. Free.',
+      'Returns the locked curated anchor ladder for the player\'s position (plus compact anchors for an optional secondary position) and up to 5 secondary live-peer references already rated under the same ladder version. Call this once you know his position from evidence, before calling submit_card. Free.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -280,7 +280,7 @@ const ratingDeclarations: FunctionDeclaration[] = [
   {
     name: 'submit_card',
     description:
-      'Submits the finished card along with a short factual evidence brief, rating rationale, and potential rationale. Code checks the card rules and then runs two independent scale-and-landmark calibration reads; a card that breaks a rule comes back with the reason.',
+      'Submits the finished card along with a short factual evidence brief, rating rationale, and potential rationale. Code checks the card rules and then runs two independent locked-ladder calibration reads; a card that breaks a rule comes back with the reason.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -289,17 +289,17 @@ const ratingDeclarations: FunctionDeclaration[] = [
           type: Type.ARRAY,
           items: { type: Type.STRING },
           description:
-            '4 to 6 short factual bullets from your tool results (age or version window, club and competition level, established 18-to-24-month standing and prior full season alongside current-season minutes and key output or per-90 figures—noting when a season was shortened by injury or rotation—tactical role, and confirmed trajectory facts). No ratings.',
+            '4 to 6 short factual bullets from your tool results (age or version window, club and competition level, established 18-to-24-month level and prior full season alongside current-season minutes and key output or per-90 figures—noting when a season was shortened by injury or rotation—and tactical role; omit team trophies or club honours). No ratings.',
         },
         ratingRationale: {
           type: Type.STRING,
           description:
-            '2 to 3 sentences stating which tier band his football belongs in on the 1–99 scale, why, and how he sits relative to the band landmarks.',
+            '2 to 3 sentences stating which tier band his football belongs in, why, and how he sits relative to the nearest ladder anchors.',
         },
         potentialRationale: {
           type: Type.STRING,
           description:
-            '1 to 2 sentences explaining his Potential (realistic high-end sustained peak) on the 1–99 scale against the prime band landmarks, naming the scalable traits or weapons that could carry him there and what has to unlock—or stating why he is already at his peak or why this card is a realized historical version.',
+            '1 to 2 sentences explaining his Potential (realistic high-end sustained peak) against the nearest prime ladder anchors, naming the scalable traits or weapons that could carry him there and what has to unlock—or stating why he is already at his peak or why this card is a realized historical version.',
         },
       },
       required: ['card', 'evidenceBrief', 'ratingRationale', 'potentialRationale'],

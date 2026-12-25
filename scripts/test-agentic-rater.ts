@@ -259,7 +259,7 @@ async function main() {
     assert.equal(ctx.group, 'cm');
     assert.equal(ctx.livePeersShown, 1);
     assert.match(String(ctx.context), /calibrated_anchor_ladder/);
-    assert.match(String(ctx.context), /Luka Modrić/);
+    assert.match(String(ctx.context), /Xavi Hernández/);
     assert.match(String(ctx.context), /Peer Maestro/);
     assert.doesNotMatch(String(ctx.context), /Legacy Peer/, 'legacy cards never leak into secondary live peers');
 

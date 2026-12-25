@@ -38,6 +38,12 @@ export const CALIBRATION_PANEL_CALLS = 2;
 export const CHALLENGE_PANEL_CALLS = 3;
 export const CALIBRATION_TIMEOUT_MS = 45_000;
 export const MAX_SOFT_LIVE_PEERS = 5;
+/**
+ * Prompt/input revision within `CALIBRATION_VERSION` (`ladder-v1`). Keeps live-peer compatibility
+ * with existing `ladder-v1` cards while allowing cards rated before and after calibration tuning
+ * to be distinguished in audits and targeted re-rates.
+ */
+export const CALIBRATION_REVISION = '2026-12-25-box-score-noise';
 
 export type StructuredCall = <T>(args: {
   task: 'synthesis';
@@ -47,7 +53,7 @@ export type StructuredCall = <T>(args: {
 }) => Promise<T>;
 
 export const CALIBRATION_JUDGE_RULES =
-  `Individual Ability Over Team Accomplishments: judge the player's own on-pitch quality and individual impact—technique, decisions, movement, physical and mental qualities, competition level, and how his strengths and weaknesses weigh together—NEVER his club's or national team's trophies, league titles, or knockout runs. A team can win titles primarily through collective structure, defense, or teammates while an individual starter plays a tier below his peak reputation; equally, never penalize an elite player for playing in an underperforming team. ${MASTERY_AND_IMPACT_RULE} Attributes his role never asked of him barely bear on Overall: a free creator is not docked for not defending, a dominant penalty-box finisher is not docked below all-rounders for not building deep play, and a full-back or centre-back is never docked for off-role traits like finishing. Weigh defensive work rate, pressing, and set-piece output proportionally to his tactical role: for forwards, wingers, and attacking midfielders, off-the-ball quality includes attacking movement (runs in behind, finding pockets, pinning defenders, box arrivals), defensive tracking alone does not lift a less decisive attacker above a sharper match-winner, and low pressing volume is a tactical trade-off rather than a standalone reason to drop an elite attacker down a tier; for midfielders, set-piece assists and team dominance do not by themselves elevate a player above all-time open-play anchors. Established Current Class: for a current-form card, judge his established healthy class over the last 18 to 24 months alongside current-season form—do not drop a proven elite player for a deeper tactical role, a 10-to-15-match finishing cold spell, or a team slump if his individual traits remain intact, but honestly reflect real physical or performance drop-offs in sharpness, 1v1 separation, or end product rather than carrying peak reputation forward. Zero Nostalgia Bias and Microscope Parity: historical benchmarks are remembered through concise peak summaries, while current players are examined under a microscope with raw match logs and itemized flaws; never park an active player below retired or past-prime legends out of deference to legend status or quieter partial-season box scores, and never dock an attacker a tier for missing event-level stats (dribbles, carries, chance creation) or noisy box-score artifacts such as offsides per 90, front-foot pressing fouls, or yellow cards—if his individual on-pitch dominance and completeness surpass a retired benchmark (including defenders and midfielders whose impact is not measured in goals), rate him above that benchmark. Scale-First Judgment: the 1–99 tier definitions and the player's football evidence are the primary ruler; the sparse band landmarks only orient what each tier band represents across eras and positions—use the full integer range inside each band rather than snapping down to an occupied landmark integer, and never let a single-season goal-volume landmark cap a playmaking or ball-carrying winger whose overall football belongs higher. Evaluate intrinsic on-pitch footballing quality, not squad status: rotating or coming off the bench behind elite teammates does not cap a player in the 75–79 band if his on-pitch level belongs in 80–83 or higher. A thin sample of starts or minutes lowers confidence rather than Overall: take an honest scouting stance on the quality of his football when he plays, and equally refuse to inflate a high-volume stat-padder whose traits do not scale to elite football. Normalize raw statistical output against league tempo and defensive density: ask whether his traits scale to elite knockout football or rely on extra time and space in a weaker league. Matches or minutes missed, injuries, durability, appearance totals, the trophies and results his team won, and fame are not reasons: judge the individual football he played when he played.`;
+  `Individual Ability Over Team Accomplishments: judge the player's own on-pitch quality and individual impact—technique, decisions, movement, physical and mental qualities, competition level, and how his strengths and weaknesses weigh together—NEVER his club's or national team's trophies, league titles, or knockout runs. A team can win titles primarily through collective structure, defense, or teammates while an individual starter plays a tier below his peak reputation; equally, never penalize an elite player for playing in an underperforming team. ${MASTERY_AND_IMPACT_RULE} Attributes his role never asked of him barely bear on Overall: a free creator is not docked for not defending, a dominant penalty-box finisher is not docked below all-rounders for not building deep play, and a full-back or centre-back is never docked for off-role traits like finishing. Weigh defensive work rate, pressing, and set-piece output proportionally to his tactical role: for forwards, wingers, and attacking midfielders, off-the-ball quality includes attacking movement (runs in behind, finding pockets, pinning defenders, box arrivals), defensive tracking alone does not lift a less decisive attacker above a sharper match-winner, and low pressing volume is a tactical trade-off rather than a standalone reason to drop an elite attacker down a tier; for midfielders, set-piece assists and team dominance do not by themselves elevate a player above all-time open-play anchors. Established Current Class: for a current-form card, judge his established healthy class over the last 18 to 24 months alongside current-season form—do not drop a proven elite player for a deeper tactical role, a 10-to-15-match finishing cold spell, or a team slump if his individual traits remain intact, but honestly reflect real physical or performance drop-offs in sharpness, 1v1 separation, or end product rather than carrying peak reputation forward. Zero Nostalgia Bias and Microscope Parity: historical anchors are remembered through concise peak summaries, while current players are examined under a microscope with raw match logs and itemized flaws; never park an active player below retired or past-prime legends out of deference to legend status or quieter partial-season box scores, and never dock an attacker a tier for missing event-level stats (dribbles, carries, chance creation) or noisy box-score artifacts such as offsides per 90, front-foot pressing fouls, or yellow cards—if his individual on-pitch dominance and completeness surpass a retired anchor (including defenders and midfielders whose impact is not measured in goals), rate him above that anchor. Evaluate intrinsic on-pitch footballing quality, not squad status: rotating or coming off the bench behind elite teammates does not cap a player in the 75–79 band if his on-pitch level belongs in 80–83 or higher. A thin sample of starts or minutes lowers confidence rather than Overall: take an honest scouting stance on the quality of his football when he plays, and equally refuse to inflate a high-volume stat-padder whose traits do not scale to elite football. Normalize raw statistical output against league tempo and defensive density: ask whether his traits scale to elite knockout football or rely on extra time and space in a weaker league. Matches or minutes missed, injuries, durability, appearance totals, the trophies and results his team won, and fame are not reasons: judge the individual football he played when he played.`;
 
 export const CALIBRATION_POTENTIAL_RULES =
   `Potential Calibration (Realistic High-End Sustained Peak): Potential measures this player's realistic high-end sustained peak—the level his best 2–3-year prime could reach on this same 1–99 scale and locked anchor ladder if his strongest scalable traits maximize and his coachable limitations mature—NEVER a conservative median forecast, a small fixed delta off Overall, or a rigid age-bracket cap. Judge Potential independently of current Overall from his signature weapons, scalable athletic, technical, and mental tools, fixed versus coachable limitations, and where he sits in his own individual career arc. A young player with elite scalable weapons and senior top-flight or senior international proof can project far above his current Overall even while his minutes or physical frame are still developing; equally, do not inflate ordinary prospects whose edge relies on physicality against weaker opposition. Every player's prime window is individual: if his tools and trajectory leave genuine runway to reach a higher prime anchor—including Generational Icon (96+) territory when backed by a genuine Generational Weapon—project him there rather than stopping at 95 out of caution. If his game has already plateaued or passed its individual athletic apex with no realistic higher gear ahead, set Potential equal to Overall. Potential is never below Overall.`;
@@ -125,8 +131,8 @@ export function scrubRatingNumbers(text: string): string {
 
 /**
  * Serializes a drafted or stored card for calibration with all rating numbers and tier names
- * stripped out: name, version/window, age, position, club, background/trajectory, archetype,
- * roles, playstyle, strengths, and weaknesses.
+ * stripped out: name, version/window, age, position, club, archetype, roles, playstyle, strengths,
+ * and weaknesses. Deliberately omits `shortBio` so career trophy lists never reach the judges.
  */
 export function serializeCardForCalibration(p: PlayerProfile): string {
   const bi = p.basicInfo;
@@ -138,7 +144,6 @@ export function serializeCardForCalibration(p: PlayerProfile): string {
   const lines = [
     header,
     p.version?.peakContext ? `Version context: ${p.version.peakContext}` : '',
-    p.shortBio ? `Background: ${p.shortBio}` : '',
     `Archetype: ${p.playstyleAndRole?.playstyle?.archetype ?? 'N/A'} | Best roles: ${(p.playstyleAndRole?.bestRoles ?? []).join(', ') || 'N/A'}`,
     p.playstyleAndRole?.playstyle?.description ? `Playstyle: ${p.playstyleAndRole.playstyle.description}` : '',
     p.strengths?.length ? `Strengths: ${p.strengths.join(' ')}` : '',
@@ -237,7 +242,7 @@ export function buildRatingContextBlock(params: {
   }
   const parts: string[] = [
     '<calibrated_anchor_ladder>',
-    'Use the 1-99 tier definitions and the player\'s football evidence as your primary ruler. These sparse band landmarks orient one reference point per tier band across eras and positions—use the full integer range inside each band rather than snapping to a landmark integer.',
+    'Use the 1-99 tier definitions together with this locked anchor ladder to calibrate the player\'s Overall. Each rung is a vetted, timeless benchmark.',
     formatLadderForPrompt(primary, secondary, exclude),
     '</calibrated_anchor_ladder>',
   ];
@@ -252,7 +257,7 @@ export function buildRatingContextBlock(params: {
     if (livePeers.length > 0) {
       parts.push(
         '<secondary_live_peers>',
-        'Secondary reference only (already rated under this same calibration version). The 1-99 tier definitions and band landmarks above are the primary ruler; use these only to stay coherent with close contemporaries:',
+        'Secondary reference only (already rated under this same ladder version). The tier definitions and locked anchor ladder above are the primary ruler; use these only to stay coherent with close contemporaries:',
         ...livePeers.map((p) => {
           const role = p.playstyleAndRole?.playstyle?.archetype ?? p.basicInfo.position;
           return `- ${p.ratings.overall} | ${describePeer(p)} | ${p.basicInfo.position} | ${role}`;
@@ -366,7 +371,7 @@ ${serializeCardForCalibration(params.card)}
 </player_card>
 ${briefSection}${challengeSection}<instructions>
 Rate the player version shown in <player_card> on the 1-99 scale. ${CALIBRATION_JUDGE_RULES}
-Decide first which tier band his individual football belongs in according to <scale>, using <player_card> (including his background and trajectory) and <evidence_brief>. Use the sparse band landmarks in <anchor_ladder> to orient the scale across eras and positions, then choose the exact whole-number Overall his football earns across the full integer range of that band—never snap him down to a landmark's integer simply because an adjacent integer has no landmark, and never dock him a tier for noisy offside or pressing-foul counts. Never cite team trophies, league titles, or Champions League runs as reasons for a higher rating; distinguish individual ability from collective team success. Return his Overall, the matching tier band label, the nearest landmark names, and 1-2 sentences of football reasoning.${potentialInstructions}
+Decide first which tier band his individual football belongs in according to <scale>, using both <player_card> and <evidence_brief>. Then calibrate his exact whole-number Overall against the vetted benchmarks in <anchor_ladder>. Never cite team trophies, league titles, or Champions League runs as reasons for a higher rating, and never dock him a tier for noisy offside or pressing-foul counts; distinguish individual ability from collective team success. Do not squeeze him down to a lower anchor if his football sits cleanly above it, and do not inflate him past a higher anchor without clear individual football grounds. Return his Overall, the matching tier band label, the nearest anchor names, and 1-2 sentences of football reasoning.${potentialInstructions}
 </instructions>`;
 }
 
@@ -374,8 +379,8 @@ Decide first which tier band his individual football belongs in according to <sc
 const LADDER_LEAK_SOURCES: string[] = [
   CALIBRATION_JUDGE_RULES,
   CALIBRATION_POTENTIAL_RULES,
-  "Use the 1-99 tier definitions and the player's football evidence as your primary ruler. These sparse band landmarks orient one reference point per tier band across eras and positions—use the full integer range inside each band rather than snapping to a landmark integer.",
-  'Secondary reference only (already rated under this same calibration version). The 1-99 tier definitions and band landmarks above are the primary ruler; use these only to stay coherent with close contemporaries:',
+  "Use the 1-99 tier definitions together with this locked anchor ladder to calibrate the player's Overall. Each rung is a vetted, timeless benchmark.",
+  'Secondary reference only (already rated under this same ladder version). The tier definitions and locked anchor ladder above are the primary ruler; use these only to stay coherent with close contemporaries:',
   ...Object.values(RATING_LADDERS).flatMap((entries) =>
     entries.flatMap((a) => [
       `${a.name} (${a.version}, ${a.clubOrLeague}) | ${a.role} — ${a.summary}`,
@@ -552,6 +557,7 @@ export function applyCalibrationResult(
 
   const potentialReasons = (options.potentialReasons ?? []).map((r) => r.trim()).filter(Boolean);
   const calibration: CardCalibrationMeta = {
+    calibrationRevision: CALIBRATION_REVISION,
     runs: combined.runs,
     spread: combined.spread,
     needsReview: combined.needsReview,

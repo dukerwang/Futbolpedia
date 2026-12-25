@@ -208,10 +208,10 @@ const PINS: Record<string, string> = {
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
   "gaffaReasoning": 'cfa2be2077619ba41ada9bc5d010d02b211cc819d24deff8ac1e273ae4850540', // 2026-12-15: value against the league's fees, points in context, a trade on both horizons
   "chatTools": 'c5e37625884296a52b16c11fdc0fc0d834f7dc622e5a8d5d6e082d4eef773019', // 2026-12-25: look_up_dossier & show_dossier point to <reference_cards> and drop forced-consistency wording
-  // 2026-12-18: Light editorial Card v2 schema & rater prompt; 2026-12-19: weakness `whereItShows` renamed to `situations`, and evidenceBrief notes injury/rotation-shortened seasons; 2026-12-20: add `potentialRationale` and ladder-grounded Potential calibration; 2026-12-24: drop generic team-impact/club/league padding and use the last 18 to 24 months on current-form cards with thin current-season minutes; 2026-12-25: scale-first calibration with sparse band landmarks, 18-to-24-month evidence briefs, and no offside/pressing-foul weakness noise.
-  "raterRules": '41f0a77eff7c53847fe9c3c779505280bd3418333f32ed8feb67f7d824ec8ea4',
-  // 2026-12-24: STRENGTH_ITEM_SCHEMA.impact and WEAKNESS_ITEM_SCHEMA.cost are now optional and drop forced team/league padding and sample phrases; 2026-12-25: align rating_context and submit_card descriptions with sparse band landmarks and 18-to-24-month evidence briefs.
-  "raterTools": 'ef0bdaf84fb47bb249747f228808acdf2fc82000901997a8fc64cae4509e10b4',
+  // 2026-12-18: Light editorial Card v2 schema & rater prompt; 2026-12-19: weakness `whereItShows` renamed to `situations`, and evidenceBrief notes injury/rotation-shortened seasons; 2026-12-20: add `potentialRationale` and ladder-grounded Potential calibration; 2026-12-24: drop generic team-impact/club/league padding and use the last 18 to 24 months on current-form cards with thin current-season minutes; 2026-12-25: 18-to-24-month evidence briefs without team trophies and no offside/pressing-foul weakness noise.
+  "raterRules": 'b9452b365f71ced8d8e8f58a75e0c392e840c5dc6e63d202c3bfa9fa2d292ab3',
+  // 2026-12-24: STRENGTH_ITEM_SCHEMA.impact and WEAKNESS_ITEM_SCHEMA.cost are now optional and drop forced team/league padding and sample phrases; 2026-12-25: evidenceBrief covers 18-to-24-month level without team trophies.
+  "raterTools": '196107aad3e15a3ef92e9cf1e0e25f3a1e21bccc00760e8188bb3013895243c8',
 };
 
 await test('rating-path card serialization is untouched while chat and challenge use neutral headers', () => {

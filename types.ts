@@ -176,6 +176,8 @@ export interface PeerComparison {
 }
 
 export interface CardCalibrationMeta {
+  /** Calibration prompt/input revision within `calibrationVersion`, to tell cards rated before and after tuning apart. */
+  calibrationRevision?: string;
   /** Rater's initial Overall followed by the two independent locked-ladder calibration reads. */
   runs: Array<number | null>;
   /** Max minus min across successful runs; >= 3 sets `needsReview`. */
