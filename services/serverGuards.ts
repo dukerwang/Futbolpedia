@@ -52,3 +52,13 @@ export function apiNotFoundHandler(_req: Request, res: Response): void {
   res.setHeader('Cache-Control', 'no-store');
   res.status(404).json({ code: 'NOT_FOUND', error: 'Not found' });
 }
+
+/**
+ * Catch-all 404 handler for missing `/assets/*` files so a stale or unknown hashed bundle never
+ * falls through to `index.html` with a 200 HTML response (which a service worker or browser could
+ * otherwise misread as a script or stylesheet).
+ */
+export function assetNotFoundHandler(_req: Request, res: Response): void {
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(404).type('text/plain').send('Not found');
+}

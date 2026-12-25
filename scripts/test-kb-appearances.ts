@@ -16,6 +16,7 @@ import {
   addUp,
   competitionFilter,
   counted,
+  defaultMetrics,
   eventMinute,
   findConflicts,
   parseCareerTable,
@@ -298,6 +299,11 @@ await test('positions: slots grouped, and his usual group is where he started mo
   assert.deepEqual(['G', 'CD-L', 'LB', 'RWB', 'D', 'DM', 'CM', 'AM-R', 'F', 'LF', 'SUB', null].map((s) => positionGroup(s)), [
     'goalkeeper', 'centre-back', 'full-back', 'full-back', 'defender', 'midfielder', 'midfielder', 'attacking midfielder', 'forward', 'forward', null, null,
   ]);
+  // Default percentile metrics for forwards and attacking midfielders omit noisy discipline/offside stats
+  assert.deepEqual(defaultMetrics('forward'), ['goals', 'assists', 'shots', 'shots_on_target', 'fouls_suffered']);
+  assert.deepEqual(defaultMetrics('attacking midfielder'), ['goals', 'assists', 'shots', 'shots_on_target', 'fouls_suffered']);
+  assert.ok(defaultMetrics('defender').includes('fouls_committed'));
+  assert.deepEqual(defaultMetrics('goalkeeper'), ['saves', 'goals_conceded', 'save_share', 'shots_faced']);
   assert.equal(usualGroup([app({ slot: 'CM' }), app({ slot: 'CM' }), app({ slot: 'F' }), app({ slot: 'F', started: false }), app({ slot: 'F', started: false })]), 'midfielder', 'starts before appearances off the bench');
   assert.equal(usualGroup([app({ slot: 'CM' }), app({ slot: 'F' }), app({ slot: 'F', started: false })]), 'forward', 'level on starts: minutes');
 });

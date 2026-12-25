@@ -289,7 +289,7 @@ const ratingDeclarations: FunctionDeclaration[] = [
           type: Type.ARRAY,
           items: { type: Type.STRING },
           description:
-            '4 to 6 short factual bullets from your tool results (age or version window, club and competition level, minutes and key output or per-90 figures—noting when a season was shortened by injury or rotation—tactical role, and confirmed trajectory facts). No ratings.',
+            '4 to 6 short factual bullets from your tool results (age or version window, club and competition level, established 18-to-24-month level and prior full season alongside current-season minutes and key output or per-90 figures—noting when a season was shortened by injury or rotation—and tactical role; omit team trophies or club honours). No ratings.',
         },
         ratingRationale: {
           type: Type.STRING,

@@ -91,10 +91,12 @@ export function preSeasonCard(base: PlayerProfile): PlayerProfile {
     overall: base.ratingCase!.overall,
     potential:
       'His pace, frame and box movement are already elite Premier League tools. The room above his current level rests mainly on his creative game: the rating expects him to start making chances for team-mates regularly in the season ahead.',
-    firmness: 'Potential is firm on the football seen so far, and rests on that creative growth arriving. Overall is firm.',
-    alreadyWeighed: ['age 25 this season', '11 league goals in 2024–25 and 8 in 2025–26', 'an uneven final ball up to the end of 2025–26'],
-    wouldRaise: 'Creative growth well beyond what the rating expects, while holding a permanent starting role.',
+    overallConfidence: 'settled',
+    potentialConfidence: 'settled',
+    weighed: ['age 25 this season', '11 league goals in 2024–25 and 8 in 2025–26', 'an uneven final ball up to the end of 2025–26'],
+    wouldRaise: 'Creative growth well beyond what the rating expects.',
     wouldLower: 'Another long run of league football in which he still creates very little for team-mates.',
+    writtenFor: { overall: 80, potential: 83 },
   };
   return card;
 }
@@ -104,8 +106,9 @@ export function closeCallCard(base: PlayerProfile): PlayerProfile {
   const card = structuredClone(base);
   card.ratingCase = {
     ...card.ratingCase!,
-    firmness:
-      'Potential was a close call: a point lower was argued seriously, because his close control and passing have barely moved across three Premier League seasons. His pace and box movement settled it. Overall is firm.',
+    potentialConfidence: 'close',
+    doubt:
+      'The argument for a lower Potential was that his close control and passing have barely moved across three Premier League seasons. His pace and box movement settled it.',
   };
   return card;
 }

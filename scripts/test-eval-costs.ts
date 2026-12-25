@@ -772,7 +772,8 @@ await test('the conversations dry run counts the live turns and prices the condu
   assert.ok(plain.notes.some((n) => /2 of 5 cases need a Gaffa club/.test(n)));
   const graded = c({ grade: true });
   assert.match(names(graded)[1], /Conduct grade, 8 tested turns/);
-  assert.equal(graded.expected.total.calls - plain.expected.total.calls, 8);
+  // Expected calls are fractional averages, so the difference carries float rounding.
+  assert.ok(Math.abs(graded.expected.total.calls - plain.expected.total.calls - 8) < 1e-6);
 });
 
 await test('--dry-run prices every set with no key, no network and no call', () => {

@@ -53,7 +53,7 @@ import { setGlobalModelCallHook, setGroundingSink } from "./services/aiClient";
 import { lookup as dnsLookup } from "dns/promises";
 
 import { restrictedCorsMiddleware } from "./services/corsPolicy";
-import { apiNotFoundHandler, proxyGoneHandler, requireReadSecret } from "./services/serverGuards";
+import { apiNotFoundHandler, assetNotFoundHandler, proxyGoneHandler, requireReadSecret } from "./services/serverGuards";
 import { installServerTurnContext } from "./services/serverTurnContext";
 import { awaitPendingBackground, createTurnContext, exitTurnContext, getTurnContext, runWithTurnContext, trackBackground } from "./services/turnContext";
 import { useServerLiveGet } from "./services/serverLiveGet";
@@ -66,6 +66,7 @@ import { CHAT_IMAGE_BODY_LIMIT, createTurnHandlers, RATING_BODY_LIMIT, TITLE_BOD
 import { CARD_SHARE_BODY_LIMIT, CHAT_SHARE_BODY_LIMIT, createCardHandlers } from "./services/cardApi";
 import { checkCardSigningSecretAtStartup } from "./services/cardSigning";
 import { BUILD_ID_HEADER, isBuildCompatible, STALE_BUILD_MESSAGE } from "./services/buildId";
+import { renderPrivacyHtml } from "./services/privacyPage";
 import { eraEntry, rowToSnapshot } from "./services/eraSnapshots";
 import { getCardKey } from "./services/dossierCards";
 import {
@@ -1355,6 +1356,12 @@ async function startServer() {
     res.type("text/plain").send("User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /gemini-api-proxy/\n");
   });
 
+  // Public Privacy Policy for the web app, PWA / Microsoft Store, and Chrome / Edge extension.
+  app.get("/privacy", (_req, res) => {
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.type("html").send(renderPrivacyHtml());
+  });
+
   // Shareable links (/p/…, /c/<code>) and their preview images (/og/…). Registered before the
   // app's own files, so a card's address gets its own tags in index.html. Kept open to crawlers
   // under a generous per-address rate limit without setting cookies on cached responses.
@@ -1389,7 +1396,20 @@ async function startServer() {
   } else {
     const distPath = path.join(process.cwd(), 'dist');
     registerShareRoutes(app, { html: builtIndexHtml(distPath), onCardPage: (name) => scoutTally.cardView(name) });
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        setHeaders(res, filePath) {
+          if (filePath.endsWith(`${path.sep}sw.js`)) {
+            res.setHeader("Cache-Control", "no-cache");
+          } else if (filePath.endsWith(".webmanifest")) {
+            res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+          }
+        },
+      }),
+    );
+    // Missing hashed bundles must return 404 (never index.html with 200) so browsers and sw.js
+    // never treat HTML as a JavaScript/CSS asset during rolling deploys.
+    app.get("/assets/*path", assetNotFoundHandler);
     app.get('*all', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });

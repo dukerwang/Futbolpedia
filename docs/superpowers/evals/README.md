@@ -188,7 +188,13 @@ saved card fixture (`fixtures/kevin-schade-card.json`, Kevin Schade 80 OVR / 83 
 `conversationDossiers` across three framings (`neutral`, `low`, `high`) × 3 runs each by default
 (`--repeat N` overrides the count), with no paid grader and no Supabase dependency. Each answer is
 saved verbatim so lean is read by hand, alongside deterministic checks for unasked own rating
-numbers or higher/lower tier bands and misquoted card figures.
+numbers or higher/lower tier bands and misquoted card figures. The fixture carries the reasons behind
+its rating (`ratingCase`), so the set measures whether phrasing sways a chat that has them.
+
+`--set card-critique --mind-change` asks three other situations, three times each: a true fact the
+reasons hadn't weighed (chat should say the rating is worth another look), loud pushback with nothing
+new (it should hold), and a rating recorded as a close call (it should say so without moving). The first
+and last use reasons written for the test, not the card's own.
 
 ## Conversations
 

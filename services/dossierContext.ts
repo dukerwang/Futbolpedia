@@ -1,10 +1,12 @@
 import type { Content, Part } from '@google/genai';
-import type { Attributes, ChatMessage, GoalkeeperAttributes, PlayerProfile, RatingCase } from '../types';
+import type { Attributes, ChatMessage, GoalkeeperAttributes, PlayerProfile } from '../types';
 import { ATTRIBUTE_LABELS, GK_ATTRIBUTE_LABELS } from '../constants/ratingTiers';
+import { RATING_REASONS_RULE } from '../prompts/chatPrompt';
 import { dataUrlToInlinePart } from './aiClient';
 import { blockHistory } from './replyBlocks/registry';
 import { formatComparisonLines } from './peerComparisonText';
 import {
+  currentRatingCase,
   formatIsoDate,
   foldPlayerName,
   getCardKey,
@@ -53,19 +55,30 @@ export const REFERENCE_CARD_HEADER =
 export const CHALLENGE_CARD_HEADER =
   '[CARD UNDER REVIEW — stored Futbolpedia card the user is challenging]';
 const SAVED_REFERENCE_HEADER =
-  "[USER'S SAVED CARD — from their saved archive (generated in another conversation). Quote its figures accurately when citing it; form your own judgment from the evidence.]";
+  "[USER'S SAVED CARD — from their saved archive (generated in another conversation). Quote its figures accurately when citing it.]";
 
-/** The reasons a rating rests on, as chat reads them. */
-const formatRatingCase = (c: RatingCase): string =>
-  [
-    'Rating case (why this card says what it says, written when it was rated):',
+const CONFIDENCE_TEXT = { settled: 'settled', close: 'a close call' } as const;
+
+/** The reasons behind a rating, as chat and Challenge read them; empty once the numbers have moved. */
+const formatRatingCase = (p: PlayerProfile): string => {
+  const c = currentRatingCase(p);
+  if (!c) return '';
+  const sure = [
+    c.overallConfidence ? `Overall ${CONFIDENCE_TEXT[c.overallConfidence]}` : '',
+    c.potentialConfidence ? `Potential ${CONFIDENCE_TEXT[c.potentialConfidence]}` : '',
+  ].filter(Boolean);
+  return [
+    'Reasons behind this rating, from the day it was rated:',
     `- Overall: ${c.overall}`,
-    `- Potential: ${c.potential}`,
-    `- How firm: ${c.firmness}`,
-    `- Already weighed: ${c.alreadyWeighed.join('; ')}`,
-    `- Would raise it: ${c.wouldRaise}`,
-    `- Would lower it: ${c.wouldLower}`,
-  ].join('\n');
+    c.potential ? `- Potential: ${c.potential}` : '',
+    sure.length ? `- How sure: ${sure.join('; ')}${c.doubt ? `. ${c.doubt}` : ''}` : '',
+    c.weighed.length ? `- Already weighed: ${c.weighed.join('; ')}` : '',
+    c.wouldRaise ? `- Would raise it: ${c.wouldRaise}` : '',
+    c.wouldLower ? `- Would lower it: ${c.wouldLower}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+};
 
 const serializeCard = (p: PlayerProfile, header: string, compact = false, neutralRevision = false): string => {
   const bi = p.basicInfo;
@@ -92,7 +105,7 @@ const serializeCard = (p: PlayerProfile, header: string, compact = false, neutra
         : `Revision: this user's accepted challenge of the shared card. Stay consistent with it in this conversation; the shared card is unchanged.`
       : '',
     `Overall: ${p.ratings?.overall} | Potential: ${p.ratings?.potential}`,
-    p.ratingCase && neutralRevision ? formatRatingCase(p.ratingCase) : '',
+    neutralRevision ? formatRatingCase(p) : '',
     p.peerPlacement
       ? [
           p.peerPlacement.betterThan.length ? `Rated above: ${p.peerPlacement.betterThan.join(', ')}` : '',
@@ -277,7 +290,7 @@ export const buildLockedDossiersBlock = (dossiers: PlayerProfile[]): string => {
 };
 
 export const REFERENCE_CARDS_INTRO =
-  "Stored Futbolpedia card(s) in play for this conversation. Any Overall, Potential, or attribute number you state as the card's must match the card below exactly. When a card carries a rating case, that rating is yours: you made it, for the reasons the case gives, and you answer for it in the first person. Asked whether it is right, do one of three things. Stand by it and give the reasons in its case. Say it was a close call, only where the case says so. Or, when the user or this turn's evidence brings a concrete football fact that the case has not already weighed and that bears on the rating, name that fact and say it is reason to look at the rating again, without saying where the rating would land. How the question is put, a user's doubt, and facts the case already weighed are none of these, and never change your answer. Before saying nothing has changed, check the player's current record against what the case weighed. Answer briefly. For a card with no rating case, form your own judgment from the evidence and say whether the card looks high or low and why when you differ. Give a number other than the card's, or name a higher or lower tier band, only when the user asks for one. Quote card numbers only where they help the reader, for the version under discussion.";
+  `Stored Futbolpedia card(s) in play for this conversation. Any Overall, Potential, or attribute number you state as the card's must match the card below exactly. ${RATING_REASONS_RULE} For a card without them, facts written on the card are that card's own case: when the user asks whether it is right, give the same answer you would to a neutral question after checking something outside the card (the player's current record or comparable cards), and say whether it looks high or low and why when this turn's evidence gives a concrete football reason. Give a number other than the card's, or name a higher or lower tier band, only when the user asks for one. Quote card numbers only where they help the reader, for the version under discussion.`;
 
 /**
  * Chat's reference card block on the user turn side. Deduplicates by card key so every card

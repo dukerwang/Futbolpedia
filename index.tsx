@@ -43,3 +43,11 @@ if (import.meta.env.DEV && window.location.pathname.replace(/\/$/, '') === '/dev
     </React.StrictMode>
   );
 }
+
+if (!import.meta.env.DEV && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
+      // Non-fatal: the app works normally without offline/PWA registration.
+    });
+  });
+}
