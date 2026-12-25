@@ -12,7 +12,7 @@ import type { HistoryResult } from './historyFootball';
 import { WIKIDATA_ENTITY_PAGE, formatWhoIs, type WhoIsResponse } from './kb/identity';
 import { getCardKey } from './dossierCards';
 import { lookUpDossier } from './dossierLookup';
-import { serializeProfileForHistory } from './dossierContext';
+import { serializeCardForReference } from './dossierContext';
 import {
   addEvidence,
   addGap,
@@ -192,7 +192,7 @@ export const liveToolset = (cardPool: PlayerProfile[], get: LiveGet = getLive): 
   async card(name, edition) {
     const hit = await lookUpDossier(name, cardPool, edition === 'prime').catch(() => null);
     return hit?.status === 'found'
-      ? found({ kind: 'card', label: `${hit.card.basicInfo.name} (stored card)`, content: serializeProfileForHistory(hit.card), cardKey: getCardKey(hit.card) })
+      ? found({ kind: 'card', label: `${hit.card.basicInfo.name} (stored card)`, content: serializeCardForReference(hit.card), cardKey: getCardKey(hit.card) })
       : none('empty', 'no stored card');
   },
   async clubSeason(club, season) {

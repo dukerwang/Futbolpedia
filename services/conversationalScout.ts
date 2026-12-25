@@ -14,7 +14,7 @@ import {
   applyDossierPatch,
   buildClosestPeersBlock,
   buildPositionalPeerLedgerBlock,
-  buildLockedDossiersBlock,
+  buildReferenceCardsBlock,
   DossierPatch,
   fetchSupabaseCalibratedPool,
   findReferencedDossiers,
@@ -26,7 +26,8 @@ import {
   pickCardPerPlayer,
   selectClosestPeers,
   selectPositionalPeerLedger,
-  serializeProfileForHistory,
+  serializeCardForChallenge,
+  serializeCardForReference,
   recordDossierRevision,
 } from './dossierStore';
 import { gatherSearchFoundation } from './groundingService';
@@ -140,7 +141,7 @@ export function stripScoutMarkup(text: string): string {
     )
     // Evidence ledger ids ("[E3]", "[E1, E4]") are for tracing, not for the reader.
     .replace(/\s*\[E\d+(?:\s*[,&]\s*E\d+)*\]/g, '')
-    .replace(/<\/?(?:situation_snapshot|research_brief|debate_brief|factual_foundation|locked_dossiers|calibrated_peer_ledger|saved_dossiers)>/gi, '')
+    .replace(/<\/?(?:situation_snapshot|research_brief|debate_brief|factual_foundation|locked_dossiers|reference_cards|calibrated_peer_ledger|saved_dossiers)>/gi, '')
     .replace(/[ \t]+\n/g, '\n')
     .trim();
 }
@@ -330,21 +331,21 @@ export function proseModeGuidance(
   teamRules: string = '',
 ): string {
   if (route.intent === 'compare' || analyticalMode === 'head_to_head') {
-    return `Write a detailed, scout-grade head-to-head comparison covering every player named (${route.targetPlayers.join(', ') || 'all named players'}). Contrast their footballing identity/mould directly across concrete phases of play (build-up/progression, final-third creation or box threat, out-of-possession/rest-defense, and transition) rather than writing two isolated bios. Highlight the key separators across the 25-attribute framework and genuine limitations, worked out from the cards in <locked_dossiers> and put in football terms (what each does better and where it shows). Keep it consistent with those cards. Conclude with a definitive verdict on who holds the higher current standing, who has the higher ceiling, and which tactical setup favors each player. Never output a JSON dossier object.`;
+    return `Write a detailed, scout-grade head-to-head comparison covering every player named (${route.targetPlayers.join(', ') || 'all named players'}). Contrast their footballing identity/mould directly across concrete phases of play (build-up/progression, final-third creation or box threat, out-of-possession/rest-defense, and transition) rather than writing two isolated bios. Highlight the key separators across the 25-attribute framework and genuine limitations, using any cards in <reference_cards> as reference alongside the evidence, put in football terms (what each does better and where it shows). Quote any card Overall, Potential or attribute accurately when citing a card, and give your own honest verdict from the evidence on who holds the higher current standing, who has the higher ceiling, and which tactical setup favors each player. Never output a JSON dossier object.`;
   } else if (route.intent === 'archive_inventory' || analyticalMode === 'archive') {
     return `Summarize or query the user's saved dossier archive clearly using <saved_dossier_archive> or the \`grep_saved_dossiers\` tool.`;
   } else if (analyticalMode === 'player_qa') {
-    return `Answer the user's specific question about ${route.targetPlayers.join(', ') || 'the player'} directly with Chief-Scout granularity. Break down the exact on-pitch mechanics involved, explain how their attribute spikes and limitations, as their card records them, interact in that role or match state, in football terms, and separate intrinsic class from tactical environment/system tax. Stay consistent with any ratings in <locked_dossiers> and <calibrated_peer_ledger>, quoting a rating or attribute only where it helps the reader. Match the length and structure of your answer to the user's question without forcing unnecessary debate boilerplate. Never output a JSON dossier object.`;
+    return `Answer the user's specific question about ${route.targetPlayers.join(', ') || 'the player'} directly with Chief-Scout granularity. Break down the exact on-pitch mechanics involved, explain how their strengths and limitations, as their card and the evidence record them, interact in that role or match state, in football terms, and separate intrinsic class from tactical environment/system tax. Quote any Overall, Potential or attribute from <reference_cards> or <calibrated_peer_ledger> accurately when citing a card, and form your own judgment from the evidence; when you disagree with a card, say whether it looks high or low and why, and give your own number only when asked. Match the length and structure of your answer to the user's question without forcing unnecessary debate boilerplate. Never output a JSON dossier object.`;
   } else if (analyticalMode === 'ranking_or_tierlist') {
-    return `Build a rigorous, scout-grade positional ranking or tier breakdown consistent with the Section III Rating Tier Scale. Honor every player rating already established in <calibrated_peer_ledger> and <locked_dossiers>. For each ranked player, give the exact on-pitch separator, drawn from the cards' attributes and tiers, that places them ahead of or behind their peers; quote their Overall or tier where it helps the reader. Never output a JSON dossier object.`;
+    return `Build a rigorous, scout-grade positional ranking or tier breakdown anchored to the Section III Rating Tier Scale. Use the cards in <reference_cards> and <calibrated_peer_ledger> as your starting point and quote any card figure accurately; depart from a card's placement only when this turn's evidence gives a concrete football reason, and state it plainly. For each ranked player, give the exact on-pitch separator, drawn from their profile and the evidence, that places them ahead of or behind their peers; quote their card Overall or tier where it helps the reader. Never output a JSON dossier object.`;
   } else if (analyticalMode === 'tactical_or_system') {
     return `Deliver a concrete, player-specific tactical breakdown — NEVER write from an aerial, nameless theoretical template. ${teamRules} Name the player in every role you describe, attackers included, and explain how their individual profiles dictate the team's actual build-up and out-of-possession geometry and the matchup trade-offs those personnel choices create. Every paragraph must pass the Swap Test. Ground all current squad, starter, and head-coach references strictly in verified ${currentSeason} facts. Never output a JSON dossier object.`;
   } else if (analyticalMode === 'squad_or_recruitment') {
     return `Analyze the squad structure, lineup balance, or recruitment question like a Sporting Director and Chief Scout. ${teamRules} Name the specific current starters and rotational options, diagnose the specific functional profile the squad lacks, evaluate how candidate profiles complement existing starters, and pin player quality to the Section III tier scale and <calibrated_peer_ledger>, said in football terms rather than as quoted ratings. Never output a JSON dossier object.`;
   } else if (analyticalMode === 'debate_or_verdict') {
-    return `Answer the question the way a knowledgeable person talks football: plain, direct prose with a clear view, never a formal debate. Give your view early, explain it through the evidence and the 25-attribute framework put in football terms, separate a player's own quality from what his team and system did for his numbers where that matters, and give the other side its due in a sentence or two. If the user is questioning a fact or an earlier claim, check it against <factual_foundation> or with a tool before agreeing or holding firm, correct a slip in one sentence, and answer what they asked. Match the length to the question. Stay consistent with any ratings in <locked_dossiers> and <calibrated_peer_ledger>, quoting a rating only where it helps the reader. Never output a JSON dossier object.`;
+    return `Answer the question the way a knowledgeable person talks football: plain, direct prose with a clear view, never a formal debate. Give your view early, explain it through the evidence and the 25-attribute framework put in football terms, separate a player's own quality from what his team and system did for his numbers where that matters, and give the other side its due in a sentence or two. If the user is questioning a fact or an earlier claim, check it against <factual_foundation> or with a tool before agreeing or holding firm, correct a slip in one sentence, and answer what they asked. Match the length to the question. Quote any Overall, Potential or attribute from <reference_cards> or <calibrated_peer_ledger> accurately when citing a card, and form your own judgment from the evidence; when you disagree with a card, say whether it looks high or low and why, and give your own number only when asked. Never output a JSON dossier object.`;
   } else {
-    return `Respond conversationally in Markdown prose as the Chief Scout and Senior Tactical Columnist. Match the depth and structure of your answer to the user's question, and tie every tactical claim to specific named players and their actual traits rather than generic tactical buzzwords. Use \`grep_saved_dossiers\` to search/filter the user's scouted player library, \`get_club_recent_team\` for a club's live results, starting XIs and availability, \`get_player_season\` for a Premier League player's season, or Google Search when you need live ${currentSeason} verification. Stay consistent with any dossier numbers in <locked_dossiers> and <calibrated_peer_ledger> unless you explicitly state you are revising a figure, quoting a rating only where it helps the reader. Never output a JSON dossier object.`;
+    return `Respond conversationally in Markdown prose as the Chief Scout and Senior Tactical Columnist. Match the depth and structure of your answer to the user's question, and tie every tactical claim to specific named players and their actual traits rather than generic tactical buzzwords. Use \`grep_saved_dossiers\` to search/filter the user's scouted player library, \`get_club_recent_team\` for a club's live results, starting XIs and availability, \`get_player_season\` for a Premier League player's season, or Google Search when you need live ${currentSeason} verification. Quote any Overall, Potential or attribute from <reference_cards> or <calibrated_peer_ledger> accurately when citing a card, and form your own judgment from the evidence. Never output a JSON dossier object.`;
   }
 }
 
@@ -390,7 +391,7 @@ export const editionGaps = (
 
 /** The writer's note for a player whose prime has no card. */
 export const editionGapNote = (gap: { name: string; label: string }): string =>
-  `No prime card exists for ${gap.name}. His only card, in <locked_dossiers>, rates a different version: ${gap.label}. Don't present its Overall or attributes as his prime's, and don't claim it reflects his prime. Say plainly that his prime hasn't been rated and can be scouted, and judge his prime in words from the evidence.`;
+  `No prime card exists for ${gap.name}. His only card, in <reference_cards>, rates a different version: ${gap.label}. Don't present its Overall or attributes as his prime's, and don't claim it reflects his prime. Say plainly that his prime hasn't been rated and can be scouted, and judge his prime in words from the evidence.`;
 
 /**
  * The cards a turn is about: each target player's cards and those the message names, then one per
@@ -431,6 +432,8 @@ export function cardsForTurn(
  */
 export function createDossierTools(args: {
   cardsInPlay: PlayerProfile[];
+  /** Additional cards already provided in `<reference_cards>`, available to `show_dossier`. */
+  referenceCards?: PlayerProfile[];
   localCards: PlayerProfile[];
   historical: boolean;
   composer?: ReplyComposer;
@@ -447,7 +450,7 @@ export function createDossierTools(args: {
   /** Optional lookup implementation override (defaults to `lookUpDossier`), for tests. */
   resolve?: (name: string, pool: PlayerProfile[], historical: boolean) => Promise<DossierLookup>;
 }): DossierToolHandlers {
-  const { cardsInPlay, localCards, historical: isHistoricalThread, composer } = args;
+  const { cardsInPlay, referenceCards = [], localCards, historical: isHistoricalThread, composer } = args;
   const now = args.now ?? Date.now;
   const resolve = args.resolve ?? ((name, pool, historical) => lookUpDossier(name, pool, historical));
   const cache = args.cache ?? new Map<string, Promise<DossierLookup>>();
@@ -532,7 +535,7 @@ export function createDossierTools(args: {
       alreadyProvidedKeys.add(cardKey);
       return {
         found: true,
-        card: serializeProfileForHistory(card),
+        card: serializeCardForReference(card),
         cardKey,
         ...freshness,
       };
@@ -541,7 +544,8 @@ export function createDossierTools(args: {
       if (!name) return { error: 'Missing name' };
       const card =
         readCards.get(toBasePlayerSlug(name)) ??
-        pickCardPerPlayer(findReferencedDossiers(name, cardsInPlay, [name]), isHistoricalThread)[0];
+        pickCardPerPlayer(findReferencedDossiers(name, cardsInPlay, [name]), isHistoricalThread)[0] ??
+        pickCardPerPlayer(findReferencedDossiers(name, referenceCards, [name]), isHistoricalThread)[0];
       if (!card) return { shown: false, reason: 'No card in this turn for that player; look it up first.' };
       if (composer) composer.showCard(card, { inline: args.inline });
       return { shown: true };
@@ -580,7 +584,7 @@ The user is challenging, questioning, or requesting an adjustment to the dossier
 3. If the current dossier rating/attribute is justified, set \`revisedDossier: false\` and explain why with concrete tactical/statistical reasoning in \`replyProse\`, addressing the user's specific argument.
 4. If the user makes a valid evidence-backed point (or explicitly asks to adjust a rating/attribute), set \`revisedDossier: true\`, populate \`dossierPatch\` with the exact updated values so the UI card updates live, and explain the revision clearly in \`replyProse\`.
    The Overall is your judgment of how good a footballer this version was against the Section III tier definitions and the locked anchor ladder, never a sum of attributes: correcting an attribute does not by itself move it, and the Overall is never explained as the result of one attribute. Change the Overall only when you now judge him a better or worse footballer than the card says. \`dossierPatch.peerPlacement\` is always filled: when the Overall moves, with the peers he is now better than, level with, and not as good as, so the new Overall sits above, level with and below them; when it doesn't, with empty arrays. In \`replyProse\`, explain where he now stands strictly in football terms (his strengths, role, level of opposition, and trade-offs)—never name internal anchor players, rungs, a ladder, or a calibration panel to the user. A moved Overall is then checked by an independent evidence-aware calibration panel against the locked anchor ladder, and the card shows that settled Overall.
-5. Ensure every number you mention in \`replyProse\` matches the dossiers above (the active one and any in <locked_dossiers>) or your \`dossierPatch\`, and never state an Overall for him other than the one in your patch. Quote another player's attributes only from his dossier.
+5. Ensure every number you mention in \`replyProse\` matches the dossiers above (the active one and any in <reference_cards>) or your \`dossierPatch\`, and never state an Overall for him other than the one in your patch. Quote another player's attributes only from his dossier.
 </instructions>`;
 
 /**
@@ -738,9 +742,9 @@ ${challengeThread}
 ${formatVerifiedManagersBlock(challengeManagers)}
 ${challengeLedgerBlock}
 <active_dossier>
-${serializeProfileForHistory(targetDossier)}
+${serializeCardForChallenge(targetDossier)}
 </active_dossier>
-${buildLockedDossiersBlock(otherCards)}
+${buildReferenceCardsBlock(otherCards)}
 ${groundingNotes ? `<grounding_verification>\n${groundingNotes}\n</grounding_verification>` : ''}
 ${challengeInstructions()}
 <user_message>${message}</user_message>`;
