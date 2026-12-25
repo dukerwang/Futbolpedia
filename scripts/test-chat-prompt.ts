@@ -67,12 +67,13 @@ const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
  * All four updated on 2026-12-20 to remove rigid age-bracket Potential gates and calibrate Potential organically on the 1–99 scale and anchor ladder.
  * `synthesis` updated on 2026-12-24 to remove forced team-impact/club/league padding on card traits and keep trait claims proportional to sample size (current-form cards with thin current-season minutes draw from the last 18 to 24 months).
  * `chat` and `chatWithEafc` updated on 2026-12-25 to separate chat analyst identity from stored cards (neutral reference framing, strict card-quote accuracy, direction+reason by default with own number only when asked, and dropping forced-card-obedience rules).
+ * `chat` and `chatWithEafc` updated on 2026-12-25 to add card-critique rules (framing neutrality, checking outside the card's own text before agreeing or disagreeing, treating higher/lower tier bands like own numbers, and brief answers citing only deciding attributes).
  */
 const PINNED = {
   core: 'a9c6bdfbf2b0fbdd989a3869d78f63ca4052f17428590788db999f65937fe160',
   synthesis: '3e7b3cbf05653941ff8623d394555b71a8d0b81749640386cd5eb27a26198770',
-  chat: 'e20c23ec0b3ac2819b6f6b49d51a0ca7cacd859a8bcfb59bd9f1f2ae00112997',
-  chatWithEafc: '253c8301a1150223a76ddc18678e2ec2c26f3734061a8c0d41281a04eb276a16',
+  chat: '2ecdc51b999e3a4b01998ba7cd9842fe7e89257edc377c81851c9d03be8b7af2',
+  chatWithEafc: '0b56dbb09feed81a24ef5af8a063264546bb4df66f7e49d3009eb21f875cc268',
 };
 
 await test('the scouting core is byte-identical to the single string it was', () => {
@@ -101,8 +102,15 @@ await test("chat's system instruction separates analyst identity from cards with
   assert.match(chat, /not a verdict you authored or have to defend/);
   assert.match(chat, /Any Overall, Potential or attribute number you state as the card's must match that card exactly/);
   assert.match(chat, /only when the user asks for one/);
+  assert.match(chat, /Naming a higher or lower rating tier band counts as giving a number/);
+  assert.match(chat, /how they put the question is not evidence: give the same answer you would give to a neutral version of the question/);
+  assert.match(chat, /Facts written on a card are that card's own case/);
+  assert.match(chat, /Answer briefly, citing only the few attributes that decide it/);
   assert.doesNotMatch(chat, /Ratings Follow the Verdict/);
   assert.doesNotMatch(chat, /Rating Desk/i);
+  const rules = researchRules(DEFAULT_RESEARCH_BUDGET);
+  assert.match(rules, /except when the user asks whether a card or rating itself is right/);
+  assert.match(rules, /check something the card does not already hold/);
 });
 
 await test('the sections compose the core in order, each starting with its heading', () => {
@@ -186,21 +194,21 @@ const pathOutputs = (): Record<string, string> => {
  * the two were identical. A deliberate change to a builder updates its hash here.
  */
 const PINS: Record<string, string> = {
-  // 2026-12-25: chat modes read `<reference_cards>` as neutral reference records, keep strict card-quote accuracy, and form independent evidence-backed judgment (direction+reason by default, own number only when asked).
+  // 2026-12-25: chat modes read `<reference_cards>` as neutral reference records, keep strict card-quote accuracy, and form independent evidence-backed judgment; `player_qa` and `debate_or_verdict` add card-critique framing neutrality, brevity, and tier-band rule.
   "chat head_to_head": 'fb2127515e9cff6796a329254bde7d4101e6434b60ece7d497cbdaa465e76da0',
   "chat archive": 'd73b7880f0eacce29f9d1156716d30ddc02b8ec627a527770962ee7a6df6f5cd',
-  "chat player_qa": '83e95c4f60a96bc68ea43786c85c071d2e126683933bfbc90c779948615b4f05',
+  "chat player_qa": '3a3fd4302d463b2c8225a179535311452078b4173dca7bfe60f2c595aa474f26',
   "chat ranking_or_tierlist": '23a6f2b66109aa112586fd91a1b03e8514d866f13a0f8cf1437e6c3aa39f4ea9',
   "chat tactical_or_system": 'dd828f986166b9b7677c46b63f15865923c7ee150a1d87662cf30fbb3558954f',
   "chat squad_or_recruitment": '0e55f3211a44ec7e1c44b87ee3c459510a4dd4d9c091f04685942d8270efda11',
-  "chat debate_or_verdict": 'f93f6224f898e3058437c23954fb3bb36252eddeec7b6799b5c4a254ce1ad711',
+  "chat debate_or_verdict": '512e2944ebd0ff6a26aa3d78e6ac5a4d08b74bd42d50021b7b1814627c76daf0',
   "chat dossier": '5d4b499e62c31a6128100be870d80b3213b2021b1ae0b26c65823880c7ab792a',
   "chat gaffa": 'e7e09f9465d7c4b92aef4f9e4b71f604115bfec4f1a36457269737635d55ea9a', // 2026-12-15: the league tools: moves, clubs and scores
   // 2026-12-17: a moved Overall is checked by the locked-ladder calibration panel; 2026-12-25: other cards travel in `<reference_cards>`.
   "challenge": '1df708e75ebc8262be4c56da3d9452b3fcbb201ef4d613116884e0259adf0674',
-  "researchRules": '6affda363ecb0c47e174b804096916b857ef0c2d2657e3834d9d7c040a3b46c6', // 2026-12-22: specific match incidents and date-specific table permutations require evidence
+  "researchRules": 'ba8611d03c47933064fc8cbec97467e2a456a5cce06aef8755b6bfb199c96a79', // 2026-12-25: evaluating whether a card itself is right requires checking outside the card's own text
   "lockedDossiers": '3ffe99ef18557cdb462c8ba157a36603189bd3f41db0476f8a20db8cbe37992f',
-  "referenceCards": 'f5ca3ec1e13bd7199045230723eba3524599bf91940a1cb74a8677f40e474227', // 2026-12-25: chat's neutral reference block (rating path keeps lockedDossiers unchanged)
+  "referenceCards": 'ac92721b1344e438111601fc9a949a6aabe758969af7f993dcfab2601b6a3164', // 2026-12-25: chat's neutral reference block + card-critique rules (rating path keeps lockedDossiers unchanged)
   "savedDossiers": '97c351563c4a3e9f56e9f25df0be73f1876c69dab353401289bc837383d491ee',
   "chatSavedDossiers": '9ae596d182421ccd8cee30f74d2a2f9f373df2c6b791604ef7aa720aa2ea0977', // 2026-12-25: chat's neutral saved-card reference block
   "savedArchive": '5a8a8e5a33893fd8c4ccd22894c0c1a2fd2d8e34abe71f7372c62445aabc2177',
