@@ -58,7 +58,7 @@ import {
 import { expandTables, type FigureClaim } from './figureGate';
 import { datedMatchBlock, DATED_MATCH_INSTRUCTIONS, enforceRecordedGoalPlacement, liveMatchReview, planDatedMatchResearch, reviewedSegments, survivalLookup, type MatchReviewModel } from './datedMatchResearch';
 import type { AvailabilityFetcher } from './gaffaAvailability';
-import { buildGaffaTurn, finishGaffaReply, formatGaffaClubBlock, leagueFocusOf, type GaffaTurn } from './gaffaTurn';
+import { buildGaffaTurn, finishGaffaReply, formatGaffaClubBlock, leagueFocusOf, shouldScoreGaffaTrade, type GaffaTurn } from './gaffaTurn';
 import { inferInvolvedGaffaPlayers } from './gaffaLineupAudit';
 import type { GaffaLeagueReads } from './gaffaLeagueReads';
 import { GAFFA_CLUB_DECLARATION, GAFFA_TRANSACTIONS_DECLARATION, runGaffaClub, runGaffaTransactions, type GaffaToolOutcome } from './gaffaValueTools';
@@ -855,7 +855,7 @@ export interface ChatTurnDeps {
   /** Reads a Gaffa squad's FPL availability, for tests. */
   gaffaAvailability?: AvailabilityFetcher;
   /** Builds a Gaffa trade scorecard, for tests. */
-  gaffaScorecard?: (args: { message: string; factualFoundation: string; bag: GaffaContextBag; ongoingThread: string }) => Promise<GaffaTradeScorecard>;
+  gaffaScorecard?: (args: { message: string; factualFoundation: string; bag: GaffaContextBag; ongoingThread: string; includeThreadSlots?: boolean }) => Promise<GaffaTradeScorecard>;
   /** Called with the Gaffa turn the loop built, for tests. */
   onGaffaTurn?: (turn: GaffaTurn) => void;
   /** Optional card lookup resolver override (defaults to `lookUpDossier`), for tests. */
@@ -977,9 +977,10 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
     : null;
   if (gaffaBag) {
     const focusHint = leagueFocusOf(message, history, gaffaBag);
-    params.onStageChange?.(focusHint === 'trade' ? 'Scoring the trade...' : 'Reading your Gaffa club...');
+    const scoresTrade = shouldScoreGaffaTrade(message, focusHint, { bag: gaffaBag, targetPlayers: route.targetPlayers });
+    params.onStageChange?.(scoresTrade ? 'Scoring the trade...' : 'Reading your Gaffa club...');
     let scorecardFoundation = priorGrounding;
-    if (focusHint === 'trade') {
+    if (scoresTrade) {
       const named = [...inferInvolvedGaffaPlayers(message, gaffaBag), ...inferInvolvedGaffaPlayers(ongoingThread, gaffaBag), ...route.targetPlayers];
       const seen = new Set<string>();
       const players = named.filter((n) => {
@@ -1014,6 +1015,7 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
       fetchAvailability: deps.gaffaAvailability,
       buildScorecard: deps.gaffaScorecard,
       scorecard: true,
+      targetPlayers: route.targetPlayers,
       reads: params.gaffaReads,
     });
     if (gaffaTurn.scorecard) params.onGaffaScorecard?.(gaffaTurn.scorecard);

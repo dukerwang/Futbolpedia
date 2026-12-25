@@ -475,49 +475,162 @@ export function inferInvolvedGaffaPlayers(message: string, bag: GaffaContextBag)
   return names;
 }
 
+const NON_FIRST_NAME_PREFIXES = new Set([
+  'the', 'and', 'for', 'but', 'not', 'with', 'from', 'drop', 'sell', 'buy', 'sign', 'keep', 'swap', 'loan', 'add',
+  'my', 'our', 'his', 'her', 'its', 'who', 'via', 'per', 'out', 'off', 'let', 'get', 'put', 'use', 'win', 'has',
+  'had', 'was', 'are', 'you', 'him', 'now', 'new', 'old', 'top', 'big', 'one', 'two', 'any', 'all', 'own', 'try',
+]);
+
+/** All folded words immediately before occurrences of a surname, when they look like first-name cues (3+ letters). */
+function mentionsOfSurname(foldedMessage: string, surname: string): Array<{ start: number; end: number; prefix: string | null }> {
+  const re = new RegExp(`(?<![a-z0-9])${escapeRegExp(surname)}(?![a-z0-9])`, 'g');
+  const out: Array<{ start: number; end: number; prefix: string | null }> = [];
+  for (const m of foldedMessage.matchAll(re)) {
+    const start = m.index ?? 0;
+    const end = start + m[0].length;
+    const before = foldedMessage.slice(0, start).match(/(?<![a-z0-9])([a-z]{3,})\s+$/);
+    const prefix = before && !NON_FIRST_NAME_PREFIXES.has(before[1]) ? before[1] : null;
+    out.push({ start, end, prefix });
+  }
+  return out;
+}
+
+function firstNameMatchesPrefix(name: string, prefix: string): boolean {
+  const parts = foldPlayerName(name.trim()).split(/\s+/).slice(0, -1);
+  return parts.some((p) => p.startsWith(prefix));
+}
+
+function positionsOf(pos: string, sec?: string[]): string[] {
+  const out = new Set<string>();
+  if (pos) {
+    pos
+      .split(/[/,\s]+/)
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean)
+      .forEach((s) => out.add(s));
+  }
+  for (const sp of sec ?? []) out.add(sp.trim().toUpperCase());
+  return [...out];
+}
+
 /**
  * Dynamically infer all Gaffa positional slots involved in a trade or player question
- * by checking named players in the bag and explicit positional mentions.
+ * by checking named players in the bag and explicit positional mentions. Disambiguates shared
+ * surnames and one-word display names (e.g. "emi martinez" -> GK, "gabriel jesus" -> ST) by
+ * full-name span, given-name prefix, and explicit position tokens, resolving each mention separately.
  */
-export function inferInvolvedGaffaSlots(message: string, bag: GaffaContextBag): string[] {
-  const slots = new Set<string>();
+export function inferInvolvedGaffaSlots(
+  message: string,
+  bag: GaffaContextBag,
+  options: { fallbackToDefault?: boolean } = {},
+): string[] {
+  const explicit = explicitSlotsIn(message);
+  const explicitSet = new Set(explicit);
   const folded = foldPlayerName(message);
 
-  // 1. Check any player from roster, listings, auctions, or free agents mentioned in the message
-  const checkName = (name: string | undefined, pos: string, sec?: string[]) => {
-    if (matchPlayerName(name, folded)) {
-      if (pos) {
-        pos
-          .split(/[/,\s]+/)
-          .map((s) => s.trim().toUpperCase())
-          .filter(Boolean)
-          .forEach((s) => slots.add(s));
+  interface SlotCandidate {
+    name: string;
+    /** Full-name forms (multi-word names/display names, or a real single-word name). */
+    fullNames: string[];
+    /** Single-word lookup keys (surname and any one-word display_name, 4+ chars). */
+    keys: string[];
+    positions: string[];
+  }
+  const byPlayer = new Map<string, SlotCandidate>();
+  const addPlayer = (name: string | undefined, displayName: string | undefined, pos: string, sec?: string[]) => {
+    if (!name || name.trim().length < 3) return;
+    const normName = foldPlayerName(name.trim()).replace(/\s+/g, ' ');
+    const isMultiWordName = normName.includes(' ');
+    const fullNames = new Set<string>([normName]);
+    const keys = new Set<string>();
+    const surname = foldedSurname(name);
+    if (surname.length >= 4) keys.add(surname);
+    if (displayName && displayName.trim().length >= 3) {
+      const normDisplay = foldPlayerName(displayName.trim()).replace(/\s+/g, ' ');
+      // A one-word display_name (e.g. FPL web_name "Martinez", "Gabriel", "Enzo", "Zubimendi")
+      // for a multi-word player matches at the same level as a surname, never as an overriding full hit.
+      if (normDisplay.includes(' ') || !isMultiWordName) {
+        fullNames.add(normDisplay);
+      } else if (normDisplay.length >= 4) {
+        keys.add(normDisplay);
       }
-      for (const sp of sec ?? []) {
-        slots.add(sp.trim().toUpperCase());
-      }
+    }
+    const positions = positionsOf(pos, sec);
+    const id = `${normName}|${positions.join(',')}`;
+    const existing = byPlayer.get(id);
+    if (!existing) {
+      byPlayer.set(id, { name, fullNames: [...fullNames], keys: [...keys], positions });
+    } else {
+      for (const fn of fullNames) if (!existing.fullNames.includes(fn)) existing.fullNames.push(fn);
+      for (const k of keys) if (!existing.keys.includes(k)) existing.keys.push(k);
     }
   };
 
-  for (const p of bag.roster ?? []) {
-    checkName(p.name, p.primary_position, p.secondary_positions);
-    checkName(p.display_name, p.primary_position, p.secondary_positions);
-  }
-  for (const l of bag.open_listings ?? []) {
-    checkName(l.name, l.position);
-  }
-  for (const a of bag.open_auctions ?? []) {
-    checkName(a.name, a.position);
-  }
-  for (const fa of bag.free_agents ?? []) {
-    checkName(fa.name, fa.position);
-    checkName(fa.display_name, fa.position);
+  for (const p of bag.roster ?? []) addPlayer(p.name, p.display_name, p.primary_position, p.secondary_positions);
+  for (const l of bag.open_listings ?? []) addPlayer(l.name, undefined, l.position);
+  for (const a of bag.open_auctions ?? []) addPlayer(a.name, undefined, a.position);
+  for (const fa of bag.free_agents ?? []) addPlayer(fa.name, fa.display_name, fa.position);
+
+  // Full-name match spans across all candidates so "gabriel jesus" covers a "gabriel" display_name key.
+  const fullSpans: Array<{ candidate: SlotCandidate; start: number; end: number }> = [];
+  const byKey = new Map<string, SlotCandidate[]>();
+  const slots = new Set<string>(explicit);
+  const resolvedByFullSpan = new Set<SlotCandidate>();
+
+  for (const c of byPlayer.values()) {
+    for (const fn of c.fullNames) {
+      const re = new RegExp(`(?<![a-z0-9])${escapeRegExp(fn)}(?![a-z0-9])`, 'g');
+      for (const m of folded.matchAll(re)) {
+        const start = m.index ?? 0;
+        fullSpans.push({ candidate: c, start, end: start + m[0].length });
+      }
+    }
+    for (const key of c.keys) {
+      if (!containsWord(folded, key)) continue;
+      const list = byKey.get(key) ?? [];
+      list.push(c);
+      byKey.set(key, list);
+    }
   }
 
-  // 2. Explicit slot tokens, then football words for a slot
-  explicitSlotsIn(message).forEach((s) => slots.add(s));
+  for (const [key, group] of byKey) {
+    const mentions = mentionsOfSurname(folded, key);
+    if (mentions.length === 0) continue;
+    for (const mention of mentions) {
+      const covering = fullSpans.filter((s) => mention.start >= s.start && mention.end <= s.end);
+      if (covering.length) {
+        for (const s of covering) {
+          s.candidate.positions.forEach((p) => slots.add(p));
+          resolvedByFullSpan.add(s.candidate);
+        }
+        continue;
+      }
+      if (group.length > 1 && mention.prefix) {
+        const prefixHits = group.filter((c) => firstNameMatchesPrefix(c.name, mention.prefix!));
+        if (prefixHits.length) {
+          for (const c of prefixHits) c.positions.forEach((p) => slots.add(p));
+          continue;
+        }
+      }
+      if (group.length > 1 && explicitSet.size > 0) {
+        const slotHits = group.filter((c) => c.positions.some((p) => explicitSet.has(p)));
+        if (slotHits.length) {
+          for (const c of slotHits) c.positions.forEach((p) => slots.add(p));
+          continue;
+        }
+      }
+      for (const c of group) c.positions.forEach((p) => slots.add(p));
+    }
+  }
 
-  if (slots.size === 0) {
+  // Ensure any full-name match without a matching key (e.g. a 3-letter real name) still contributes its slots.
+  for (const s of fullSpans) {
+    if (!resolvedByFullSpan.has(s.candidate)) {
+      s.candidate.positions.forEach((p) => slots.add(p));
+    }
+  }
+
+  if (slots.size === 0 && options.fallbackToDefault !== false) {
     slots.add('ST');
   }
 
@@ -562,7 +675,7 @@ export function buildRosterCapacityNote(bag: GaffaContextBag): string {
     return `Held lock active (${held.map((p) => p.name).join(', ')}) — net-in multi-player trades and bids are blocked until resolved.`;
   }
   if (activeCount >= maxRoster) {
-    return `Squad full (${activeCount}/${maxRoster}) — a 2-for-1 incoming trade requires a prior drop (20% MV severance, min €2m).`;
+    return `Squad full (${activeCount}/${maxRoster}) — adding an extra player requires a drop (20% MV severance, min €2m); a 1-for-1 swap or drop-and-add fills the open spot directly.`;
   }
   return `Squad ${activeCount}/${maxRoster} (${maxRoster - activeCount} open slot${maxRoster - activeCount === 1 ? '' : 's'}).`;
 }
