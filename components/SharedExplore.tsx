@@ -66,7 +66,8 @@ export function SharedExplore({ messages, gaffa, onOpenCard, onAsk }: Props) {
   }, []);
   const { question, answer } = useMemo(() => sharedTopic(messages), [messages]);
   const cards = useMemo(() => sharedPlayers(question, answer, library ?? []), [question, answer, library]);
-  const isGaffa = Boolean(gaffa) || useMemo(() => sharedIsGaffa(messages), [messages]);
+  const inferredGaffa = useMemo(() => sharedIsGaffa(messages), [messages]);
+  const isGaffa = Boolean(gaffa) || inferredGaffa;
   const questions = relatedQuestions(question, answer, cards, { gaffa: isGaffa });
   return (
     <aside aria-label="Explore this conversation" className="contents @[960px]:block @[960px]:col-start-2 @[960px]:row-start-1 @[960px]:row-span-2">

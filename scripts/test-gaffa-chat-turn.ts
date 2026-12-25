@@ -480,6 +480,22 @@ await test('capGaffaTradeProse preserves Markdown breaks and drops orphan headin
     '### Heading that should never dangle empty\n* First bullet pushed well past the one hundred and twenty word limit for sure.',
   ].join('\n\n');
   assert.ok(!capGaffaTradeProse(orphan).includes('### Heading'), capGaffaTradeProse(orphan));
+
+  // A standalone heading block before bullets doesn't count as its own paragraph under 120 words.
+  const headingPara = 'Take it.\n\n### Why he fits\n\n* Younger.\n* Starts.';
+  assert.equal(capGaffaTradeProse(headingPara), headingPara);
+
+  // Trailing heading attached after a short line is stripped on every return path.
+  assert.equal(capGaffaTradeProse('Short line here.\n### Next'), 'Short line here.');
+
+  // Heading + single 130-word sentence never collapses to an empty string or orphan heading.
+  const longSingle = `### Verdict\n\n${'word '.repeat(130).trim()}.`;
+  const longOut = capGaffaTradeProse(longSingle);
+  assert.ok(longOut.length > 0 && longOut.includes('word ') && !longOut.trim().endsWith('### Verdict'), longOut);
+
+  // Sentence splitting preserves decimals like €18.5m.
+  const feeLine = `Pay €18.5m now. ${'extra '.repeat(120).trim()}.`;
+  assert.equal(capGaffaTradeProse(feeLine), 'Pay €18.5m now.');
 });
 
 await test('deriveTradeVerdict aligns leverage before spread, and buildRosterCapacityNote handles 1-for-1 moves', () => {

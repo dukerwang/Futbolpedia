@@ -366,20 +366,53 @@ export async function buildGaffaTurn(params: {
 const TRADE_PROSE_MAX_WORDS = 120;
 const TRADE_PROSE_MAX_PARAS = 2;
 
-/** Keep scorecard replies short without collapsing Markdown or leaving orphan headings. */
-export function capGaffaTradeProse(text: string): string {
-  const paras = text
+const isHeadingLine = (line: string): boolean => /^#{1,6}\s/.test(line.trim());
+
+/** Remove trailing heading lines (and blank lines left above them) from any Markdown snippet. */
+function stripTrailingHeadings(text: string): string {
+  const lines = text.split('\n');
+  while (lines.length && (!lines[lines.length - 1].trim() || isHeadingLine(lines[lines.length - 1]))) {
+    lines.pop();
+  }
+  return lines.join('\n').trim();
+}
+
+/** Split a line into sentences without breaking decimals like "€18.5m". */
+function splitSentencesPreservingDecimals(line: string): string[] {
+  return line
     .trim()
+    .split(/(?<=[.!?]["')\]]*)\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** Keep scorecard replies short without collapsing Markdown, breaking decimals, or leaving orphan headings. */
+export function capGaffaTradeProse(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  const rawParas = trimmed
     .split(/\n{2,}/)
     .map((p) => p.trim())
-    .filter(Boolean)
-    .slice(0, TRADE_PROSE_MAX_PARAS);
-  const limited = paras.join('\n\n');
-  if (limited.split(/\s+/).filter(Boolean).length <= TRADE_PROSE_MAX_WORDS) return limited;
+    .filter(Boolean);
+
+  // Attach standalone heading blocks to the body block after them so a heading never counts as a paragraph.
+  const paras: string[] = [];
+  let pendingHeading: string[] = [];
+  for (const block of rawParas) {
+    if (block.split('\n').every((l) => !l.trim() || isHeadingLine(l))) {
+      pendingHeading.push(block);
+      continue;
+    }
+    paras.push(pendingHeading.length ? `${pendingHeading.join('\n\n')}\n\n${block}` : block);
+    pendingHeading = [];
+  }
+  const limitedParas = paras.slice(0, TRADE_PROSE_MAX_PARAS);
+  const limited = stripTrailingHeadings(limitedParas.join('\n\n'));
+  if (limited && limited.split(/\s+/).filter(Boolean).length <= TRADE_PROSE_MAX_WORDS) return limited;
 
   const keptParas: string[] = [];
   let count = 0;
-  for (const para of paras) {
+  for (const para of limitedParas) {
     const paraWords = para.split(/\s+/).filter(Boolean).length;
     if (count + paraWords <= TRADE_PROSE_MAX_WORDS) {
       keptParas.push(para);
@@ -391,7 +424,10 @@ export function capGaffaTradeProse(text: string): string {
     const keptLines: string[] = [];
     for (const line of lines) {
       const trimmedLine = line.trim();
-      if (!trimmedLine) continue;
+      if (!trimmedLine) {
+        if (keptLines.length) keptLines.push('');
+        continue;
+      }
       const lineWords = trimmedLine.split(/\s+/).filter(Boolean).length;
       if (count + lineWords <= TRADE_PROSE_MAX_WORDS) {
         keptLines.push(line);
@@ -399,27 +435,32 @@ export function capGaffaTradeProse(text: string): string {
         continue;
       }
       // Never start a heading whose body won't fit.
-      if (/^#{1,6}\s/.test(trimmedLine)) break;
-      const sentences = line.match(/[^.!?]+[.!?]+(?:["')\]]+)?|[^.!?]+$/g) ?? [line];
+      if (isHeadingLine(trimmedLine)) break;
+      const sentences = splitSentencesPreservingDecimals(line);
       const keptSentences: string[] = [];
-      for (const raw of sentences) {
-        const sentence = raw.trim();
-        if (!sentence) continue;
+      for (const sentence of sentences) {
         const w = sentence.split(/\s+/).filter(Boolean).length;
-        if (count + w > TRADE_PROSE_MAX_WORDS && (keptParas.length > 0 || keptLines.length > 0 || keptSentences.length > 0)) break;
+        if (count + w > TRADE_PROSE_MAX_WORDS && (keptParas.length > 0 || keptLines.some((l) => l.trim() && !isHeadingLine(l)) || keptSentences.length > 0)) break;
         keptSentences.push(sentence);
         count += w;
       }
       if (keptSentences.length) keptLines.push(keptSentences.join(' '));
       break;
     }
-    if (keptLines.length) keptParas.push(keptLines.join('\n'));
+    const cleaned = stripTrailingHeadings(keptLines.join('\n'));
+    if (cleaned) keptParas.push(cleaned);
     break;
   }
-  while (keptParas.length && /^#{1,6}\s+[^\n]*$/.test(keptParas[keptParas.length - 1].trim())) {
-    keptParas.pop();
+
+  const out = stripTrailingHeadings(keptParas.join('\n\n'));
+  if (out) return out;
+  // Fallback: never return empty for non-empty input.
+  for (const line of trimmed.split('\n')) {
+    const t = line.trim();
+    if (!t || isHeadingLine(t)) continue;
+    return splitSentencesPreservingDecimals(t)[0] ?? t;
   }
-  return keptParas.join('\n\n').trim();
+  return trimmed;
 }
 
 // ---------------------------------------------------------------------------------------------

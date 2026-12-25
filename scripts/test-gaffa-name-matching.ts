@@ -79,12 +79,19 @@ test('shared surnames disambiguate by given-name prefix and explicit slot', () =
   const martinezBag: GaffaContextBag = {
     ...bag,
     roster: [
-      { player_id: 'emi', name: 'Emiliano Martínez', primary_position: 'GK', status: 'bench', pl_team: 'Chelsea' },
+      {
+        player_id: 'emi',
+        name: 'Emiliano Martínez',
+        display_name: 'Martinez',
+        primary_position: 'GK',
+        status: 'bench',
+        pl_team: 'Chelsea',
+      },
     ],
     free_agents: [
       fa('Konstantinos Tzolakis', 'GK'),
       fa('Alisson Becker', 'GK'),
-      fa('Lisandro Martínez', 'CB'),
+      fa('Lisandro Martínez', 'CB', { display_name: 'Martinez' }),
     ],
   };
   assert.deepEqual(
@@ -94,6 +101,14 @@ test('shared surnames disambiguate by given-name prefix and explicit slot', () =
   assert.deepEqual(
     inferInvolvedGaffaSlots('replace my goalkeeper and drop martinez for tzolakis', martinezBag),
     ['GK'],
+  );
+  assert.deepEqual(
+    inferInvolvedGaffaSlots('emi martinez or lis martinez', martinezBag).sort(),
+    ['CB', 'GK'],
+  );
+  assert.deepEqual(
+    inferInvolvedGaffaSlots('swap Emiliano Martinez for licha martinez', martinezBag).sort(),
+    ['CB', 'GK'],
   );
 });
 
