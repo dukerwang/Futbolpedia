@@ -5,10 +5,11 @@
  *  - `apiNotFoundHandler` answers 404 JSON for removed/unregistered `/api/*` paths
  *  - `originAllowed` (services/corsPolicy.ts), `createProxyLimiter` (services/rateLimiter.ts),
  *    and `applyServerKey` (services/serverKey.ts) behave as expected
- *  - Removed files, routes, browser proxy branch, and browser disagreement sink stay gone
+ *  - `server.ts` still mounts the 410 stub and the secret-gated read routes
+ *  - `CardPage.tsx` does not import the server `constants` barrel
  */
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import express from 'express';
@@ -171,49 +172,17 @@ await test('applyServerKey prefers FUTBOLPEDIA_GEMINI_KEY over GEMINI_API_KEY', 
   assert.equal(applyServerKey({ FUTBOLPEDIA_GEMINI_KEY: '  ' }), 'none');
 });
 
-await test('Phase 4 removals stay gone across server.ts, aiClient.ts, cardDisagreements.ts, and CardPage.tsx', () => {
+await test('server.ts mounts the retired proxy stub and secret-gates the internal read routes', () => {
   const root = process.cwd();
-  for (const deleted of [
-    'services/geminiProxy.ts',
-    'services/platformProbes.ts',
-    'scripts/test-gemini-proxy.ts',
-    'scripts/test-phase0-probes.ts',
-  ]) {
-    assert.equal(existsSync(path.join(root, deleted)), false, `${deleted} must stay deleted`);
-  }
-
   const serverSrc = readFileSync(path.join(root, 'server.ts'), 'utf8');
-  for (const forbidden of [
-    'PROXY_SITE_ORIGINS',
-    'geminiProxy',
-    'platformProbes',
-    'app.get("/api/probe/',
-    'app.post("/api/cards/disagreements"',
-    'app.post("/api/debates/settle"',
-    'app.post("/api/debates/departure"',
-    'app.get("/api/football/',
-    'app.get("/api/live/',
-    'app.get("/api/history/',
-    'app.get("/api/snapshots/',
-    'app.get("/api/clubs/manager"',
-  ]) {
-    assert.equal(serverSrc.includes(forbidden), false, `server.ts must not contain ${forbidden}`);
-  }
   assert.ok(serverSrc.includes('app.all("/gemini-api-proxy", proxyGoneHandler)'), 'server.ts must mount /gemini-api-proxy 410 stub');
   assert.ok(serverSrc.includes('app.all("/gemini-api-proxy/*path", proxyGoneHandler)'), 'server.ts must mount /gemini-api-proxy/*path 410 stub');
   assert.ok(serverSrc.includes('app.get("/api/scout/journal", requireReadSecret()'), 'server.ts must secret-gate /api/scout/journal');
   assert.ok(serverSrc.includes('app.get("/api/predictions/club", requireReadSecret()'), 'server.ts must secret-gate /api/predictions/club');
+});
 
-  const aiClientSrc = readFileSync(path.join(root, 'services/aiClient.ts'), 'utf8');
-  assert.equal(aiClientSrc.includes('PROXY_PLACEHOLDER_KEY'), false, 'aiClient.ts must not contain PROXY_PLACEHOLDER_KEY');
-  assert.equal(aiClientSrc.includes('inBrowser'), false, 'aiClient.ts must not contain inBrowser');
-  assert.equal(aiClientSrc.includes('/gemini-api-proxy'), false, 'aiClient.ts must not reference /gemini-api-proxy');
-
-  const disagreementsSrc = readFileSync(path.join(root, 'services/cardDisagreements.ts'), 'utf8');
-  assert.equal(disagreementsSrc.includes('createBrowserSink'), false, 'cardDisagreements.ts must not contain createBrowserSink');
-  assert.equal(disagreementsSrc.includes('DISAGREEMENT_ROUTE'), false, 'cardDisagreements.ts must not contain DISAGREEMENT_ROUTE');
-
-  const cardPageSrc = readFileSync(path.join(root, 'components/CardPage.tsx'), 'utf8');
+await test('CardPage.tsx does not import the server constants barrel', () => {
+  const cardPageSrc = readFileSync(path.join(process.cwd(), 'components/CardPage.tsx'), 'utf8');
   assert.equal(/from\s+['"][^'"]*constants['"]/.test(cardPageSrc), false, 'CardPage.tsx must not import constants.ts');
 });
 

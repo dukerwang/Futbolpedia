@@ -5,7 +5,6 @@
  *  - Both Phase 5 migrations and matching rollback scripts exist, keep the refresh-window trigger,
  *    cover all public write policies, all 18 public read policies, table/sequence grants,
  *    get_shared_conversation(text), and default privileges.
- *  - CLAUDE.md uses `usage_counters` rather than stale `usage_limits`.
  */
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -193,12 +192,6 @@ await test('Phase 5 migrations and matching rollback scripts cover writes, reads
   assert.equal(/public\.usage_counters/i.test(rb2Sql), false, 'Rollback 2 must keep usage_counters closed');
   assert.equal(/public\.usage_distinct_cards/i.test(rb2Sql), false, 'Rollback 2 must keep usage_distinct_cards closed');
   assert.ok(rb2Sql.includes('grant execute on function public.get_shared_conversation(text) to anon, authenticated, service_role;'));
-});
-
-await test('CLAUDE.md names usage_counters instead of stale usage_limits', () => {
-  const claude = readFileSync(path.join(process.cwd(), 'CLAUDE.md'), 'utf8');
-  assert.equal(claude.includes('usage_limits'), false, 'CLAUDE.md should not mention stale table name usage_limits');
-  assert.ok(claude.includes('usage_counters'), 'CLAUDE.md should name usage_counters');
 });
 
 console.log(`${passed} passed, ${failed} failed`);

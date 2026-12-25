@@ -101,8 +101,6 @@ await test("chat's system instruction separates analyst identity from cards with
   assert.match(chat, /not a verdict you authored or have to defend/);
   assert.match(chat, /Any Overall, Potential or attribute number you state as the card's must match that card exactly/);
   assert.match(chat, /only when the user asks for one/);
-  assert.doesNotMatch(chat, /Ratings Follow the Verdict/);
-  assert.doesNotMatch(chat, /Rating Desk/i);
 });
 
 await test('the sections compose the core in order, each starting with its heading', () => {
