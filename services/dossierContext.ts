@@ -264,7 +264,7 @@ export const buildLockedDossiersBlock = (dossiers: PlayerProfile[]): string => {
 };
 
 export const REFERENCE_CARDS_INTRO =
-  "Stored Futbolpedia card(s) in play for this conversation. Each is a separate card on file, not a verdict you authored or have to defend. Any Overall, Potential, or attribute number you state as the card's must match the card below exactly. Start from the card and agree when the evidence supports it; depart only when this turn's evidence gives a concrete football reason, saying whether the card looks high or low and why, and giving your own number only when the user asks for one. Quote card numbers only where they help the reader, for the version under discussion.";
+  "Stored Futbolpedia card(s) in play for this conversation. Each is a separate card on file, not a verdict you authored or have to defend. Any Overall, Potential, or attribute number you state as the card's must match the card below exactly. Facts written on a card are that card's own case: when the user asks whether a card or rating is right, give the same answer you would to a neutral question after checking something outside the card (the player's current record or comparable cards), and keep the answer brief with only the few deciding attributes. Start from the card and agree when the evidence supports it; depart only when this turn's evidence gives a concrete football reason, saying whether the card looks high or low and why, and giving your own number or naming a higher or lower tier band only when the user asks for one. Quote card numbers only where they help the reader, for the version under discussion.";
 
 /**
  * Chat's reference card block on the user turn side. Deduplicates by card key so every card
