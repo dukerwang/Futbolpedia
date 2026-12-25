@@ -1,0 +1,84 @@
+// Futbolpedia PWA Service Worker.
+// Conservative by design: network-first for page navigations (so deploys and server-rendered
+// /p/ and /c/ share tags stay fresh), cache-first for immutable hashed Vite bundles and icons,
+// and never intercepts API, proxy, or OG image traffic.
+
+const CACHE_NAME = 'futbolpedia-pwa-v1';
+const PRECACHE_URLS = [
+  '/offline.html',
+  '/manifest.webmanifest',
+  '/favicon.svg',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(PRECACHE_URLS))
+      .then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+function shouldBypass(url) {
+  if (url.origin !== self.location.origin) return true;
+  const p = url.pathname;
+  return (
+    p === '/sw.js' ||
+    p.startsWith('/api/') ||
+    p.startsWith('/gemini-api-proxy') ||
+    p.startsWith('/og/') ||
+    p.startsWith('/dev/')
+  );
+}
+
+function isStaticAsset(pathname) {
+  return (
+    pathname.startsWith('/assets/') ||
+    pathname.startsWith('/icons/') ||
+    pathname === '/favicon.svg' ||
+    pathname === '/manifest.webmanifest'
+  );
+}
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  if (shouldBypass(url)) return;
+
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request).catch(async () => {
+        const fallback = await caches.match('/offline.html');
+        return fallback || new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
+      }),
+    );
+    return;
+  }
+
+  if (isStaticAsset(url.pathname)) {
+    event.respondWith(
+      caches.match(request).then(async (cached) => {
+        if (cached) return cached;
+        const response = await fetch(request);
+        if (response.ok && response.type === 'basic') {
+          const cache = await caches.open(CACHE_NAME);
+          cache.put(request, response.clone()).catch(() => {});
+        }
+        return response;
+      }),
+    );
+  }
+});
