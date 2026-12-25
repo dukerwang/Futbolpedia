@@ -101,6 +101,8 @@ const noPrior = args.includes('--no-prior');
 const setArg = argValue('--set');
 const set = setArg === 'historical' ? 'historical' : setArg === 'card-critique' ? 'card-critique' : 'live';
 const historicalLoop = set === 'historical';
+/** `--mind-change`: on `--set card-critique`, asks the three situations that test when chat should move. */
+const mindChange = args.includes('--mind-change');
 const flags = parseEvalFlags(args);
 /** Runs of each question: 3 by default on `--set card-critique` (3 framings × 3 = 9 turns), else 1 unless `--repeat N` says otherwise. */
 const repeat = set === 'card-critique' && argValue('--repeat') === undefined ? 3 : repeatFor(args);
@@ -142,7 +144,7 @@ if (flags.dryRun) {
   } else if (set === 'card-critique') {
     const critique = await import('./eval-card-critique');
     const card = critique.loadSchadeFixture(root);
-    const framings = critique.CARD_CRITIQUE_FRAMINGS;
+    const framings = mindChange ? critique.MIND_CHANGE_FRAMINGS : critique.CARD_CRITIQUE_FRAMINGS;
     const e = estimateSet({ ...common, set: 'card-critique', grade: false, figureCheck: false, questions: [], pairs: 0, cardMentions: false, critiqueFramings: framings.length });
     console.log(formatEstimate(e, {
       questions: [],
@@ -725,6 +727,7 @@ if (set === 'card-critique') {
     );
   const outcome = await critique.runCardCritiqueSet({
     card,
+    ...(mindChange ? { framings: critique.MIND_CHANGE_FRAMINGS } : {}),
     repeat,
     ask: (question, context) => ask(question, context),
     stopReason: session.stopReason,
