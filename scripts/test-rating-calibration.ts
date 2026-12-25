@@ -18,6 +18,7 @@ import { LADDER_GROUPS, positionGroups, primaryAndSecondaryGroups } from '../ser
 import {
   applyCalibrationResult,
   buildRatingContextBlock,
+  CALIBRATION_REVISION,
   calibrateChallenge,
   calibrateRatedCard,
   CALIBRATION_SCHEMA,
@@ -179,10 +180,15 @@ async function run() {
     scrubRatingNumbers('High potential winger who created 12 chances.'),
     'High potential winger who created 12 chances.',
   );
-  const serialized = serializeCardForCalibration(makeCard('Jude Bellingham', 'Attacking Midfielder', 93));
+  const serialized = serializeCardForCalibration(
+    makeCard('Jude Bellingham', 'Attacking Midfielder', 93, {
+      shortBio: 'Won three league titles and back-to-back Champions League crowns.',
+    }),
+  );
   assert.ok(!serialized.includes('91'));
   assert.ok(!serialized.includes('92'));
   assert.ok(!serialized.includes('World-Class level'));
+  assert.ok(!serialized.includes('Champions League crowns'), 'shortBio trophies must not reach calibration judges');
 
   // Broad fallback context renders ladders for all matching groups when allowBroad is true
   const broadCtx = buildRatingContextBlock({ position: 'Midfielder', allowBroad: true });
@@ -291,6 +297,7 @@ async function run() {
   assert.equal(calResult.profile.ratings.overall, 91);
   assert.equal(calResult.profile.ratings.potential, 94); // preserved +3 gap
   assert.equal(calResult.profile.calibrationVersion, CALIBRATION_VERSION);
+  assert.equal(calResult.profile.calibration?.calibrationRevision, CALIBRATION_REVISION);
   assert.equal(calResult.profile.peerComparisons, undefined);
   assert.equal(calResult.profile.confidence?.verdict, 'Strong sample.');
   // peerPlacement uses live CALIBRATION_VERSION cards only, never locked ladder anchors

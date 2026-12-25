@@ -730,8 +730,10 @@ export type PercentileMetric = (typeof PERCENTILE_METRICS)[number];
 /** The figures a percentile list reads by default, by group. */
 export function defaultMetrics(group: PositionGroup): PercentileMetric[] {
   if (group === 'goalkeeper') return ['saves', 'goals_conceded', 'save_share', 'shots_faced'];
-  const base: PercentileMetric[] = ['goals', 'assists', 'shots', 'shots_on_target', 'fouls_committed', 'fouls_suffered', 'yellow_cards'];
-  return group === 'forward' || group === 'attacking midfielder' ? [...base, 'offsides'] : base;
+  if (group === 'forward' || group === 'attacking midfielder') {
+    return ['goals', 'assists', 'shots', 'shots_on_target', 'fouls_suffered'];
+  }
+  return ['goals', 'assists', 'shots', 'shots_on_target', 'fouls_committed', 'fouls_suffered', 'yellow_cards'];
 }
 
 /** Minutes in the league over the window to join the pool. */
