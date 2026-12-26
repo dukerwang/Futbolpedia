@@ -1,6 +1,6 @@
 # The reasons behind a rating
 
-Duke approved step 1 on 2026-12-25 ("Build step 1"). Steps 2 to 4 aren't approved.
+Duke approved step 1 on 2026-12-25 ("Build step 1"). Step 1 merged in PR 204. He approved starting step 2 on 2026-12-26 ("go ahead"). Steps 3 and 4 aren't approved.
 
 ## Problem
 
@@ -9,7 +9,7 @@ A rating saves why it was given, but chat never read it. Told to agree with card
 ## Design
 
 1. **Memory for new cards (built).** Each new card keeps the reasons behind its rating, and chat answers from them in the first person.
-2. **Memory for existing cards.** Backfill from the saved calibration reasons. A migration has to let `service_role` add `ratingCase` in place, since `enforce_dossier_refresh_window` blocks it. Cards with no saved Potential reasons get none.
+2. **Memory for existing cards.** Backfill from the saved calibration reasons. A migration has to let `service_role` add `ratingCase` in place, since `enforce_dossier_refresh_window` blocks it. Cards with no saved Potential reasons get none. `scripts/backfill-rating-cases.ts` covers 44 current cards and 229 past ones, at about half a cent each. Most primes kept no evidence brief, so their facts come from the card's own prose.
 3. **Reopening and history.** A sourced fact the reasons hadn't weighed starts a blind review that sees the fact, never the user's words. The shared card holds or moves by at most two points, and its page shows what changed and why. Open: whether one person's argument may move a shared card.
 4. **Self-checks.** The daily card review watches for what each card says would move it.
 
