@@ -109,6 +109,13 @@ const COUNT_WITH_WORDS = new RegExp(`\\b(\\d[\\d,]*)\\s+(?:[A-Za-z-]+\\s+){1,3}(
 const withBareCounts = (evidence: string): string =>
   [evidence, ...[...evidence.matchAll(COUNT_WITH_WORDS)].map((m) => `${m[0]}: ${m[1]} ${m[2]}`)].join('\n');
 
+/** Takes rating numbers and tier names out of a sentence; empty when that leaves it cut off ("keeps him at a."). */
+const CUT_OFF = /\b(?:a|an|the|at|in|of|as|with|into|than|and|or)\s*(?:[,.;:!?)]|$)/i;
+function scrubSentence(sentence: string): string {
+  const scrubbed = scrubRatingNumbers(sentence);
+  return scrubbed !== sentence && CUT_OFF.test(scrubbed) && !CUT_OFF.test(sentence) ? '' : scrubbed;
+}
+
 const fold = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const hasWord = (text: string, word: string): boolean =>
   new RegExp(`(?<![\\p{L}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'u').test(text);
@@ -152,7 +159,8 @@ export function sanitizeRatingCase(raw: RawRatingCase | null | undefined, profil
       .trim()
       .split(/(?<=[.!?])\s+/)
       .filter((s) => !namesComparison(s) && !SPLIT_VOICES.test(s) && !(argument && offFootballReason(s)))
-      .map(scrubRatingNumbers)
+      .map(scrubSentence)
+      .filter(Boolean)
       .join(' ');
     return gatePromptLeaks(gateFigureFindings(kept, readable, [], { scoped: isHistorical }).text).text.trim();
   };

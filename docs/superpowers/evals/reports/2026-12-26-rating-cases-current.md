@@ -1,6 +1,6 @@
 # Rating case backfill
 
-44 cases proposed. Nothing was written to a card.
+44 cases proposed, then read against each card's saved reasons. 43 were kept, and the JSON holds those. Vinícius Júnior was left out: taking the tier name out of his Overall cut the sentence short.
 
 ## Amad Diallo: Current Form (December 2026) (78 / 85)
 Rows: amad-diallo, amad-diallo--current--2026-12-24
