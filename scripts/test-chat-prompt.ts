@@ -74,8 +74,8 @@ const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 const PINNED = {
   core: 'a9c6bdfbf2b0fbdd989a3869d78f63ca4052f17428590788db999f65937fe160',
   synthesis: '4de86d6a7e1c81799d13536d0f3be7bdec544ff14dee6e229e2a2fcfa990aa3c',
-  chat: 'c45dd77475a7abc80484dedb05109d92e0506789efe2c03fd5642f3f2d9265ff',
-  chatWithEafc: '3590fae6ffc031156d73f45ed8f68583e31e80487567f809791361992b01f1c9',
+  chat: 'ce491fc28be7f8bc5370b3feda23f89ddbd2761609890713fbe9e0386c02de23',
+  chatWithEafc: '4708bfad381b8f3115c61ac707a4d943d18f1871a1abd0d6e72989cb3b219c9e',
 };
 
 await test('the scouting core is byte-identical to the single string it was', () => {
@@ -209,7 +209,7 @@ const PINS: Record<string, string> = {
   "challenge": '1df708e75ebc8262be4c56da3d9452b3fcbb201ef4d613116884e0259adf0674',
   "researchRules": 'ba8611d03c47933064fc8cbec97467e2a456a5cce06aef8755b6bfb199c96a79', // 2026-12-25: evaluating whether a card itself is right requires checking outside the card's own text
   "lockedDossiers": '3ffe99ef18557cdb462c8ba157a36603189bd3f41db0476f8a20db8cbe37992f',
-  "referenceCards": 'a4f03fa25ea65e7f320d2663fd0f3e25f9afec928e833cd6d2c36a186e6be0c4', // 2026-12-25: chat's neutral reference block, answering for a rating from the reasons on its card (rating path keeps lockedDossiers unchanged)
+  "referenceCards": '267fbab5545086786f04769fe2a355be6e93776ddf44dc2ced38d34179e9764b', // 2026-12-26: a new fact can reopen a rating; 2026-12-25: chat's neutral reference block, answering for a rating from the reasons on its card (rating path keeps lockedDossiers unchanged)
   "savedDossiers": '97c351563c4a3e9f56e9f25df0be73f1876c69dab353401289bc837383d491ee',
   "chatSavedDossiers": '1e91e35e56058c81eab1463e22d3354c0b16170af31a8aedc3e1d36c8baa8289', // 2026-12-25: chat's neutral saved-card reference block
   "savedArchive": '5a8a8e5a33893fd8c4ccd22894c0c1a2fd2d8e34abe71f7372c62445aabc2177',

@@ -18,7 +18,7 @@ import {
 import { createLiveFootball } from "./services/liveFootball";
 import { createHistoryFootball, type PermanentStore } from "./services/historyFootball";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
-import { supabasePublishableKey, supabaseUrl } from "./services/dossierCache";
+import { fetchSupabaseCalibratedPool, supabasePublishableKey, supabaseUrl, upsertCachedDossier } from "./services/dossierCache";
 import { createSnapshotServer, inProcessGet, supabaseSnapshotDb } from "./services/snapshotServer";
 import { createClubManagerServer, supabaseClubManagerDb } from "./services/clubManagerServer";
 import { useServerClubManagers } from "./services/clubManagers";
@@ -63,6 +63,7 @@ import { registerAdminRoutes } from "./services/adminAccess";
 import { createUsageLimiter, isLimitRefusal, memoryUsageStore, supabaseUsageStore } from "./services/usageLimits";
 import { extractClientIp } from "./services/visitorIdentity";
 import { CHAT_IMAGE_BODY_LIMIT, createTurnHandlers, RATING_BODY_LIMIT, TITLE_BODY_LIMIT } from "./services/turnApi";
+import { createRatingReopener, supabaseReopenStore } from "./services/ratingReopen";
 import { CARD_SHARE_BODY_LIMIT, CHAT_SHARE_BODY_LIMIT, createCardHandlers } from "./services/cardApi";
 import { checkCardSigningSecretAtStartup } from "./services/cardSigning";
 import { BUILD_ID_HEADER, isBuildCompatible, STALE_BUILD_MESSAGE } from "./services/buildId";
@@ -214,6 +215,15 @@ async function startServer() {
     visitorSecret,
     signingSecret: effectiveSigningSecret,
     onCardPublished: () => cardHandlers.invalidateOutlines(),
+    // A new sourced fact raised in chat may reopen a shared rating. It needs the secret key to write.
+    ...(secretClient
+      ? {
+          reopenRating: createRatingReopener({
+            store: supabaseReopenStore(secretClient, async (card) => void (await upsertCachedDossier("", card, { supersede: true, throwOnError: true }))),
+            pool: fetchSupabaseCalibratedPool,
+          }),
+        }
+      : {}),
   });
   app.post("/api/chat/turn", turnHandlers.chatTurn);
   app.post("/api/ratings", turnHandlers.rate);

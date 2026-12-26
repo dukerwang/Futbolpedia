@@ -96,6 +96,8 @@ export interface TurnApiDeps {
   lookupCachedRating?: (req: RatingRequest) => Promise<PlayerProfile | null>;
   readGaffaContext?: (auth: string, leagueId: string, clubId: string) => Promise<{ status: number; body: unknown }>;
   onCardPublished?: () => void;
+  /** Reopens a rating over a new fact; absent when the server can't write cards. */
+  reopenRating?: ReturnType<typeof import('./ratingReopen').createRatingReopener>;
   now?: () => number;
 }
 
@@ -644,6 +646,19 @@ export function createTurnHandlers(deps: TurnApiDeps) {
           },
         };
       },
+      ...(deps.reopenRating
+        ? {
+            reopenRating: async (input) => {
+              const outcome = await deps.reopenRating!(input, async () => {
+                const slot = await deps.limiter.consumeReopenSlot(visitor);
+                return isLimitRefusal(slot) ? { ok: false } : { ok: true, refund: slot.refund };
+              });
+              if (outcome.status !== 'not_opened') markCardTrusted(outcome.card);
+              if (outcome.status === 'moved') deps.onCardPublished?.();
+              return outcome;
+            },
+          }
+        : {}),
     });
     const spentAnyModelCall = () => {
       const s = turnCtx.meter.snapshot();

@@ -44,7 +44,7 @@ An hourly tick (unref'd, never overlapping) runs the pass once per UTC day, afte
 
 ### Notes as Evidence
 
-`scout_notes` (`20261116120000_scout_day.sql`) holds subject, question, dated digest, sources and day; public read, written only with the secret key. `chatTurn.ts` files into the loop's starting ledger, on a turn about the present, every note from the last 14 days (`SCOUT_NOTE_DAYS`) for the spotted clubs and players as a dated `scout_note` evidence entry (`scoutNotes.ts`, at most four, newest first), so the model reads it in `<factual_foundation>` and the figure gate counts its figures as supported. A slow or missing table leaves the ledger as it was. No prompt mentions notes.
+`scout_notes` (`20261116120000_scout_day.sql`) holds subject, question, dated digest, sources and day; read and written only with the secret key. `chatTurn.ts` files into the loop's starting ledger, on a turn about the present, every note from the last 14 days (`SCOUT_NOTE_DAYS`) for the spotted clubs and players as a dated `scout_note` evidence entry (`scoutNotes.ts`, at most four, newest first), so the model reads it in `<factual_foundation>` and the figure gate counts its figures as supported. A slow or missing table leaves the ledger as it was. No prompt mentions notes.
 
 ### Journal
 
@@ -88,7 +88,7 @@ A refusal that judged a draft (the reviewer's, or `guardDraft`'s on the window, 
 
 ### The Trail
 
-Every re-rating is a `card_reviews` row (`20261116140000_card_reviews.sql`; public read, written only with the secret key): the card key, the old card, the last draft, why it was opened, the verdict and reasons, each round, revise notes, and what published when. A current re-rate is recorded with verdict `rerated`. Each action's journal entry carries the card's Overall, tier and dates before and after. `chatTurn.ts` files into the loop's starting ledger (on present and past turns) the latest published review from the last 90 days for each card in play (`cardsForTurn`) and each player the turn is about as a dated `card_review` evidence entry (`cardReviewNotes.ts`), so chat can say why a rating changed from the record. No prompt mentions it.
+Every re-rating is a `card_reviews` row (`20261116140000_card_reviews.sql`; public read, written only with the secret key): the card key, the old card, the last draft, why it was opened, the verdict and reasons, each round, revise notes, and what published when. A current re-rate is recorded with verdict `rerated`. Ratings a new fact reopens in chat are rows here too, with their own action (see [ratings.md](ratings.md)). Each action's journal entry carries the card's Overall, tier and dates before and after. `chatTurn.ts` files into the loop's starting ledger (on present and past turns) the latest published review from the last 90 days for each card in play (`cardsForTurn`) and each player the turn is about as a dated `card_review` evidence entry (`cardReviewNotes.ts`), so chat can say why a rating changed from the record. No prompt mentions it.
 
 ## Library Recalibration
 
