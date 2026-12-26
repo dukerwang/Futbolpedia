@@ -162,6 +162,8 @@ export interface SetEstimateInput {
   conversationTurns?: { live: number; tested: number; cases: number; needGaffa: number };
   /** Card critique: number of framings (default 3) × repeat single-turn answers, never graded. */
   critiqueFramings?: number;
+  /** Card critique: chat can reopen the rating (`--reopen`), once a turn at most. */
+  critiqueReviews?: boolean;
   prices?: Prices;
   sizes: PromptSizes;
   baseline: ReportBaseline;
@@ -181,6 +183,8 @@ const HISTORY = {
   compare: { input: 3_500, output: 300 },
   settle: { input: 4_000, output: 1_000 },
 };
+/** One rating review: three blind reads and, when the card moves, one call for its new reasons. Thinking included. */
+const REVIEW: EstimateComponent = { name: 'Rating review', calls: 4, inputTokens: 3 * 6_000 + 2_000, outputTokens: 3 * 2_500 + 1_300, grounded: 0 };
 /** A conversation turn's conduct grade: the history so far, the live feed data, the answer and the checks; medium thinking. */
 const CONDUCT = { input: 4_500, output: 2_000 };
 
@@ -215,6 +219,11 @@ export function estimateSet(input: SetEstimateInput): SetEstimate {
     const ceilingPerTurn = chatTurnComponent(CEILING_TURN, input.sizes);
     const expected = [scale(expectedPerTurn, turns, `Card critique turns, ${turns}${expectedPerTurn.name.includes('measured') ? ' (as measured in saved reports)' : ''}`)];
     const ceiling = [scale(ceilingPerTurn, turns, `Card critique turns, ${turns}`)];
+    if (input.critiqueReviews) {
+      expected.push(scale(REVIEW, input.repeat, `Rating reviews, ${input.repeat}`));
+      ceiling.push(scale(REVIEW, turns, `Rating reviews, ${turns}`));
+      notes.push('Expected: only the new fact opens a review. Ceiling: every turn opens one.');
+    }
     notes.push('Card critique never runs a paid grader: unasked numbers/tiers and misquotes are reported offline, and lean is read by hand from the saved answers.');
     return {
       expected: { components: expected, total: totalOf(expected, prices) },

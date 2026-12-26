@@ -20,7 +20,7 @@ const CACHE_MS = 5 * 60 * 1000;
 
 export interface PublishedReview {
   day: string;
-  action: 'rerate_current' | 'review_prime';
+  action: 'rerate_current' | 'review_prime' | 'reopen_fact';
   player: string;
   player_slug: string;
   edition: string;
@@ -28,7 +28,7 @@ export interface PublishedReview {
   published_card_key: string | null;
   published_at: string;
   reason: string;
-  verdict: 'accept' | 'rerated';
+  verdict: 'accept' | 'rerated' | 'moved';
   reasons: string[];
   old_overall: number | null;
   new_overall: number | null;
@@ -76,6 +76,14 @@ export function cardReviewEntry(r: PublishedReview): Parameters<typeof addEviden
     r.old_overall != null && r.new_overall != null
       ? `from Overall ${r.old_overall} to Overall ${r.new_overall}`
       : 'to a new card';
+  if (r.action === 'reopen_fact') {
+    return {
+      kind: 'card_review',
+      label: `${r.player}, ${editionWords(r.edition)} card: changed ${day}`,
+      content: `On ${day} a new fact moved ${r.player}'s ${editionWords(r.edition)} card ${move}. The fact: ${r.reason}\nWhat it changed: ${r.reasons.join(' ')}`,
+      stage: 'facts',
+    };
+  }
   const how =
     r.action === 'review_prime'
       ? `The scout drafted the new rating and a separate reviewer accepted it before it was published. The reviewer's reasons: ${r.reasons.join(' ')}`

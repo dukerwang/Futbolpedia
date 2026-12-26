@@ -64,6 +64,17 @@ export interface CardVersionLink {
   current: boolean;
 }
 
+/** A change a new fact made to a card since it was rated (services/ratingReopen.ts). */
+export interface CardChange {
+  date: string;
+  /** The fact, in plain words. */
+  fact: string;
+  /** What it changed about his football. */
+  why: string;
+  from: { overall: number; potential: number };
+  to: { overall: number; potential: number };
+}
+
 export type CardBanner =
   | { kind: 'superseded_prime'; to: string }
   | { kind: 'active_prime'; currentPath: string; ratedOn: string | null };
@@ -75,6 +86,7 @@ export type CardPage =
       canonical: string;
       history: CardHistoryEntry[];
       versions: CardVersionLink[];
+      changes?: CardChange[];
       banner?: CardBanner;
     }
   | { kind: 'redirect'; to: string }

@@ -24,7 +24,10 @@ import {
   getCachedEraCard,
   getCachedSeasonCard,
   getSharedConversation,
+  supabase,
 } from './dossierCache';
+import type { CardChange } from './cardTypes';
+import { readCardChanges } from './ratingReopen';
 
 /**
  * What a shareable address shows: a card with its history and the player's other versions, a
@@ -43,6 +46,8 @@ export interface ShareReads {
   /** One outline per player and edition (`fetchCardIndex`), for other spellings of a name. */
   cardIndex(): Promise<PlayerProfile[]>;
   sharedConversation(code: string): Promise<Conversation | null>;
+  /** What new facts have changed on a card since it was rated, newest first. */
+  cardChanges?(cardKey: string): Promise<CardChange[]>;
 }
 
 /** The reads against the shared store, through whichever Supabase client this process has. */
@@ -53,6 +58,7 @@ export const storeReads = (): ShareReads => ({
   playerCards: (player) => fetchPriorDossiersForPlayer(player),
   cardIndex: () => fetchCardIndex(),
   sharedConversation: (code) => getSharedConversation(code),
+  cardChanges: (cardKey) => readCardChanges(supabase, cardKey),
 });
 
 export interface CardHistoryEntry {
@@ -80,6 +86,7 @@ export type CardPage =
       canonical: string;
       history: CardHistoryEntry[];
       versions: CardVersionLink[];
+      changes?: CardChange[];
       banner?: CardBanner;
     }
   | { kind: 'redirect'; to: string }
@@ -235,12 +242,16 @@ export async function resolveCardPage(
       banner = { kind: 'active_prime', currentPath: addressPath({ player: a.player, edition: 'default' }), ratedOn: getDossierEvaluationDate(card) };
     }
 
+    // A history that can't be read never costs the page its card.
+    const changes = card.reopenedFrom ? await (reads.cardChanges?.(getCardKey(card)) ?? Promise.resolve([])).catch(() => []) : [];
+
     return {
       kind: 'card',
       card,
       canonical: cardPath(card, { nowMs, superseded }) ?? addressPath(a),
       history: historyOf(all, card),
       versions: versionLinks(all.filter((c) => !(superseded && sameCard(c, card))), card, nowMs),
+      ...(changes.length ? { changes } : {}),
       ...(banner ? { banner } : {}),
     };
   } catch (err) {

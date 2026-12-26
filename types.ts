@@ -260,6 +260,8 @@ export interface PlayerProfile {
   calibration?: CardCalibrationMeta;
   /** The reasons behind the rating, read by chat and never sent to the browser. */
   ratingCase?: RatingCase;
+  /** The numbers the last full rating gave, once a new fact has moved them (services/ratingReopen.ts). Never sent to the browser. */
+  reopenedFrom?: { overall: number; potential: number };
   /** Evidence grade and sample size evaluation */
   confidence?: DossierConfidence;
   /**
