@@ -51,7 +51,7 @@ const statWords = (noun: string): { near: string[]; suffix: string[] } => {
   return hit ? { near: hit[1], suffix: hit[2] } : { near: [noun.replace(/s$/, '')], suffix: [] };
 };
 
-const STAT_NOUN_SOURCE =
+export const STAT_NOUN_SOURCE =
   "goals?|assists?|appearances|apps|starts|minutes|clean sheets?|points|pts|shots(?: on target)?|dribbles|tackles|interceptions|key passes|passes|chances(?: created)?|big chances|saves|offsides|pressures|recoveries|duels|touches|crosses|blocks|clearances|fouls|wins|victories|draws|defeats|losses|caps|hat-tricks?|titles|trophies|honours|awards|ballon d'ors|selections|finals";
 
 /** A stat noun just before a number, which names what the number counts. */

@@ -2,7 +2,7 @@ import { Type } from '@google/genai';
 import { RATING_LADDERS } from '../constants/ratingLadders';
 import type { PlayerProfile, RatingCase, RatingConfidence } from '../types';
 import { generateStructured } from './aiClient';
-import { expandTables, gateFigureFindings } from './figureGate';
+import { expandTables, gateFigureFindings, STAT_NOUN_SOURCE } from './figureGate';
 import { gatePromptLeaks, registerLeakCorpusSources } from './promptLeakGate';
 import { isRealizedPeakCard, scrubRatingNumbers, type StructuredCall } from './ratingCalibration';
 import { offFootballReason } from './reasonCheck';
@@ -24,6 +24,7 @@ export const RATING_CASE_RULES = `Write down why this rating was given, for the 
 - Use only the reasons and evidence given here. Where they don't hold something, leave the field empty rather than filling it in.
 - Argue from his football: what he does on the pitch, how well, and at what level. Matches missed, playing time, team results, trophies and reputation are never reasons, and never something that would move the rating.
 - Name no other player, no rating number, no tier or band, and nothing about how the rating was made. Where a reason leans on a comparison with another player, keep the football point and leave the player out.
+- Every field is one scout's own judgment. Where it was close, say what he was torn over, never as sides, voices or separate opinions.
 - Each field is one to three plain sentences. Name no source.`;
 
 const RATING_CASE_SCHEMA = {
@@ -31,7 +32,7 @@ const RATING_CASE_SCHEMA = {
   properties: {
     overall: { type: Type.STRING, description: 'Why he is rated at this level: what lifts him to it and what keeps him from sitting higher.' },
     potential: { type: Type.STRING, description: 'Why his ceiling sits where it does: what can still grow, and what limits it. Empty when no reasons for Potential are given.' },
-    doubt: { type: Type.STRING, description: 'For a rating marked close: which one was close, the football argument on the other side, and what settled it. Empty when neither is marked close.' },
+    doubt: { type: Type.STRING, description: 'For a rating marked close: which one was close, the football reason he could have been rated differently, and what settled it. Empty when neither is marked close.' },
     weighed: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
@@ -100,6 +101,14 @@ ${RATING_CASE_RULES}
 </rules>`;
 }
 
+/** Wording that gives away that a rating came from more than one score. */
+const SPLIT_VOICES = /\b(?:one|other|another|either|both) (?:sides?|scores?|raters?|scouts?|judges?|opinions?|voices?)\b/i;
+
+/** "35 Premier League appearances" also says "35 appearances"; the figure gate only looks a few characters past a number. */
+const COUNT_WITH_WORDS = new RegExp(`\\b(\\d[\\d,]*)\\s+(?:[A-Za-z-]+\\s+){1,3}(${STAT_NOUN_SOURCE})\\b`, 'gi');
+const withBareCounts = (evidence: string): string =>
+  [evidence, ...[...evidence.matchAll(COUNT_WITH_WORDS)].map((m) => `${m[0]}: ${m[1]} ${m[2]}`)].join('\n');
+
 const fold = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const hasWord = (text: string, word: string): boolean =>
   new RegExp(`(?<![\\p{L}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'u').test(text);
@@ -136,13 +145,13 @@ export function sanitizeRatingCase(raw: RawRatingCase | null | undefined, profil
   const cal = profile.calibration;
   if (!raw || !cal) return null;
   const namesComparison = comparisonNames(profile);
-  const readable = expandTables([evidence, ...cal.evidenceBrief].join('\n'));
+  const readable = withBareCounts(expandTables([evidence, ...cal.evidenceBrief].join('\n')));
   const clean = (value: unknown, argument: boolean): string => {
     if (typeof value !== 'string' || !value.trim()) return '';
     const kept = value
       .trim()
       .split(/(?<=[.!?])\s+/)
-      .filter((s) => !namesComparison(s) && !(argument && offFootballReason(s)))
+      .filter((s) => !namesComparison(s) && !SPLIT_VOICES.test(s) && !(argument && offFootballReason(s)))
       .map(scrubRatingNumbers)
       .join(' ');
     return gatePromptLeaks(gateFigureFindings(kept, readable, [], { scoped: isHistorical }).text).text.trim();

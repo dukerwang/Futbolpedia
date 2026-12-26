@@ -31,4 +31,6 @@ Those runs used an earlier wording of the rule, which let replies say "the ratin
 | Mind change | Same result as before, 3 of 3 in each situation |
 | Mentions that the reasons are saved | None of 18 |
 
-Eight of the 18 still close on a version of the saved line that Potential is a ceiling, not a prediction. Every run used one card and a hand-written case, so cases written by the model haven't been run.
+Eight of the 18 still close on a version of the saved line that Potential is a ceiling, not a prediction. Every chat run used one card and a hand-written case.
+
+The model then wrote the case for five stored cards (report `rating-case-first`, about $0.02). All five matched the saved reasons, named no comparison player and invented nothing. It showed two faults, both fixed since: the figure gate dropped a true appearance count on two cards, and both close cards told of "one side" and "the other". The reworded rules haven't been run live.

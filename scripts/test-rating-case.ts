@@ -72,6 +72,21 @@ await test('a surname the reasons used is caught; the player himself never is', 
   assert.equal(c.overall, 'Schade runs well.');
 });
 
+await test('a true count survives when the evidence names the competition between the number and its noun', () => {
+  const card = bare();
+  const evidence = 'Prior season 2025–26: 35 Premier League appearances, 8 goals.';
+  card.calibration!.evidenceBrief = [evidence];
+  const weighed = ['8 Premier League goals in 35 appearances (2025–26)', '36 appearances in 2025–26'];
+  assert.deepEqual(sanitizeRatingCase({ ...RAW, weighed }, card, evidence, false)!.weighed, [weighed[0]]);
+});
+
+await test('nothing kept tells of more than one opinion behind a rating', () => {
+  const card = bare();
+  card.calibration!.potentialRuns = [83, 81, 83];
+  const c = sanitizeRatingCase({ ...RAW, doubt: 'One side argued for a lower ceiling. His passing may not grow.' }, card, EVIDENCE, false)!;
+  assert.equal(c.doubt, 'His passing may not grow.');
+});
+
 await test('a close rating keeps its doubt', () => {
   const card = bare();
   card.calibration!.potentialRuns = [83, 81, 83];
