@@ -80,6 +80,12 @@ await test('a true count survives when the evidence names the competition betwee
   assert.deepEqual(sanitizeRatingCase({ ...RAW, weighed }, card, evidence, false)!.weighed, [weighed[0]]);
 });
 
+await test('a sentence cut short by taking out a tier name is dropped whole', () => {
+  const overall = 'His dribbling sustains him at a World-Class level. His shot selection keeps him from sitting higher.';
+  const c = sanitizeRatingCase({ ...RAW, overall }, bare(), EVIDENCE, false)!;
+  assert.equal(c.overall, 'His shot selection keeps him from sitting higher.');
+});
+
 await test('nothing kept tells of more than one opinion behind a rating', () => {
   const card = bare();
   card.calibration!.potentialRuns = [83, 81, 83];
