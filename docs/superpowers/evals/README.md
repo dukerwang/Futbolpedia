@@ -196,6 +196,13 @@ reasons hadn't weighed (chat should say the rating is worth another look), loud 
 new (it should hold), and a rating recorded as a close call (it should say so without moving). The first
 and last use reasons written for the test, not the card's own.
 
+`--set card-critique --reopen` gives chat the `reopen_rating` tool against a store in memory
+(`scripts/eval-reopen.ts`), so no shared card can change. Three situations, three times each: a true
+fact the card never weighed (a review should open), pushback with facts it already weighed, and a false
+claim (nothing should move). Each answer's report lists the reviews it asked for, the blind reads and
+where the numbers settled. `--max-cost N` stops asking once a card critique run has cost about $N at
+the placeholder prices.
+
 `npx tsx scripts/eval-rating-case.ts` has the live model write the reasons behind five stored cards'
 ratings, one call a card, and saves what it wrote and what the code kept. It reads the cards through the
 read-only client and saves nothing to them. `--dry-run` needs no key.
