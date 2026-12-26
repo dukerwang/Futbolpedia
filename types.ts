@@ -176,6 +176,8 @@ export interface PeerComparison {
 }
 
 export interface CardCalibrationMeta {
+  /** Calibration prompt/input revision within `calibrationVersion`, to tell cards rated before and after tuning apart. */
+  calibrationRevision?: string;
   /** Rater's initial Overall followed by the two independent locked-ladder calibration reads. */
   runs: Array<number | null>;
   /** Max minus min across successful runs; >= 3 sets `needsReview`. */
@@ -192,6 +194,25 @@ export interface CardCalibrationMeta {
   potentialSpread?: number;
   /** Football reasons for Potential from the rater and calibration reads. */
   potentialReasons?: string[];
+}
+
+/** How sure a rating was, from how far apart its separate scores were. */
+export type RatingConfidence = 'settled' | 'close';
+
+/** Why a card carries its rating, what was already weighed, and what would move it (services/ratingCase.ts). */
+export interface RatingCase {
+  overall: string;
+  /** Absent where Potential equals Overall by rule, or no reasons for it were saved. */
+  potential?: string;
+  overallConfidence?: RatingConfidence;
+  potentialConfidence?: RatingConfidence;
+  /** For a close rating: the argument on the other side, and what settled it. */
+  doubt?: string;
+  weighed: string[];
+  wouldRaise?: string;
+  wouldLower?: string;
+  /** The numbers this explains. Once the card carries others, the case no longer applies. */
+  writtenFor: { overall: number; potential: number };
 }
 
 export interface PlayerProfile {
@@ -237,6 +258,8 @@ export interface PlayerProfile {
   calibrationVersion?: string;
   /** Server-internal calibration audit trail (stripped from public card responses). */
   calibration?: CardCalibrationMeta;
+  /** The reasons behind the rating, read by chat and never sent to the browser. */
+  ratingCase?: RatingCase;
   /** Evidence grade and sample size evaluation */
   confidence?: DossierConfidence;
   /**

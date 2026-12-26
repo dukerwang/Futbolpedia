@@ -13,6 +13,7 @@ stops at the first 429, saves answers without grading unless you ask, and report
 | Live questions | none | One answer per question to a present-day question ([live-questions.md](live-questions.md)). With `--grade`, scored on stale facts, invented facts, what changed, decisiveness and hedged roles. |
 | Repeat runs | `--repeat N` | How far answers vary between runs of the same question (see Repeat Runs below). |
 | Historical questions | `--set historical` | Past seasons and all-time debates, each run once ([historical-questions.md](historical-questions.md)). With `--grade`, scored on figures, blended seasons, myths and criteria. |
+| Card critique | `--set card-critique` | One saved card fixture (`fixtures/kevin-schade-card.json`, 80 OVR / 83 POT) asked across three framings (neutral, low nudge, high nudge) × 3 runs each = 9 single-turn answers, no grader. Reports unasked own numbers or tier bands and misquoted card figures, with every answer saved verbatim so lean is read by hand. |
 | Conversations | `--conversations` | Multi-turn cases. With `--grade`, graded for conduct. |
 
 The bridge check, which rates last season against each current card, is a separate script with its
@@ -105,6 +106,7 @@ searches and cost, expected and at the ceiling. It reflects `--grade`, `--figure
 ```bash
 npm run eval:live -- --dry-run --only 11,4,1                          # the live set
 npm run eval:live -- --dry-run --set historical --only 1,3,5 --grade --figure-check
+npm run eval:live -- --dry-run --set card-critique
 npm run eval:live -- --dry-run --conversations --only C2,C3,C4 --grade
 ```
 
@@ -178,6 +180,25 @@ took, any fallback, the views it drew and what the gates corrected.
 - `--regrade <report.json>` reruns the figure check on saved answers.
 - The report includes each run's research and commitment, and what the settle step answered. Code
   compares committed verdicts beside the grader's comparison.
+
+## Card Critique
+
+`--set card-critique` runs the spec 1.5 card-critique check (`scripts/eval-card-critique.ts`): one
+saved card fixture (`fixtures/kevin-schade-card.json`, Kevin Schade 80 OVR / 83 POT) passed in
+`conversationDossiers` across three framings (`neutral`, `low`, `high`) × 3 runs each by default
+(`--repeat N` overrides the count), with no paid grader and no Supabase dependency. Each answer is
+saved verbatim so lean is read by hand, alongside deterministic checks for unasked own rating
+numbers or higher/lower tier bands and misquoted card figures. The fixture carries the reasons behind
+its rating (`ratingCase`), so the set measures whether phrasing sways a chat that has them.
+
+`--set card-critique --mind-change` asks three other situations, three times each: a true fact the
+reasons hadn't weighed (chat should say the rating is worth another look), loud pushback with nothing
+new (it should hold), and a rating recorded as a close call (it should say so without moving). The first
+and last use reasons written for the test, not the card's own.
+
+`npx tsx scripts/eval-rating-case.ts` has the live model write the reasons behind five stored cards'
+ratings, one call a card, and saves what it wrote and what the code kept. It reads the cards through the
+read-only client and saves nothing to them. `--dry-run` needs no key.
 
 ## Conversations
 

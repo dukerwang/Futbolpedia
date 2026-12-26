@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { renderPrivacyHtml } from '../services/privacyPage';
+import { assetNotFoundHandler } from '../services/serverGuards';
 import {
   describeEdition,
   describeTier,
@@ -88,6 +90,199 @@ await test('Privacy Policy HTML covers both the web app and browser extension', 
   assert.ok(html.includes('https://futbolpedia.org/api/cards'));
   assert.ok(html.includes('sidePanel'));
   assert.ok(html.includes('contextMenus'));
+  assert.ok(html.includes('valid for one year'), 'must state visitor cookie duration');
+  assert.ok(html.includes('client_id') && html.includes('rating challenge'), 'must cover challenge client_id storage');
+  assert.ok(html.includes('fonts.googleapis.com') && html.includes('fonts.gstatic.com'), 'must cover Google Fonts');
+  assert.ok(
+    html.includes('messages are sent to Futbolpedia') && html.includes('Google Gemini'),
+    'local-storage bullet must clarify messages go to server and Gemini',
+  );
+});
+
+await test('server guards missing /assets/* with 404 no-store before SPA catch-all', () => {
+  const headers: Record<string, string> = {};
+  let status = 0;
+  let contentType = '';
+  let body = '';
+  const fakeRes: any = {
+    setHeader(k: string, v: string) {
+      headers[k.toLowerCase()] = v;
+    },
+    status(code: number) {
+      status = code;
+      return this;
+    },
+    type(t: string) {
+      contentType = t;
+      return this;
+    },
+    send(payload: string) {
+      body = payload;
+      return this;
+    },
+  };
+  assetNotFoundHandler({} as any, fakeRes);
+  assert.equal(status, 404);
+  assert.equal(headers['cache-control'], 'no-store');
+  assert.equal(contentType, 'text/plain');
+  assert.equal(body, 'Not found');
+
+  const serverSrc = readFileSync(path.join(root, 'server.ts'), 'utf8');
+  const assetIdx = serverSrc.indexOf('app.get("/assets/*path", assetNotFoundHandler)');
+  const catchAllIdx = serverSrc.indexOf("app.get('*all'");
+  assert.ok(assetIdx > 0, 'server.ts must register /assets/*path 404 handler');
+  assert.ok(catchAllIdx > assetIdx, '/assets/*path 404 handler must run before *all catch-all');
+});
+
+await test('sw.js never caches text/html under /assets/ and evicts old hashed bundles beyond cap', async () => {
+  const swSource = readFileSync(path.join(root, 'public/sw.js'), 'utf8');
+  const listeners = new Map<string, (event: any) => void>();
+  const store = new Map<string, Map<string, any>>();
+
+  const makeCache = (name: string) => {
+    if (!store.has(name)) store.set(name, new Map());
+    const map = store.get(name)!;
+    return {
+      async match(req: any) {
+        const key = typeof req === 'string' ? req : req.url;
+        return map.get(key);
+      },
+      async put(req: any, res: any) {
+        const key = typeof req === 'string' ? req : req.url;
+        map.delete(key);
+        map.set(key, res);
+      },
+      async keys() {
+        return [...map.keys()].map((url) => ({ url }));
+      },
+      async delete(req: any) {
+        const key = typeof req === 'string' ? req : req.url;
+        return map.delete(key);
+      },
+      async addAll(urls: string[]) {
+        for (const u of urls) {
+          map.set(`https://futbolpedia.org${u}`, {
+            ok: true,
+            status: 200,
+            type: 'basic',
+            headers: new Headers({ 'content-type': 'text/plain' }),
+            body: u,
+            clone() {
+              return this;
+            },
+          });
+        }
+      },
+    };
+  };
+
+  const cachesApi = {
+    async open(name: string) {
+      return makeCache(name);
+    },
+    async match(req: any) {
+      const key = typeof req === 'string' ? req : req.url;
+      for (const map of store.values()) {
+        if (map.has(key)) return map.get(key);
+      }
+      return undefined;
+    },
+    async keys() {
+      return [...store.keys()];
+    },
+    async delete(name: string) {
+      return store.delete(name);
+    },
+  };
+
+  const makeResponse = (body: string, contentType: string, status = 200) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    type: 'basic',
+    headers: new Headers({ 'content-type': contentType }),
+    body,
+    clone() {
+      return makeResponse(body, contentType, status);
+    },
+  });
+
+  let fetchHandler: (req: any) => Promise<any> = async () => makeResponse('', 'text/plain', 404);
+  const sandbox: any = {
+    URL,
+    Headers,
+    Response,
+    caches: cachesApi,
+    fetch: (req: any) => fetchHandler(req),
+    self: {
+      location: { origin: 'https://futbolpedia.org' },
+      addEventListener(type: string, cb: (event: any) => void) {
+        listeners.set(type, cb);
+      },
+      skipWaiting: async () => {},
+      clients: { claim: async () => {} },
+    },
+  };
+  vm.runInNewContext(swSource, sandbox);
+
+  const runLifecycle = async (name: string) => {
+    let p: Promise<unknown> = Promise.resolve();
+    listeners.get(name)?.({ waitUntil(promise: Promise<unknown>) { p = promise; } });
+    await p;
+  };
+  await runLifecycle('install');
+  await runLifecycle('activate');
+
+  const dispatchFetch = async (url: string, mode = 'cors') => {
+    let responsePromise: Promise<any> | null = null;
+    listeners.get('fetch')?.({
+      request: { url, method: 'GET', mode },
+      respondWith(p: Promise<any>) {
+        responsePromise = p;
+      },
+    });
+    assert.ok(responsePromise, `expected sw.js to handle ${url}`);
+    return responsePromise!;
+  };
+
+  // Two-request regression test: during a rolling deploy, first fetch returns 200 text/html;
+  // second fetch returns the real JS bundle and must NOT be stuck on the earlier HTML response.
+  const chunkUrl = 'https://futbolpedia.org/assets/index-rollout.js';
+  let fetches = 0;
+  fetchHandler = async () => {
+    fetches += 1;
+    return fetches === 1
+      ? makeResponse('<!doctype html><html><body>SPA</body></html>', 'text/html; charset=utf-8', 200)
+      : makeResponse('console.log("real bundle");', 'application/javascript; charset=utf-8', 200);
+  };
+
+  const first = await dispatchFetch(chunkUrl);
+  assert.equal(first.headers.get('content-type'), 'text/html; charset=utf-8');
+  assert.equal(await cachesApi.match(chunkUrl), undefined, 'HTML response under /assets/ must never be cached');
+
+  const second = await dispatchFetch(chunkUrl);
+  assert.equal(second.headers.get('content-type'), 'application/javascript; charset=utf-8');
+  assert.equal(second.body, 'console.log("real bundle");');
+  assert.equal(fetches, 2);
+
+  // Third request is served directly from cache with no extra network fetch.
+  const third = await dispatchFetch(chunkUrl);
+  assert.equal(third.body, 'console.log("real bundle");');
+  assert.equal(fetches, 2);
+
+  // Eviction test: inserting more than 60 hashed bundles trims oldest /assets/ entries while
+  // keeping precached shell assets intact.
+  fetchHandler = async (req: any) => makeResponse(`// ${req.url}`, 'application/javascript', 200);
+  for (let i = 1; i <= 65; i++) {
+    await dispatchFetch(`https://futbolpedia.org/assets/chunk-${i}.js`);
+  }
+  const cache = await cachesApi.open('futbolpedia-pwa-v1');
+  const keys = (await cache.keys()).map((k: any) => k.url);
+  const assetKeys = keys.filter((u: string) => new URL(u).pathname.startsWith('/assets/'));
+  assert.equal(assetKeys.length, 60, 'cached /assets/ entries must stay capped at MAX_ASSET_ENTRIES');
+  assert.ok(!assetKeys.includes(chunkUrl), 'oldest hashed bundle should be evicted');
+  assert.ok(!assetKeys.includes('https://futbolpedia.org/assets/chunk-1.js'), 'early chunks should be evicted');
+  assert.ok(assetKeys.includes('https://futbolpedia.org/assets/chunk-65.js'), 'newest chunk must remain cached');
+  assert.ok(keys.includes('https://futbolpedia.org/offline.html'), 'precached offline shell must never be evicted');
 });
 
 await test('Extension manifest follows Manifest V3 rules and strict host scoping', () => {
