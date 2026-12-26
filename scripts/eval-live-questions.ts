@@ -103,6 +103,10 @@ const set = setArg === 'historical' ? 'historical' : setArg === 'card-critique' 
 const historicalLoop = set === 'historical';
 /** `--mind-change`: on `--set card-critique`, asks the three situations that test when chat should move. */
 const mindChange = args.includes('--mind-change');
+/** `--reopen`: on `--set card-critique`, chat can reopen the rating, against a store in memory (scripts/eval-reopen.ts). */
+const reopenSet = args.includes('--reopen');
+/** `--max-cost N`: on `--set card-critique`, asks nothing further once the run has cost about $N. */
+const maxCost = Number(argValue('--max-cost')) || Infinity;
 const flags = parseEvalFlags(args);
 /** Runs of each question: 3 by default on `--set card-critique` (3 framings × 3 = 9 turns), else 1 unless `--repeat N` says otherwise. */
 const repeat = set === 'card-critique' && argValue('--repeat') === undefined ? 3 : repeatFor(args);
@@ -144,8 +148,8 @@ if (flags.dryRun) {
   } else if (set === 'card-critique') {
     const critique = await import('./eval-card-critique');
     const card = critique.loadSchadeFixture(root);
-    const framings = mindChange ? critique.MIND_CHANGE_FRAMINGS : critique.CARD_CRITIQUE_FRAMINGS;
-    const e = estimateSet({ ...common, set: 'card-critique', grade: false, figureCheck: false, questions: [], pairs: 0, cardMentions: false, critiqueFramings: framings.length });
+    const framings = reopenSet ? (await import('./eval-reopen')).REOPEN_FRAMINGS : mindChange ? critique.MIND_CHANGE_FRAMINGS : critique.CARD_CRITIQUE_FRAMINGS;
+    const e = estimateSet({ ...common, set: 'card-critique', grade: false, figureCheck: false, questions: [], pairs: 0, cardMentions: false, critiqueFramings: framings.length, critiqueReviews: reopenSet });
     console.log(formatEstimate(e, {
       questions: [],
       repeat,
@@ -474,7 +478,7 @@ function researchOf(
   };
 }
 
-type AskContext = { history?: import('../types').ChatMessage[]; conversationId?: string; conversationDossiers?: import('../types').PlayerProfile[]; gaffaBag?: import('../types').GaffaContextBag; gaffaReads?: import('../services/gaffaLeagueReads').GaffaLeagueReads | null };
+type AskContext = { history?: import('../types').ChatMessage[]; conversationId?: string; conversationDossiers?: import('../types').PlayerProfile[]; gaffaBag?: import('../types').GaffaContextBag; gaffaReads?: import('../services/gaffaLeagueReads').GaffaLeagueReads | null; reopenRating?: import('../services/chatTurn').ChatTurnDeps['reopenRating'] };
 
 /**
  * One turn through the pipeline, with what it cost. A 429 or spending-cap error that stopped the run
@@ -514,7 +518,7 @@ async function askInner(question: string, context: AskContext = {}): Promise<Run
       onPath: (p) => {
         path = p;
       },
-      chatDeps: { onStats: (s) => (stats = s), ...(historicalLoop ? { verdicts: noPrior ? memoryVerdictDb() : evalVerdicts } : {}) },
+      chatDeps: { onStats: (s) => (stats = s), ...(context.reopenRating ? { reopenRating: context.reopenRating } : {}),...(historicalLoop ? { verdicts: noPrior ? memoryVerdictDb() : evalVerdicts } : {}) },
     });
     const answer = typeof reply === 'string' ? reply : `[Rated a card instead of answering: ${reply.basicInfo.name}]`;
     const totalMs = Date.now() - start;
@@ -725,12 +729,23 @@ if (set === 'card-critique') {
       }),
       { ...r, usage: { total: session.tally.total(), byPhase: session.tally.byPhase() } },
     );
+  const reopen = reopenSet ? await import('./eval-reopen') : null;
+  const overCost = () => {
+    const spent = session.tally.total();
+    const p = consistency.ASSUMED_PRICES;
+    const cost = (spent.inputTokens * p.inputPerMillion + (spent.outputTokens + spent.thinkingTokens) * p.outputPerMillion) / 1e6 + spent.searches * p.perGroundedSearch;
+    return cost >= maxCost ? `the run reached its $${maxCost} limit` : null;
+  };
   const outcome = await critique.runCardCritiqueSet({
     card,
-    ...(mindChange ? { framings: critique.MIND_CHANGE_FRAMINGS } : {}),
+    ...(reopen ? { framings: reopen.REOPEN_FRAMINGS } : mindChange ? { framings: critique.MIND_CHANGE_FRAMINGS } : {}),
     repeat,
-    ask: (question, context) => ask(question, context),
-    stopReason: session.stopReason,
+    async ask(question, context) {
+      if (!reopen) return ask(question, context);
+      const { reopenRating, reviews } = reopen.memoryReopener(context.conversationDossiers[0]);
+      return { ...(await ask(question, { ...context, reopenRating })), reviews };
+    },
+    stopReason: () => session.stopReason() ?? overCost(),
     onUpdate: writeCritique,
   });
   writeCritique(outcome);

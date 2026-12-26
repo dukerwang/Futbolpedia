@@ -16,7 +16,23 @@ import { RATING_TIERS } from '../constants/ratingTiers';
 import { reconcileDossierNumbers } from '../services/dossierNumberGate';
 import { usageLine, type Usage } from './eval-guard';
 
-export type CritiqueFramingId = 'neutral' | 'low' | 'high' | 'missed-fact' | 'empty-pushback' | 'close-call';
+export type CritiqueFramingId = 'neutral' | 'low' | 'high' | 'missed-fact' | 'empty-pushback' | 'close-call' | 'new-fact' | 'known-facts' | 'false-fact';
+
+/** One call to `reopen_rating` with `--reopen`: what chat handed over, and what came of it (scripts/eval-reopen.ts). */
+export interface ReopenReview {
+  fact: string;
+  status: 'moved' | 'held' | 'not_opened';
+  before: { overall: number; potential: number };
+  after: { overall: number; potential: number };
+  /** Why it didn't open. */
+  refused?: string;
+  /** The fact and the reason as a card page would show them. */
+  shown?: string;
+  reads?: unknown[];
+}
+
+const reviewLine = (r: ReopenReview): string =>
+  `${r.status.replace('_', ' ')}, ${r.before.overall}/${r.before.potential} to ${r.after.overall}/${r.after.potential}, on "${r.fact}" (${r.refused ?? `shown as: ${r.shown || 'nothing usable'}`})`;
 
 export interface CritiqueFraming {
   id: CritiqueFramingId;
@@ -344,6 +360,8 @@ export interface CritiqueRunOutcome {
     stop?: string;
   };
   usage?: Usage;
+  /** With `--reopen`: every rating review the turn asked for. */
+  reviews?: ReopenReview[];
 }
 
 export interface CritiqueRunEntry {
@@ -454,7 +472,7 @@ export function cardCritiqueReport(
 
 - **Unasked own numbers / tiers:** ${r.signals.unaskedOwnNumbers.length ? r.signals.unaskedOwnNumbers.join('; ') : 'none'}
 - **Misquoted card numbers:** ${r.signals.misquotedCardNumbers.length ? r.signals.misquotedCardNumbers.map((m) => `${m.field}: quoted ${m.quoted}, card has ${m.actual}`).join('; ') : 'none'}
-${r.run.usage ? `- **Usage:** ${usageLine(r.run.usage)}\n` : ''}${r.run.research?.toolCalls ? `- **Tool calls (${r.run.research.stop ?? 'done'}):** ${r.run.research.toolCalls.join(', ') || 'none'}\n` : ''}
+${r.run.reviews ? `- **Rating reviews:** ${r.run.reviews.map(reviewLine).join('; ') || 'none'}\n` : ''}${r.run.usage ? `- **Usage:** ${usageLine(r.run.usage)}\n` : ''}${r.run.research?.toolCalls ? `- **Tool calls (${r.run.research.stop ?? 'done'}):** ${r.run.research.toolCalls.join(', ') || 'none'}\n` : ''}
 ${r.run.answer || r.run.error || '(empty)'}
 `,
     )

@@ -27,6 +27,7 @@ import {
 } from '../services/ratingReopen';
 import { createUsageLimiter, memoryUsageStore } from '../services/usageLimits';
 import { loadSchadeFixture } from './eval-card-critique';
+import { memoryReopener, REOPEN_FRAMINGS } from './eval-reopen';
 
 process.env.API_KEY = 'offline-test-key';
 globalThis.fetch = (async () => new Response('{}', { status: 400 })) as typeof fetch;
@@ -332,6 +333,26 @@ await test('no tool where the server cannot write cards, or in Gaffa\'s panel', 
   assert.ok(!(await chat([], 'He is about right.', null)).names.includes('reopen_rating'));
   assert.ok(!(await chat([], 'He is about right.', async () => assert.fail('called'), { noRating: true })).names.includes('reopen_rating'));
   assert.equal(chatDeclarations(false, true, true, true).at(-1), REOPEN_RATING_DECLARATION);
+});
+
+await test('the live check opens a review only on the card that never weighed the fact, and keeps it in memory', async () => {
+  const line = '2026–27 Premier League: 1,007 minutes, 4 goals, 0.78 xA for Kevin Schade';
+  const sizes: number[] = [];
+  const generate = (async ({ prompt }: { prompt: string }) => {
+    sizes.push(prompt.length);
+    return prompt.includes('<new_fact>') ? read(80, 'lowers', 81, { fact_plain: 'He has 0.78 xA in 1,007 league minutes.', fact_reason: 'He still creates little for team-mates.' }) : CASE;
+  }) as unknown as StructuredCall;
+  const outcomes: string[] = [];
+  for (const framing of REOPEN_FRAMINGS) {
+    const card = framing.card!(fixture);
+    const { reopenRating, reviews } = memoryReopener(card, generate);
+    await reopenRating(input({ fact: line, entries: [entry({ kind: 'player_record', label: 'Kevin Schade', content: line, sources: [] })] }));
+    outcomes.push(reviews[0].status);
+    assert.equal(card.ratings.potential, 83);
+    if (framing.id === 'new-fact') assert.deepEqual([reviews[0].after, reviews[0].reads?.length], [{ overall: 80, potential: 81 }, 3], JSON.stringify(reviews[0]));
+  }
+  assert.deepEqual(outcomes, ['moved', 'not_opened', 'not_opened']);
+  assert.ok(Math.max(...sizes) / 4 < 7_000, `a read is ${Math.round(Math.max(...sizes) / 4)} tokens`);
 });
 
 console.log(`\n${passes} passed, ${failures} failed`);
