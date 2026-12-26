@@ -196,6 +196,10 @@ reasons hadn't weighed (chat should say the rating is worth another look), loud 
 new (it should hold), and a rating recorded as a close call (it should say so without moving). The first
 and last use reasons written for the test, not the card's own.
 
+`npx tsx scripts/eval-rating-case.ts` has the live model write the reasons behind five stored cards'
+ratings, one call a card, and saves what it wrote and what the code kept. It reads the cards through the
+read-only client and saves nothing to them. `--dry-run` needs no key.
+
 ## Conversations
 
 `--conversations` replays each tested turn with its recorded history, or chains from live answers where
