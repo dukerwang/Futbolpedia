@@ -1,6 +1,6 @@
 # Rating case backfill
 
-227 cases proposed. Nothing was written to a card.
+227 cases proposed, then read against each card's saved reasons. 222 were kept, and the JSON holds those. Cafu, Edgar Davids, N'Golo Kanté, Peter Crouch and Raheem Sterling were left out: the sentence saying what earns the rating was dropped for naming another player. Three facts were taken out: two cut short on Diego Costa, and one on Michael Carrick about a later job.
 
 No case came back for: prime-romario, prime-seydou-doumbia.
 

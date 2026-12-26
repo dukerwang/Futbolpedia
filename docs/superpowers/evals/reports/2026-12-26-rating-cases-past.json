@@ -536,29 +536,6 @@
     }
   },
   {
-    "player": "Cafu",
-    "edition": "Prime Zenith (1999-02)",
-    "slugs": [
-      "cafu--prime--2002-06-30",
-      "prime-cafu"
-    ],
-    "source": "[\"cafu\",93,93,[\"Cafu belongs in the World-Class Elite tier, matching Dani Alves at 94 through his unmatched aerobic capacity, relentless overlapping delivery, and rapid defensive recovery speed. While he lacks the interior playmaking and tempo-dictating versatility of Philipp Lahm, his two-way flank dominance and ability to govern an entire touchline place him just ahead of Ashley Cole.\",\"Cafu's inexhaustible aerobic capacity, rapid defensive recovery speed, and dynamic overlapping delivery make him a World-Class Elite two-way flank controller on par with Ashley Cole and ahead of Marcelo. However, his reliance on touchline crossing rather than interior playmaking and the transition space left behind his high surges keep him just below Dani Alves.\",\"Cafu's unmatched aerobic capacity, rapid recovery speed, and relentless overlapping delivery make him a World-Class Elite two-way flank controller, sitting above Marcelo's defensive vulnerability and level with Ashley Cole's all-around mastery. He sits just below Dani Alves because his final-third impact relies on volume running and early driven crosses rather than interior playmaking.\"],[]]",
-    "ratingCase": {
-      "overall": "What keeps him from sitting higher is his reliance on volume running and early driven crosses rather than interior playmaking or goal conversion, alongside the expansive transition space his extreme attacking height leaves behind him.",
-      "overallConfidence": "settled",
-      "weighed": [
-        "1999-2002: peak window evaluated for two-way flank output",
-        "2002: 12 international appearances as Brazil's right wing-back and captain"
-      ],
-      "wouldRaise": "Adding interior playmaking, incisive central passing, or a greater penalty-box goal threat when wide crossing lanes close off, while better managing the transition space vacated behind his high forward surges.",
-      "wouldLower": "A drop in his aerobic capacity to sustain high-intensity two-way running across 90 minutes, slower defensive recovery speed against counter-attacks, or less precision on his overlapping driven crosses.",
-      "writtenFor": {
-        "overall": 93,
-        "potential": 93
-      }
-    }
-  },
-  {
     "player": "Carles Puyol",
     "edition": "Prime Zenith (2008-10)",
     "slugs": [
@@ -1199,9 +1176,7 @@
       "overall": "Relentless pressing, physical bullying of centre-backs in the channels, and instinctive box finishing lift him to this level, making him a complete, high-intensity focal point. Modest aerial authority and a volatile on-pitch temperament keep him from sitting higher.",
       "overallConfidence": "settled",
       "weighed": [
-        "27 goals in 35 La Liga matches and 36 in (2013-14)",
-        "20 goals in 26 Premier League matches in his debut season in England (2014-15)",
-        "12 goals in 28 Premier League matches and 16 in (2015-16)"
+        "20 goals in 26 Premier League matches in his debut season in England (2014-15)"
       ],
       "wouldRaise": "Greater aerial dominance against towering centre-backs and better composure in heated duels would be reason to rate him higher.",
       "wouldLower": "A drop in his relentless pressing intensity, physical channel bullying, or clinical box finishing would be reason to rate him lower.",
@@ -1335,31 +1310,6 @@
       "writtenFor": {
         "overall": 94,
         "potential": 94
-      }
-    }
-  },
-  {
-    "player": "Edgar Davids",
-    "edition": "Prime Zenith (1997-00)",
-    "slugs": [
-      "edgar-davids--prime--2000-07-02",
-      "prime-edgar-davids"
-    ],
-    "source": "[\"edgar-davids\",91,91,[\"Davids's relentless pressing, fierce ground ball-winning, and explosive low-centre ball-carrying make him an undisputed World-Class shuttler above İlkay Gündoğan's 90. However, his limited final-third incision and vulnerability to direct aerial play keep him just below more complete two-way forces like Michael Ballack at 92.\",\"Prime Davids belongs in the World-Class band, sitting above İlkay Gündoğan (90) due to his relentless lateral pressing, fierce ground ball-winning, and explosive low-centre ball-carrying. However, his limited final-third incision in static possession and vulnerability to direct aerial play keep him just below more complete two-way forces like Michael Ballack (92).\",\"Davids's world-class combination of relentless pressing, fierce ground ball-winning, and explosive press-resistant ball-carrying places him cleanly above İlkay Gündoğan in the World-Class band. However, his limited final-third incision and vulnerability to direct aerial play keep him just below more complete, goal-threatening two-way anchors like Michael Ballack and Yaya Touré.\"],[]]",
-    "ratingCase": {
-      "overall": "However, limited final-third incision in static possession and vulnerability when opponents bypass midfield with direct aerial balls keep him just below the most complete two-way anchors.",
-      "overallConfidence": "settled",
-      "weighed": [
-        "1997-98: Anchored Juventus midfield in 20 Serie A appearances (28 total)",
-        "1998: Named to the FIFA World Cup All-Star Team",
-        "1999-00: Regular for Juventus with 27 Serie A appearances (35 total)",
-        "2000: Made 12 appearances for the Netherlands and named to Euro 2000 Team of the Tournament"
-      ],
-      "wouldRaise": "Adding expansive final-third vision, more incisive passing against deep blocks, or greater goal threat in static possession phases would push him higher.",
-      "wouldLower": "A dip in his pressing intensity, ground ball-winning bite, or press-resistant carrying under duress, or disciplinary volatility costing his side consistently, would pull the rating down.",
-      "writtenFor": {
-        "overall": 91,
-        "potential": 91
       }
     }
   },
@@ -3554,8 +3504,7 @@
         "2,443 completed Premier League passes in 2012-13",
         "PFA Team of the Year selection in 2012-13",
         "Established as primary deep-lying controller in 2011-12",
-        "Retired from playing in 2018 after 464 appearances for Manchester United",
-        "Served as head coach of Manchester United in 2026"
+        "Retired from playing in 2018 after 464 appearances for Manchester United"
       ],
       "wouldRaise": "Developing greater short-area burst to recover in open transitions and showing more physical aggression in tackling when opponents bypass his passing-lane screen would be reason to rate him higher.",
       "wouldLower": "A decline in his disguised vertical passing through narrow corridors, his positional discipline when screening central lanes, or his composure and tempo control under pressing pressure would be reason to rate him lower.",
@@ -3736,32 +3685,6 @@
       "writtenFor": {
         "overall": 89,
         "potential": 89
-      }
-    }
-  },
-  {
-    "player": "N'Golo Kanté",
-    "edition": "Prime Zenith (2015-17)",
-    "slugs": [
-      "ngolo-kante--prime--2017-05-21",
-      "prime-ngolo-kante"
-    ],
-    "source": "[\"ngolo-kante\",93,93,[\"Prime 2015–17 Kanté reaches World-Class Elite level through generational anticipation, unmatched recovery volume, and press-evading ball-carrying that decisively disrupted elite midfields, placing him above Casemiro and level with Xabi Alonso. His lack of aerial dominance and deep-lying tempo orchestration keeps him just below a complete all-phase controller like Sergio Busquets.\",\"Kanté's unmatched anticipation, 1v1 defensive footwork, and relentless transition carrying place him in the World-Class Elite tier above Casemiro and level with Xabi Alonso as a generational specialist. However, his aerial limitations and lack of deep tempo-orchestrating range keep him just below all-phase controllers like Sergio Busquets.\",\"Kanté's 2015-17 peak represents generational ball-winning volume, anticipation, and transition carrying that places him in World-Class Elite above Casemiro and level with Xabi Alonso. While his aerial limitations and lack of deep-lying tempo orchestration keep him below Sergio Busquets, his unmatched ground coverage and 1v1 defensive footwork dictated matches at an all-time-relevant level.\"],[]]",
-    "ratingCase": {
-      "overall": "He stays just below the absolute summit because he lacks aerial dominance against direct route-one play and cannot serve as a deep-lying tempo orchestrator with expansive line-breaking passing against low blocks.",
-      "overallConfidence": "settled",
-      "weighed": [
-        "Topped the Premier League in tackles and interceptions with Leicester City (2015–16)",
-        "Anchored Chelsea's midfield across 35 league appearances and swept major domestic individual honours (2016–17)",
-        "Accumulated 72 Premier League appearances across consecutive title-winning campaigns (2015–17)",
-        "Neutralized in high second-ball duels against direct, long-ball opponents (2015–17)",
-        "Reliant on complementary ball-distributors to dictate tempo and break down deep defenses (2015–17)"
-      ],
-      "wouldRaise": "He would move higher by adding deep-lying tempo orchestration, expansive line-breaking passing range to unlock low blocks, and greater aerial command when contesting direct long balls.",
-      "wouldLower": "He would drop if his ground-duel anticipation, 1v1 defensive footwork, relentless recovery volume, or press-evading transition carrying declined from this dominant level.",
-      "writtenFor": {
-        "overall": 93,
-        "potential": 93
       }
     }
   },
@@ -4162,33 +4085,6 @@
     }
   },
   {
-    "player": "Peter Crouch",
-    "edition": "Prime Zenith (2005-07)",
-    "slugs": [
-      "peter-crouch--prime--2007-05-23",
-      "prime-peter-crouch"
-    ],
-    "source": "[\"peter-crouch\",83,83,[\"Prime Crouch was a dependable, high-impact focal point for an elite European side, pairing elite aerial reach with deft chest-and-instep link-up play that puts him above rawer target men like Jean-Philippe Mateta. However, his lack of sprint burst and slender frame in physical duels keep him just below more complete, physically robust all-rounders like Dominic Solanke.\",\"Prime Crouch's elite aerial dominance, soft chest-and-foot link-up, and intelligent back-post movement made him a dependable European-level starter above Jean-Philippe Mateta. However, his lack of transition sprint burst and slender frame in physical duels keep him just below Dominic Solanke's all-round focal play.\",\"At his 2005–07 peak, Crouch was a Quality Top-Flight Starter whose elite aerial reach, soft chest-and-instep control, and intelligent one-touch layoffs gave Liverpool a reliable connective focal point in Premier League and Champions League play. He sits just above Jean-Philippe Mateta due to his superior tight-space link-up and aerial mastery, while falling short of Dominic Solanke's all-round physicality, pressing volume, and box-finishing output.\"],[]]",
-    "ratingCase": {
-      "overall": "His back-post blind-side leaping also consistently generated headed chances in tight matches. He sits below the very best all-round strikers because of his lack of transition sprint burst, a slender frame that limits him in isolated physical duels, and modest domestic league goal output.",
-      "overallConfidence": "settled",
-      "weighed": [
-        "31 goals in 98 Liverpool appearances across all competitions (2005-07)",
-        "8 Premier League goals in 2005-06",
-        "9 Premier League goals in 2006-07",
-        "7 goals in 14 Champions League appearances (2006-07)",
-        "11 goals in 12 England appearances (2006)",
-        "145 career league goals and Premier League record for headed goals"
-      ],
-      "wouldRaise": "He would be rated higher if he showed greater transition sprint burst, more upper-body strength in isolated physical duels against low-block stoppers, and higher domestic league goalscoring volume.",
-      "wouldLower": "He would be rated lower if his aerial dominance, soft chest-and-instep control, or intelligent one-touch link-up play dipped and stopped reliably turning long balls into controlled possession.",
-      "writtenFor": {
-        "overall": 83,
-        "potential": 83
-      }
-    }
-  },
-  {
     "player": "Peter Schmeichel",
     "edition": "Prime Zenith (1991-94)",
     "slugs": [
@@ -4339,31 +4235,6 @@
       "writtenFor": {
         "overall": 92,
         "potential": 92
-      }
-    }
-  },
-  {
-    "player": "Raheem Sterling",
-    "edition": "Prime Zenith (2017-20)",
-    "slugs": [
-      "prime-raheem-sterling",
-      "raheem-sterling--prime--2020-08-15"
-    ],
-    "source": "[\"raheem-sterling\",90,90,[\"Prime Sterling operated as an undisputed World-Class wide forward whose elite blindside box movement, explosive first-step separation, and relentless counter-pressing consistently decided matches above Riyad Mahrez (89). However, his low ball-striking ceiling from outside the six-yard box and tendency to overthink clear 1v1 breakaways keep him just below the more clinical and complete Son Heung-min (91).\",\"Prime Sterling operated at an undisputed World-Class level through elite blindside penalty-box movement, explosive first-step separation, and relentless pressing, placing him cleanly above Riyad Mahrez. However, his low ball-striking ceiling outside the six-yard box and tendency to overthink clear breakaways keep him just below more clinical finishers like Son Heung-min.\",\"Prime Sterling's elite blindside box movement, devastating first-step separation, and relentless pressing place him cleanly in the World-Class tier above 89 Riyad Mahrez. However, his inconsistent ball-striking ceiling and tendency to overthink 1v1 breakaways keep him just below more clinical and complete 91-rated anchors like Son Heung-min.\"],[]]",
-    "ratingCase": {
-      "overall": "However, a low ball-striking ceiling outside the six-yard box and a tendency to overthink clear 1v1 breakaways keep him just below more clinical and complete wide forwards.",
-      "overallConfidence": "settled",
-      "weighed": [
-        "2017-18: Scored 18 Premier League goals in 33 appearances and 23 across all competitions",
-        "2018-19: Led all Premier League players in direct goal involvement",
-        "2019-20: Reached a career-high 31 goals in 52 appearances across all competitions, including 20 in the Premier League",
-        "2017-20: Produced 79 goals across three consecutive seasons at Manchester City"
-      ],
-      "wouldRaise": "Developing a more reliable, clean ball-striking technique from outside the six-yard box and becoming more composed and clinical when finishing clear 1v1 breakaways.",
-      "wouldLower": "Losing the explosive first-step separation, sharp blindside timing inside the penalty area, or relentless out-of-possession pressing work rate that drive his end product.",
-      "writtenFor": {
-        "overall": 90,
-        "potential": 90
       }
     }
   },
