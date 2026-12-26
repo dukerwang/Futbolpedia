@@ -33,4 +33,4 @@ Those runs used an earlier wording of the rule, which let replies say "the ratin
 
 Eight of the 18 still close on a version of the saved line that Potential is a ceiling, not a prediction. Every chat run used one card and a hand-written case.
 
-The model then wrote the case for five stored cards (report `rating-case-first`, about $0.02). All five matched the saved reasons, named no comparison player and invented nothing. It showed two faults, both fixed since: the figure gate dropped a true appearance count on two cards, and both close cards told of "one side" and "the other". The reworded rules haven't been run live.
+The model then wrote the case for five stored cards (report `rating-case-first`, about $0.02). All five matched the saved reasons, named no comparison player and invented nothing. It showed two faults, both fixed since: the figure gate dropped a true appearance count on two cards, and both close cards told of "one side" and "the other". Rerun on the fixed version (report `rating-case-fixed`), all five were clean: every fact was kept and none told of sides.
