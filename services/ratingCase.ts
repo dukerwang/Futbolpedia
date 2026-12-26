@@ -147,13 +147,15 @@ function comparisonNames(profile: PlayerProfile): (sentence: string) => boolean 
   };
 }
 
-/** Holds the call's answer to the card rules; null when nothing usable is left on why he is rated here. */
-export function sanitizeRatingCase(raw: RawRatingCase | null | undefined, profile: PlayerProfile, evidence: string, isHistorical: boolean): RatingCase | null {
-  const cal = profile.calibration;
-  if (!raw || !cal) return null;
+/**
+ * Holds a sentence about a calibrated card's rating to what may be read from it: no comparison
+ * player, no rating number, no figure the evidence lacks, nothing about how the rating was made.
+ * With `argument`, a sentence that argues from anything but football goes too.
+ */
+export function caseCleaner(profile: PlayerProfile, evidence: string, isHistorical: boolean): (value: unknown, argument: boolean) => string {
   const namesComparison = comparisonNames(profile);
-  const readable = withBareCounts(expandTables([evidence, ...cal.evidenceBrief].join('\n')));
-  const clean = (value: unknown, argument: boolean): string => {
+  const readable = withBareCounts(expandTables([evidence, ...profile.calibration!.evidenceBrief].join('\n')));
+  return (value, argument) => {
     if (typeof value !== 'string' || !value.trim()) return '';
     const kept = value
       .trim()
@@ -164,6 +166,13 @@ export function sanitizeRatingCase(raw: RawRatingCase | null | undefined, profil
       .join(' ');
     return gatePromptLeaks(gateFigureFindings(kept, readable, [], { scoped: isHistorical }).text).text.trim();
   };
+}
+
+/** Holds the call's answer to the card rules; null when nothing usable is left on why he is rated here. */
+export function sanitizeRatingCase(raw: RawRatingCase | null | undefined, profile: PlayerProfile, evidence: string, isHistorical: boolean): RatingCase | null {
+  const cal = profile.calibration;
+  if (!raw || !cal) return null;
+  const clean = caseCleaner(profile, evidence, isHistorical);
 
   const overall = clean(raw.overall, true);
   if (!overall) return null;

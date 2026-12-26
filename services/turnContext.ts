@@ -113,6 +113,12 @@ export interface TurnContext {
     | { ok: true; refund: () => Promise<void> }
     | { ok: false; code?: string; message: string }
   >;
+  /**
+   * Reopens a shared card's rating over one new sourced fact (services/ratingReopen.ts), on the
+   * visitor's daily allowance. Absent where the server can't write cards, and chat then offers no
+   * such tool.
+   */
+  reopenRating?: (input: import('./ratingReopen').ReopenInput) => Promise<import('./ratingReopen').ReopenOutcome>;
 }
 
 export interface TurnContextProvider {
@@ -194,6 +200,7 @@ export function createTurnContext(input: {
   trustedServer?: boolean;
   isAdmin?: boolean;
   authorizeRating?: TurnContext['authorizeRating'];
+  reopenRating?: TurnContext['reopenRating'];
 }): TurnContext {
   return {
     visitorId: input.visitorId,
@@ -207,6 +214,7 @@ export function createTurnContext(input: {
     trustedServer: input.trustedServer ?? true,
     ...(input.isAdmin ? { isAdmin: true } : {}),
     ...(input.authorizeRating ? { authorizeRating: input.authorizeRating } : {}),
+    ...(input.reopenRating ? { reopenRating: input.reopenRating } : {}),
   };
 }
 

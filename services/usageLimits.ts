@@ -23,6 +23,9 @@ export interface LimitConfig {
   ratingsPerDay: number;
   ratingsGlobalPerDay: number;
   primeReratesPerDay: number;
+  /** Ratings a new fact raised in chat may reopen, per visitor and in all (services/ratingReopen.ts). */
+  reopensPerDay: number;
+  reopensGlobalPerDay: number;
   titlesPerMinute: number;
   titlesPerDay: number;
   sharesPerMinute: number;
@@ -59,6 +62,8 @@ export function loadLimitConfig(): LimitConfig {
     ratingsPerDay: envInt('LIMIT_RATINGS_PER_DAY', 10, 1),
     ratingsGlobalPerDay: envInt('LIMIT_RATINGS_GLOBAL_PER_DAY', 150, 1),
     primeReratesPerDay: envInt('LIMIT_PRIME_RERATES_PER_DAY', 1, 1),
+    reopensPerDay: envInt('LIMIT_REOPENS_PER_DAY', 2, 1),
+    reopensGlobalPerDay: envInt('LIMIT_REOPENS_GLOBAL_PER_DAY', 20, 1),
     titlesPerMinute: envInt('LIMIT_TITLES_PER_MINUTE', 10, 1),
     titlesPerDay: envInt('LIMIT_TITLES_PER_DAY', 30, 1),
     sharesPerMinute: envInt('LIMIT_SHARES_PER_MINUTE', 10, 1),
@@ -314,6 +319,8 @@ export interface UsageLimiter {
     visitor: VisitorIdentity,
     options?: { isPrimeRerate?: boolean; primeOnly?: boolean },
   ): Promise<SimpleReservation | LimitRefusal>;
+  /** Consumes one of the day's reopened ratings, for the visitor and in all. The daily total binds the owner too. */
+  consumeReopenSlot(visitor: VisitorIdentity): Promise<SimpleReservation | LimitRefusal>;
   reserveRating(
     visitor: VisitorIdentity,
     options?: { isPrimeRerate?: boolean },
@@ -368,6 +375,7 @@ export function createUsageLimiter(options: {
     ratingsPerDay: ADMIN_UNLIMITED,
     ratingsGlobalPerDay: ADMIN_UNLIMITED,
     primeReratesPerDay: ADMIN_UNLIMITED,
+    reopensPerDay: ADMIN_UNLIMITED,
     titlesPerMinute: ADMIN_UNLIMITED,
     titlesPerDay: ADMIN_UNLIMITED,
     sharesPerMinute: ADMIN_UNLIMITED,
@@ -786,6 +794,37 @@ export function createUsageLimiter(options: {
     return { ok: true, remaining, refund };
   };
 
+  const consumeReopenSlotImpl = async (visitor: VisitorIdentity): Promise<SimpleReservation | LimitRefusal> => {
+    const bucket = todayBucket();
+    noteDayRollover(bucket.slice(4));
+    const globalDenied = await checkGlobalModelBudget(bucket);
+    if (globalDenied) return globalDenied;
+
+    const refusal: LimitRefusal = {
+      ok: false,
+      status: 429,
+      code: 'REOPEN_LIMIT',
+      message: 'No more ratings can be looked at again today.',
+    };
+    const own = await consumeDualVisitor(bucket, 'rating_reopens', visitor, cfgFor(visitor).reopensPerDay);
+    if (!own.ok) return refusal;
+    const all = await runConsume(bucket, 'rating_reopens', 'global', 1, config.reopensGlobalPerDay);
+    if (!all.allowed) {
+      await own.refund();
+      return refusal;
+    }
+    let refunded = false;
+    return {
+      ok: true,
+      remaining: Math.min(own.remaining, Math.max(0, all.effectiveLimit - all.count)),
+      refund: async () => {
+        if (refunded) return;
+        refunded = true;
+        await Promise.allSettled([own.refund(), runConsume(bucket, 'rating_reopens', 'global', -1, 0)]);
+      },
+    };
+  };
+
   /**
    * Charges ONE per-minute `card_reads` slot for the whole request and checks the daily distinct-card
    * limit across ALL keys all-or-nothing (IP dry-run, cookie dry-run, then commit both) so a refusal
@@ -917,6 +956,7 @@ export function createUsageLimiter(options: {
     acquireRatingAttempt: acquireRatingAttemptImpl,
     checkRatingQuota: checkRatingQuotaImpl,
     consumeRatingSlot: consumeRatingSlotImpl,
+    consumeReopenSlot: consumeReopenSlotImpl,
 
     async reserveRating(visitor, opts = {}) {
       const attempt = await acquireRatingAttemptImpl(visitor);

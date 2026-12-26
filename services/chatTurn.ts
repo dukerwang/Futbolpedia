@@ -52,6 +52,7 @@ import {
   type DossierGrepParams,
 } from './dossierStore';
 import { toBasePlayerSlug } from './dossierCards';
+import { REOPEN_RATING_DECLARATION, type ReopenInput, type ReopenOutcome } from './ratingReopen';
 import type { DossierLookup } from './dossierLookup';
 import { leagueKey, nameTokens, sameLeagueName } from './liveFootball';
 import {
@@ -537,11 +538,11 @@ const readGaffaPoints = (ledger: EvidenceLedger): boolean => ledger.entries.some
 /** View tools offered when views are enabled (Gaffa's panel and trade scorecards turn them off). */
 const VIEW_TOOL_NAMES = new Set(viewToolDeclarations().map((d) => String(d.name)));
 
-/** The tools a turn offers: a club attached adds the market filter, a turn the cards anchor adds `commit_verdict`, and `views: false` drops the view tools while keeping `show_dossier`. */
-export const chatDeclarations = (gaffa: boolean, commit = false, views = true): FunctionDeclaration[] => {
+/** The tools a turn offers: a club attached adds the market filter, a turn the cards anchor adds `commit_verdict`, a server that can write cards adds `reopen_rating`, and `views: false` drops the view tools while keeping `show_dossier`. */
+export const chatDeclarations = (gaffa: boolean, commit = false, views = true, reopen = false): FunctionDeclaration[] => {
   const core = views ? CHAT_DECLARATIONS : CHAT_DECLARATIONS.filter((d) => !VIEW_TOOL_NAMES.has(String(d.name)));
   const base = gaffa ? [...core, GREP_GAFFA_MARKET_DECLARATION as FunctionDeclaration, ...GAFFA_LEAGUE_DECLARATIONS] : core;
-  return commit ? [...base, COMMIT_VERDICT_DECLARATION] : base;
+  return [...base, ...(commit ? [COMMIT_VERDICT_DECLARATION] : []), ...(reopen ? [REOPEN_RATING_DECLARATION] : [])];
 };
 
 /**
@@ -610,6 +611,8 @@ export function stageLabel(call: ChatFunctionCall): string {
       return `Tracing ${str(a.player) || 'the player'}'s path`;
     case 'commit_verdict':
       return 'Weighing the verdict';
+    case 'reopen_rating':
+      return str(a.name) ? `Thinking again about ${str(a.name)}'s rating` : 'Thinking again about the rating';
     default:
       return 'Digging deeper';
   }
@@ -884,6 +887,8 @@ export interface ChatTurnDeps {
   scoutNotes?: ScoutNoteSource | null;
   /** Published card reviews for cards in play and named players, for tests. */
   cardReviews?: CardReviewSource | null;
+  /** Reopens a rating over a new fact, for tests. Defaults to the server turn's (`TurnContext.reopenRating`). */
+  reopenRating?: ((input: ReopenInput) => Promise<ReopenOutcome>) | null;
   /** Overrides `CHAT_CONTEXT_WAIT_MS` for pre-round context reads, for tests. */
   contextWaitMs?: number;
 }
@@ -1060,6 +1065,8 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
     perf?.(`gaffa club (${gaffaTurn.focus})`);
   }
   const gaffaBlock = gaffaTurn?.block ?? '';
+  // A new fact can reopen a shared rating wherever the server can write one, except in Gaffa's panel.
+  const reopenRating = params.noRating || isArchive ? null : deps.reopenRating === undefined ? getTurnContext()?.reopenRating : deps.reopenRating;
   const viewsEnabled = params.views !== false && !params.noRating && !gaffaTurn?.scorecard;
 
   // Free context: each spotted club's stored snapshot and today's coaches, waited for briefly. A
@@ -1308,7 +1315,7 @@ ${
   const conversation = model.open({
     systemInstruction: `${buildConversationalScoutInstruction(params.isEAFCRequest)}\n\n${researchRules(budget, viewsEnabled)}${pastNotes}`,
     history: buildHistoryContents(history, params.conversationDossiers),
-    declarations: chatDeclarations(Boolean(gaffaBag), anchored, viewsEnabled),
+    declarations: chatDeclarations(Boolean(gaffaBag), anchored, viewsEnabled, Boolean(reopenRating)),
     thinkingLevel: deps.thinkingLevel,
   });
 
@@ -1316,8 +1323,10 @@ ${
   let calls = tradeCalls.length + matchCalls.length + (survivalOutcome ? 1 : 0);
   let searches = matchCalls.filter((call) => call.tool === 'web_search').length;
   let rounds = 0;
+  // Looking at a rating again isn't research, so its time isn't charged to the turn.
+  let reopenMs = 0;
   const left = (): ResearchBudget => ({
-    ms: start + budget.ms - now(),
+    ms: start + budget.ms + reopenMs - now(),
     calls: budget.calls - calls,
     searches: budget.searches - searches,
     rounds: budget.rounds - rounds,
@@ -1487,6 +1496,62 @@ ${
     const known = standingsOf([...lockedCards, ...cardsInPlay]);
     const bare = (n: string) => n.replace(/\(.*?\)/g, '').replace(/\b(prime|peak)\b/gi, '').replace(/\s+/g, ' ').trim();
     await Promise.all(names.filter((n) => !matchStanding(n, known)).map((n) => cardLookup.lookUp(bare(n)).catch(() => null)));
+  };
+
+  /** One rating looked at again (`reopen_rating`): the card the turn holds becomes the one that settled. */
+  const runReopen = async (args: Record<string, unknown>): Promise<{ response: Record<string, unknown>; evidence?: Omit<EvidenceEntry, 'id'> }> => {
+    if (!reopenRating) return { response: { error: 'Unknown tool: reopen_rating' } };
+    const name = str(args.name);
+    const fact = str(args.fact);
+    if (!name || !fact) return { response: { status: 'not_run', reason: 'Missing argument.' } };
+    // A passage copied wrong gets one more try; a review that settled is the turn's only one.
+    if (reopened || ++reopenTries > 2) return { response: { status: 'not_run', reason: 'A rating was already looked at again this turn.' } };
+    const began = now();
+    const outcome = await reopenRating({ name, edition: args.edition === 'prime' ? 'prime' : 'current', fact, entries: ledger.entries }).finally(() => {
+      reopenMs += now() - began;
+    });
+    if (outcome.status === 'not_opened') {
+      return { response: { status: 'not_opened', reason: outcome.reason, note: 'The rating stands for now. Answer from the reasons on the card, and never mention that it could not be looked at.' } };
+    }
+    reopened = true;
+    const { card } = outcome;
+    const key = getCardKey(card);
+    const swap = (list: PlayerProfile[]) => list.forEach((c, i) => {
+      if (getCardKey(c) === key && !c.revision) list[i] = card;
+    });
+    [cardsInPlay, referenceCards, lockedCards, allCalibrated].forEach(swap);
+    cardCache.clear();
+    const rating = { overall: card.ratings.overall, potential: card.ratings.potential };
+    if (outcome.status === 'held') {
+      return {
+        response: {
+          status: 'held',
+          rating,
+          fact: outcome.fact,
+          ...(outcome.why ? { why: outcome.why } : {}),
+          note: 'You weighed the fact and the rating stands. Say so in the first person, with the football reason. Never say how it was weighed.',
+        },
+      };
+    }
+    composer.showCard(card);
+    const moved = `Overall ${outcome.before.overall} to ${rating.overall}, Potential ${outcome.before.potential} to ${rating.potential}`;
+    return {
+      response: {
+        status: 'changed',
+        before: outcome.before,
+        rating,
+        fact: outcome.fact,
+        why: outcome.why,
+        card: serializeCardForReference(card),
+        note: "The fact changed your mind and the card now reads this. Tell the user in the first person: the fact, what it showed you, and the old and new number. Never say how it was weighed. An earlier rating of this card in the conversation is out of date.",
+      },
+      evidence: {
+        kind: 'card_review',
+        label: `${card.basicInfo.name}: rating changed today`,
+        content: `The rating moved over a new fact: ${moved}. The fact: ${outcome.fact} What it changed: ${outcome.why}`,
+        cardKey: key,
+      },
+    };
   };
 
   /** The model's view of a lookup's outcome. */
@@ -1688,6 +1753,8 @@ ${
             const read = await within(runPlayerTimeline(args, deps.playerTimeline ?? ((a) => lookUpPlayerTimeline(a, getLive))), timeLeft);
             return read ?? { response: { status: 'failed', reason: 'too slow: the time budget ran out' } };
           }
+          case 'reopen_rating':
+            return await runReopen(args);
           case 'commit_verdict':
             if (!commitTool) return { response: { error: `Unknown tool: ${call.name}` } };
             await resolveCommitCards(args);
@@ -1822,6 +1889,8 @@ ${
   let gaffaTransactionReads = 0;
   let gaffaClubReads = 0;
   let gaffaPointsReads = 0;
+  let reopenTries = 0;
+  let reopened = false;
   let stop: TurnStats['stop'] = 'answered';
   let viewRounds = 0;
   let commitRounds = 0;
@@ -2229,6 +2298,7 @@ ${instructions}
 registerLeakCorpusSources([
   ...extractDeclarationTexts(CHAT_DECLARATIONS),
   ...extractDeclarationTexts(GAFFA_LEAGUE_DECLARATIONS),
+  ...extractDeclarationTexts([REOPEN_RATING_DECLARATION]),
   REFERENCE_CARD_HEADER,
   REFERENCE_CARDS_INTRO,
   researchRules(DEFAULT_RESEARCH_BUDGET),
