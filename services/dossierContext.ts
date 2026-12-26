@@ -1,10 +1,12 @@
 import type { Content, Part } from '@google/genai';
 import type { Attributes, ChatMessage, GoalkeeperAttributes, PlayerProfile } from '../types';
 import { ATTRIBUTE_LABELS, GK_ATTRIBUTE_LABELS } from '../constants/ratingTiers';
+import { RATING_REASONS_RULE } from '../prompts/chatPrompt';
 import { dataUrlToInlinePart } from './aiClient';
 import { blockHistory } from './replyBlocks/registry';
 import { formatComparisonLines } from './peerComparisonText';
 import {
+  currentRatingCase,
   formatIsoDate,
   foldPlayerName,
   getCardKey,
@@ -49,11 +51,34 @@ const AUTHORED_DOSSIER_HEADER =
 const SAVED_DOSSIER_HEADER =
   "[USER'S SAVED DOSSIER — from their archive (generated in another conversation). Treat as authoritative when they ask you to reference saved/archived profiles.]";
 export const REFERENCE_CARD_HEADER =
-  '[CARD ON FILE — stored Futbolpedia card for reference; quote its figures accurately when citing it, and form your own judgment from the evidence]';
+  '[CARD ON FILE — stored Futbolpedia card for reference; quote its figures accurately when citing it]';
 export const CHALLENGE_CARD_HEADER =
   '[CARD UNDER REVIEW — stored Futbolpedia card the user is challenging]';
 const SAVED_REFERENCE_HEADER =
-  "[USER'S SAVED CARD — from their saved archive (generated in another conversation). Quote its figures accurately when citing it; form your own judgment from the evidence.]";
+  "[USER'S SAVED CARD — from their saved archive (generated in another conversation). Quote its figures accurately when citing it.]";
+
+const CONFIDENCE_TEXT = { settled: 'settled', close: 'a close call' } as const;
+
+/** The reasons behind a rating, as chat and Challenge read them; empty once the numbers have moved. */
+const formatRatingCase = (p: PlayerProfile): string => {
+  const c = currentRatingCase(p);
+  if (!c) return '';
+  const sure = [
+    c.overallConfidence ? `Overall ${CONFIDENCE_TEXT[c.overallConfidence]}` : '',
+    c.potentialConfidence ? `Potential ${CONFIDENCE_TEXT[c.potentialConfidence]}` : '',
+  ].filter(Boolean);
+  return [
+    'Reasons behind this rating, from the day it was rated:',
+    `- Overall: ${c.overall}`,
+    c.potential ? `- Potential: ${c.potential}` : '',
+    sure.length ? `- How sure: ${sure.join('; ')}${c.doubt ? `. ${c.doubt}` : ''}` : '',
+    c.weighed.length ? `- Already weighed: ${c.weighed.join('; ')}` : '',
+    c.wouldRaise ? `- Would raise it: ${c.wouldRaise}` : '',
+    c.wouldLower ? `- Would lower it: ${c.wouldLower}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+};
 
 const serializeCard = (p: PlayerProfile, header: string, compact = false, neutralRevision = false): string => {
   const bi = p.basicInfo;
@@ -80,6 +105,7 @@ const serializeCard = (p: PlayerProfile, header: string, compact = false, neutra
         : `Revision: this user's accepted challenge of the shared card. Stay consistent with it in this conversation; the shared card is unchanged.`
       : '',
     `Overall: ${p.ratings?.overall} | Potential: ${p.ratings?.potential}`,
+    neutralRevision ? formatRatingCase(p) : '',
     p.peerPlacement
       ? [
           p.peerPlacement.betterThan.length ? `Rated above: ${p.peerPlacement.betterThan.join(', ')}` : '',
@@ -264,7 +290,7 @@ export const buildLockedDossiersBlock = (dossiers: PlayerProfile[]): string => {
 };
 
 export const REFERENCE_CARDS_INTRO =
-  "Stored Futbolpedia card(s) in play for this conversation. Each is a separate card on file, not a verdict you authored or have to defend. Any Overall, Potential, or attribute number you state as the card's must match the card below exactly. Start from the card and agree when the evidence supports it; depart only when this turn's evidence gives a concrete football reason, saying whether the card looks high or low and why, and giving your own number only when the user asks for one. Quote card numbers only where they help the reader, for the version under discussion.";
+  `Stored Futbolpedia card(s) in play for this conversation. Any Overall, Potential, or attribute number you state as the card's must match the card below exactly. ${RATING_REASONS_RULE} For a card without them, facts written on the card are that card's own case: when the user asks whether it is right, give the same answer you would to a neutral question after checking something outside the card (the player's current record or comparable cards), and say whether it looks high or low and why when this turn's evidence gives a concrete football reason. Give a number other than the card's, or name a higher or lower tier band, only when the user asks for one. Quote card numbers only where they help the reader, for the version under discussion.`;
 
 /**
  * Chat's reference card block on the user turn side. Deduplicates by card key so every card

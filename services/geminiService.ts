@@ -87,6 +87,7 @@ import { getClubManager, isSameClub } from './clubManagers';
 import { attachVerifiedManager } from './profileManagerGrounding';
 import { deriveOutputSummaryFromEvidence } from './cardOutput';
 import { polishCardPhrasing } from './cardPhrasing';
+import { writeRatingCase } from './ratingCase';
 import { reviseCardTraits } from './cardTraits';
 import { namesCardPlayer } from './kb/cardIdentity';
 import {
@@ -1089,13 +1090,19 @@ const rateDossier = async (params: {
   // Post-calibration wording polish: runs strictly after calibration so ratings, attributes,
   // peerPlacement, and calibration stay locked while repeated moulds and schema-echo openers
   // are rewritten in place with figure-gate and length guardrails.
-  profile = await polishCardPhrasing(
-    profile,
-    [...getSupabaseCalibratedPool(), ...savedDossiers, ...conversationDossiers],
-    rated.evidence,
-    { generate: params.phrasingGenerate },
-  );
-  perf('card phrasing');
+  // Beside it, the reasons behind the settled numbers are written for chat to answer from
+  // (services/ratingCase.ts); a card whose call fails goes without them.
+  const [polished, ratingCase] = await Promise.all([
+    polishCardPhrasing(
+      profile,
+      [...getSupabaseCalibratedPool(), ...savedDossiers, ...conversationDossiers],
+      rated.evidence,
+      { generate: params.phrasingGenerate },
+    ),
+    writeRatingCase(profile, rated.evidence, { isHistorical }),
+  ]);
+  profile = ratingCase ? { ...polished, ratingCase } : polished;
+  perf('card phrasing and rating case');
 
   if (!isHistorical) {
     // API-Football's registered club decides whose manager is shown. The card's club stands in

@@ -10,8 +10,8 @@ import type { GlobalHubDossierItem } from './dossierCache';
  * Explicit public card serialization and card-reference resolution.
  *
  * - `toPublicCard` strips internal calibration metadata (`peerComparisons`, `peerBenchmark`,
- *   `calibration`, `calibrationVersion`, `filledGaps`, `genuineFlaws`, `shareLine`) and unknown
- *   keys before signing and sending a full card to a browser. Signing happens AFTER projection so
+ *   `calibration`, `calibrationVersion`, `ratingCase`, `filledGaps`, `genuineFlaws`, `shareLine`)
+ *   and unknown keys before signing and sending a full card to a browser. Signing happens AFTER projection so
  *   a returned card verifies byte-for-byte.
  * - `toCardOutline` projects a card down to only what Hub, Explore, Scout suggestions, Welcome
  *   and Mentions draw (no full bio, full attributes, strengths, weaknesses or placement).
@@ -117,8 +117,8 @@ export function toCardOutline(item: GlobalHubDossierItem, nowMs = Date.now()): C
 
 /**
  * Copies only the fields the interface draws from `PlayerProfile`, stripping internal calibration
- * metadata (`peerComparisons`, `calibration`, `calibrationVersion`, `filledGaps`, `genuineFlaws`,
- * `shareLine`) and unknown keys.
+ * metadata (`peerComparisons`, `calibration`, `calibrationVersion`, `ratingCase`, `filledGaps`,
+ * `genuineFlaws`, `shareLine`) and unknown keys.
  */
 export function toPublicCard(card: PlayerProfile): PlayerProfile {
   const out: PlayerProfile = {
