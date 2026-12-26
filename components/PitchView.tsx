@@ -75,7 +75,7 @@ const OutList: React.FC<{ out: LineupView['out'] }> = ({ out }) => {
   const shown = out.slice(0, MAX_OUT_SHOWN);
   return (
     <div className="px-1">
-      <p className="text-[10px] font-sans font-bold uppercase tracking-widest text-charcoal/50 dark:text-cream-400/60">Out</p>
+      <p className="text-[12px] font-sans font-medium text-charcoal/65 dark:text-cream-400/80">Out</p>
       <ul className="mt-1 space-y-0.5">
         {shown.map(o => (
           <li key={o.name} className="text-xs font-sans leading-snug text-charcoal/75 dark:text-cream-200/80 break-words">
@@ -95,10 +95,10 @@ export const PitchFigure: React.FC<{ lineup: LineupView }> = ({ lineup }) => {
   const placed = placeXI(lineup.xi);
   const caption = lineupCaption(lineup);
   return (
-    <figure className="min-w-0 flex flex-col gap-2 m-0 border border-cream-300 dark:border-charcoal-border bg-cream-50/70 dark:bg-charcoal-surface/70 p-3">
+    <figure className="min-w-0 flex flex-col gap-2 m-0 rounded-xl border border-cream-300 dark:border-charcoal-border bg-cream-50/70 dark:bg-charcoal-surface/70 p-3">
       <div className="flex items-baseline justify-between gap-3 min-w-0">
         <p className="font-serif font-bold text-base leading-tight text-charcoal dark:text-cream-50 truncate">{lineup.club}</p>
-        <p className="shrink-0 text-[10px] font-sans font-bold uppercase tracking-widest text-charcoal/50 dark:text-cream-400/60 truncate">{lineup.league}</p>
+        <p className="shrink-0 text-[12px] font-sans text-charcoal/65 dark:text-cream-400/80 truncate">{lineup.league}</p>
       </div>
       <svg
         viewBox={`0 0 ${W} ${H}`}

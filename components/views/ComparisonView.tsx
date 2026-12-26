@@ -4,7 +4,7 @@ import { ATTRIBUTE_CATEGORIES, GK_ATTRIBUTE_CATEGORIES, positionCodes } from '..
 import type { ComparisonSide, ComparisonViewData } from './viewData';
 import { isGoalkeeperSide } from './viewData';
 import { CAPTION_TEXT, SkeletonBar, ViewFrame } from './ViewFrame';
-import { VersionPill } from './viewParts';
+import { VersionLabel } from './viewParts';
 
 /**
  * Two cards side by side: Overall and Potential, then the attributes in the groups the card
@@ -56,7 +56,7 @@ const Headline: React.FC<{ label: string; a?: number; b?: number }> = ({ label, 
   const v = verdict(a, b);
   const cell = (value: number | undefined, mine: boolean) => (
     <span
-      className={`font-mono font-medium tabular-nums leading-none ${label === 'Overall' ? 'text-4xl' : 'text-2xl'} ${
+      className={`font-serif font-extrabold tracking-[-0.03em] [font-variant-numeric:lining-nums_tabular-nums] leading-none ${label === 'Overall' ? 'text-4xl' : 'text-2xl'} ${
         mine ? BEST : label === 'Overall' ? 'text-charcoal dark:text-cream-50' : REST
       }`}
     >
@@ -127,8 +127,8 @@ const Groups: React.FC<{ data: ComparisonViewData; categories: Table; goalkeeper
 };
 
 const Archetype: React.FC<{ text?: string; align: 'left' | 'right' }> = ({ text, align }) => (
-  <p className={`min-w-0 text-[10px] font-mono uppercase tracking-wider text-charcoal/60 dark:text-cream-300/70 ${align === 'right' ? 'text-right' : 'text-left'}`}>
-    {text ? <span className="inline-block max-w-full px-1.5 py-0.5 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 break-words">{text}</span> : null}
+  <p className={`min-w-0 font-serif italic text-[14px] leading-snug text-emerald-700 dark:text-emerald-400 break-words ${align === 'right' ? 'text-right' : 'text-left'}`}>
+    {text}
   </p>
 );
 
@@ -149,11 +149,11 @@ export const ComparisonView: React.FC<{
         <div className={`${NAMES_H} grid grid-cols-2 gap-4`}>
           <div className="min-w-0 flex flex-col gap-1.5 items-start">
             <NameButton dossier={a.dossier} align="left" onOpen={onOpenDossier} />
-            <VersionPill label={a.dossier.versionLabel} />
+            <VersionLabel label={a.dossier.versionLabel} />
           </div>
           <div className="min-w-0 flex flex-col gap-1.5 items-end">
             <NameButton dossier={b.dossier} align="right" onOpen={onOpenDossier} />
-            <VersionPill label={b.dossier.versionLabel} />
+            <VersionLabel label={b.dossier.versionLabel} />
           </div>
         </div>
         <Headline label="Overall" a={a.dossier.overall} b={b.dossier.overall} />
@@ -222,7 +222,7 @@ export const ComparisonSkeleton: React.FC<{ goalkeeper?: boolean; mixed?: boolea
             {(goalkeeper ? Object.entries(GK_ATTRIBUTE_CATEGORIES) : Object.entries(ATTRIBUTE_CATEGORIES)).map(([group, list]) => (
               <div key={group} className="break-inside-avoid pb-3">
                 <p className={`${CAPTION_TEXT} pb-1 mb-1 border-b border-cream-300/80 dark:border-charcoal-border/80 flex justify-center`}>
-                  <SkeletonBar className="h-[9px] w-14 my-[3px]" />
+                  <SkeletonBar className="h-[10px] w-14 my-1" />
                 </p>
                 {list.map(({ key }) => (
                   <div key={key} className={`${ROW_H} flex items-end pb-1`}>

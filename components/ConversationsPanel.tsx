@@ -284,7 +284,7 @@ export const ConversationsPanel: React.FC<ConversationsPanelProps> = ({
                         title={isDeleting ? "Click again to confirm delete" : "Delete Briefing"}
                       >
                         {isDeleting ? (
-                          <span className="text-[9px] font-sans font-bold uppercase tracking-wider">Confirm</span>
+                          <span className="text-[11px] font-sans font-semibold">Confirm</span>
                         ) : (
                           <span className="material-symbols-outlined text-[14px] block">delete</span>
                         )}

@@ -5,6 +5,7 @@ import { CardBody } from './cardParts';
 import { EditionLabel, RevisionNote } from './EditionLabel';
 import { overallText } from './hub/editionInk';
 import { getCardKey, isPrimeCard } from '../services/dossierCards';
+import { formatHeight } from '../services/height';
 import {
   isUnshareableRevision,
   shareCardViaApi,
@@ -27,6 +28,15 @@ interface SidePanelProps {
   /** Starts a challenge of this card's rating in the chat. */
   onChallenge?: (profile: PlayerProfile) => void;
 }
+
+const ACTION_CLASS =
+  'h-9 shrink-0 flex items-center gap-1.5 px-2 rounded-lg text-[12.5px] font-sans font-medium whitespace-nowrap text-charcoal/65 dark:text-cream-400 can-hover:hover:text-charcoal dark:can-hover:hover:text-cream-50 can-hover:hover:bg-charcoal/[0.05] dark:can-hover:hover:bg-white/[0.06] transition-colors';
+
+const ICON_BUTTON_CLASS =
+  'h-9 w-9 shrink-0 flex items-center justify-center rounded-lg text-charcoal/65 dark:text-cream-400 can-hover:hover:text-charcoal dark:can-hover:hover:text-cream-50 can-hover:hover:bg-charcoal/[0.05] dark:can-hover:hover:bg-white/[0.06] disabled:opacity-25 disabled:pointer-events-none transition-colors';
+
+/** A fact after the first, with the hairline that separates it from the one before. */
+const FACT_CLASS = 'ml-2 pl-2 border-l border-charcoal/20 dark:border-cream-400/20 leading-[1.1]';
 
 export const SidePanel: React.FC<SidePanelProps> = ({ 
   isOpen, 
@@ -162,6 +172,8 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   const showScout = mode === 'scout' && Boolean(scout);
   if ((!isOpen && !isVisible) || (!showScout && !profile)) return null;
 
+  const height = formatHeight(profile?.basicInfo.height);
+
   return (
     <>
         {!isDesktop && isOpen && (
@@ -197,7 +209,47 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                 onTouchEnd={handleTouchEnd}
             >
 
-                <div className="px-5 sm:px-8 pt-2 md:pt-6 pb-4">
+                {/* Navigation: back to Scout, step through the cards, close */}
+                <div className="flex items-center justify-between gap-2 px-5 sm:px-8 md:pt-4">
+                    {onBack ? (
+                        <button onClick={onBack} className={`${ACTION_CLASS} -ml-2`} title="Back to Scout">
+                            <span aria-hidden="true" className="material-symbols-outlined text-[18px] block">arrow_back</span>
+                            Scout
+                        </button>
+                    ) : <span />}
+                    <div className="-mr-2 flex items-center">
+                        {showPager && (
+                            <div className="mr-1 flex items-center select-none">
+                                <button
+                                    disabled={currentIndex === 0}
+                                    onClick={() => onSelectProfile(allProfiles[currentIndex - 1])}
+                                    className={ICON_BUTTON_CLASS}
+                                    title="Previous Dossier"
+                                    aria-label="Previous Dossier"
+                                >
+                                    <span aria-hidden="true" className="material-symbols-outlined text-[20px] block">chevron_left</span>
+                                </button>
+                                <span className="px-0.5 text-[12.5px] font-sans whitespace-nowrap text-charcoal/60 dark:text-cream-400 [font-variant-numeric:lining-nums_tabular-nums]">
+                                    {currentIndex + 1} of {allProfiles.length}
+                                </span>
+                                <button
+                                    disabled={currentIndex === allProfiles.length - 1}
+                                    onClick={() => onSelectProfile(allProfiles[currentIndex + 1])}
+                                    className={ICON_BUTTON_CLASS}
+                                    title="Next Dossier"
+                                    aria-label="Next Dossier"
+                                >
+                                    <span aria-hidden="true" className="material-symbols-outlined text-[20px] block">chevron_right</span>
+                                </button>
+                            </div>
+                        )}
+                        <button onClick={onClose} className={ICON_BUTTON_CLASS} title="Close" aria-label="Close">
+                            <span aria-hidden="true" className="material-symbols-outlined text-[20px] block">close</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div className="px-5 sm:px-8 pt-3 pb-3">
                     <div className="flex justify-between items-start gap-4">
                         <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5 mb-2">
@@ -210,29 +262,6 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                                     {profile.playstyleAndRole.playstyle.archetype}
                                 </p>
                             )}
-                            <div className="flex flex-wrap items-center gap-1.5 mt-2 text-xs text-charcoal/60 dark:text-cream-400 font-sans">
-                                <span className="font-semibold text-charcoal dark:text-cream-200">{positionCodes(profile.basicInfo.position)}</span>
-                                <span className="w-px h-3 bg-charcoal/20 dark:bg-cream-400/20"></span>
-                                <span className="line-clamp-1">{profile.basicInfo.club}</span>
-                                {profile.basicInfo.preferredFoot && (
-                                    <>
-                                        <span className="w-px h-3 bg-charcoal/20 dark:bg-cream-400/20"></span>
-                                        <span>{profile.basicInfo.preferredFoot}</span>
-                                    </>
-                                )}
-                                {!isPrimeCard(profile) && profile.basicInfo.age != null && (
-                                    <>
-                                        <span className="w-px h-3 bg-charcoal/20 dark:bg-cream-400/20"></span>
-                                        <span>{profile.basicInfo.age}</span>
-                                    </>
-                                )}
-                                {profile.basicInfo.height && profile.basicInfo.height !== 'N/A' && (
-                                    <>
-                                        <span className="w-px h-3 bg-charcoal/20 dark:bg-cream-400/20"></span>
-                                        <span>{profile.basicInfo.height}</span>
-                                    </>
-                                )}
-                            </div>
                         </div>
                         <div className="flex flex-col items-end text-right shrink-0">
                             <span
@@ -248,96 +277,44 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                             )}
                         </div>
                     </div>
+                    {/* One row at any width: only the club gives way. */}
+                    <div className="flex items-center mt-3 text-[13px] text-charcoal/60 dark:text-cream-400 font-sans whitespace-nowrap">
+                        <span className="shrink-0 font-semibold text-charcoal dark:text-cream-200">{positionCodes(profile.basicInfo.position)}</span>
+                        <span className={`${FACT_CLASS} min-w-0 truncate`} title={profile.basicInfo.club}>{profile.basicInfo.club}</span>
+                        {profile.basicInfo.preferredFoot && <span className={`${FACT_CLASS} shrink-0`}>{profile.basicInfo.preferredFoot}</span>}
+                        {!isPrimeCard(profile) && profile.basicInfo.age != null && <span className={`${FACT_CLASS} shrink-0`}>{profile.basicInfo.age}</span>}
+                        {height && <span className={`${FACT_CLASS} shrink-0`}>{height}</span>}
+                    </div>
                 </div>
 
-                {/* Toolbar / All dossiers, Share and Close */}
-                <div className="flex justify-between items-center gap-2 px-5 sm:px-8 pb-4 sm:pb-5">
-                    <div className="flex items-center gap-1 min-w-0">
-                        {onBack ? (
-                            <button
-                                onClick={onBack}
-                                className="-ml-2 flex items-center gap-1 px-2 py-1 rounded-lg text-charcoal/60 dark:text-cream-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-cream-200/50 dark:hover:bg-charcoal-light/30 transition-colors"
-                                title="Back to Scout"
-                            >
-                                <span className="material-symbols-outlined text-[18px] block">arrow_back</span>
-                                <span className="text-[12.5px] font-sans font-medium">Scout</span>
-                            </button>
-                        ) : null}
-                    {showPager && (
-                        <div className="flex items-center bg-cream-200/60 dark:bg-charcoal-light/35 rounded-lg p-0.5 border border-cream-300/60 dark:border-charcoal-border select-none ml-1">
-                            <button 
-                                disabled={currentIndex === 0}
-                                onClick={() => onSelectProfile(allProfiles[currentIndex - 1])}
-                                className="p-1 rounded text-charcoal/60 dark:text-cream-400 hover:text-charcoal dark:hover:text-white hover:bg-cream-200 dark:hover:bg-charcoal-light disabled:opacity-20 disabled:pointer-events-none transition-all active:scale-95"
-                                title="Previous Dossier"
-                            >
-                                <span className="material-symbols-outlined text-[15px] font-bold block">arrow_back</span>
-                            </button>
-                            
-                            <span className="text-[10px] font-mono font-bold px-1.5 text-charcoal/70 dark:text-cream-300">
-                                {currentIndex + 1}/{allProfiles.length}
-                            </span>
-
-                            <button 
-                                disabled={currentIndex === allProfiles.length - 1}
-                                onClick={() => onSelectProfile(allProfiles[currentIndex + 1])}
-                                className="p-1 rounded text-charcoal/60 dark:text-cream-400 hover:text-charcoal dark:hover:text-white hover:bg-cream-200 dark:hover:bg-charcoal-light disabled:opacity-20 disabled:pointer-events-none transition-all active:scale-95"
-                                title="Next Dossier"
-                            >
-                                <span className="material-symbols-outlined text-[15px] font-bold block">arrow_forward</span>
-                            </button>
-                        </div>
-                    )}
-                    </div>
-                    
-                    <div className="flex items-center gap-0.5 shrink-0">
-                        {onOpenHub && (
-                            <button 
-                                onClick={onOpenHub}
-                                className="p-1.5 text-charcoal/60 dark:text-cream-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-all flex items-center gap-1 rounded-lg hover:bg-cream-200/50 dark:hover:bg-charcoal-light/30 px-2 py-1"
-                                title="Browse all dossiers"
-                                aria-label="All Dossiers"
-                            >
-                                <span className="material-symbols-outlined text-[18px] block">grid_view</span>
-                                {/* The 450px panel can't fit this label beside the pager. */}
-                                {!showPager && (
-                                    <span className="max-sm:hidden text-[12.5px] font-sans font-medium whitespace-nowrap">All Dossiers</span>
-                                )}
-                            </button>
-                        )}
-
+                {/* Actions on this card */}
+                <div className="flex items-center gap-1 px-5 sm:px-8 pb-3 sm:pb-4">
+                    <div className="-ml-2 flex items-center gap-1 min-w-0">
                         {onChallenge && (
                             <button
                                 onClick={() => onChallenge(profile)}
-                                className="p-1.5 text-charcoal/60 dark:text-cream-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-all flex items-center gap-1 rounded-lg hover:bg-cream-200/50 dark:hover:bg-charcoal-light/30 px-2 py-1"
+                                className={ACTION_CLASS}
                                 title="Think the rating is off? Make your case in the chat"
-                                aria-label="Challenge"
                             >
-                                <span className="material-symbols-outlined text-[18px] block">rate_review</span>
-                                <span className={`text-[12.5px] font-sans font-medium whitespace-nowrap ${showPager ? 'max-sm:hidden' : ''}`}>Challenge</span>
+                                <span aria-hidden="true" className="material-symbols-outlined text-[18px] block">rate_review</span>
+                                Challenge
                             </button>
                         )}
-
-                        <button 
-                            onClick={handleShare} 
-                            className={`p-1.5 rounded-lg transition-colors ${
-                              revisionUnshareable
-                                ? 'text-charcoal/30 dark:text-cream-400/35 hover:bg-cream-200/40 dark:hover:bg-charcoal-light/20'
-                                : 'text-charcoal/60 dark:text-cream-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-cream-200/50 dark:hover:bg-charcoal-light/30'
-                            }`}
-                            title={revisionUnshareable ? UNSIGNED_REVISION_SHARE_MESSAGE : 'Share Profile'}
-                            aria-label={revisionUnshareable ? UNSIGNED_REVISION_SHARE_MESSAGE : 'Share Profile'}
+                        <button
+                            onClick={handleShare}
+                            className={`${ACTION_CLASS} ${revisionUnshareable ? 'opacity-50' : ''}`}
+                            title={revisionUnshareable ? UNSIGNED_REVISION_SHARE_MESSAGE : 'Copy a link to this card'}
                         >
-                            <span className="material-symbols-outlined text-[18px] block">{shareStatus === 'copied' ? 'check' : 'share'}</span>
-                        </button>
-                        <button 
-                            onClick={onClose} 
-                            className="p-1.5 text-charcoal/60 dark:text-cream-400 hover:text-red-500 transition-colors rounded-lg hover:bg-cream-200/50 dark:hover:bg-charcoal-light/30" 
-                            title="Close"
-                        >
-                            <span className="material-symbols-outlined text-[18px] block">close</span>
+                            <span aria-hidden="true" className="material-symbols-outlined text-[18px] block">{shareStatus === 'copied' ? 'check' : 'share'}</span>
+                            <span aria-live="polite">{shareStatus === 'copied' ? 'Copied' : 'Share'}</span>
                         </button>
                     </div>
+                    {onOpenHub && (
+                        <button onClick={onOpenHub} className={`${ACTION_CLASS} -mr-2 ml-auto`} title="Browse all dossiers">
+                            <span aria-hidden="true" className="material-symbols-outlined text-[18px] block">grid_view</span>
+                            All Dossiers
+                        </button>
+                    )}
                 </div>
                 {shareNote && (
                     <p

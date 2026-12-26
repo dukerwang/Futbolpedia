@@ -1,8 +1,8 @@
 import React from 'react';
 
 /**
- * The frame every reply view sits in: a square-cornered panel with a thin rule and a small-caps
- * caption strip naming the view ("TABLE · PREMIER LEAGUE · 2026-27"). It matches the chat's other
+ * The frame every reply view sits in: a rounded panel with a thin rule and a quiet
+ * caption strip naming the view ("Table · Premier League · 2026-27"). It matches the chat's other
  * pieces (`DossierChatCard`, the Scout offer) and sets `@container`, so a view lays itself out
  * by the width of its own frame rather than the window's.
  */
@@ -10,7 +10,7 @@ import React from 'react';
 /** Height of the caption strip. A skeleton and its settled view both use it, so neither moves. */
 export const CAPTION_H = 'h-7';
 
-const CAPTION_TEXT = 'text-[10px] font-sans font-bold uppercase tracking-widest text-charcoal/50 dark:text-cream-400/60';
+const CAPTION_TEXT = 'text-[12px] font-sans font-medium text-charcoal/65 dark:text-cream-400/80';
 
 export interface ViewFrameProps {
   /** The view's kind, for tests and the gallery: `table`, `comparison`, `ranking`, `pitch`. */
@@ -35,11 +35,11 @@ export const ViewFrame: React.FC<ViewFrameProps> = ({ kind, caption, meta, pendi
       data-state={pending ? 'pending' : 'ready'}
       aria-label={label ?? text}
       aria-busy={pending || undefined}
-      className="@container min-w-0 w-full border border-cream-300 dark:border-charcoal-border bg-cream-50/70 dark:bg-charcoal-surface/70"
+      className="@container min-w-0 w-full overflow-hidden rounded-xl border border-cream-300 dark:border-charcoal-border bg-cream-50/70 dark:bg-charcoal-surface/70"
     >
       <header className={`${CAPTION_H} flex items-center justify-between gap-3 px-3 border-b border-cream-300 dark:border-charcoal-border`}>
         <p className={`${CAPTION_TEXT} truncate`}>{text}</p>
-        {meta ? <p className={`${CAPTION_TEXT} shrink-0 font-mono font-medium`}>{meta}</p> : null}
+        {meta ? <p className={`${CAPTION_TEXT} shrink-0 tabular-nums`}>{meta}</p> : null}
       </header>
       {children}
     </section>

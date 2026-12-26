@@ -40,6 +40,7 @@ import {
   type FutbolpediaVerifiedFacts,
 } from './profileManagerGrounding';
 import type { ApiFootballPlayerFactSheet } from './groundingService';
+import { formatHeight } from './height';
 import {
   EDITION_NAME_RE,
   formatEraQualifier,
@@ -465,7 +466,7 @@ export const sanitizeProfileData = (
       club: normalizeClub(rawBasic.club || defaults.basicInfo.club),
       position: normalizePosition(combinedPosition),
       ...(preferredFoot ? { preferredFoot } : {}),
-      height: rawBasic.height || 'N/A',
+      height: formatHeight(rawBasic.height) ?? 'N/A',
       weight: rawBasic.weight || 'N/A',
     },
     cardVersion: 2,
@@ -516,13 +517,6 @@ export const sanitizeProfileData = (
   const isZeroMeasurement = (s: string): boolean =>
     /^0['"]?0?['"]?$/.test(s.trim()) || /^0\s*(lbs|kg|cm)?$/i.test(s.trim());
 
-  if (
-    !sanitized.basicInfo.height ||
-    sanitized.basicInfo.height === 'N/A' ||
-    isZeroMeasurement(sanitized.basicInfo.height)
-  ) {
-    sanitized.basicInfo.height = 'N/A';
-  }
   if (
     !sanitized.basicInfo.weight ||
     sanitized.basicInfo.weight === 'N/A' ||

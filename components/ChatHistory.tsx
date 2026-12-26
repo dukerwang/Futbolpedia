@@ -15,7 +15,7 @@ interface ChatHistoryProps {
   /** The conversation's Gaffa club, which replaces the starters in a new chat. */
   gaffaClub?: GaffaWelcomeClub | null;
   onSuggestion?: (prompt: string) => void;
-  /** The "Build a dossier" starter opens Scout rather than sending a chat message. */
+  /** The starter marked `opensScout` opens Scout rather than sending a chat message. */
   onOpenScout?: () => void;
   onScoutName?: (name: string) => void;
   onOpenDossier?: (dossier: ChatDossierRef) => void;
@@ -24,8 +24,8 @@ interface ChatHistoryProps {
   onAsk?: (text: string) => void;
 }
 
-const STARTER_PROMPTS: { icon: string; label: string; prompt: string }[] = [
-  { icon: 'person_search', label: 'Build a Dossier', prompt: 'Open Scout to rate any player' },
+const STARTER_PROMPTS: { icon: string; label: string; prompt: string; opensScout?: boolean }[] = [
+  { icon: 'person_search', label: 'Build a Dossier', prompt: 'Open Scout to rate any player', opensScout: true },
   { icon: 'compare_arrows', label: 'Compare Players', prompt: 'Compare Pedri and Vitinha as deep playmakers' },
   { icon: 'travel_explore', label: 'Scout a Shortlist', prompt: 'Best U21 centre-backs in Serie A right now' },
   { icon: 'strategy', label: 'Tactical Read', prompt: "Break down Arsenal's build-up shape this season" },
@@ -181,7 +181,7 @@ export const ChatHistory: React.FC<ChatHistoryProps> = ({
 
           {headline && (
             <header className="order-1 @[960px]:col-start-1 @[960px]:row-start-1 min-w-0">
-              <div className="flex items-center gap-2 text-[10px] uppercase tracking-[.14em] font-bold text-emerald-700 dark:text-emerald-400">
+              <div className="flex items-center gap-1.5 text-[13px] font-medium text-emerald-700 dark:text-emerald-400">
                 Shared conversation
                 {!!first.timestamp && <span className="text-charcoal/60 dark:text-cream-400">· {new Date(first.timestamp).toLocaleDateString(undefined, { dateStyle: 'medium' })}</span>}
               </div>
@@ -212,7 +212,7 @@ export const ChatHistory: React.FC<ChatHistoryProps> = ({
                         <li key={s.prompt} className="border-b border-charcoal/[0.08] dark:border-white/[0.07]">
                           <button
                             type="button"
-                            onClick={() => (s.label === 'Build a dossier' && onOpenScout ? onOpenScout() : onSuggestion(s.prompt))}
+                            onClick={() => (s.opensScout && onOpenScout ? onOpenScout() : onSuggestion(s.prompt))}
                             disabled={isLoading}
                             aria-label={`${s.label}: ${s.prompt}`}
                             style={{ animationDelay: `${120 + i * 45}ms` }}
@@ -251,27 +251,10 @@ export const ChatHistory: React.FC<ChatHistoryProps> = ({
 
           {isLoading && (
                <div className="w-full flex gap-3 sm:gap-6 py-4 sm:py-6 border-b border-cream-300/30 dark:border-charcoal-border/30" aria-live="polite">
-                   <div className="size-8 sm:size-10 rounded-full bg-charcoal dark:bg-cream-400 text-cream-50 dark:text-charcoal flex items-center justify-center shrink-0 mt-1 shadow-md animate-pulse">
+                   <div aria-hidden="true" className="size-8 sm:size-10 rounded-full bg-charcoal dark:bg-cream-400 text-cream-50 dark:text-charcoal flex items-center justify-center shrink-0 shadow-md motion-safe:animate-pulse">
                       <span className="font-serif font-bold italic text-lg sm:text-xl">F</span>
                   </div>
-                  <div className="flex flex-col gap-1.5 flex-1 justify-center min-w-0">
-                      <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-sans font-bold text-charcoal/60 dark:text-cream-400 uppercase tracking-widest">
-                              Analyst Thinking
-                          </span>
-                          {/* Three bouncing progress dots */}
-                          <div className="flex items-center gap-1 ml-1 h-3">
-                              <span className="size-1.5 rounded-full bg-charcoal/60 dark:bg-cream-400/60 animate-bounce" style={{ animationDelay: '0ms' }}></span>
-                              <span className="size-1.5 rounded-full bg-charcoal/60 dark:bg-cream-400/60 animate-bounce" style={{ animationDelay: '150ms' }}></span>
-                              <span className="size-1.5 rounded-full bg-charcoal/60 dark:bg-cream-400/60 animate-bounce" style={{ animationDelay: '300ms' }}></span>
-                          </div>
-                      </div>
-                      <div className="flex items-center">
-                          <span className="text-sm font-serif italic text-charcoal/70 dark:text-cream-100/70 truncate">
-                              {loadingMessage}
-                          </span>
-                      </div>
-                  </div>
+                  <p className="min-w-0 self-center font-serif italic text-[16px] leading-snug text-charcoal/75 dark:text-cream-100/80">{loadingMessage}</p>
               </div>
           )}
 
