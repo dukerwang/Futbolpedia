@@ -201,7 +201,7 @@ await test('a specific dated match preloads commentary and reviews the answer be
   const streamed: string[] = [];
   let verified = false;
   const reply = await quietly(() => runChatTurn({ ...baseParams('How did Southside score the late winner in their match on 25 October 2026?'), onStreamChunk: (chunk) => streamed.push(chunk) }, {
-    model: fake.model, tools, snapshots: null, preload: false, managers: async () => [],
+    model: fake.model, tools, snapshots: null, managers: async () => [],
     matchReview: async ({ evidence, segments }) => {
       assert.match(evidence, /high centre of the goal/);
       assert.match(segments.join(' '), /top-left corner/);
@@ -225,7 +225,7 @@ await test('every tool result ends with the budget line, and the prompt states t
     callsReply(call('get_league_table', { league: 'LaLiga' })),
     answer('Southside play a 4-3-3 with Main Nine up front.'),
   ]);
-  await quietly(() => runChatTurn(baseParams("How do Southside line up?"), { model: fake.model, tools, snapshots: null, preload: false, managers: async () => [], now: () => clock.t }));
+  await quietly(() => runChatTurn(baseParams("How do Southside line up?"), { model: fake.model, tools, snapshots: null, managers: async () => [], now: () => clock.t }));
   const results = fake.sent.flatMap(responsesOf);
   assert.equal(results.length, 3);
   for (const r of results) {
@@ -265,7 +265,7 @@ for (const [cap, budget, script, expectedRounds] of [
     ]);
     let stats: import('../services/chatTurn').TurnStats | null = null;
     const reply = await quietly(() =>
-      runChatTurn(baseParams('Where are Southside?'), { model: fake.model, tools, snapshots: null, preload: false, managers: async () => [], now: () => clock.t, budget, onStats: (s) => (stats = s) }),
+      runChatTurn(baseParams('Where are Southside?'), { model: fake.model, tools, snapshots: null, managers: async () => [], now: () => clock.t, budget, onStats: (s) => (stats = s) }),
     );
     assert.equal(reply, 'Southside lead the league.');
     assert.equal(stats!.stop, cap);
@@ -283,7 +283,7 @@ await test('a reply with no text after research is over gets one plain request t
     callsReply(call('get_league_table', { league: 'B' })),
     answer('Written at last.'),
   ]);
-  const reply = await quietly(() => runChatTurn(baseParams('Q'), { model: fake.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, preload: false, managers: async () => [], budget: { rounds: 1 } }));
+  const reply = await quietly(() => runChatTurn(baseParams('Q'), { model: fake.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, managers: async () => [], budget: { rounds: 1 } }));
   assert.equal(reply, 'Written at last.');
   assert.deepEqual(fake.sent.map((s) => s.tools), [true, false, false]);
   assert.match(String(fake.sent[2].message), /Research is over/);
@@ -296,7 +296,7 @@ await test('a call past the lookup budget in the same round is refused, not run'
     callsReply(call('web_search', { query: 'one' }), call('web_search', { query: 'two' }), call('get_league_table', { league: 'A' })),
     answer('Done.'),
   ]);
-  await quietly(() => runChatTurn(baseParams('Q'), { model: fake.model, tools, snapshots: null, preload: false, managers: async () => [], budget: { searches: 1 } }));
+  await quietly(() => runChatTurn(baseParams('Q'), { model: fake.model, tools, snapshots: null, managers: async () => [], budget: { searches: 1 } }));
   const results = responsesOf(fake.sent[1]);
   assert.equal(results[0].response.status, 'found');
   assert.equal(results[1].response.status, 'not_run');
@@ -311,7 +311,7 @@ await test('parallel calls in one round run together', async () => {
     callsReply(call('get_club_recent_team', { team: 'Southside' }), call('get_league_table', { league: 'LaLiga' }), call('get_player_season', { name: 'Main Nine' })),
     answer('Answer.'),
   ]);
-  await quietly(() => runChatTurn(baseParams('Q'), { model: fake.model, tools, snapshots: null, preload: false, managers: async () => [], now: () => clock.t }));
+  await quietly(() => runChatTurn(baseParams('Q'), { model: fake.model, tools, snapshots: null, managers: async () => [], now: () => clock.t }));
   // All three started before any finished.
   assert.deepEqual(events.slice(0, 3).map((e) => e.split(' ')[0]), ['start', 'start', 'start']);
   assert.equal(fake.sent.length, 2, 'one round of three calls, then the answer');
@@ -327,7 +327,7 @@ await test('tool results land in the ledger, and the figure gate removes an unsu
   const streamed: string[] = [];
   const conversationId = 'loop-ledger';
   const reply = await quietly(() =>
-    runChatTurn({ ...baseParams("How are Southside doing?"), conversationId, onStreamChunk: (t) => streamed.push(t) }, { model: fake.model, tools, snapshots: null, preload: false, managers: async () => [], gateFeedback: async () => ({ replacements: [] }) }),
+    runChatTurn({ ...baseParams("How are Southside doing?"), conversationId, onStreamChunk: (t) => streamed.push(t) }, { model: fake.model, tools, snapshots: null, managers: async () => [], gateFeedback: async () => ({ replacements: [] }) }),
   );
   assert.equal(reply, 'Main Nine has scored 9 league goals this season. New Fullback starts at left-back.');
   assert.ok(!streamed.some((t) => t.includes('8.4')), 'the stream never shows the removed figure');
@@ -390,7 +390,7 @@ await test('a follow-up in the same thread starts from the last turn\'s research
   const fake = fakeModel([(sent) => ((prompt = String(sent[0].message)), answer('Main Nine scored twice last weekend.'))]);
   const history = [{ id: '1', sender: 'user' as const, content: 'How are Southside doing?', timestamp: 1 }, { id: '2', sender: 'ai' as const, content: 'Well.', timestamp: 2 }];
   const reply = await quietly(() =>
-    runChatTurn({ ...baseParams('And their striker?'), history, conversationId }, { model: fake.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, preload: false, managers: async () => [] }),
+    runChatTurn({ ...baseParams('And their striker?'), history, conversationId }, { model: fake.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, managers: async () => [] }),
   );
   assert.match(prompt, /Research from the previous turn[\s\S]*scored twice last weekend/);
   assert.equal(reply, 'Main Nine scored twice last weekend.');
@@ -438,7 +438,7 @@ const toolsWithTable = (clock: { t: number }): ResearchToolset => ({
 });
 const kindsOf = (c: ReplyComposer) => c.blocks().map((b) => b.kind);
 const run = (fake: ReturnType<typeof fakeModel>, composer: ReplyComposer, extra: Record<string, unknown> = {}, tools = fakeTools({ t: 0 }).tools) =>
-  quietly(() => runChatTurn(baseParams('Q', composer), { model: fake.model, tools, snapshots: null, preload: false, managers: async () => [], ...extra }));
+  quietly(() => runChatTurn(baseParams('Q', composer), { model: fake.model, tools, snapshots: null, managers: async () => [], ...extra }));
 
 await test('a round that only draws keeps its text, and the view sits after it, for free', async () => {
   const composer = new ReplyComposer();
@@ -547,7 +547,6 @@ await test('a club lookup brings the club\'s verified coach, and the scrub knows
       model: fake.model,
       tools: fakeTools({ t: 0 }).tools,
       snapshots: null,
-      preload: false,
       managers: async (clubs) => (asked.push(clubs), clubs.includes('Southside') ? [{ club: 'Southside', coach: 'Real Coach' }] : []),
     }),
   );
@@ -569,7 +568,7 @@ await test('each result lists what is still unchecked for the spotted club and p
     answer('Southside changed shape this summer.'),
   ]);
   const params = { ...baseParams('How is Main Nine doing at Southside?'), route: { ...route(), targetPlayers: ['Main Nine'] } };
-  await quietly(() => runChatTurn(params, { model: fake.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, preload: false, managers: async () => [] }));
+  await quietly(() => runChatTurn(params, { model: fake.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, managers: async () => [] }));
   const lines = fake.sent.slice(1).map((s) => String(responsesOf(s)[0].response.unchecked));
   assert.equal(
     lines[0],
@@ -587,7 +586,7 @@ await test('the unchecked list never forces a round: the model may answer with i
   const fake = fakeModel([callsReply(call('get_club_recent_team', { team: 'Southside' })), answer('Southside line up in a 4-3-3.')]);
   let stats: import('../services/chatTurn').TurnStats | null = null;
   const reply = await quietly(() =>
-    runChatTurn(baseParams('Southside shape?'), { model: fake.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, preload: false, managers: async () => [], onStats: (s) => (stats = s) }),
+    runChatTurn(baseParams('Southside shape?'), { model: fake.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, managers: async () => [], onStats: (s) => (stats = s) }),
   );
   assert.equal(reply, 'Southside line up in a 4-3-3.');
   assert.equal(stats!.rounds, 1);
@@ -717,13 +716,13 @@ await test('the loop reports why it gave up: no text at all, or its budget spent
   const params = baseParams('Q');
   const empty = fakeModel([callsReply(call('get_league_table', { league: 'A' })), { text: '', calls: [], finishReason: 'STOP' }]);
   await assert.rejects(
-    quietly(() => runChatTurn(params, { model: empty.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, preload: false, managers: async () => [] })),
+    quietly(() => runChatTurn(params, { model: empty.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, managers: async () => [] })),
     (e: any) => e instanceof ChatTurnFailure && e.reason === 'empty' && /failed to return a valid text response/.test(e.message),
   );
   // Rounds spent, then nothing but another tool call and an empty reply to the plain request.
   const spent = fakeModel([callsReply(call('get_league_table', { league: 'A' })), callsReply(call('get_league_table', { league: 'B' })), { text: '', calls: [] }]);
   await assert.rejects(
-    quietly(() => runChatTurn(params, { model: spent.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, preload: false, managers: async () => [], budget: { rounds: 1 } })),
+    quietly(() => runChatTurn(params, { model: spent.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, managers: async () => [], budget: { rounds: 1 } })),
     (e: any) => e instanceof ChatTurnFailure && e.reason === 'budget' && /rounds budget was spent/.test(e.message),
   );
 });
@@ -788,7 +787,7 @@ async function sendTurn(message: string, options: Record<string, unknown>, scrip
       onPath: (p) => paths.push(p),
       onStageChange: (l) => stages.push(l),
       ...options,
-      chatDeps: { model: fake.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, preload: false, managers: async () => [], ...chatDeps },
+      chatDeps: { model: fake.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, managers: async () => [], ...chatDeps },
     }).catch((e) => `failed: ${e?.message ?? e}`),
   );
   return { reply: value as string, opened: fake.opened() !== null, sent: fake.sent, paths, stages, warnings };
@@ -1594,7 +1593,7 @@ await test('S3-2 freshness rules: webFreshnessWarning on parallel news + club lo
   await quietly(() =>
     runChatTurn(
       { ...baseParams("Who's injured at Northside right now?"), route: { ...baseParams("Who's injured at Northside right now?").route, targetClubs: ['Northside'] } },
-      { model: fakeParallel.model, tools: toolsParallel, snapshots: null, preload: false, managers: async () => [], scoutNotes: null, cardReviews: null, now: () => Date.parse('2026-12-03T12:00:00Z') },
+      { model: fakeParallel.model, tools: toolsParallel, snapshots: null, managers: async () => [], scoutNotes: null, cardReviews: null, now: () => Date.parse('2026-12-03T12:00:00Z') },
     ),
   );
   const parallelResponses = fakeParallel.sent[1].message as ChatToolResponse[];
@@ -1612,7 +1611,7 @@ await test('S3-2 freshness rules: webFreshnessWarning on parallel news + club lo
   await quietly(() =>
     runChatTurn(
       { ...baseParams('Who was injured for Northside in 2005-06?'), historical: true, route: { ...baseParams('Who was injured for Northside in 2005-06?').route, isHistorical: true, targetClubs: ['Northside'] } },
-      { model: fakePast.model, tools: toolsParallel, snapshots: null, preload: false, managers: async () => [], scoutNotes: null, cardReviews: null, eras: null, verdicts: null, now: () => Date.parse('2026-12-03T12:00:00Z') },
+      { model: fakePast.model, tools: toolsParallel, snapshots: null, managers: async () => [], scoutNotes: null, cardReviews: null, eras: null, verdicts: null, now: () => Date.parse('2026-12-03T12:00:00Z') },
     ),
   );
   const pastSearchResp = (fakePast.sent[1].message as ChatToolResponse[])[0].response;
@@ -1628,7 +1627,7 @@ await test('S3-2 freshness rules: webFreshnessWarning on parallel news + club lo
   await quietly(() =>
     runChatTurn(
       { ...baseParams("Who's injured at Northside right now?"), route: { ...baseParams("Who's injured at Northside right now?").route, targetClubs: ['Northside'] } },
-      { model: fakePlNews.model, tools: toolsParallel, snapshots: null, preload: false, managers: async () => [], scoutNotes: null, cardReviews: null, now: () => Date.parse('2026-12-03T12:00:00Z') },
+      { model: fakePlNews.model, tools: toolsParallel, snapshots: null, managers: async () => [], scoutNotes: null, cardReviews: null, now: () => Date.parse('2026-12-03T12:00:00Z') },
     ),
   );
   const r1Unchecked = String((fakePlNews.sent[1].message as ChatToolResponse[])[0].response.unchecked ?? '');
@@ -1643,7 +1642,7 @@ await test('S3-2 freshness rules: webFreshnessWarning on parallel news + club lo
   await quietly(() =>
     runChatTurn(
       { ...baseParams("Break down Northside's build-up shape this season"), route: { ...baseParams("Break down Northside's build-up shape this season").route, targetClubs: ['Northside'] } },
-      { model: fakeNonInjury.model, tools: toolsParallel, snapshots: null, preload: false, managers: async () => [], scoutNotes: null, cardReviews: null, now: () => Date.parse('2026-12-03T12:00:00Z') },
+      { model: fakeNonInjury.model, tools: toolsParallel, snapshots: null, managers: async () => [], scoutNotes: null, cardReviews: null, now: () => Date.parse('2026-12-03T12:00:00Z') },
     ),
   );
   assert.doesNotMatch(String((fakeNonInjury.sent[1].message as ChatToolResponse[])[0].response.unchecked ?? ''), /latest team news on Northside's absences/);
@@ -1693,7 +1692,7 @@ await test('S3-2 freshness rules: webFreshnessWarning on parallel news + club lo
   await quietly(() =>
     runChatTurn(
       { ...baseParams('Check those cards'), savedDossiers: [agedCurrent, freshUpdated, primeCard] },
-      { model: fakeCards.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, preload: false, managers: async () => [], scoutNotes: null, cardReviews: null },
+      { model: fakeCards.model, tools: fakeTools({ t: 0 }).tools, snapshots: null, managers: async () => [], scoutNotes: null, cardReviews: null },
     ),
   );
   const [agedResp, freshResp, primeResp] = (fakeCards.sent[1].message as ChatToolResponse[]).map((r) => r.response);
@@ -1798,7 +1797,6 @@ await test('S3-4: in-turn ledger dedup, in-flight coalescing, live card pool, an
       model: fake1.model,
       tools: dedupTools,
       snapshots: null,
-      preload: false,
       managers: async () => [],
       scoutNotes: null,
       cardReviews: null,
@@ -1841,7 +1839,6 @@ await test('S3-4: in-turn ledger dedup, in-flight coalescing, live card pool, an
       model: fake2.model,
       tools: dedupTools,
       snapshots: null,
-      preload: false,
       managers: async () => [],
       scoutNotes: null,
       cardReviews: null,
@@ -1989,7 +1986,6 @@ await test('S3-4: in-turn ledger dedup, in-flight coalescing, live card pool, an
       model: fake5.model,
       tools: dedupTools,
       snapshots: null,
-      preload: false,
       managers: async () => [{ club: 'Southside', coach: 'Coach Example', source: 'test' }],
       scoutNotes: null,
       cardReviews: null,
@@ -2206,60 +2202,6 @@ await test('S3-4 past dedup: prefetched and late-settling club_season and player
   assert.equal(careerR2[1].response.alreadyInEvidence, true, 'round-2 repeat of Player Three returns short reference');
   assert.equal(careerR2[1].response.source, 'Player Three (footballer)');
   assert.equal(careerState!.getLedger().entries.filter((e) => e.kind === 'career_record').length, 3, 'one ledger entry per distinct player career');
-});
-
-await test('the first message carries the named club\'s live record with its coach, and asking again costs nothing', async () => {
-  const { tools, events } = fakeTools({ t: 0 });
-  const fake = fakeModel([callsReply(call('get_club_recent_team', { team: 'Southside' })), answer('Southside play Main Nine up front.')]);
-  let stats: TurnStats | null = null;
-  await quietly(() =>
-    runChatTurn(baseParams('How do Southside line up?'), {
-      model: fake.model,
-      tools,
-      snapshots: null,
-      managers: async () => [{ club: 'Southside', coach: 'Real Coach' }],
-      onStats: (s) => (stats = s),
-    }),
-  );
-  const first = String(fake.sent[0].message);
-  assert.match(first, /<factual_foundation>[\s\S]*Main Nine/);
-  assert.match(first, /Southside: Real Coach/);
-  assert.match(first, /<unchecked>/);
-  assert.equal(responsesOf(fake.sent[1])[0].response.alreadyInEvidence, true);
-  assert.deepEqual(events, ['start club Southside', 'end club Southside'], 'read once');
-  assert.equal(stats!.calls, 0, 'the repeat costs no lookup');
-});
-
-await test('a club whose coach is not verified yet stays out of the first message, and its read is reused when asked for', async () => {
-  const { tools, events } = fakeTools({ t: 0 });
-  const fake = fakeModel([callsReply(call('get_club_recent_team', { team: 'Southside' })), answer('Southside play Main Nine up front.')]);
-  // The first coach lookup finds nobody, the one made with the club's record does.
-  let lookups = 0;
-  const managers = async () => (lookups++ ? [{ club: 'Southside', coach: 'Real Coach' }] : []);
-  await quietly(() => runChatTurn(baseParams('How do Southside line up?'), { model: fake.model, tools, snapshots: null, managers }));
-  assert.doesNotMatch(String(fake.sent[0].message), /Main Nine/);
-  assert.match(String(responsesOf(fake.sent[1])[0].response.verifiedCoach), /Southside: Real Coach/);
-  assert.match(JSON.stringify(responsesOf(fake.sent[1])[0].response), /Main Nine/, 'the full record comes back');
-  assert.deepEqual(events, ['start club Southside', 'end club Southside'], 'read once');
-});
-
-await test('a pitch drawn beside a club read early shares that read', async () => {
-  const { tools, events } = fakeTools({ t: 0 });
-  const fake = fakeModel([
-    callsReply(call('get_club_recent_team', { team: 'Southside' }), call('show_pitch', { club: 'Southside' })),
-    answer('Southside play Main Nine up front.'),
-  ]);
-  await quietly(() => runChatTurn(baseParams('How do Southside line up?'), { model: fake.model, tools, snapshots: null, managers: async () => [] }));
-  assert.equal(responsesOf(fake.sent[1])[1].response.shown, true);
-  assert.deepEqual(events, ['start club Southside', 'end club Southside'], 'read once');
-});
-
-await test('a turn that needs no facts reads nothing first', async () => {
-  const { tools, events } = fakeTools({ t: 0 });
-  const fake = fakeModel([answer('Fair enough.')]);
-  const params = { ...baseParams('Fair enough'), route: { ...route(), needsSearch: false } };
-  await quietly(() => runChatTurn(params, { model: fake.model, tools, snapshots: null, managers: async () => [] }));
-  assert.deepEqual(events, []);
 });
 
 console.log(`${passes} passed, ${failures} failed`);

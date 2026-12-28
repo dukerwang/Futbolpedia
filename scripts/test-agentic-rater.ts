@@ -224,7 +224,6 @@ async function main() {
 
   const deps = (model: any, extra: Record<string, unknown> = {}) => ({
     model,
-    preload: false,
     tools: fakeTools() as any,
     clubSnapshots: null,
     eras: null,
@@ -517,53 +516,6 @@ async function main() {
       .finally(loud);
     assert.ok(err instanceof RaterRetired);
     assert.equal(m.sent.length, 1);
-  });
-
-  await test('the first message carries his records and the ladder, so a rating can submit in one round', async () => {
-    const tools = fakeTools();
-    const m = scriptedModel(() => ({ calls: [call('submit_card', submitArgs('prime'))] }));
-    quiet();
-    const result = await runAgenticRater(baseParams(), deps(m.model, { tools, preload: true })).finally(loud);
-    const first = String(m.sent[0].message);
-    assert.match(first, /<first_evidence>[\s\S]*Test Player: club seasons and honours/);
-    assert.match(first, /calibrated_anchor_ladder/);
-    assert.deepEqual(tools.log, ['career:Test Player'], 'a prime reads no live season');
-    assert.equal(result.stats.rounds, 1);
-    assert.equal(result.stats.lookups, 1);
-    assert.match(result.evidence, /club seasons and honours/, 'the figure gate counts it');
-  });
-
-  await test('a first read asked for again costs nothing, a failed one stays open, and a vague position gets no ladder', async () => {
-    const tools = fakeTools();
-    let seasons = 0;
-    tools.playerSeason = async (name: string) =>
-      ++seasons === 1 ? ({ status: 'failed', result: null, missing: [] } as any) : found('season_record', `${name} season`, `${name}: 14 starts.`);
-    const m = scriptedModel((round) =>
-      round === 1
-        ? { calls: [call('player_career', { name: 'Test Player' }), call('get_player_season', { name: 'Test Player' }), call('rating_context', { position: 'Central Midfielder' })] }
-        : { calls: [call('submit_card', submitArgs('current'))] },
-    );
-    quiet();
-    const result = await runAgenticRater(
-      baseParams({ pool: [], isHistorical: false, position: 'Midfielder', task: 'rate current Test Player' }),
-      deps(m.model, { tools, preload: true }),
-    ).finally(loud);
-    assert.doesNotMatch(String(m.sent[0].message), /calibrated_anchor_ladder/);
-    assert.match(responseOf(m.sent[1], 'player_career')!.reason, /first_evidence/);
-    assert.equal(responseOf(m.sent[1], 'get_player_season')!.status, 'found');
-    assert.equal(tools.log.filter((l) => l.startsWith('career')).length, 1);
-    assert.equal(result.stats.lookups, 3, 'the failed read, the career and the second season read');
-  });
-
-  await test('a retirement in the first evidence stops before the model is called', async () => {
-    const m = scriptedModel(() => ({ calls: [] }));
-    quiet();
-    const err = await runAgenticRater(
-      baseParams({ pool: [], isHistorical: false, showsRetirement: () => true }),
-      deps(m.model, { preload: true }),
-    ).catch((e) => e).finally(loud);
-    assert.ok(err instanceof RaterRetired);
-    assert.equal(m.sent.length, 0);
   });
 
   // -------------------------------------------------------------------------------------------

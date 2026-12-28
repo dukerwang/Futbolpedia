@@ -158,8 +158,6 @@ export const CHAT_MAX_SEARCHES = 4;
 export const CHAT_MAX_ROUNDS = 10;
 /** How long the turn waits for stored snapshots and today's coaches before the first round. */
 export const CHAT_CONTEXT_WAIT_MS = 1_500;
-/** Clubs, and players, a present turn names whose live records are read before round 1, each. */
-export const MAX_FIRST_LOOKUPS = 2;
 /** A trade turn reads at most this many players' season records before scoring the trade. */
 export const TRADE_RECORD_PLAYERS = 4;
 /** How long the trade scorecard waits for those records; one still running is filed as slow. */
@@ -855,8 +853,6 @@ export interface ChatTurnDeps {
   snapshots?: SnapshotSource | null;
   managers?: (clubs: string[]) => Promise<VerifiedClubManager[]>;
   budget?: Partial<ResearchBudget>;
-  /** False leaves the named clubs' and players' live records for the model to ask for, for tests and the eval. */
-  preload?: boolean;
   thinkingLevel?: ThinkingTier;
   now?: () => number;
   /** Called once with what the loop did, for tests and the eval. */
@@ -1112,25 +1108,6 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
     };
   };
   const storedJobs = snapshots && !past && !isArchive ? spottedClubs.map(loadStoredSnapshot) : [];
-  // The live records nearly every question about a named club or player asks for first. They are feed
-  // reads with no model call, so reading them now saves the model a round of asking.
-  // A Gaffa turn already carries its squad's records and availability.
-  const firstCalls: ResearchCall[] =
-    deps.preload === false || past || isArchive || matchPlan || !route.needsSearch || gaffaBag
-      ? []
-      : [
-          ...(route.targetClubs ?? []).slice(0, MAX_FIRST_LOOKUPS).map((subject) => ({ tool: 'club_recent_team' as const, subject, stage: 'facts' as const })),
-          ...route.targetPlayers.slice(0, MAX_FIRST_LOOKUPS).map((subject) => ({ tool: 'player_season' as const, subject, stage: 'facts' as const })),
-        ];
-  // A club with a stored snapshot already has its XI, form and absences in the message, so it's read
-  // live only when there is none.
-  const firstJobs = firstCalls.map((call) => {
-    const storedAt = call.tool === 'club_recent_team' ? spottedClubs.indexOf(call.subject) : -1;
-    const job: Promise<ToolOutcome | null> = storedJobs[storedAt]
-      ? storedJobs[storedAt].then((row) => (row ? null : executeCall(call, tools)))
-      : executeCall(call, tools);
-    return { call, job };
-  });
   const analyticalModeEarly = route.analyticalMode ?? '';
   const eras = deps.eras === undefined ? liveEraSnapshots : deps.eras;
   const pastJob: Promise<PastContext | null> = anchored
@@ -1159,7 +1136,7 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
     !isArchive && cardReviewsSource && (lockedCards.length || turnPlayers.length)
       ? fileCardReviews(emptyLedger(), { cardKeys: lockedCards.map(getCardKey), players: turnPlayers }, cardReviewsSource, now()).catch(() => emptyLedger())
       : Promise.resolve(emptyLedger());
-  const [storedRaw, managersAtStart, pastContext, scoutNotesLedger, cardReviewsLedger, focusedOutcomes, survivalOutcome, firstOutcomes] = await Promise.all([
+  const [storedRaw, managersAtStart, pastContext, scoutNotesLedger, cardReviewsLedger, focusedOutcomes, survivalOutcome] = await Promise.all([
     Promise.all(storedJobs),
     within(firstManagers, contextWaitMs),
     pastJob,
@@ -1167,7 +1144,6 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
     cardReviewsJob,
     focusedResearch,
     survivalResearch,
-    Promise.all(firstJobs.map(({ job }) => within(job, contextWaitMs))),
   ]);
   const loadedSnapshots = storedRaw.filter((s): s is LoadedSnapshot => Boolean(s));
   const stored = loadedSnapshots.map((s) => s.snapshot);
@@ -1264,15 +1240,6 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   if (matchCalls.length) fileResearchOutcomes(matchCalls, focusedOutcomes);
   if (survivalOutcome?.result) ledger = addEvidence(ledger, survivalOutcome.result);
   else if (survivalOutcome) ledger = addGap(ledger, `Dated Premier League survival calculation (${survivalOutcome.note ?? survivalOutcome.status})`, survivalOutcome.status === 'found' ? 'empty' : survivalOutcome.status);
-  // A club goes in only with its verified coach, as the tool's own result does: until the coach lookup
-  // lands, the model asks for the club and gets both.
-  const coachKnown = (club: string) => (managersAtStart ?? []).some((m) => sameClubName(m.club, club));
-  const firstRead = firstCalls.flatMap((call, i) => {
-    const outcome = firstOutcomes[i];
-    if (!outcome || outcome.status === 'failed') return [];
-    return call.tool === 'club_recent_team' && !coachKnown(call.subject) ? [] : [{ call, outcome }];
-  });
-  if (firstRead.length) fileResearchOutcomes(firstRead.map((r) => r.call), firstRead.map((r) => r.outcome));
   // The records fetched before the first round, and the stored era snapshots, are evidence like any
   // lookup: the model reads them and the figure gate counts them. A past turn's records only: on a
   // present turn comparing versions the model reads what it needs.
@@ -1299,14 +1266,6 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   // Prefetches that missed `contextWaitMs` stay in flight; if a round asks for one, reuse that
   // promise at zero fetch and zero lookup cost and return the full record since it missed `<factual_foundation>`.
   const latePrefetches = new Map<string, Promise<ToolOutcome>>();
-  firstJobs.forEach(({ call, job }, i) => {
-    const key = deterministicKey(call);
-    if (!key || firstRead.some((r) => r.call === call)) return;
-    // A null job is a club read from its stored snapshot: nothing was fetched to reuse.
-    if (firstOutcomes[i] || !stored.some((s) => sameClubName(s.club, call.subject))) {
-      latePrefetches.set(key, job.then((o) => o ?? executeCall(call, tools)));
-    }
-  });
   if (past) {
     for (const p of pastContext?.pendingRecords ?? []) {
       const key = deterministicKey(p.call);
@@ -1333,16 +1292,12 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
     : '';
   const gapNote = gaps.length ? ` ${gaps.map(editionGapNote).join(' ')}` : '';
   const anchoredBlocks = anchored ? [formatCardsInPlay(standingsOf(lockedCards)), formatSettledVerdicts(pastContext?.settled ?? [])].filter(Boolean).join('\n') : '';
-  // What the first records leave open, as every tool result says it.
-  const firstUnchecked = firstRead.length
-    ? `\n<unchecked>${formatUnchecked(uncheckedFor({ clubs: spottedClubs, players: route.targetPlayers }, ledger, stored, { message }))}</unchecked>`
-    : '';
   const focusedBlock = matchPlan ? datedMatchBlock(matchPlan, ledger) : '';
   const prompt = `<context>System Date: ${month} ${year}. Season: ${currentSeason}</context>
 ${gaffaBlock}
 ${ongoingThread}
 ${storedBlock}
-${priorFoundation}${firstUnchecked}
+${priorFoundation}
 ${matchPlan ? `${DATED_MATCH_INSTRUCTIONS}\n${focusedBlock}` : ''}
 ${formatVerifiedManagersBlock(managersAtStart ?? [])}
 ${params.peerLedgerBlock ?? ''}
@@ -1463,11 +1418,6 @@ ${
   };
   composer.setGate((segments) => matchPlan ? segments.map(() => '') : gateSegments(segments, clean).map((t) => finishGaffa(unquoted(t))));
 
-  /** The coach line a club record goes back with. */
-  const coachBlock = async (coach: Promise<VerifiedClubManager[]>, timeLeft: number): Promise<string> =>
-    formatVerifiedManagersBlock((await within(coach, Math.min(timeLeft, 10_000))) ?? []) ||
-    'No current coach could be verified for this club; name none.';
-
   // Share one in-flight map across parallel tool calls in a round (including pitch/table view
   // builds) so `get_club_recent_team` + `show_pitch` or `get_league_table` + `show_table` perform
   // one underlying fetch instead of two.
@@ -1476,10 +1426,7 @@ ${
     if (!key) return run();
     const existing = inFlight.get(key);
     if (existing) return existing;
-    // A read started before the first round serves here too, unless it failed.
-    const late = latePrefetches.get(key);
-    const started = late ? late.then((o) => (o.status === 'failed' ? run() : o)) : run();
-    const pending = started.finally(() => {
+    const pending = run().finally(() => {
       if (inFlight.get(key) === pending) inFlight.delete(key);
     });
     inFlight.set(key, pending);
@@ -1663,7 +1610,9 @@ ${
           const response = describe({ status: 'found', result: existing, missing: [] });
           if (researchCall?.tool === 'club_recent_team') {
             const timeLeft = Math.max(1_000, left().ms);
-            response.verifiedCoach = await coachBlock(startManagers([researchCall.subject]), timeLeft);
+            const found = (await within(startManagers([researchCall.subject]), Math.min(timeLeft, 10_000))) ?? [];
+            const block = formatVerifiedManagersBlock(found);
+            response.verifiedCoach = block || 'No current coach could be verified for this club; name none.';
           }
           return { response, ...(eraTrigger ? { eraTrigger } : {}) };
         }
@@ -1674,20 +1623,16 @@ ${
         firstInRound.set(dedupKey, index);
         const late = researchCall ? latePrefetches.get(dedupKey) : undefined;
         if (late && researchCall) {
-          params.onStageChange?.(stageLabel(call));
+          latePrefetches.delete(dedupKey);
           const timeLeft = Math.max(1_000, left().ms);
-          const coach = researchCall.tool === 'club_recent_team' ? startManagers([researchCall.subject]) : null;
           const outcome = await within(late, timeLeft);
           if (!outcome) {
             const slow: ToolOutcome = { status: 'failed', result: null, missing: [], note: 'too slow: the time budget ran out', slow: true };
             return { response: describe(slow), filed: { call: researchCall, outcome: slow } };
           }
           if (outcome.status !== 'failed') {
-            const response = describe(outcome);
-            if (coach) response.verifiedCoach = await coachBlock(coach, timeLeft);
-            return { response, filed: { call: researchCall, outcome } };
+            return { response: describe(outcome), filed: { call: researchCall, outcome } };
           }
-          latePrefetches.delete(dedupKey);
         }
       }
 
@@ -1736,7 +1681,9 @@ ${
             ({ status: 'failed', result: null, missing: [], note: 'too slow: the time budget ran out', slow: true } as ToolOutcome);
           const response = describe(outcome);
           if (coach) {
-            response.verifiedCoach = await coachBlock(coach, timeLeft);
+            const found = (await within(coach, Math.min(timeLeft, 10_000))) ?? [];
+            const block = formatVerifiedManagersBlock(found);
+            response.verifiedCoach = block || 'No current coach could be verified for this club; name none.';
           }
           return { response, filed: { call: researchCall, outcome } };
         }
