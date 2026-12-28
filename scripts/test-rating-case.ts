@@ -124,6 +124,24 @@ await test('a failed, slow or empty call leaves the card without a case', async 
   assert.equal(await writeRatingCase(uncalibrated, EVIDENCE, { isHistorical: false, generate: async () => assert.fail('called') }), null);
 });
 
+await test('a reason that loses its opening is asked for once more, then left out', async () => {
+  const half = { ...RAW, overall: 'He sits level with Jack Harrison. His final ball holds him back.' };
+  const run = async (answers: unknown[]) => {
+    const prompts: string[] = [];
+    const out = await writeRatingCase(bare(), EVIDENCE, { isHistorical: false, generate: (async ({ prompt }: any) => (prompts.push(prompt), answers[prompts.length - 1])) as any });
+    return { out, prompts };
+  };
+  assert.equal((await run([RAW])).prompts.length, 1);
+  const fixed = await run([half, RAW]);
+  assert.equal(fixed.prompts.length, 2);
+  assert.ok(fixed.prompts[1].startsWith(fixed.prompts[0]) && fixed.prompts[1].length > fixed.prompts[0].length);
+  assert.deepEqual(fixed.out, (await run([RAW])).out);
+  assert.equal((await run([half, half])).out, null);
+  const halfPotential = { ...RAW, potential: 'He could reach Jarrod Bowen. His timing can still sharpen.' };
+  const kept = (await run([halfPotential, halfPotential])).out!;
+  assert.ok(kept.overall && !kept.potential && !kept.potentialConfidence);
+});
+
 await test('chat and Challenge read the case; ratings and the browser never do', () => {
   assert.match(serializeCardForReference(fixture), /Reasons behind this rating/);
   assert.match(serializeCardForChallenge(fixture), /Reasons behind this rating/);
