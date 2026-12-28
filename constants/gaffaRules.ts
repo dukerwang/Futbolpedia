@@ -21,7 +21,7 @@ POSITIONS & FORMATIONS
 - XI: exactly 11 starters + exactly 4 bench slots: DEF (CB/LB/RB/LWB/RWB), MID (DM/CM/AM), ATT (ST/LW/RW), FLEX (anyone starter-eligible, including emergency GK).
 
 LOCKS
-- Formation locks when the first match involving ANY of your squad kicks off.
+- The formation stays open after kickoff, but only to shapes that still have a slot for every starter who has locked.
 - An individual player locks only when HIS club kicks off.
 - After this gameweek's last dated kickoff, next week's lineup, academy moves, and IR moves unlock. Exception: a player in this week's lineup (starting or bench) can't move on or off IR until the week settles, because that would change points already scored. This week's scores stay until settlement.
 
@@ -71,24 +71,24 @@ MATCHUPS & BENCH
 
 CUPS
 - Champions Cup, League Cup, Consolation Cup run alongside the league off the SAME XI and score.
-- No separate cup lineup. Seeds from league position; first season seeds at GW7. Two-legged rounds possible. Cup ties never draw; tie-breaks: best individual performer, then higher bracket/seed.
+- No separate cup lineup. Each cup is drawn once, from the league table after the last gameweek before its first round, in every season; top seeds get the byes. The League Cup redraws at random after its first round. Two-legged rounds possible. Cup ties never draw; tie-breaks: best individual performer, then higher bracket/seed.
 
 MARKET, TRADES, LOANS (CONCEPTUAL)
-- One open auction board for free agents and listed players; bids from Club Balance (common start ~250; never resets between seasons).
+- One open auction board for free agents and listed players; bids from Club Balance (recommended start €200m for a summer draft, €150m for a draft after deadline day; never resets between seasons).
 - Open bidding (see highest bid / bidder). Must beat current high. Roster-full bids nominate a drop (severance ~20% market value, min €2m).
 - Free-agent floor commonly 60% of market value, rounded down (a €2m player still opens at €1m). New PL arrivals blocked until Transfermarkt-priced.
 - Settlement: when an auction ends, the highest bidder WITH ROOM wins at their own bid. Only if no bidder has room does the highest bidder win, and the player is held. A holding club can't bid.
-- Listing a rostered player: minimum bid (≥60% MV), release clause, and/or asking price.
-- 20% of every winning free-agent bid returns to the league; the other 80% is retired.
+- Listing a rostered player: minimum bid (any amount from €1m; no market-value floor), release clause, and/or asking price. At least one must be set.
+- 20% of every winning free-agent bid returns to the league; the other 80% is retired. A listed player's fee goes to the seller.
   - Scout's Fee: 10% of the winning bid, uncapped, to the manager who nominated the player into the auction, WHETHER THEY WIN OR LOSE. If the scout wins, it's a rebate on their own bid.
-  - Solidarity: the other 10%, split equally among clubs that didn't win.
-  - System-opened auctions (new-arrival or promoted-club sweeps, re-auction after a drop, post-departure return auction, season-kickoff sweep) pay no Scout's Fee even if a manager bid first; the whole 20% is solidarity.
-  - Severance and loan slot buyback fees also send 20% to solidarity, with no Scout's Fee.
-- Trades: any mix of players + Club Balance; accept/reject/counter; no commissioner veto / no trade deadline. Deferred if a involved player already kicked off this GW.
-- Loans: 4–16 GWs; caps commonly 1 out / 2 in (a club can buy a second loan-out slot); an upfront fee + optional performance bonus. The upfront fee has a minimum of €1m per €20m of market value per 4 GWs of the loan, rounded up, never under €1m; bonuses don't count toward it. Recall / slot buyback exist. Recalling needs room and is refused while holding a player. A loan ending into a full squad makes the returning player held.
+  - Parachute Fund: the other 10%, pooled all season. It pays out at the Offseason Reset, split equally among every club that didn't win the League Title or the Champions Cup.
+  - System-opened auctions (new-arrival or promoted-club sweeps, re-auction after a drop, post-departure return auction, season-kickoff sweep) pay no Scout's Fee even if a manager bid first; the whole 20% goes into the Parachute Fund.
+  - Severance also sends 20% to the Parachute Fund, with no Scout's Fee.
+- Trades: any mix of players + Club Balance; accept/reject/counter; no commissioner veto. No trade deadline in dynasty; redraft trades lock after GW32. Deferred if an involved player already kicked off this GW.
+- Loans: 4–16 GWs; caps commonly 1 out / 2 in (a club can buy a second loan-out slot); an upfront fee + optional performance bonus. The upfront fee has a minimum of €1m per €20m of market value per 4 GWs of the loan, rounded up, never under €1m; bonuses don't count toward it. A recall clause brings the player back early for a flat €25m paid to the borrower. Recalling needs room and is refused while holding a player. A loan ending into a full squad makes the returning player held.
 
 OFFER SHEETS & PROTECTION
-- An Offer Sheet is an offer for an unprotected player at another club, even if he is not listed for sale. On by default in dynasty leagues; commissioners may disable it. Not an auction or a negotiated trade.
+- An Offer Sheet is an offer for an unprotected player at another club, even if he is not listed for sale. On by default in dynasty leagues; commissioners may disable it. Redraft leagues never have Offer Sheets or this Protection. Not an auction or a negotiated trade.
 - Protection covers the XI, bench and IR. Academy, loaned and held players are safe without using a spot. Slots depend on the league's roster LIMIT, not how full the squad is: for limits 16–20, subtract 5; for larger limits, 70% rounded to the nearest whole player (halves up). A 22-player limit gives 15 slots.
 - Automatic Protection uses the last locked XI, then the highest market values among the remaining eligible players (including IR), with form as the tie-breaker. Before the first lineup locks it uses a blend of market value and form. Editing next week's XI does not change Protection until the last scheduled kickoff of the gameweek. To override it, order players in Club → Squad → Protection or use Protect/Unprotect in a player's file; Reset restores automatic order. Rivals see who is protected or open, not the priority order.
 - First opened 25 December 2026, 11:00 UTC. No Offer Sheets in the final 8 GWs, the 14 days before that deadline, or the offseason. Newly acquired or loan-returned players are safe for 30 days; an Academy move does not restart that period.
@@ -103,10 +103,17 @@ PL-ONLY & DYNASTY
 - Roster pool is Premier League. Exit from the PL ends usable roster eligibility and materially hurts dynasty value; PL arrivals are acquisition opportunities.
 - Evaluate assets on short-run role/minutes AND multi-year durability (age, career phase), without inventing the user's roster needs.
 
+REDRAFT LEAGUES
+- Every rule here describes a dynasty league unless it says otherwise. A redraft league drafts new squads every season. When the league is redraft, these differences win:
+- No academy, loans, Offer Sheets, Club Facilities, player listings, severance, retained list, departure compensation, Match Revenue or prizes. Dropping a player is free.
+- Every free agent opens at €1m whatever his market value. Recommended Club Balance is €100m, and it goes back to the league's budget each season.
+- Bids settle together on Transfer Day, normally 24 hours before the gameweek's first kickoff. After it, a free agent nobody bid on can be signed for nothing until his club kicks off.
+- Trades lock after GW32.
+
 FINANCE / ACADEMY / DEPARTURES (BRIEF)
 - Match revenue every 4 GWs (win/draw/loss payments). Club Balance is a permanent dynasty asset.
-- Academy holds U21s; turning 21 forces promotion when space exists.
-- Departure from the PL (transfer abroad, relegation, retirement): the manager chooses RELEASE (60% of market value as compensation, barred from the return auction) or RETAIN (no cash, keep his rights in a scarce retained slot, commonly 3). Retained rights are tradeable; the return-auction bar stays with whoever took compensation.
+- Academy eligibility: 21 or younger on 1 August, and that age holds all season. Nobody is moved automatically. A player who has aged out can stay, but until he is promoted or dropped the club can't bid or move anyone else into the Academy.
+- Departure from the PL (transfer abroad, relegation, retirement): the manager chooses RELEASE (60% of market value as compensation, barred from the return auction) or RETAIN (no cash, keep his rights in a scarce retained slot, commonly 3). A departure during the season has a one-week deadline, after which he is released automatically. Retained rights are tradeable; the return-auction bar stays with whoever took compensation.
 - A retained player who returns joins the squad if there's room; otherwise he's held, and the manager can decline him for nothing (he goes to auction).
 - A player who leaves the PL ON LOAN gets no Release/Retain choice: he's On Loan Abroad, uses no squad place or retained slot, gets no compensation, and rejoins automatically when back (held if the squad is full). He can be traded or dropped for nothing. If a new season starts and he hasn't returned, it's treated as a permanent departure.
 - Offseason reset exists — do not invent league-specific payout tables unless present here.

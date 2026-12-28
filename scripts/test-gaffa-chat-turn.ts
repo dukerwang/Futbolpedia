@@ -332,6 +332,49 @@ await test('the new cues leave a loan question, a normal trade and tactical ball
   assert.equal(leagueFocusOf('How does Protection work?', [], { ...bag, connected: false }), 'none');
 });
 
+await test('a price after an Offer Sheet question is the size of the offer, not a trade', async () => {
+  const { leagueFocusOf } = await import('../services/gaffaTurn');
+  const sheet = [user('How do Offer Sheets work?'), ai('You have 14 days to answer.')];
+  const focus = (message: string, history = sheet) => leagueFocusOf(message, history, bag);
+  for (const q of ['Should I offer €80m for Rogers?', 'What about €60m for Rogers?', 'Would they accept €80m for Rogers?', 'What if I offer €90m for Saka instead?', 'Can I buy Rogers that way for €80m?', 'Should I offer between €80m and €90m for Rogers?']) {
+    assert.equal(focus(q), 'rules', q);
+    assert.equal(shouldScoreGaffaTrade(q, focus(q), { bag }), false, q);
+  }
+  const priced = [...sheet, user('What about €60m for Rogers?'), ai('That clears the minimum.')];
+  assert.equal(focus('And €70m for him?', priced), 'rules', 'a second price stays on the sheet');
+  assert.equal(focus('Would they keep him?', priced), 'rules', 'and so does a follow-up with no cue');
+
+  // A real trade in the same thread is still a trade, and so is the thread after it.
+  for (const q of ['Should I trade Rice for Rogers and €10m instead?', 'Rice and €10m for Rogers?', '€10m and Rice for Rogers?']) {
+    assert.equal(focus(q), 'trade', q);
+  }
+  const traded = [...sheet, user('Would you trade Rice for Rogers?'), ai('No.')];
+  assert.equal(focus('What about €60m for Rogers?', traded), 'trade');
+  assert.equal(focus('What about €60m for Rogers?', []), 'trade', 'with no thread, unchanged');
+});
+
+await test('Protection questions about a named player open on the rules, and a trade that mentions one is scored', async () => {
+  const { leagueFocusOf } = await import('../services/gaffaTurn');
+  const focus = (message: string) => leagueFocusOf(message, [], bag);
+  for (const q of ['Is Saka protected?', 'Should I protect Saka?', 'Should I protect Saka or Rice?', 'How many protection spots do I get?', 'How many players can I protect?', 'How does protecting players work?', 'Who is unprotected in my squad?', 'Is Rice safe from being poached?', 'Can another club take Saka off me?', 'What does it cost to keep Saka?', 'Can I trade a protected player?']) {
+    assert.equal(focus(q), 'rules', q);
+  }
+  for (const q of ['Would you trade Saka and €10m for Rogers? He is one of my protected players', 'Trade Saka for Rogers and €10m, so I keep a protection slot free?']) {
+    assert.equal(focus(q), 'trade', q);
+    assert.equal(shouldScoreGaffaTrade(q, 'trade', { bag }), true, q);
+  }
+  for (const q of ['Rice is our protection in front of the back four. Is he good?', 'Is our back four protected?', 'Do my full-backs need more protection from the DM?', 'Should I take Rice from my bench?']) {
+    assert.notEqual(focus(q), 'rules', q);
+  }
+});
+
+await test('the rules snapshot says what a redraft league leaves out', async () => {
+  const { GAFFA_RULES_SNAPSHOT } = await import('../constants/gaffaRules');
+  assert.match(GAFFA_RULES_SNAPSHOT, /Redraft leagues never have Offer Sheets/);
+  assert.match(GAFFA_RULES_SNAPSHOT, /REDRAFT LEAGUES[\s\S]*No academy, loans, Offer Sheets/);
+  assert.doesNotMatch(GAFFA_RULES_SNAPSHOT, /solidarity|buyback|~250/i);
+});
+
 await test('a lineup question takes the loop with the rules and the lineup audit', async () => {
   const t = await sendGaffa('Check my lineup for this gameweek.', [answer('Your lineup is set.')]);
   assert.deepEqual(t.paths, [{ path: 'chat' }]);
