@@ -1518,7 +1518,7 @@ const App: React.FC = () => {
           onClose={() => setIsConversationsOpen(false)} 
           conversations={conversations}
           replyingConversationId={isLoading || turnsInFlight > 0 ? activeConversationId : null}
-        activeConversationId={activeConversationId}
+          activeConversationId={activeConversationId}
           onSelectConversation={handleSelectConversation}
           onNewConversation={handleNewConversation}
           onRenameConversation={handleRenameConversation}
