@@ -217,7 +217,7 @@ const PINS: Record<string, string> = {
   "gaffaReasoning": 'cfa2be2077619ba41ada9bc5d010d02b211cc819d24deff8ac1e273ae4850540', // 2026-12-15: value against the league's fees, points in context, a trade on both horizons
   "chatTools": 'c5e37625884296a52b16c11fdc0fc0d834f7dc622e5a8d5d6e082d4eef773019', // 2026-12-25: look_up_dossier & show_dossier point to <reference_cards> and drop forced-consistency wording
   // 2026-12-18: Light editorial Card v2 schema & rater prompt; 2026-12-19: weakness `whereItShows` renamed to `situations`, and evidenceBrief notes injury/rotation-shortened seasons; 2026-12-20: add `potentialRationale` and ladder-grounded Potential calibration; 2026-12-24: drop generic team-impact/club/league padding and use the last 18 to 24 months on current-form cards with thin current-season minutes; 2026-12-25: 18-to-24-month evidence briefs without team trophies and no offside/pressing-foul weakness noise.
-  "raterRules": 'b9452b365f71ced8d8e8f58a75e0c392e840c5dc6e63d202c3bfa9fa2d292ab3',
+  "raterRules": '1164329015973fa359e7034074b3ea9784648647b1f91cdeb301334c750e3627',
   // 2026-12-24: STRENGTH_ITEM_SCHEMA.impact and WEAKNESS_ITEM_SCHEMA.cost are now optional and drop forced team/league padding and sample phrases; 2026-12-25: evidenceBrief covers 18-to-24-month level without team trophies.
   "raterTools": '196107aad3e15a3ef92e9cf1e0e25f3a1e21bccc00760e8188bb3013895243c8',
 };

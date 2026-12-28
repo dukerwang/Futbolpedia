@@ -15,6 +15,9 @@ import {
 import { fetchApiFootballPlayer, formatApiFootballFactSheetBlock } from './groundingService';
 import { attachVerifiedManager } from './profileManagerGrounding';
 import { deriveCurrentOutputSummary } from './cardOutput';
+import { scrubSourceNames } from './cardSources';
+import { addEvidence } from './evidenceLedger';
+import { readSeasonRecord } from './kb/seasonRecord';
 import { scrubUnverifiedManagerText } from '../packages/engine/src/gates/managerMentions.ts';
 import { exitTurnContext, getTurnContext } from './turnContext';
 
@@ -33,7 +36,7 @@ const LATEST_UPDATE_SCHEMA = {
 export async function rewriteLatestUpdate(card: PlayerProfile): Promise<PlayerProfile> {
   const { year, month, currentSeason } = getCurrentSeasonInfo();
   const name = card.basicInfo.name;
-  const [research, apiPlayer, manager] = await Promise.all([
+  const [gathered, apiPlayer, manager, seasonRecord] = await Promise.all([
     researchCurrentPlayer({
       name,
       searches: [
@@ -43,7 +46,10 @@ export async function rewriteLatestUpdate(card: PlayerProfile): Promise<PlayerPr
     }),
     fetchApiFootballPlayer(name).catch(() => null),
     getClubManager(card.basicInfo.club).catch(() => null),
+    readSeasonRecord({ name, club: card.basicInfo.club, season: currentSeason }),
   ]);
+  // The new line and the headline figures are read from the same record, so they can't disagree.
+  const research = seasonRecord ? { ...gathered, ledger: addEvidence(gathered.ledger, seasonRecord) } : gathered;
 
   const { latestUpdate } = await generateStructured<{ latestUpdate: string }>({
     task: 'grounding',
@@ -59,12 +65,13 @@ ${card.latestUpdate}
 Rewrite the Latest Update for ${name}'s scouting card (${card.basicInfo.position}, ${card.basicInfo.club}): 2–4 sentences on where the player stands now, covering recent appearances and output, fitness or injury status, and any transfer or loan news.
 - Use only facts in <factual_foundation>. Never cite a statistic without its verified number, and never invent a match event.
 - The live season record and the club's live data settle his club, starts, minutes and output this season and whether he has started recently; a web entry that contradicts them is out of date. Lookups listed as not found, not covered or failed are unknowns.
+- His match record settles this season's appearances, minutes, goals and assists; where the live season record differs, give the match record's number and don't mention the other. Never name the data feed or record a figure came from.
 - Never name a head coach or manager.
 - Don't rate the player or restate the scouting profile; this line is news, not evaluation.
 - If the foundation has nothing newer than the previous update, keep its facts and say so plainly.`,
   });
 
-  const text = latestUpdate?.trim();
+  const text = scrubSourceNames(latestUpdate?.trim() ?? '');
   if (!text) return card;
   const isGoalkeeper = /\bgoalkeeper\b/i.test(card.basicInfo.position ?? '') || Boolean(card.goalkeeperAttributes);
   const isDefender = /\b(centre-?back|center-?back|full-?back|wing-?back|left back|right back|defender|libero)\b/i.test(card.basicInfo.position ?? '');
@@ -74,6 +81,7 @@ Rewrite the Latest Update for ${name}'s scouting card (${card.basicInfo.position
     isGoalkeeper,
     isDefender,
     asOf: todayIso(),
+    player: { name, club: card.basicInfo.club },
   });
   const updated: PlayerProfile = {
     ...card,

@@ -16,7 +16,7 @@ export interface CardFigureFinding {
   figure: string;
 }
 
-interface ProseField {
+export interface ProseField {
   field: string;
   text: string;
   /** Writes the gated text back; an empty result removes a list item. */
@@ -26,7 +26,7 @@ interface ProseField {
 /** A strength or weakness reduced to its bold title, with nothing after it, says nothing. */
 const isEmptyItem = (text: string): boolean => !text.replace(/^\s*\*\*[^*]+\*\*:?\s*/, '').trim();
 
-function proseFields(card: PlayerProfile): ProseField[] {
+export function proseFields(card: PlayerProfile): ProseField[] {
   const fields: ProseField[] = [];
   const add = (field: string, text: string | null | undefined, set: (next: string) => void) => {
     if (typeof text === 'string' && text.trim()) fields.push({ field, text, set });

@@ -86,6 +86,8 @@ import { RaterFailure, RaterRetired, runAgenticRater, type RaterDeps } from './a
 import { getClubManager, isSameClub } from './clubManagers';
 import { attachVerifiedManager } from './profileManagerGrounding';
 import { deriveOutputSummaryFromEvidence } from './cardOutput';
+import { scrubCardSourceNames } from './cardSources';
+import { readSeasonRecord } from './kb/seasonRecord';
 import { polishCardPhrasing } from './cardPhrasing';
 import { writeRatingCase } from './ratingCase';
 import { reviseCardTraits } from './cardTraits';
@@ -1092,7 +1094,11 @@ const rateDossier = async (params: {
   // are rewritten in place with figure-gate and length guardrails.
   // Beside it, the reasons behind the settled numbers are written for chat to answer from
   // (services/ratingCase.ts); a card whose call fails goes without them.
-  const [polished, ratingCase] = await Promise.all([
+  // The season's match record is read once the card's name and club are settled, so the headline
+  // figures don't depend on which records the rater happened to open.
+  const { currentSeason } = getCurrentSeasonInfo();
+  const cardPlayer = { name: profile.basicInfo.name, club: profile.basicInfo.club };
+  const [polished, ratingCase, seasonRecord] = await Promise.all([
     polishCardPhrasing(
       profile,
       [...getSupabaseCalibratedPool(), ...savedDossiers, ...conversationDossiers],
@@ -1100,6 +1106,7 @@ const rateDossier = async (params: {
       { generate: params.phrasingGenerate },
     ),
     writeRatingCase(profile, rated.evidence, { isHistorical }),
+    isHistorical ? null : readSeasonRecord({ ...cardPlayer, season: currentSeason }),
   ]);
   profile = ratingCase ? { ...polished, ratingCase } : polished;
   perf('card phrasing and rating case');
@@ -1119,18 +1126,19 @@ const rateDossier = async (params: {
     perf('verified manager');
   }
 
-  profile = gateCardPromptLeaks(profile).card;
+  profile = scrubCardSourceNames(gateCardPromptLeaks(profile).card);
 
   const isGoalkeeper = Boolean(profile.goalkeeperAttributes) || /\bgoalkeeper\b/i.test(profile.basicInfo?.position ?? '');
   const isDefender = /\b(centre-?back|center-?back|full-?back|wing-?back|left back|right back|defender|libero)\b/i.test(profile.basicInfo?.position ?? '');
   const outputSummary = deriveOutputSummaryFromEvidence({
-    evidence: rated.evidence,
+    evidence: seasonRecord ? `${seasonRecord.content}\n\n===\n\n${rated.evidence}` : rated.evidence,
     isHistorical,
     seasonOrEra: profile.version?.seasonOrEra,
     editionType: profile.version?.type ?? (isHistorical ? 'prime' : 'current'),
-    currentSeason: getCurrentSeasonInfo().currentSeason,
+    currentSeason,
     isGoalkeeper,
     isDefender,
+    player: cardPlayer,
   });
   if (outputSummary) {
     profile = { ...profile, outputSummary };
