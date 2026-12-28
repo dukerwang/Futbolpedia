@@ -372,6 +372,7 @@ await test('the rules snapshot says what a redraft league leaves out', async () 
   const { GAFFA_RULES_SNAPSHOT } = await import('../constants/gaffaRules');
   assert.match(GAFFA_RULES_SNAPSHOT, /Redraft leagues never have Offer Sheets/);
   assert.match(GAFFA_RULES_SNAPSHOT, /REDRAFT LEAGUES[\s\S]*No academy, loans, Offer Sheets/);
+  assert.match(GAFFA_RULES_SNAPSHOT, /bench player who adds the most points comes on/);
   assert.doesNotMatch(GAFFA_RULES_SNAPSHOT, /solidarity|buyback|~250/i);
 });
 

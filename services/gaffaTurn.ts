@@ -145,6 +145,10 @@ const RULES_CUES = [
   /\b(oop|out[-\s]?of[-\s]?position|auto[-\s]?subs?|eligibility|formation lock|player lock|draw band|bench depth|injured reserve|club balance|release clause|severance|parachute fund|loan cap|scout'?s fee|fa floor|free[-\s]?agent floor|academy slots?|held player)\b/i,
   /\bhow\s+(does|do)\b[\s\S]{0,40}\b(gaffa|league|auction|bid|loan|trade|transfer day|scoring|points)\b/i,
   /\bwhat(?:'s| is) the rule\b/i,
+  // Which substitute counts, asked without the word auto-sub.
+  /\bbench\s+(?:order|bonus)\b/i,
+  /\b(?:subs?|substitutes?)\b[^?.!]{0,20}\bcomes?\s+on\b[^?.!]{0,20}\b(?:my|our|missing)\b|\bcomes?\s+on\s+for\s+(?:my|our|a\s+missing)\b/i,
+  /\btargets?\s+(?:work|expire)\b/i,
 ];
 
 const MARKET_CUES =

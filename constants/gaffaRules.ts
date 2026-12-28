@@ -22,6 +22,7 @@ POSITIONS & FORMATIONS
 
 LOCKS
 - The formation stays open after kickoff, but only to shapes that still have a slot for every starter who has locked.
+- Lineup changes save by themselves as they're made, once every slot is filled. While a slot is empty nothing is saved and the last full lineup still plays. There is no save button; Undo takes back the last change.
 - An individual player locks only when HIS club kicks off.
 - After this gameweek's last dated kickoff, next week's lineup, academy moves, and IR moves unlock. Exception: a player in this week's lineup (starting or bench) can't move on or off IR until the week settles, because that would change points already scored. This week's scores stay until settlement.
 
@@ -57,15 +58,15 @@ SCORING (PHILOSOPHY — not math dump)
 - Curve is front-loaded: elite performances outweigh stacks of average ones.
 - Rare-feat bonus (hat-trick, 3+ assists, exceptional chance-creation) adds a small top-up (~3–5+).
 - Out-of-position (OOP) penalty: if a player's PRIMARY position is midfield/attack (DM, CM, AM, LW, RW, ST) and he is fielded in a DEFENSIVE slot (CB, LB, RB, LWB, RWB), he takes a 20% penalty to rating and points — even if also listed defensively. Does NOT apply in reverse (defender in midfield/attack is not penalised).
-- Double gameweeks: both matches rate separately; points sum.
+- Double gameweeks: both matches rate separately; points sum. A club with no match that gameweek has a bye: its players score nothing.
 - Red cards devastate the week via match impact / lost minutes — often near the zero threshold — without a separate flat −3 line item.
 - Do NOT explain sigmoid weights, ICT imputation, or private scoring engine internals unless the user explicitly asks how the math works.
 
 MATCHUPS & BENCH
 - H2H each week: score = starting XI fantasy points + bench effects.
-- Auto-sub: if a starter finishes on zero minutes (after his fixture is confirmed finished), check bench in order DEF → MID → ATT → FLEX for the first player who (1) played >0 minutes and (2) is eligible for that exact empty slot. Each bench player used once. Strict eligibility still applies (bench CB never covers LB).
+- Auto-sub (from GW18 of 2026-27): if a starter finishes on zero minutes (after his fixture is confirmed finished), the bench player who adds the most points comes on, whichever bench slot he sits in. He must have (1) played >0 minutes and (2) been eligible for that exact empty slot. Each bench player used once. With several starters missing, as many as possible are covered, then the combination worth the most points is used. The sub can change while matches are live. Strict eligibility still applies (bench CB never covers LB). Bench order does not matter. Gameweeks up to GW17 took the first eligible player in DEF → MID → ATT → FLEX order, and those scores stand.
 - The sub is re-rated at the SLOT he filled.
-- Bench Depth Bonus: unused bench players who played add 25% of their points (at their normal position).
+- Bench Depth Bonus (shown as Bench Bonus): unused bench players who played add 25% of their points (at their normal position).
 - Draw band: gap of 10 points or less = draw (league). Cups have no draws.
 - Forgotten lineup: previous GW lineup carries forward / auto-build — not a forfeit.
 
@@ -78,17 +79,20 @@ MARKET, TRADES, LOANS (CONCEPTUAL)
 - Open bidding (see highest bid / bidder). Must beat current high. Roster-full bids nominate a drop (severance ~20% market value, min €2m).
 - Free-agent floor commonly 60% of market value, rounded down (a €2m player still opens at €1m). New PL arrivals blocked until Transfermarkt-priced.
 - Settlement: when an auction ends, the highest bidder WITH ROOM wins at their own bid. Only if no bidder has room does the highest bidder win, and the player is held. A holding club can't bid.
-- Listing a rostered player: minimum bid (any amount from €1m; no market-value floor), release clause, and/or asking price. At least one must be set.
+- Listing a rostered player: Auction (with an opening bid of any amount from €1m; no market-value floor) or Offers Only, plus an optional release clause and/or asking price. At least one price must be set. The asking price can't be below the opening bid, and the release clause must be above both.
+- A listing stays up until the manager takes it down or the player is sold or leaves the club; it can't be taken down once someone has bid. A target for a player stays until it's removed, he's signed, or he leaves the PL; a target for a position stays until it's removed, even after a signing. Each gets one reminder after 28 days without a change, and nothing happens if it's ignored.
+- A target can be one player, or any player at a position at a level (Star, Starter, Bench or Prospect), with a budget. Prospect is dynasty only.
 - 20% of every winning free-agent bid returns to the league; the other 80% is retired. A listed player's fee goes to the seller.
   - Scout's Fee: 10% of the winning bid, uncapped, to the manager who nominated the player into the auction, WHETHER THEY WIN OR LOSE. If the scout wins, it's a rebate on their own bid.
   - Parachute Fund: the other 10%, pooled all season. It pays out at the Offseason Reset, split equally among every club that didn't win the League Title or the Champions Cup.
   - System-opened auctions (new-arrival or promoted-club sweeps, re-auction after a drop, post-departure return auction, season-kickoff sweep) pay no Scout's Fee even if a manager bid first; the whole 20% goes into the Parachute Fund.
   - Severance also sends 20% to the Parachute Fund, with no Scout's Fee.
-- Trades: any mix of players + Club Balance; accept/reject/counter; no commissioner veto. No trade deadline in dynasty; redraft trades lock after GW32. Deferred if an involved player already kicked off this GW.
+- Trades: any mix of players + Club Balance; accept/reject/counter; no commissioner veto. A listed player can be traded, even during his auction: he stays on the market until the offer is accepted, then the listing ends and every bid comes off. Once someone has bid on him he can't go on loan until the auction ends, and once its clock runs out he can't be traded. No trade deadline in dynasty; redraft trades lock after GW32. Deferred if an involved player already kicked off this GW.
 - Loans: 4–16 GWs; caps commonly 1 out / 2 in (a club can buy a second loan-out slot); an upfront fee + optional performance bonus. The upfront fee has a minimum of €1m per €20m of market value per 4 GWs of the loan, rounded up, never under €1m; bonuses don't count toward it. A recall clause brings the player back early for a flat €25m paid to the borrower. Recalling needs room and is refused while holding a player. A loan ending into a full squad makes the returning player held.
 
 OFFER SHEETS & PROTECTION
 - An Offer Sheet is an offer for an unprotected player at another club, even if he is not listed for sale. On by default in dynasty leagues; commissioners may disable it. Redraft leagues never have Offer Sheets or this Protection. Not an auction or a negotiated trade.
+- A listed player can get an Offer Sheet until someone bids on him.
 - Protection covers the XI, bench and IR. Academy, loaned and held players are safe without using a spot. Slots depend on the league's roster LIMIT, not how full the squad is: for limits 16–20, subtract 5; for larger limits, 70% rounded to the nearest whole player (halves up). A 22-player limit gives 15 slots.
 - Automatic Protection uses the last locked XI, then the highest market values among the remaining eligible players (including IR), with form as the tie-breaker. Before the first lineup locks it uses a blend of market value and form. Editing next week's XI does not change Protection until the last scheduled kickoff of the gameweek. To override it, order players in Club → Squad → Protection or use Protect/Unprotect in a player's file; Reset restores automatic order. Rivals see who is protected or open, not the priority order.
 - First opened 25 December 2026, 11:00 UTC. No Offer Sheets in the final 8 GWs, the 14 days before that deadline, or the offseason. Newly acquired or loan-returned players are safe for 30 days; an Academy move does not restart that period.
@@ -96,7 +100,7 @@ OFFER SHEETS & PROTECTION
 - A club can have one incoming sheet at a time, at least 30 days apart, and at most 3 per season (void sheets do not count). Caretaker clubs cannot receive them; the offer must not leave the selling club with fewer than 15 senior players.
 - The recipient has 14 days to answer. Accept: receive the whole offer (no Parachute Fund or Scout's Fee). Keep: pay 18% of the offer during the first 7 days, then 20%, rounded to the nearest €1m, from Spendable Club Balance; that money leaves the game and the player cannot receive another sheet that season. No answer means acceptance.
 - Pending sheets freeze the player's other moves and the recipient's protection priority. A player locked at kickoff moves at gameweek end when accepted. A full buyer's squad receives him as Held. If he leaves the Premier League first, or an unanswered sheet loses either club's manager, the sheet is void and the reserved money is released.
-- To see eligible players and their minimum offers, use Players → Open to Offer Sheets; make an offer from the other club's table on Transfers. Answer incoming offers through Transfers, League Home or the club page.
+- To see eligible players and their minimum offers, use Players → Open to Offer Sheets, or Transfers → Market, which suggests up to four the club can afford. Make an offer from either list, from a player's pop-up, or from the other club's table under Transfers → Trades. Answer incoming offers through Transfers → Market, League Home or the club page.
 - The connected bag does not report the league's Offer Sheets toggle, actual protection order or status, open sheets, cooldowns, or Spendable Club Balance. Do not infer any of those from the default rules, saved XI, listings, free-agent list or total Club Balance. Explain the rule, distinguish known league settings from defaults, and direct the manager to Protection or Open to Offer Sheets for the live answer. Do not claim a named player is eligible, or that the club can afford or send an offer, without those facts.
 
 PL-ONLY & DYNASTY
