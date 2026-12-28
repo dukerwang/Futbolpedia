@@ -12,6 +12,7 @@ import { serializeCardForChallenge, serializeCardForReference, serializePeerCard
 import { applyDossierPatch } from '../services/dossierPatch';
 import { toPublicCard } from '../services/publicCard';
 import { buildRatingCasePrompt, confidenceOf, sanitizeRatingCase, writeRatingCase } from '../services/ratingCase';
+import { offFootballReason } from '../services/reasonCheck';
 import { loadSchadeFixture, MIND_CHANGE_FRAMINGS } from './eval-card-critique';
 
 let passes = 0;
@@ -78,6 +79,11 @@ await test('a true count survives when the evidence names the competition betwee
   card.calibration!.evidenceBrief = [evidence];
   const weighed = ['8 Premier League goals in 35 appearances (2025–26)', '36 appearances in 2025–26'];
   assert.deepEqual(sanitizeRatingCase({ ...RAW, weighed }, card, evidence, false)!.weighed, [weighed[0]]);
+});
+
+await test('a lay-off pass is football; time away from the pitch is not', () => {
+  for (const s of ['His one-touch layoffs bring runners into play.', 'His cushioned lay-offs turn long balls into possession.', 'He drops back to offer a lay-off.']) assert.equal(offFootballReason(s), null, s);
+  for (const s of ['He has not been the same since a long lay-off.', 'He returned from a layoff short of sharpness.', 'A six-month layoff slowed him.', 'He came back after his lay-off a slower player.']) assert.equal(offFootballReason(s), 'availability', s);
 });
 
 await test('a sentence cut short by taking out a tier name is dropped whole', () => {
