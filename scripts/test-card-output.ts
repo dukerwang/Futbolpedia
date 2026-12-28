@@ -57,7 +57,6 @@ assert.deepEqual(fplOut.metrics, [
   { label: 'PL Starts', value: '15' },
   { label: 'Minutes', value: '1,340' },
   { label: 'Goals', value: '2' },
-  { label: 'Assists', value: '6' },
 ]);
 
 // Missing structured sources return undefined (no invented metrics)
@@ -203,7 +202,6 @@ assert.deepEqual(fromRealLedger.metrics, [
   { label: 'PL Starts', value: '14' },
   { label: 'Minutes', value: '1,180' },
   { label: 'Goals', value: '7' },
-  { label: 'Assists', value: '6' },
 ]);
 
 // Also verify `match_record` ledger entry takes priority when complete
@@ -302,7 +300,7 @@ const fplFor = (player: typeof saka) => parseFplOutputSummary(twoFpl, { currentS
 assert.equal(fplFor(saka), '14');
 assert.equal(fplFor({ name: 'Bukayo Saka', club: 'SSC Napoli' }), undefined, 'a season line for a club he has left is not his');
 assert.equal(fplFor({ name: 'Kevin De Bruyne', club: 'SSC Napoli' }), undefined);
-assert.match(realFplText, /the match record is the official one/);
+assert.match(realFplText, /For official assists, read the player.s match record/);
 
 // 11. Feed names stay out of card prose
 const scrubs: Array<[string, string]> = [
