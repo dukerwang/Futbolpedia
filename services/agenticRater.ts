@@ -74,6 +74,8 @@ export const RATER_BUDGET: RaterBudget = { ms: 150_000, lookups: 8, searches: 2,
 export const MAX_SUBMIT_RETURNS = 2;
 /** Free reads (the knowledge base tools, `rating_context`, and `read_card`) a rating may make; only stops a loop that asks forever. */
 export const MAX_FREE_READS = 20;
+/** How long the records read before the first round may take; a slower one is left for the loop to ask for. */
+export const FIRST_EVIDENCE_WAIT_MS = 4_000;
 /** Tool replies with no call the loop takes before it gives up. */
 const MAX_IDLE_ROUNDS = 1;
 
@@ -358,6 +360,8 @@ export interface RaterDeps {
   playerTimeline?: (args: { player: string; hint?: string; from?: string; to?: string }) => Promise<TimelineResult>;
   observations?: (args: { player: string; topic?: string }) => Promise<ObservationsRead>;
   budget?: Partial<RaterBudget>;
+  /** False leaves the first evidence for the model to ask for, for tests and the eval. */
+  preload?: boolean;
   now?: () => number;
   thinkingLevel?: ThinkingTier;
 }
@@ -650,19 +654,24 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     return { status: 'accepted' };
   };
 
+  /** The records read before the first round, so a repeat costs nothing. */
+  const readFirst = new Set<string>();
+  const callKey = (c: RaterCall) => `${c.name}:${toBasePlayerSlug(str(c.args?.name) || str(c.args?.team))}`;
+
   /** Runs calls in parallel and files what they found. */
-  const runCalls = async (round: RaterCall[]): Promise<Array<{ response: Record<string, unknown> }>> => {
+  const runCalls = async (round: RaterCall[], maxMs = Infinity): Promise<Array<{ response: Record<string, unknown> }>> => {
     const jobs = round.map(async (call): Promise<{ response: Record<string, unknown>; filed?: { call: ResearchCall; outcome: ToolOutcome }; evidence?: Omit<EvidenceEntry, 'id'> | null; observed?: Omit<EvidenceEntry, 'id'>[] }> => {
       const args = call.args ?? {};
       stats.toolCalls.push(call.name);
       if (FREE_READS.has(call.name) && ++freeReads > MAX_FREE_READS) {
         return { response: { status: 'not_run', reason: `The free-read ceiling (${MAX_FREE_READS} a rating) is reached.` } };
       }
+      if (readFirst.has(callKey(call))) return { response: { status: 'found', reason: 'Already in <first_evidence> in the first message.' } };
       if (COUNTED.has(call.name)) {
         if (stats.lookups >= budget.lookups) return { response: { status: 'not_run', reason: 'The lookup budget is spent.' } };
         if (call.name === 'web_search' && stats.searches >= budget.searches) return { response: { status: 'not_run', reason: 'The web search budget is spent.' } };
       }
-      const timeLeft = Math.max(1_000, left().ms);
+      const timeLeft = Math.min(maxMs, Math.max(1_000, left().ms));
       params.onStageChange?.(`${raterStageLabel(call, subject)}...`);
       const research = (c: ResearchCall | null) => {
         if (!c) return null;
@@ -795,15 +804,45 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     return round.map((call) => ({ name: call.name, response: { ...(isCard(call) ? cards[b++] : first[a++]).response, budget: line } }));
   };
 
+  // ---- What every rating of this kind reads first, fetched before the model is called
+  // Feed and history reads with no model call. The model used to spend a round, with the whole
+  // context resent, asking for them; now they are in its first message, as evidence like any other.
+  const firstCalls: RaterCall[] = deps.preload === false ? [] : [
+    ...(params.isHistorical ? [] : [{ name: 'get_player_season', args: { name: params.subjectName } }]),
+    ...(!params.isHistorical && params.apiPlayer?.currentClub ? [{ name: 'get_club_recent_team', args: { team: params.apiPlayer.currentClub } }] : []),
+    { name: 'player_career', args: { name: params.subjectName } },
+    // The ladder too, when an earlier card or record already gives a position with one of its own.
+    ...(primaryAndSecondaryGroups(params.position).primary ? [{ name: 'rating_context', args: { position: params.position } }] : []),
+  ];
+  const firstDone = await runCalls(firstCalls, FIRST_EVIDENCE_WAIT_MS);
+  const firstBlocks = firstCalls.flatMap((c, i) => {
+    const { response } = firstDone[i];
+    // A read that failed or ran slow says nothing about him, so the model may still ask for it.
+    if (response.status === 'failed' || response.status === 'not_run') return [];
+    if (c.name !== 'rating_context') readFirst.add(callKey(c));
+    const text = Object.entries(response)
+      .map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
+      .join('\n');
+    return [`[${c.name}${c.name === 'rating_context' ? ` "${params.position}"` : ''}]\n${text}`];
+  });
+  if (params.showsRetirement && params.showsRetirement(evidenceText(false))) {
+    console.log(`[Rater] ${subject}: stopped before round 1, he has retired`);
+    throw new RaterRetired();
+  }
+
   // ---- The first message
   const prompt = `<context>System Date: ${month} ${year} (${today}). Season: ${currentSeason}</context>
 <player>${params.subjectName}${params.cardName && params.cardName !== params.subjectName ? ` (the card goes under the name ${params.cardName})` : ''}</player>
 ${params.isHistorical ? '' : [formatApiFootballFactSheetBlock(params.apiPlayer), params.verifiedFactsBlock].filter(Boolean).join('\n')}
 <rating_instructions>
 ${buildTemporalRules(params).trim()}${params.cardName ? `\n- Set \`basicInfo.name\` = "${params.cardName}", the name football coverage commonly calls him by.` : ''}
-- Call \`rating_context\` once you know his position from evidence so you can calibrate against his position's locked anchor ladder before calling \`submit_card\`.
+- ${
+    ladderRead
+      ? 'The locked anchor ladder for his last known position is in <first_evidence>. Call \`rating_context\` again only when the evidence puts him in a different position.'
+      : "Call \`rating_context\` once you know his position from evidence so you can calibrate against his position's locked anchor ladder before calling \`submit_card\`."
+  }
 </rating_instructions>
-<task>${params.task}</task>`;
+${firstBlocks.length ? `<first_evidence>\nThese tools were already called for you, and their results are tool results like any other. Don't call them again for the same subject.\n\n${firstBlocks.join('\n\n')}\n\n${budgetLine()}\n</first_evidence>\n` : ''}<task>${params.task}</task>`;
 
   const conversation = model.open({
     systemInstruction: `${DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION}\n\n${raterRules({ seconds: Math.round(budget.ms / 1000), lookups: budget.lookups, searches: budget.searches, rounds: budget.rounds })}`,
