@@ -342,7 +342,7 @@ await test('a Premier League club report has results, XIs, season usage, injurie
   assert.match(text, /Subs used: Gabriel Magalhães/);
   assert.match(text, /Starts in these 2 matches: Keeper One 2\/2/);
   // FPL names follow ESPN's ("Ben Striker", "Gabriel Magalhães"); a departed player is left out.
-  assert.match(text, /by minutes .*Gabriel Magalhães 8, 720', 1G 0A; Ben Striker 8, 700', 6G 1A; Ten Man 6, 500'/);
+  assert.match(text, /by minutes .*Gabriel Magalhães 8, 720', 1G 0FA; Ben Striker 8, 700', 6G 1FA; Ten Man 6, 500'/);
   assert.doesNotMatch(text, /Gone Away/);
   assert.match(text, /Injured, suspended or doubtful .*: Ten Man \(Thigh injury - Unknown return date\); Gabriel Magalhães \(Hip injury - 75% chance of playing\)\./);
   assert.match(text, /Next fixtures: 2026-11-02 Premier League, away at Liverpool\./);
@@ -379,7 +379,7 @@ await test('player seasons use the name asked for, and tables read from ESPN sta
   assert.equal(gabriel.name, 'Gabriel Magalhães');
   assert.match(
     gabriel.text,
-    /Defender\. .*8 starts, 720 minutes, 1 goal, 0 assists, 5 clean sheets\. Status: doubtful: 75% chance of playing in the next Premier League gameweek \(Hip injury; FPL note dated 2026-10-30\)\./,
+    /Defender\. .*8 starts, 720 minutes, 1 goal, 0 fantasy assists, 5 clean sheets\. Status: doubtful: 75% chance of playing in the next Premier League gameweek \(Hip injury; FPL note dated 2026-10-30\)\./,
   );
   const table = await live.table('Premier League');
   assert.ok(table.found);

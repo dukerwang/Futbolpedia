@@ -232,7 +232,8 @@ export function parseFplOutputSummary(
   const starts = num(/\b(\d+)\s+starts?\b/i);
   const minutes = num(/\b(\d[\d,]*)\s+minutes?\b/i);
   const goals = num(/\b(\d+)\s+goals?\b/i);
-  const assists = num(/\b(\d+)\s+assists?\b/i);
+  // FPL assists follow a different scoring rule, even in older unlabelled evidence.
+  // Leave the official Assists metric to a competition match record.
   const cleanSheets = num(/\b(\d+)\s+clean sheets?\b/i);
 
   // Never render an all-zero Premier League strip (happens for injured players with 0 minutes or
@@ -246,7 +247,6 @@ export function parseFplOutputSummary(
     if (cleanSheets !== null) metrics.push({ label: 'Clean Sheets', value: fmtInt(cleanSheets) });
   } else {
     if (goals !== null) metrics.push({ label: 'Goals', value: fmtInt(goals) });
-    if (assists !== null) metrics.push({ label: 'Assists', value: fmtInt(assists) });
     if (options.isDefender && cleanSheets !== null && metrics.length < 4) {
       metrics.push({ label: 'Clean Sheets', value: fmtInt(cleanSheets) });
     }

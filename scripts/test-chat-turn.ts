@@ -381,6 +381,26 @@ await test("a reply that quotes the club report's starts keeps them, with no cor
   assert.equal(wrong.corrections, 1);
 });
 
+await test('chat cannot pass a fantasy assist number off as an official competition statistic', async () => {
+  const club: LiveClubReport = { ...report, league: 'Premier League', fplPlayers: [
+    { fullName: 'Anchor', webName: 'Anchor', starts: 11, minutes: 912, goals: 0, assists: 5, status: 'a', news: '' },
+  ] as unknown as LiveClubReport['fplPlayers'] };
+  const { tools } = fakeTools({ t: 0 });
+  tools.clubRecentTeam = async () => ({ status: 'found', result: { kind: 'club_context', label: 'Southside: recent matches', content: formatClubReport(club), stage: 'facts', club }, missing: [] });
+  tools.playerSeason = async () => ({ status: 'found', result: { kind: 'player_record', label: 'Anchor (Southside)', content: 'Anchor — Southside, Midfielder. Premier League this season (Fantasy Premier League data): 11 starts, 912 minutes, 0 goals, 5 fantasy assists. Status: available.', stage: 'facts' }, missing: [] });
+  tools.webSearch = async () => ({ status: 'found', result: { kind: 'web', label: 'Anchor official league stats', content: 'The official competition match record credits Anchor with 3 assists.', sources: [], stage: 'facts' }, missing: [] });
+  const reply = 'Anchor has 5 Premier League assists. Anchor has 3 league assists. He has 11 starts.';
+  const streamed: string[] = [];
+  const text = await quietly(() => runChatTurn({ ...baseParams('How many assists does Anchor have?'), onStreamChunk: (t) => streamed.push(t) }, {
+    model: fakeModel([callsReply(call('get_club_recent_team', { team: 'Southside' }), call('get_player_season', { name: 'Anchor' }), call('web_search', { query: 'Anchor official league assists' })), answer(reply)]).model,
+    tools, snapshots: null, managers: async () => [], gateFeedback: async () => ({ replacements: [] }),
+  }));
+  assert.doesNotMatch(text, /5 Premier League assists/);
+  assert.match(text, /3 league assists/);
+  assert.match(text, /11 starts/);
+  assert.ok(!streamed.some((t) => t.includes('5 Premier League assists')));
+});
+
 await test('a follow-up in the same thread starts from the last turn\'s research', async () => {
   const conversationId = 'loop-follow-up';
   const thread = threadStateFor(conversationId);

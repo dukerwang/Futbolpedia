@@ -168,7 +168,7 @@ const evidenceDeclarations: FunctionDeclaration[] = [
   {
     name: 'get_player_season',
     description:
-      "A Premier League player's current season from the Fantasy Premier League feed: club, position, starts, minutes, goals, assists, expected goals and assists, and availability. Premier League players only. Costs one lookup.",
+      "A Premier League player's current season from the Fantasy Premier League feed: club, position, starts, minutes, goals, fantasy assists (not official competition assists), expected goals and assists, and availability. Premier League players only. Costs one lookup.",
     parameters: { type: Type.OBJECT, properties: { name: { type: Type.STRING, description: 'Full name of the footballer.' } }, required: ['name'] },
   },
   {

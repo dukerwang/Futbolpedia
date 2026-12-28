@@ -549,7 +549,7 @@ export const NETWORK_FUNCTION_DECLARATIONS = [
   {
     name: 'get_club_recent_team',
     description:
-      "Gets a club's live current-season data from ESPN match records: results in all competitions, the starting XI and formation of each of its last four competitive matches with every starter's position and the subs used, and next fixtures. For Premier League clubs it adds each player's starts, minutes, goals and assists this season and the injury and suspension list. Use it to establish who is actually playing and where.",
+      "Gets a club's live current-season data from ESPN match records: results in all competitions, the starting XI and formation of each of its last four competitive matches with every starter's position and the subs used, and next fixtures. For Premier League clubs it adds each player's starts, minutes, goals and explicitly labeled fantasy assists this season, and the injury and suspension list. Fantasy assists are not official league assists; read the player's competition match record or verify with the competition. Use it to establish who is actually playing and where.",
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -564,7 +564,7 @@ export const NETWORK_FUNCTION_DECLARATIONS = [
   {
     name: 'get_player_season',
     description:
-      "Gets a Premier League player's current season from the Fantasy Premier League feed: club, position, starts, minutes, goals, assists, expected goals and assists, and injury status. Covers Premier League players only.",
+      "Gets a Premier League player's current season from the Fantasy Premier League feed: club, position, starts, minutes, goals, fantasy assists, expected goals and assists, and injury status. The fantasy assist count is not an official competition count. Covers Premier League players only.",
     parameters: {
       type: Type.OBJECT,
       properties: {
