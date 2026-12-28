@@ -7,14 +7,14 @@ No case came back for: peter-crouch--prime--2007-05-23.
 ## Cafu: Prime Zenith (1999-02) (93 / 93)
 Rows: cafu--prime--2002-06-30, prime-cafu
 - **Overall (settled):** His unmatched aerobic capacity, rapid defensive recovery speed, and dynamic overlapping delivery allow him to govern an entire touchline autonomously as a two-way flank controller. He is kept from sitting higher because his final-third output relies on volume running and early driven crosses rather than interior playmaking or goal conversion, and his extreme attacking height leaves exposed transition space behind him along the touchline.
-- **Weighed:** Anchored the right flank for AS Roma during the 2000-01 Serie A campaign (31 league appearances, 40 in all competitions); Captained Brazil at the 2002 FIFA World Cup (12 international appearances in 2002); Evaluation window covering 1999-2002
+- **Weighed:** Anchored the right flank for AS Roma during the 2000-01 Serie A campaign (31 league appearances, 40 in all competitions); Captained Brazil at the 2002 FIFA World Cup (12 international appearances in 2002)
 - **Would raise:** Drifting inside to offer incisive central playmaking and greater penalty-box goal threat when wide crossing lanes are closed off, while reducing the transition space left behind his forward surges, would be reason to rate him higher.
 - **Would lower:** A decline in his aerobic endurance, defensive recovery speed, or the quality of his driven overlapping crosses would undermine the two-way flank dominance his rating rests on.
 
 ## Edgar Davids: Prime Zenith (1997-00) (91 / 91)
 Rows: edgar-davids--prime--2000-07-02, prime-edgar-davids
 - **Overall (settled):** Davids earns this level through his relentless pressing, fierce ground ball-winning, and explosive low-centre ball-carrying, which allow him to disrupt playmakers and drive through midfield under duress. However, his limited final-third incision in static possession and his vulnerability when opponents bypass his pressing zone with direct aerial play keep him just below more complete, goal-threatening two-way midfielders.
-- **Weighed:** Serie A title and Champions League final run with Juventus (1997-98); World Cup All-Star Team selection (1998); Ballon d'Or top-ten finish (1998); Regular starter for Juventus across the campaign (1999-00); Euro 2000 Team of the Tournament selection with the Netherlands (2000)
+- **Weighed:** World Cup All-Star Team selection (1998); Ballon d'Or top-ten finish (1998); Regular starter for Juventus across the campaign (1999-00); Euro 2000 Team of the Tournament selection with the Netherlands (2000)
 - **Would raise:** He would warrant a higher rating if he paired his high-octane pressing and press-resistant carrying with expansive final-third vision, sustained incisive distribution, and greater goal-scoring threat against deep blocks.
 - **Would lower:** He would drop lower if his pressing engine and ground ball-winning lost their bite, or if his low goal output, lack of final-third incision, and disciplinary volatility from overzealous challenges consistently undermined his midfield control.
 
