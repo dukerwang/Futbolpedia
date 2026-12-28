@@ -557,6 +557,9 @@ const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** Matches PER90_MIN_MINUTES in services/kb/appearances.ts: below this, season totals say more about variance than the player. */
 export const FPL_SMALL_SAMPLE_MINUTES = 450;
 
+/** The game credits assists more freely than the official count, so the two can differ. */
+const FPL_ASSISTS_NOTE = "These assists follow the fantasy game's wider rule; where his match record gives a different number, the match record is the official one.";
+
 /** A player's FPL season as one line, under the name the user knows him by when it is part of his full name. */
 export function formatFplPlayer(p: FplPlayer, knownAs?: string): string {
   const name = knownAs && inOrder(nameTokens(p.fullName), nameTokens(knownAs)) ? knownAs.trim() : p.fullName;
@@ -571,7 +574,7 @@ export function formatFplPlayer(p: FplPlayer, knownAs?: string): string {
   ].join(', ');
   const sampleNote =
     p.minutes < FPL_SMALL_SAMPLE_MINUTES ? ` Small sample: ${count(p.minutes, 'minute')} so far.` : '';
-  return `${name} — ${p.team}, ${p.position}. Premier League this season (Fantasy Premier League data): ${line}. Status: ${describeFplStatus(p)}.${sampleNote}`;
+  return `${name} — ${p.team}, ${p.position}. Premier League this season (Fantasy Premier League data): ${line}. Status: ${describeFplStatus(p)}.${sampleNote} ${FPL_ASSISTS_NOTE}`;
 }
 
 // ---------------------------------------------------------------------------------------------
