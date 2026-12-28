@@ -104,6 +104,18 @@ const LINEUP_CUES = [
   /\b(who\s+should\s+i\s+(start|bench|play|captain)|who\s+to\s+start|which\s+formation\s+should\s+i)\b/i,
 ];
 
+// Named game mechanic, not generic tactical ball protection. Check before trade/market cues:
+// an Offer Sheet can name a player and a fee without being a negotiated trade or an auction.
+const OFFER_SHEET_RULE_CUES = [
+  /\boffer[-\s]+sheets?\b/i,
+  /^\s*protection\s*[?.!]*\s*$/i,
+  /\b(?:how\s+(?:does|do)\s+protection\s+work|(?:what(?:'s| is)|explain)\s+protection)\b/i,
+  /\b(?:my|our|squad|player|automatic|default)\s+protection\b|\bprotection\s+(?:slots?|order|priority|limit)\b/i,
+  /\b(?:who|which\s+players?|how\s+many\s+players?)\s+(?:should|can|do|could)\s+(?:i|we)\s+protect\b/i,
+  /\b(?:set|change|reset|edit|choose|manage)\s+(?:(?:my|our|the)\s+)?protection\b/i,
+  /\b(?:protected\s+players?|unprotect)\b/i,
+];
+
 const RULES_CUES = [
   /\b(oop|out[-\s]?of[-\s]?position|auto[-\s]?subs?|eligibility|formation lock|player lock|draw band|bench depth|injured reserve|club balance|release clause|severance|solidarity|loan cap|scout'?s fee|fa floor|free[-\s]?agent floor|academy slots?|held player)\b/i,
   /\bhow\s+(does|do)\b[\s\S]{0,40}\b(gaffa|league|auction|bid|loan|trade|transfer day|scoring|points)\b/i,
@@ -156,6 +168,7 @@ const foldWord = (w: string): string => foldPlayerName(w.replace(/[^\p{L}]/gu, '
 
 /** What one message asks about the attached club, by its wording alone. */
 function focusOfMessage(message: string, bag: GaffaContextBag): LeagueFocus {
+  if (OFFER_SHEET_RULE_CUES.some((re) => re.test(message))) return 'rules';
   if (looksLikeAssetTrade(message)) return 'trade';
   if (LINEUP_CUES.some((re) => re.test(message))) return 'lineup';
   if (looksLikeGaffaAvailabilityQuery(message, bag) || MARKET_CUES.test(message)) return 'market';
@@ -290,7 +303,7 @@ export function shouldScoreGaffaTrade(
  */
 export function isGaffaTrade(message: string, history: ChatMessage[], bag: GaffaContextBag | undefined): boolean {
   if (!bag?.connected) return false;
-  return looksLikeAssetTrade(message) || leagueFocusOf(message, history, bag) === 'trade';
+  return leagueFocusOf(message, history, bag) === 'trade';
 }
 
 const SQUAD_LIMIT = 40;
@@ -320,6 +333,13 @@ export function formatGaffaClubBlock(bag: GaffaContextBag, focus: LeagueFocus, a
     lines.push(`Gameweek ${bag.matchup.gameweek}: against ${bag.matchup.opponent_club_name ?? 'an opponent to be decided'}${score}.`);
   }
   if (bag.budget_eur_m != null) lines.push(`Club Balance: €${bag.budget_eur_m}m.`);
+  if (focus === 'rules' && bag.settings) {
+    const settings = [
+      typeof bag.settings.is_dynasty === 'boolean' ? (bag.settings.is_dynasty ? 'dynasty' : 'redraft') : null,
+      Number.isFinite(bag.settings.roster_size) ? `roster limit ${bag.settings.roster_size}` : null,
+    ].filter(Boolean);
+    if (settings.length) lines.push(`League settings: ${settings.join(' · ')}.`);
+  }
   const roster = bag.roster ?? [];
   if (roster.length) {
     const real = playersWithAvailability(bag, availability);
