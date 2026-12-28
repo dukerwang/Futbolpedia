@@ -104,8 +104,45 @@ const LINEUP_CUES = [
   /\b(who\s+should\s+i\s+(start|bench|play|captain)|who\s+to\s+start|which\s+formation\s+should\s+i)\b/i,
 ];
 
+const OFFER_SHEET_CUE = /\boffer[-\s]+sheets?\b/i;
+
+// Protection as a game mechanic: who other clubs can and can't make an Offer Sheet for.
+const PROTECTION_CUES = [
+  /^\s*protection\s*[?.!]*\s*$/i,
+  /\b(?:how\s+(?:does|do)\s+protection\s+work|(?:what(?:'s| is)|explain)\s+protection)\b/i,
+  /\b(?:my|our|squad|player|automatic|default)\s+protection\b|\bprotection\s+(?:slots?|spots?|places?|order|priority|limit)\b/i,
+  /\b(?:should|can|do|could|must)\s+(?:i|we)\s+(?:un)?protect\b/i,
+  /\b(?:set|change|reset|edit|choose|manage)\s+(?:(?:my|our|the)\s+)?protection\b/i,
+  /\bprotect(?:ed|ing)?\s+(?:(?:my|our|the|more)\s+)?players?\b|\bunprotect(?:ed|ing)?\b/i,
+  /\b(?:is|are)\s+[^?.!]{1,40}\sprotected\s*(?:[?.!]|$)/i,
+  /\btak(?:e|ing)\b[^?.!]{0,40}\b(?:off|from)\s+(?:me|us)\b|\b(?:poach|steal)(?:ing)?\b[^?.!]{0,40}\b(?:me|us|my|our)\b|\bsafe\s+from\s+(?:being\s+)?poach/i,
+  /\b(?:cost|pay)\s+to\s+keep\b/i,
+];
+
+/** Words that make "protection" about a side's defending, not the game's Protection. */
+const TACTICAL_PROTECTION =
+  /\b(?:ball|defen[cs]e|defensive|back\s*(?:line|three|four|five)|backline|full-?backs?|midfield|transition|in\s+front\s+of|in\s+behind|counter-?attacks?)\b/i;
+
+const asksAboutProtection = (message: string): boolean =>
+  !TACTICAL_PROTECTION.test(message) && PROTECTION_CUES.some((re) => re.test(message));
+
+const TRADE_WORD = /\b(?:trade|swap|package)\b/i;
+
+/** Cash joined to a named player ("X and €10m"), which only a negotiated trade can have. */
+const CASH_PLUS_PLAYER =
+  /(?<!\d\s?)\p{L}\s*(?:\band|\bplus|\+|&)\s*(?:€|£|\$)?\s*\d+(?:\.\d+)?\s*[mM]\b|\d\s*[mM]\s*(?:and|plus|\+|&)\s*\p{Lu}/u;
+
+/** Wording that can only be a negotiated trade, whatever the thread was about. */
+const isExplicitTrade = (message: string): boolean => TRADE_WORD.test(message) || CASH_PLUS_PLAYER.test(message);
+
+/** A deal on the table, rather than a question about what trading allows. */
+const proposesTrade = (message: string, bag: GaffaContextBag): boolean =>
+  looksLikeAssetTrade(message) &&
+  isExplicitTrade(message) &&
+  (/\d\s*m\b/i.test(message) || rosterPlayersNamed(message, bag.roster ?? []).length > 0);
+
 const RULES_CUES = [
-  /\b(oop|out[-\s]?of[-\s]?position|auto[-\s]?subs?|eligibility|formation lock|player lock|draw band|bench depth|injured reserve|club balance|release clause|severance|solidarity|loan cap|scout'?s fee|fa floor|free[-\s]?agent floor|academy slots?|held player)\b/i,
+  /\b(oop|out[-\s]?of[-\s]?position|auto[-\s]?subs?|eligibility|formation lock|player lock|draw band|bench depth|injured reserve|club balance|release clause|severance|parachute fund|loan cap|scout'?s fee|fa floor|free[-\s]?agent floor|academy slots?|held player)\b/i,
   /\bhow\s+(does|do)\b[\s\S]{0,40}\b(gaffa|league|auction|bid|loan|trade|transfer day|scoring|points)\b/i,
   /\bwhat(?:'s| is) the rule\b/i,
 ];
@@ -156,6 +193,10 @@ const foldWord = (w: string): string => foldPlayerName(w.replace(/[^\p{L}]/gu, '
 
 /** What one message asks about the attached club, by its wording alone. */
 function focusOfMessage(message: string, bag: GaffaContextBag): LeagueFocus {
+  // Before the trade and market cues: an Offer Sheet can name a player and a fee without being a
+  // negotiated trade or an auction. A trade that only mentions a protected player is still a trade.
+  if (OFFER_SHEET_CUE.test(message)) return 'rules';
+  if (asksAboutProtection(message) && !proposesTrade(message, bag)) return 'rules';
   if (looksLikeAssetTrade(message)) return 'trade';
   if (LINEUP_CUES.some((re) => re.test(message))) return 'lineup';
   if (looksLikeGaffaAvailabilityQuery(message, bag) || MARKET_CUES.test(message)) return 'market';
@@ -167,6 +208,24 @@ function focusOfMessage(message: string, bag: GaffaContextBag): LeagueFocus {
 /** How many earlier user messages a follow-up looks back through for the thread's focus. */
 const FOCUS_LOOKBACK = 4;
 
+const isUserText = (m: ChatMessage): boolean =>
+  m.sender === 'user' && typeof m.content === 'string' && Boolean(m.content.trim());
+
+/**
+ * What a message asks about, read after the user messages before it (newest first). Money for a
+ * player looks like a trade, but in a thread about Offer Sheets it is the size of the offer.
+ */
+function focusInThread(message: string, earlier: string[], bag: GaffaContextBag): LeagueFocus {
+  const focus = focusOfMessage(message, bag);
+  if (focus !== 'trade' || isExplicitTrade(message)) return focus;
+  for (const text of earlier.slice(0, FOCUS_LOOKBACK)) {
+    if (OFFER_SHEET_CUE.test(text)) return 'rules';
+    const before = focusOfMessage(text, bag);
+    if (before !== 'none' && before !== 'rules' && (before !== 'trade' || isExplicitTrade(text))) break;
+  }
+  return focus;
+}
+
 /**
  * The turn's league focus. A follow-up with no cue of its own keeps the focus of the thread's last
  * question that had one. A short follow-up always does; a longer one does when it names a roster
@@ -175,20 +234,16 @@ const FOCUS_LOOKBACK = 4;
  */
 export function leagueFocusOf(message: string, history: ChatMessage[], bag: GaffaContextBag): LeagueFocus {
   if (!bag.connected) return 'none';
-  const own = focusOfMessage(message, bag);
+  const earlier = history.filter(isUserText).map((m) => m.content as string).reverse();
+  const own = focusInThread(message, earlier, bag);
   if (own !== 'none') return own;
   const words = message.trim().split(/\s+/).filter(Boolean).length;
   const followsThread =
     words <= 14 || rosterPlayersNamed(message, bag.roster ?? []).length > 0 || !namesOtherSubject(message, bag);
   if (!followsThread) return 'none';
-  let looked = 0;
-  for (let i = history.length - 1; i >= 0 && looked < FOCUS_LOOKBACK; i--) {
-    const m = history[i];
-    if (m.sender === 'user' && typeof m.content === 'string' && m.content.trim()) {
-      looked++;
-      const focus = focusOfMessage(m.content, bag);
-      if (focus !== 'none') return focus;
-    }
+  for (let i = 0; i < Math.min(earlier.length, FOCUS_LOOKBACK); i++) {
+    const focus = focusInThread(earlier[i], earlier.slice(i + 1), bag);
+    if (focus !== 'none') return focus;
   }
   return 'none';
 }
@@ -290,7 +345,7 @@ export function shouldScoreGaffaTrade(
  */
 export function isGaffaTrade(message: string, history: ChatMessage[], bag: GaffaContextBag | undefined): boolean {
   if (!bag?.connected) return false;
-  return looksLikeAssetTrade(message) || leagueFocusOf(message, history, bag) === 'trade';
+  return leagueFocusOf(message, history, bag) === 'trade';
 }
 
 const SQUAD_LIMIT = 40;
@@ -320,6 +375,13 @@ export function formatGaffaClubBlock(bag: GaffaContextBag, focus: LeagueFocus, a
     lines.push(`Gameweek ${bag.matchup.gameweek}: against ${bag.matchup.opponent_club_name ?? 'an opponent to be decided'}${score}.`);
   }
   if (bag.budget_eur_m != null) lines.push(`Club Balance: €${bag.budget_eur_m}m.`);
+  if (focus === 'rules' && bag.settings) {
+    const settings = [
+      typeof bag.settings.is_dynasty === 'boolean' ? (bag.settings.is_dynasty ? 'dynasty' : 'redraft') : null,
+      Number.isFinite(bag.settings.roster_size) ? `roster limit ${bag.settings.roster_size}` : null,
+    ].filter(Boolean);
+    if (settings.length) lines.push(`League settings: ${settings.join(' · ')}.`);
+  }
   const roster = bag.roster ?? [];
   if (roster.length) {
     const real = playersWithAvailability(bag, availability);
