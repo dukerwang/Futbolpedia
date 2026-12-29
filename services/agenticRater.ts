@@ -639,8 +639,8 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     const allFigureIssues = [...finished.figureIssues, ...cardFigureIssues(briefFindings)];
     if (issues.length) return refuse([...issues, ...allFigureIssues]);
     // Unsupported figures alone get those sentences rewritten in one short call. When that call
-    // fails, the card goes back once, while a return and a round are left; otherwise the card and
-    // brief stand with the sentences removed.
+    // fails or leaves the brief too thin, the card goes back once, while a return and a round are
+    // left; otherwise the card and brief stand with the sentences removed.
     if (allFigureIssues.length && !figuresReturned) {
       const repaired =
         deps.repairFigures === null || left().ms < 1_000
@@ -653,9 +653,12 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
               generate: deps.repairFigures,
               timeoutMs: Math.min(left().ms, FIGURE_REPAIR_TIMEOUT_MS),
             });
-      if (repaired) {
+      const repairedBrief = repaired ? gateBrief(repaired.brief).bullets : [];
+      // The calibration panel reads only the brief, so one left too thin goes back to be filled in.
+      const thinBrief = repairedBrief.length < 4 && stats.returned < MAX_SUBMIT_RETURNS && left().rounds >= 1;
+      if (repaired && !thinBrief) {
         profile = repaired.profile;
-        gatedBrief = gateBrief(repaired.brief).bullets;
+        gatedBrief = repairedBrief;
       } else if (stats.returned < MAX_SUBMIT_RETURNS && left().rounds >= 1) {
         figuresReturned = true;
         return refuse(allFigureIssues);

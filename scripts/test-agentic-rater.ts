@@ -428,6 +428,20 @@ async function main() {
     assert.equal(responseOf(failing.sent[2], 'submit_card')!.status, 'refused');
   });
 
+  await test('a repair that leaves the brief under four bullets sends the card back', async () => {
+    const thin = [...submitArgs('prime').evidenceBrief];
+    thin[1] = 'He made 63 assists from midfield.';
+    const m = scriptedModel((round) => {
+      if (round === 1) return { calls: [call('rating_context', { position: 'Central Midfielder' })] };
+      return { calls: [call('submit_card', submitArgs('prime', {}, round === 2 ? thin : undefined))] };
+    });
+    quiet();
+    const result = await runAgenticRater(baseParams(), deps(m.model, { repairFigures: async () => ({ replacements: [] }) })).finally(loud);
+    assert.match(responseOf(m.sent[2], 'submit_card')!.issues.join(' '), /evidenceBrief\[1\].*63 assists/);
+    assert.equal(result.stats.returned, 1);
+    assert.equal(result.evidenceBrief.length, 4);
+  });
+
   await test('evidenceBrief refuses fewer than 4 bullets and gates unsupported figures in bullets', async () => {
     const shortBrief = ['Only one factual bullet.'];
     const badFigureBrief = [
