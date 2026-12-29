@@ -11,6 +11,10 @@
  * Usage:
  *   npx tsx scripts/eval-ladder-rating.ts --dry-run
  *   npx tsx scripts/eval-ladder-rating.ts [--current-only] [--archetype current_stars] [--skip-stability] [--skip-anchoring] [--label v1] [--use-app-key] [--fresh-search]
+ *
+ * `--ladder-check` scores each rated player again with mistakes put in the ladder on purpose
+ * (`eval-ladder-check.ts`). With `SUPABASE_SECRET_KEY`, ratings read the stored knowledge base, as
+ * the live rater does, and still write nothing (`eval-kb.ts`).
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,6 +23,8 @@ import { CALIBRATION_VERSION } from '../constants/ratingLadders';
 import { getShortTierLabel } from '../constants/ratingTiers';
 import { toBasePlayerSlug } from '../services/dossierCards';
 import { ASSUMED_PRICES } from './eval-consistency';
+import { overlayAppearanceStore, readOnlyFetch } from './eval-kb';
+import { checkLadder, LADDER_CHECK_CALLS, ladderCheckCost, ladderCheckSection, type LadderCheckRow } from './eval-ladder-check';
 import { finishRun, loadEnvFiles, parseEvalFlags, startEvalSessionOrExit, usageSection } from './eval-guard';
 
 const ROOT = process.cwd();
@@ -118,6 +124,7 @@ const playerFilter = playersArg
   : null;
 const skipStability = args.includes('--skip-stability');
 const skipAnchoring = args.includes('--skip-anchoring');
+const ladderCheck = args.includes('--ladder-check');
 const label = (argValue('--label') ?? CALIBRATION_VERSION).replace(/[^a-z0-9_-]/gi, '');
 
 const subjects = GATE2_SUBJECTS.filter((s) => {
@@ -158,6 +165,9 @@ if (flags.dryRun) {
   console.log(`Primary subjects: ${subjects.length}`);
   console.log(`Repeatability reruns: ${stabilitySubjects.length}`);
   console.log(`Anti-anchoring checks: ${anchoringSubjects.length}`);
+  if (ladderCheck) {
+    console.log(`Ladder check: ${subjects.length * LADDER_CHECK_CALLS} more calls, ~$${ladderCheckCost(subjects.length).toFixed(2)} on top of the cost below`);
+  }
   console.log(`Total rating runs: ${totalRuns}`);
   console.log(`Estimated calls: ~${estCalls} (+ 1 cap check), ~${estSearches} web searches`);
   console.log(`Estimated tokens: ~${(estInput / 1000).toFixed(0)}k input, ~${(estOutput / 1000).toFixed(0)}k output+thinking`);
@@ -207,10 +217,25 @@ const { createHistoryFootball } = await import('../services/historyFootball');
 const { getRealWorldFootballSeason } = await import('../prompts/scoutCore');
 const { createKbStore } = await import('../services/kb/store');
 const { createEspnPacer } = await import('../services/kb/espnPacer');
-const { memoryAppearanceStore } = await import('../services/kb/appearancesStore');
+const { memoryAppearanceStore, supabaseAppearanceStore } = await import('../services/kb/appearancesStore');
 const { createAppearanceFill } = await import('../services/kb/appearancesFill');
 const { createKbRecords } = await import('../services/kb/records');
 const { createTimelineStore, memoryKbEventsDb } = await import('../services/kb/timelineStore');
+const { createTeamStrengthReader } = await import('../services/kb/teamStrengthRoute');
+const { supabaseTeamStrengthStore } = await import('../services/kb/teamStrengthStore');
+const { createObservationsStore, supabaseObservationsDb } = await import('../services/kb/observationsStore');
+const { readTopic } = await import('../services/kb/observations');
+const { createClient } = await import('@supabase/supabase-js');
+const { supabaseUrl } = await import('../services/dossierCache');
+
+/** The live knowledge base, for reading only. Null without the key: ratings then start from an empty one. */
+const storedKb = process.env.SUPABASE_SECRET_KEY
+  ? createClient(supabaseUrl, process.env.SUPABASE_SECRET_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: readOnlyFetch(realFetch) },
+    })
+  : null;
+console.log(`Knowledge base: ${storedKb ? 'the stored records, read only' : 'empty (no SUPABASE_SECRET_KEY)'}`);
 
 const live = createLiveFootball(async (url) => {
   const res = await realFetch(url, {
@@ -241,7 +266,9 @@ const kb = createKbStore({
   },
   db: null,
 });
-const evalAppearances = memoryAppearanceStore();
+const evalAppearances = storedKb ? overlayAppearanceStore(supabaseAppearanceStore(storedKb)) : memoryAppearanceStore();
+const teamStrength = storedKb ? createTeamStrengthReader({ store: supabaseTeamStrengthStore(storedKb), teams: () => live.teams() }) : null;
+const observations = storedKb ? createObservationsStore(supabaseObservationsDb(storedKb)) : null;
 const evalFill = createAppearanceFill({
   pacer: createEspnPacer({
     getJson: async (url) => {
@@ -308,6 +335,12 @@ globalThis.fetch = (async (input: any, init?: any) => {
     if (u.pathname === '/api/kb/timeline') {
       return jsonResponse(await timeline.timeline(q('player'), { hint: q('hint'), from: q('from'), to: q('to') }));
     }
+    if (u.pathname === '/api/kb/team-strength' && teamStrength) {
+      return jsonResponse(await teamStrength.lookup({ club: q('club'), date: q('date') || undefined, season: q('season') || undefined }));
+    }
+    if (u.pathname === '/api/kb/observations' && observations) {
+      return jsonResponse(await observations.read(q('player'), q('topic') ? readTopic(q('topic')) : null));
+    }
     if (u.pathname === '/api/snapshots/club/research') return jsonResponse({ research: null });
     if (u.pathname === '/api/snapshots/club' || u.pathname === '/api/snapshots/era') return jsonResponse({ snapshot: null });
     return jsonResponse({ error: 'not available in the eval runner' }, 404);
@@ -316,6 +349,7 @@ globalThis.fetch = (async (input: any, init?: any) => {
 }) as typeof fetch;
 
 const { draftLadderRating } = await import('../services/geminiService');
+const { generateStructured } = await import('../services/aiClient');
 const { createDefaultProfile } = await import('../services/dossierSynthesizer');
 
 const publishedMap = loadPublishedOveralls();
@@ -340,6 +374,9 @@ interface EvalRow {
 }
 
 const rows: EvalRow[] = [];
+const ladderRows: LadderCheckRow[] = [];
+/** The last card `runOne` drafted, for the ladder check. */
+let lastCard: PlayerProfile | null = null;
 
 async function runOne(subject: EvalSubject, opts: { savedDossiers?: PlayerProfile[]; includeLivePeers?: boolean } = {}): Promise<EvalRow> {
   const labelKey = `${subject.request.name.toLowerCase()}|${subject.request.edition === 'current' ? 'current' : 'prime'}`;
@@ -351,6 +388,7 @@ async function runOne(subject: EvalSubject, opts: { savedDossiers?: PlayerProfil
         savedDossiers: opts.savedDossiers ?? [],
       }),
     );
+    lastCard = typeof res === 'string' ? null : res;
     if (typeof res === 'string') {
       return {
         archetype: subject.archetype,
@@ -428,6 +466,14 @@ for (const s of subjects) {
     console.log(
       `  -> ${row.overall} (pot ${row.potential}${potRunsText}, runs ${row.runs.join('/')}, spread ${row.spread}) | pub ${row.published ?? '–'} | ${row.placement}`,
     );
+  }
+  if (ladderCheck && !row.error && lastCard && !session.stopReason()) {
+    const card: PlayerProfile = lastCard;
+    const checked = await session.tally.within('answer', () => checkLadder(card, generateStructured));
+    if (checked) {
+      ladderRows.push(checked);
+      console.log(`     ladder check: as it is ${checked.scores.control.join('/')}, too high ${checked.scores.high.join('/')}, too low ${checked.scores.low.join('/')}`);
+    }
   }
 }
 
@@ -551,11 +597,13 @@ if (anchoringRows.length) {
   }
 }
 
+if (ladderRows.length) md.push(...ladderCheckSection(ladderRows));
+
 md.push('', usageSection(session.tally, []));
 writeFileSync(`${base}.md`, md.join('\n'));
 writeFileSync(
   `${base}.json`,
-  JSON.stringify({ calibrationVersion: CALIBRATION_VERSION, rows, stabilityRows, anchoringRows, usage: session.tally.total() }, null, 2),
+  JSON.stringify({ calibrationVersion: CALIBRATION_VERSION, rows, stabilityRows, anchoringRows, ladderRows, usage: session.tally.total() }, null, 2),
 );
 
 console.log(`\nReport written to:\n  ${base}.md\n  ${base}.json`);
