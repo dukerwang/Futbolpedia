@@ -12,8 +12,11 @@ import type { HubTab } from './components/DossierHub';
 const WelcomeWalkthrough = lazy(() => import('./components/WelcomeWalkthrough').then((m) => ({ default: m.WelcomeWalkthrough })));
 const DossierHub = lazy(() => import('./components/DossierHub').then((m) => ({ default: m.DossierHub })));
 const CardPage = lazy(() => import('./components/CardPage').then((m) => ({ default: m.CardPage })));
+const ComparePage = lazy(() => import('./components/ComparePage').then((m) => ({ default: m.ComparePage })));
 const ScoutDesk = lazy(() => import('./components/ScoutDesk').then((m) => ({ default: m.ScoutDesk })));
-import { cardPath, legacyHashToPath, parsePath } from './services/cardPaths';
+import { addressPath, cardPath, comparePathFromCardPaths, legacyHashToPath, parsePath } from './services/cardPaths';
+import type { ComparisonAnalysis } from './services/compareAnalysis';
+import type { SavedJudgment } from './services/scoutMemory';
 import { cardReference } from './components/pills';
 import type {
   ChatMessage,
@@ -180,8 +183,25 @@ const App: React.FC = () => {
   }, [welcomeOpen]);
   // The card page's address (`/p/…`) while the card view is open.
   const [cardPagePath, setCardPagePath] = useState<string | null>(null);
-  // The view to return to when the card page is left by Back.
-  const lastListViewRef = useRef<Exclude<AppView, 'card'>>('chat');
+  // Standalone Compare target (`/compare/<specA>/vs/<specB>`).
+  const [compareState, setCompareState] = useState<{
+    pathA: string;
+    pathB?: string;
+    scenarioId?: string;
+    judgment?: SavedJudgment | null;
+  } | null>(null);
+  // Contextual Back stack so opening a card or Compare from Explore/Ask restores where you came from.
+  const [originStack, setOriginStack] = useState<
+    Array<{
+      view: AppView;
+      label: string;
+      cardPath?: string;
+      compare?: { pathA: string; pathB?: string; scenarioId?: string; judgment?: SavedJudgment | null };
+      threadTopic?: string;
+    }>
+  >([]);
+  // The view to return to when leaving a card or compare page by browser Back.
+  const lastListViewRef = useRef<'chat' | 'hub'>('chat');
   // A question a card page asked, sent once the new conversation is in place.
   const [pendingSend, setPendingSend] = useState<string | null>(null);
   // Text the hub's "Ask" puts in the chat box
@@ -552,6 +572,14 @@ const App: React.FC = () => {
       if (address?.kind === 'card') {
         setCardPagePath(window.location.pathname);
         setView('card');
+      } else if (address?.kind === 'compare') {
+        const params = new URLSearchParams(window.location.search);
+        setCompareState({
+          pathA: addressPath(address.a),
+          pathB: addressPath(address.b),
+          scenarioId: params.get('scenario') || undefined,
+        });
+        setView('compare');
       } else if (address?.kind === 'chat') {
         const code = address.code;
         setIsLoading(true);
@@ -1248,22 +1276,105 @@ const App: React.FC = () => {
     });
   }, [activeConversationId]);
 
+  const activeConvTitle = useMemo(() => {
+    const conv = conversations.find((c) => c.id === activeConversationId);
+    const title = conv?.title?.trim();
+    return title && title !== 'New Briefing' ? title : undefined;
+  }, [conversations, activeConversationId]);
+
+  const currentOriginEntry = useCallback(() => {
+    if (view === 'hub') return { view: 'hub' as const, label: 'Explore' };
+    if (view === 'card' && cardPagePath) {
+      return { view: 'card' as const, label: 'Player Card', cardPath: cardPagePath };
+    }
+    if (view === 'compare' && compareState) {
+      return { view: 'compare' as const, label: 'Compare', compare: compareState };
+    }
+    return {
+      view: 'chat' as const,
+      label: activeConvTitle ?? 'Ask',
+      ...(activeConvTitle ? { threadTopic: activeConvTitle } : {}),
+    };
+  }, [view, cardPagePath, compareState, activeConvTitle]);
+
   // The card page has a real address: opening a card pushes `/p/…`, Back returns to where you were.
   const openCardPage = useCallback((path: string, options?: { replace?: boolean }) => {
     if (options?.replace) window.history.replaceState({ card: true }, '', path);
     else if (window.location.pathname !== path) window.history.pushState({ card: true }, '', path);
+    if (!options?.replace && view !== 'card') {
+      setOriginStack((prev) => [...prev.slice(-8), currentOriginEntry()]);
+    }
     setCardPagePath(path);
     setView(prev => {
-      if (prev !== 'card') lastListViewRef.current = prev;
+      if (prev === 'chat' || prev === 'hub') lastListViewRef.current = prev;
       return 'card';
     });
-  }, []);
+  }, [view, currentOriginEntry]);
 
-  /** Leaves the card page for the chat or the hub, giving the address back to `/`. */
+  // Standalone Compare (`/compare/<specA>/vs/<specB>`).
+  const openComparePage = useCallback(
+    (pathA: string, pathB?: string, scenarioId?: string, opts?: { replace?: boolean; judgment?: SavedJudgment | null }) => {
+      const nextCompare = { pathA, pathB, scenarioId, judgment: opts?.judgment ?? null };
+      const targetUrl = pathB ? comparePathFromCardPaths(pathA, pathB, scenarioId) : null;
+      if (targetUrl) {
+        if (opts?.replace) window.history.replaceState({ compare: true }, '', targetUrl);
+        else if (window.location.pathname + window.location.search !== targetUrl) {
+          window.history.pushState({ compare: true }, '', targetUrl);
+        }
+      }
+      if (!opts?.replace && view !== 'compare') {
+        setOriginStack((prev) => [...prev.slice(-8), currentOriginEntry()]);
+      }
+      setCompareState(nextCompare);
+      setView((prev) => {
+        if (prev === 'chat' || prev === 'hub') lastListViewRef.current = prev;
+        return 'compare';
+      });
+    },
+    [view, currentOriginEntry],
+  );
+
+  const handleBackFromOrigin = useCallback(() => {
+    const prevOrigin = originStack.at(-1);
+    setOriginStack((prev) => prev.slice(0, -1));
+    if (!prevOrigin) {
+      const fallback = lastListViewRef.current;
+      const parsed = parsePath(window.location.pathname);
+      if (parsed?.kind === 'card' || parsed?.kind === 'compare') {
+        window.history.pushState({}, '', '/');
+      }
+      setView(fallback);
+      return;
+    }
+    if (prevOrigin.view === 'card' && prevOrigin.cardPath) {
+      window.history.pushState({ card: true }, '', prevOrigin.cardPath);
+      setCardPagePath(prevOrigin.cardPath);
+      setView('card');
+      return;
+    }
+    if (prevOrigin.view === 'compare' && prevOrigin.compare) {
+      const url = prevOrigin.compare.pathB
+        ? comparePathFromCardPaths(prevOrigin.compare.pathA, prevOrigin.compare.pathB, prevOrigin.compare.scenarioId)
+        : null;
+      if (url) window.history.pushState({ compare: true }, '', url);
+      setCompareState(prevOrigin.compare);
+      setView('compare');
+      return;
+    }
+    const parsed = parsePath(window.location.pathname);
+    if (parsed?.kind === 'card' || parsed?.kind === 'compare') {
+      window.history.pushState({}, '', '/');
+    }
+    setView(prevOrigin.view);
+  }, [originStack]);
+
+  /** Leaves the card or compare page for Ask or Explore, giving the address back to `/`. */
   const changeView = useCallback((next: AppView) => {
-    if (next !== 'card') {
+    if (next === 'chat' || next === 'hub') {
       lastListViewRef.current = next;
-      if (parsePath(window.location.pathname)?.kind === 'card') window.history.pushState({}, '', '/');
+      setOriginStack([]);
+      const parsed = parsePath(window.location.pathname);
+      if (parsed?.kind === 'card' || parsed?.kind === 'compare') window.history.pushState({}, '', '/');
     }
     setView(next);
   }, []);
@@ -1274,8 +1385,16 @@ const App: React.FC = () => {
       if (address?.kind === 'card') {
         setCardPagePath(window.location.pathname);
         setView('card');
+      } else if (address?.kind === 'compare') {
+        const params = new URLSearchParams(window.location.search);
+        setCompareState({
+          pathA: addressPath(address.a),
+          pathB: addressPath(address.b),
+          scenarioId: params.get('scenario') || undefined,
+        });
+        setView('compare');
       } else {
-        setView(prev => (prev === 'card' ? lastListViewRef.current : prev));
+        setView(prev => (prev === 'card' || prev === 'compare' ? lastListViewRef.current : prev));
       }
     };
     window.addEventListener('popstate', onPop);
@@ -1386,6 +1505,44 @@ const App: React.FC = () => {
     if (parsePath(window.location.pathname)?.kind === 'card') window.history.pushState({}, '', '/');
   }, [handleNewConversation, handleAskAboutDossier]);
 
+
+  // "Continue in Ask" from standalone Compare: opens a fresh conversation with both cards loaded.
+  const handleContinueCompareInChat = useCallback(
+    (cardA: PlayerProfile, cardB: PlayerProfile, question: string, analysis?: ComparisonAnalysis) => {
+      handleNewConversation();
+      const stampedA = preserveOrStamp(cardA, Date.now());
+      const stampedB = preserveOrStamp(cardB, Date.now());
+      setAllProfiles([stampedA, stampedB]);
+      setActiveProfile(stampedA);
+      setGlobalDossiers((prev) => {
+        const updated = [stampedA, stampedB].reduce(fileCard, prev);
+        saveGlobalDossiers(updated);
+        return updated;
+      });
+      const introLines = [
+        `Comparing **${cardReference(stampedA)}** and **${cardReference(stampedB)}**.`,
+        analysis?.verdict ? `\n\n> ${analysis.verdict}` : '',
+      ].join('');
+      setMessages([
+        {
+          id: `cmp-${Date.now()}`,
+          sender: 'ai',
+          content: introLines,
+          timestamp: Date.now(),
+          cards: [toChatDossierRef(stampedA), toChatDossierRef(stampedB)],
+        },
+      ]);
+      setChatDraft({
+        id: Date.now(),
+        text: question ? `Following up on ${stampedA.basicInfo.name} vs ${stampedB.basicInfo.name}: ` : '',
+      });
+      setOriginStack([]);
+      lastListViewRef.current = 'chat';
+      if (parsePath(window.location.pathname)?.kind === 'compare') window.history.pushState({}, '', '/');
+      setView('chat');
+    },
+    [handleNewConversation],
+  );
 
   useEffect(() => {
     if (!pendingSend || isLoading || view !== 'chat') return;
@@ -1544,12 +1701,36 @@ const App: React.FC = () => {
               <Suspense fallback={null}>
               <CardPage
                 path={cardPagePath}
+                backLabel={originStack.at(-1)?.label}
+                onBack={originStack.length > 0 ? handleBackFromOrigin : undefined}
+                threadTopic={originStack.at(-1)?.threadTopic}
                 onNavigate={openCardPage}
+                onCompare={(a, b, scenarioId) => openComparePage(a, b, scenarioId)}
                 onAsk={handleCardPageAsk}
                 onSave={handleCardPageSave}
                 isSaved={isCardSaved}
                 onScout={(name) => (name ? handleScoutName(name) : openScout())}
                 onOpenLibrary={() => { setHubTab('global'); changeView('hub'); }}
+              />
+              </Suspense>
+            </div>
+          )}
+
+          {/* Standalone Compare (`/compare/<specA>/vs/<specB>`), layered over Ask & Explore */}
+          {view === 'compare' && compareState && (
+            <div className={`absolute inset-0 z-40 flex flex-col transition-[padding] duration-500 ease-ios-ease ${showPanel ? 'md:pl-[450px]' : ''} ${isConversationsOpen ? 'md:pr-[350px]' : ''}`}>
+              <Suspense fallback={null}>
+              <ComparePage
+                pathA={compareState.pathA}
+                pathB={compareState.pathB}
+                initialScenarioId={compareState.scenarioId}
+                initialJudgment={compareState.judgment}
+                backLabel={originStack.at(-1)?.label}
+                onBack={originStack.length > 0 ? handleBackFromOrigin : undefined}
+                onChangePair={(nextA, nextB, nextScenario) => openComparePage(nextA, nextB, nextScenario, { replace: false })}
+                onOpenCard={(cardUrl) => openCardPage(cardUrl)}
+                onContinueInChat={handleContinueCompareInChat}
+                isPersonalized={Boolean(gaffaClub)}
               />
               </Suspense>
             </div>
