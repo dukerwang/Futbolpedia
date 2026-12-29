@@ -236,17 +236,10 @@ export function gateCardPromptLeaks(
   const cleanList = (items: string[]): string[] =>
     items.map((item) => clean(item)).filter((item) => item.trim().length > 0);
 
-  const cleanOptional = (value: string | undefined): string | undefined => {
-    if (!value) return undefined;
-    const out = clean(value).trim();
-    return out ? out : undefined;
-  };
-  const nextLeadMoment = cleanOptional(card.leadMoment);
-  const nextShareLine = cleanOptional(card.shareLine);
-
   const next: PlayerProfile = {
     ...card,
     shortBio: clean(card.shortBio),
+    ...(card.shareLine ? { shareLine: clean(card.shareLine) } : {}),
     latestUpdate: clean(card.latestUpdate),
     strengths: cleanList(card.strengths),
     weaknesses: cleanList(card.weaknesses),
@@ -287,11 +280,6 @@ export function gateCardPromptLeaks(
         }
       : {}),
   };
-
-  if (nextLeadMoment) next.leadMoment = nextLeadMoment;
-  else delete next.leadMoment;
-  if (nextShareLine) next.shareLine = nextShareLine;
-  else delete next.shareLine;
 
   if (removed.length > 0 && options.log !== false) {
     console.warn(`[PromptLeakGate] removed ${removed.length} leaked sentence(s) from card prose`);

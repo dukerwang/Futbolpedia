@@ -224,11 +224,6 @@ export interface PlayerProfile {
   goalkeeperAttributes?: GoalkeeperAttributes;
   shortBio: string;
   /**
-   * 30–50 word opening match picture shown beside the player's name at the top of the card.
-   * Optional: cards rated before it existed fall back to playstyle description or shortBio.
-   */
-  leadMoment?: string;
-  /**
    * One sentence (at most SHARE_LINE_MAX_CHARS) saying what the card concludes about the player,
    * read on its own as a link preview. Optional: cards rated before it existed have none.
    */
