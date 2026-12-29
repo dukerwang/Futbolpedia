@@ -21,6 +21,7 @@ import {
   findFplTeam,
   findLeague,
   formatClubReport,
+  formatFplPlayer,
   formatLiveXI,
   FPL_BOOTSTRAP,
   parseClubSchedule,
@@ -317,6 +318,21 @@ await test('FPL teams and players match by name, preferring the one who plays mo
   assert.equal(findFplPlayer('Gabriel Magalhães', fpl)?.id, 3);
   assert.equal(findFplPlayer('Gabriel', fpl)?.id, 3);
   assert.equal(findFplPlayer('Lionel Nobody', fpl), null);
+});
+
+await test("a defender's and a goalkeeper's line carry their own job's figures, and nobody else's does", () => {
+  const base = { team: 1, status: 'a', news: '', minutes: 1530, starts: 17, clean_sheets: 6, goals_conceded: 18, expected_goals_conceded: '19.42', tackles: 31, clearances_blocks_interceptions: 140, recoveries: 62, saves: 48, penalties_saved: 1 };
+  const people = [
+    { ...base, id: 1, first_name: 'Dee', second_name: 'Fender', web_name: 'Fender', element_type: 2 },
+    { ...base, id: 2, first_name: 'Kay', second_name: 'Keeper', web_name: 'Keeper', element_type: 1 },
+    { ...base, id: 3, first_name: 'Finn', second_name: 'Isher', web_name: 'Isher', element_type: 4 },
+  ];
+  const [back, keeper, forward] = parseFpl({ ...fplJson, elements: people })!.players.map((p) => formatFplPlayer(p));
+  assert.match(back, /31 tackles, 140 clearances, blocks and interceptions combined, 62 recoveries, team conceded 18 from 19\.42 expected goals against with him on the pitch/);
+  assert.doesNotMatch(back, /saves/);
+  assert.match(keeper, /48 saves, 1 penalties saved, team conceded 18/);
+  assert.doesNotMatch(keeper, /tackles/);
+  assert.doesNotMatch(forward, /tackles|conceded/);
 });
 
 await test('leagues resolve by name, with the country splitting shared names', () => {
