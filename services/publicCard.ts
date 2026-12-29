@@ -150,9 +150,6 @@ export function toPublicCard(card: PlayerProfile): PlayerProfile {
     latestUpdate: card.latestUpdate,
   };
 
-  if (typeof card.leadMoment === 'string' && card.leadMoment.trim()) {
-    out.leadMoment = card.leadMoment.trim();
-  }
   if (card.goalkeeperAttributes) out.goalkeeperAttributes = { ...card.goalkeeperAttributes };
   if (card.latestUpdateAsOf !== undefined) out.latestUpdateAsOf = card.latestUpdateAsOf;
   if (card.createdAt !== undefined) out.createdAt = card.createdAt;

@@ -73,10 +73,7 @@ const wordValue = (w: string) => String(NUMBER_WORDS.indexOf(w.toLowerCase()) + 
 const COUNT_START = '(?<![\\d.,/])(?<!(?:19|20)\\d\\d[-–—])\\b';
 
 /** The words that make "90 minutes" or "120 minutes" the length of a match rather than a tally. */
-const MATCH_LENGTH_LEAD = /\b(?:all|the|full|whole|entire|per|every|over|across|through)\s+$/i;
-
-/** A pitch distance ("30 yards from goal", "25 metres from goal") is a distance, never a count of goals/stats. */
-const DISTANCE_UNIT_RE = /^(?:\d[\d,]*|[a-z]+)\s+(?:yards?|yds?|metres?|meters?|feet|ft)\b/i;
+const MATCH_LENGTH_LEAD = /\b(?:all|the|full|whole|entire|per|every)\s+$/i;
 
 /** "3/4 starts": one figure, both numbers. A bare "1/1" is left alone, like any small count. */
 const fraction = (m: RegExpMatchArray) =>
@@ -115,7 +112,6 @@ const PATTERNS: Pattern[] = [
       // "the 2 goals" and "1 assist" are too common to judge; a bare small count is left alone.
       // Ignore 4-digit calendar years before non-minute nouns ("2025 appearances").
       if (n < 2) return null;
-      if (DISTANCE_UNIT_RE.test(m[0])) return null;
       if ((n === 90 || n === 120) && /^minutes$/i.test(m[2]) && MATCH_LENGTH_LEAD.test(m.input.slice(0, m.index))) return null;
       if (n >= 1900 && n <= 2099 && !m[1].includes(',') && !/^minutes?$/i.test(m[2])) return null;
       return { value: raw, ...statWords(m[2].toLowerCase()) };
@@ -132,7 +128,7 @@ const PATTERNS: Pattern[] = [
     kind: 'stat',
     pastOnly: true,
     re: new RegExp(`\\b(${NUMBER_WORD_SOURCE})\\s+(?:[A-Za-z-]+\\s+){0,2}?(${STAT_NOUN_SOURCE})\\b`, 'gi'),
-    read: (m) => (DISTANCE_UNIT_RE.test(m[0]) ? null : { value: wordValue(m[1]), word: m[1].toLowerCase(), ...statWords(m[2].toLowerCase()) }),
+    read: (m) => ({ value: wordValue(m[1]), word: m[1].toLowerCase(), ...statWords(m[2].toLowerCase()) }),
   },
   {
     kind: 'stat',
@@ -506,37 +502,6 @@ export interface FigureGateOptions {
   drop?: string[];
   /** With `drop`: cut only those units, and leave every figure unchecked. */
   dropOnly?: boolean;
-  /**
-   * For tactical match-situation comparisons: allow minutes used as hypothetical match conditions
-   * ("final 20 minutes", "after 70 minutes", "for 60 minutes", "by the 80th minute") while still
-   * checking season totals, played-minute tallies, goals, appearances, shots, and other stats.
-   */
-  allowMatchConditions?: boolean;
-}
-
-const MINUTE_CONDITION_LEAD =
-  /\b(?:final|last|closing|opening|first|next|remaining|extra|over|across|through|for|after|before|until|till|within|past|around|about|beyond|every|per|all|full|whole|entire|into|passes?|lasts?|reaches?|hits?|survives?|sustains?|endures?|holds?\s+up\s+for|goes?|runs?|up\s+to)\s+(?:(?:the|a|an)\s+)?(?:(?:final|last|closing|opening|first|next|remaining|extra)\s+)?$/i;
-const MINUTE_CONDITION_TAIL = /^\s+(?:left|remaining|to\s+(?:go|play)|into\b|later\b|on\s+the\s+clock\b)/i;
-const MINUTE_STAT_CONTEXT =
-  /\b(?:played|logged|clocked|total(?:ed|led)|accumulated|averaged|appeared|this\s+season|last\s+season|all\s+competitions|in\s+his\s+career)\b/i;
-const MINUTE_EVENT_CONTEXT =
-  /\b(?:scored|assisted|equalis(?:ed|ing)|equaliz(?:ed|ing)|winner|went\s+off|came\s+off|subbed|substituted|sent\s+off|red\s+card|booked|injured|against|vs\.?|versus|in\s+(?:19|20)\d{2})\b/i;
-
-function isMatchConditionMinute(claim: FigureClaim, chunk: string): boolean {
-  const n = Number(claim.value);
-  if (!Number.isFinite(n) || n < 2 || n > 120) return false;
-  if (claim.kind === 'minute') {
-    return !MINUTE_EVENT_CONTEXT.test(chunk) && !MINUTE_STAT_CONTEXT.test(chunk);
-  }
-  if (claim.kind === 'stat' && claim.near.includes('minute')) {
-    if (MINUTE_STAT_CONTEXT.test(chunk)) return false;
-    const idx = chunk.toLowerCase().indexOf(claim.text.toLowerCase());
-    if (idx < 0) return false;
-    const before = chunk.slice(0, idx);
-    const after = chunk.slice(idx + claim.text.length);
-    return MINUTE_CONDITION_LEAD.test(before) || MINUTE_CONDITION_TAIL.test(after);
-  }
-  return false;
 }
 
 /** A tally from one match, or one tie, rather than a season or a span. */
@@ -749,14 +714,7 @@ function runGate(text: string, evidence: string, grounded: string[], options: Fi
   const check = (piece: Piece): Unit => {
     const chunk = piece.text;
     const figures = findFigures(chunk, { past: options.scoped });
-    const bad =
-      options.dropOnly || isGrounded(chunk)
-        ? []
-        : figures.filter(
-            (c) =>
-              !(options.allowMatchConditions && isMatchConditionMinute(c, chunk)) &&
-              !isSupported(c, evidence, options.scoped ? scopeOf(c, chunk) : undefined, chunk),
-          );
+    const bad = options.dropOnly || isGrounded(chunk) ? [] : figures.filter((c) => !isSupported(c, evidence, options.scoped ? scopeOf(c, chunk) : undefined, chunk));
     removed.push(...bad);
     if (collect) {
       for (const claim of bad) findings.push({ claim, sentence: chunk.trim(), at: piece.at + (chunk.length - chunk.trimStart().length), evidence: nearestEvidence(claim, chunk, evidence) });

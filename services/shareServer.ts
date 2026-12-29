@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Express, Request, Response } from 'express';
-import { parsePath, addressPath, chatPath, comparePath, comparePickPath } from './cardPaths';
+import { parsePath, addressPath, chatPath } from './cardPaths';
 import {
   resolveCardPage,
   resolveChatPage,
@@ -18,7 +18,6 @@ import {
   chatImagePath,
   chatImageVersion,
   chatMeta,
-  compareMeta,
   injectMeta,
   notFoundMeta,
   parseImageFile,
@@ -208,39 +207,6 @@ export function registerShareRoutes(app: Express, options: ShareServerOptions): 
       const page = await chatPages.get(parsed.code, () => resolveChatPage(parsed.code, reads), keep, now());
       if (page.kind === 'chat') return sendPage(req, res, 200, chatMeta(page, origin), 'chat');
       if (page.kind === 'not_found') return sendPage(req, res, 404, notFoundMeta(req.path, origin), 'chat not found');
-      return sendPage(req, res, 200, null, 'store unavailable, default tags');
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  app.get('/compare/*rest', async (req, res, next) => {
-    try {
-      const parsed = parsePath(req.path);
-      const origin = requestOrigin(req);
-      if (!parsed || (parsed.kind !== 'compare' && parsed.kind !== 'compare_pick')) {
-        return sendPage(req, res, 404, notFoundMeta(req.path, origin), 'compare not an address');
-      }
-      if (parsed.kind === 'compare_pick') {
-        const canonicalPath = comparePickPath(parsed.a);
-        if (!parsed.canonical) return res.redirect(301, canonicalPath);
-        const pageA = await cardPages.get(addressPath(parsed.a), () => resolveCardPage(parsed.a, reads, now()), keep, now());
-        if (pageA.kind === 'card') return sendPage(req, res, 200, compareMeta(pageA.card, null, canonicalPath, origin), 'compare pick');
-        if (pageA.kind === 'not_found') return sendPage(req, res, 404, notFoundMeta(canonicalPath, origin, pageA.player), 'compare pick not found');
-        return sendPage(req, res, 200, null, 'store unavailable, default tags');
-      }
-      const canonicalPath = comparePath(parsed.a, parsed.b);
-      if (!parsed.canonical) return res.redirect(301, canonicalPath);
-      const [pageA, pageB] = await Promise.all([
-        cardPages.get(addressPath(parsed.a), () => resolveCardPage(parsed.a, reads, now()), keep, now()),
-        cardPages.get(addressPath(parsed.b), () => resolveCardPage(parsed.b, reads, now()), keep, now()),
-      ]);
-      if (pageA.kind === 'card' && pageB.kind === 'card') {
-        return sendPage(req, res, 200, compareMeta(pageA.card, pageB.card, canonicalPath, origin), 'compare');
-      }
-      if (pageA.kind === 'not_found' || pageB.kind === 'not_found') {
-        return sendPage(req, res, 404, notFoundMeta(canonicalPath, origin), 'compare card not found');
-      }
       return sendPage(req, res, 200, null, 'store unavailable, default tags');
     } catch (err) {
       next(err);

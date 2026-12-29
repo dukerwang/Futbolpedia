@@ -268,42 +268,34 @@ export const CardBody: React.FC<{ card: PlayerProfile; className?: string }> = (
 
   return (
     <div className={`space-y-10 ${className}`}>
-      <div id="card-sec-output">
-        <OutputStrip card={card} />
-      </div>
+      <OutputStrip card={card} />
 
       {card.shortBio && (
-        <section id="card-sec-bio">
+        <section>
           <CardSectionTitle>Biography</CardSectionTitle>
           <CardProse text={card.shortBio} />
         </section>
       )}
 
       {isHistorical && card.version?.peakContext && (
-        <section id="card-sec-context">
+        <section>
           <CardSectionTitle>{edition === 'prime' ? 'Peak Context' : 'Era Context'}</CardSectionTitle>
           <CardProse text={card.version.peakContext} />
         </section>
       )}
 
       {((card.strengths?.length ?? 0) > 0 || (card.weaknesses?.length ?? 0) > 0) && (
-        <section id="card-sec-traits" className="grid grid-cols-1 @2xl:grid-cols-2 gap-8 rounded-2xl border border-cream-300/70 dark:border-charcoal-border bg-white/50 dark:bg-charcoal-surface/50 p-5 @lg:p-6">
+        <section className="grid grid-cols-1 @2xl:grid-cols-2 gap-8 rounded-2xl border border-cream-300/70 dark:border-charcoal-border bg-white/50 dark:bg-charcoal-surface/50 p-5 @lg:p-6">
           <TraitList title="Key Strengths" items={card.strengths ?? []} tone="good" />
           <TraitList title="Areas to Improve" items={card.weaknesses ?? []} tone="bad" />
         </section>
       )}
 
-      {isHistorical && (
-        <div id="card-sec-moments">
-          <DefiningSeasonsSection card={card} />
-        </div>
-      )}
+      {isHistorical && <DefiningSeasonsSection card={card} />}
 
-      <div id="card-sec-tactics">
-        <TacticalBriefSection card={card} />
-      </div>
+      <TacticalBriefSection card={card} />
 
-      <section id="card-sec-attributes">
+      <section>
         <CardSectionTitle className="mb-6">Technical Profile</CardSectionTitle>
         <div className="grid grid-cols-1 @xl:grid-cols-2 gap-x-10 gap-y-8">
           {Object.entries(categories).map(([category, list]) => (
@@ -322,7 +314,7 @@ export const CardBody: React.FC<{ card: PlayerProfile; className?: string }> = (
       </section>
 
       {!isHistorical && card.latestUpdate && (
-        <section id="card-sec-latest" className="bg-cream-50 dark:bg-charcoal-surface p-5 rounded-xl border border-charcoal/[0.1] dark:border-white/[0.08]">
+        <section className="bg-cream-50 dark:bg-charcoal-surface p-5 rounded-xl border border-charcoal/[0.1] dark:border-white/[0.08]">
           <h3 className="font-serif font-bold text-[17px] text-charcoal dark:text-cream-50 mb-2">
             Current Form &amp; Status
             {update && (

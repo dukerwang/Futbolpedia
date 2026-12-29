@@ -267,12 +267,6 @@ export function visibleProseFields(card: PlayerProfile): VisibleField[] {
       if (card.version) card.version.peakContext = t;
     });
   }
-  if (card.leadMoment) {
-    add('leadMoment', 'leadMoment', card.leadMoment, (t) => {
-      if (t.trim()) card.leadMoment = t;
-      else delete card.leadMoment;
-    });
-  }
   add('shortBio', 'shortBio', card.shortBio, (t) => {
     card.shortBio = t;
   });
