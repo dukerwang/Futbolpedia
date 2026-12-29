@@ -35,6 +35,7 @@ import type { AppearanceStore, StoredPlayer } from './appearancesStore';
 import type { DemandFill } from './appearancesFill';
 import type { KbEntity, KbResolution } from './identity';
 import type { SizeGuard } from './sizeGuard';
+import type { SeasonFiguresReader } from './seasonFigures';
 import { KEEP_SEASONS_BACK } from './appearancesFill';
 import { competitionKind, seasonLabel, seasonOfDate } from './teamStrength';
 
@@ -85,6 +86,8 @@ export interface RecordsDeps {
   fillClub?: (club: EspnTeam, deadline: number) => Promise<DemandFill>;
   /** A footballer's Wikipedia article, by title when known. */
   wikipedia?: (name: string, title: string | null) => Promise<{ page: WikiPage } | { status: LiveStatus; reason: string }>;
+  /** How he passes, crosses, tackles and claims in one league season; none without it. */
+  seasonFigures?: SeasonFiguresReader;
   /** The database ceiling: over it, nothing read through is written (it is still answered). */
   guard?: SizeGuard;
   now?: () => number;
@@ -228,6 +231,11 @@ export function createKbRecords(deps: RecordsDeps) {
     const own = withClubSeasons(storedRows);
     const inWindow = own.filter((a) => (!window || (a.date >= window.from && a.date <= window.to)) && (!filter || filter(a)));
     const firstStored = own[0]?.date ?? null;
+    // His latest league season in the window, read beside the rest. A window of a few days gets none: the figures cover the season.
+    const league = mainLeague(inWindow);
+    const latest = inWindow.filter((a) => a.competition === league).at(-1);
+    const wholeLeague = latest && !own.some((a) => a.competition === league && a.season === latest.season && !inWindow.includes(a));
+    const howHePlays = wholeLeague && player.espnId ? deps.seasonFigures?.(player.espnId, latest.competition, latest.season, usualGroup(own) === 'goalkeeper').catch(() => null) : null;
     // Wikipedia covers what the match rows don't: a career, or a window reaching before them.
     const wantsWiki = !window || !firstStored || window.from < firstStored;
     const wiki = wantsWiki ? await wikiSeasons(player, r.searchable) : { rows: [] as KbPlayerSeason[], title: player.wikipediaTitle };
@@ -259,7 +267,7 @@ export function createKbRecords(deps: RecordsDeps) {
       const why = window ? `no stored matches for ${player.name} in ${window.label}` : `no stored matches or career table for ${player.name}`;
       return { found: false, status: 'empty', reason: `${why}${fill?.status === 'partial' ? ` (${fill.left} of his club's matches this season are still being read)` : ''}${fill?.status === 'failed' && fill.reason ? ` (${fill.reason})` : ''}` };
     }
-    const text = formatPlayerRecord({ player, window, competition: args.competition, appearances: inWindow, firstStored, lastStored: own[own.length - 1]?.date ?? null, wholeSeasons, wikiRows, wikiNote: wiki.note, conflicts, fill, today: day });
+    const text = formatPlayerRecord({ player, window, competition: args.competition, appearances: inWindow, firstStored, lastStored: own[own.length - 1]?.date ?? null, wholeSeasons, wikiRows, wikiNote: wiki.note, conflicts, fill, today: day, howHePlays: (await howHePlays) ?? null });
     const sources = [
       ...(inWindow.length || wholeSeasons.length ? ['ESPN match summaries (box scores)'] : []),
       ...(wikiRows.length && player.wikipediaTitle ? [`https://en.wikipedia.org/wiki/${encodeURIComponent(player.wikipediaTitle.replace(/ /g, '_'))}`] : []),
@@ -400,6 +408,7 @@ function formatPlayerRecord(r: {
   conflicts: KbConflict[];
   fill: DemandFill | null;
   today: string;
+  howHePlays: string | null;
 }): string {
   const { player } = r;
   const keeper = usualGroup(r.appearances) === 'goalkeeper';
@@ -422,6 +431,7 @@ function formatPlayerRecord(r: {
     }
     if (ordered.length > MAX_LINES - 8) lines.push(`(${ordered.length - (MAX_LINES - 8)} more season and competition lines)`);
   }
+  if (r.howHePlays) lines.push(r.howHePlays);
   if (r.firstStored) lines.push(`His stored matches run from ${r.firstStored} to ${r.lastStored}. Matches are kept one by one for the season in progress and the one before it, in the leagues and competitions in scope, read as the store fills.`);
   if (r.wholeSeasons.length) {
     const keeperSeasons = r.wholeSeasons.some((row) => row.position === 'goalkeeper');
@@ -465,7 +475,7 @@ function formatPlayerRecord(r: {
   for (const c of r.conflicts.slice(0, 6)) {
     lines.push(`Sources disagree on ${c.field} for ${c.season}, ${c.club}: ${c.valueA} from ${c.sourceA}, ${c.valueB} from ${c.sourceB}. Both are kept.`);
   }
-  lines.push('Box scores only: no expected goals, passing, carrying, pressing or defensive actions. Minutes are worked out from substitutions, with added time left out.');
+  lines.push(`${r.howHePlays ? 'No expected goals, dribbles, pressing or sweeping, and passing and defending only in the line above' : 'Box scores only: no expected goals, passing, carrying, pressing or defensive actions'}. Minutes are worked out from substitutions, with added time left out.`);
   return lines.join('\n');
 }
 

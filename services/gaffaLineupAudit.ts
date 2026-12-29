@@ -388,7 +388,7 @@ export function computeGaffaClubAlerts(
       id: 'uncovered-slots',
       severity: 'warning',
       text: `No eligible bench auto-sub cover for ${audit.uncoveredSlots.join(', ')} in your saved XI.`,
-      prompt: `Audit my saved XI and bench order — which starter slots lack auto-sub cover and how should I set my bench?`,
+      prompt: `Audit my saved XI and bench — which starter slots lack auto-sub cover and who should be on my bench?`,
     });
   }
 
@@ -422,9 +422,9 @@ export function formatLineupAuditPromptBlock(
     const scout = scoutTag(s);
     const cover =
       s.coveringBench.length > 0
-        ? `Auto-sub cover (in DEF→MID→ATT→FLEX order): ${s.coveringBench
+        ? `Auto-sub cover (highest scorer comes on): ${s.coveringBench
             .map((c) => `${c.name} [${c.benchSlot}]${c.oopIfSubbed ? ' (20% OOP if subbed)' : ''}`)
-            .join(' → ')}`
+            .join(', ')}`
         : 'NO BENCH AUTO-SUB COVER';
     return `  - [${s.slot}] ${s.name} (primary ${s.primary_position}${sec}, ${s.pl_team ?? '?'})${scout}${oop}${inelig} | ${cover}`;
   });
@@ -447,10 +447,10 @@ Starters with 20% OOP penalty: ${audit.oopStarters.map((s) => `${s.name} (${s.sl
 Starter slots with ZERO eligible bench cover: ${audit.uncoveredSlots.join(', ') || 'none — all slots covered'}
 Legal formations fillable cleanly (no OOP penalty) from current active/bench squad: ${cleanFormations.join(', ') || 'none without a positional gap'}
 
-Starting XI & Auto-Sub Chain:
+Starting XI & Auto-Sub Cover:
 ${starterLines.join('\n') || '  (empty)'}
 
-Bench Order (checked strictly DEF → MID → ATT → FLEX):
+Bench (the order doesn't matter: the highest-scoring eligible player who played comes on):
 ${benchLines.join('\n') || '  (empty)'}
 </locked_lineup_audit>`;
 }

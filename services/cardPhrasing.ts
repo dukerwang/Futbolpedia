@@ -267,6 +267,12 @@ export function visibleProseFields(card: PlayerProfile): VisibleField[] {
       if (card.version) card.version.peakContext = t;
     });
   }
+  if (card.leadMoment) {
+    add('leadMoment', 'leadMoment', card.leadMoment, (t) => {
+      if (t.trim()) card.leadMoment = t;
+      else delete card.leadMoment;
+    });
+  }
   add('shortBio', 'shortBio', card.shortBio, (t) => {
     card.shortBio = t;
   });
@@ -606,7 +612,7 @@ function replacementStillTriggers(item: FlaggedSentence, replacement: string, ca
  * that do not appear anywhere in `fieldText` or the card's player, club, or nationality fields.
  * Blocks rewrites from introducing unverified clubs, players, managers, or competitions.
  */
-function findIntroducedProperNouns(replacement: string, fieldText: string, card: PlayerProfile): string[] {
+export function findIntroducedProperNouns(replacement: string, fieldText: string, card: PlayerProfile): string[] {
   const allowedSource = [
     fieldText,
     card.basicInfo?.name ?? '',

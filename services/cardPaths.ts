@@ -4,8 +4,10 @@ import { cardEdition, getDossierEvaluationDate, toBasePlayerSlug } from './dossi
 /**
  * Futbolpedia's shareable addresses, read the same way in the browser and on the server:
  * `/p/<player>` (the player's default card), `/p/<player>/prime`, `/p/<player>/era/<YYYY-YY>`,
- * `/p/<player>/season/<YYYY-YY>`, `/p/<player>/<YYYY-MM-DD>` (one earlier rating) and
- * `/c/<code>` (a shared conversation). Pure: no reads, no clock unless one is passed in.
+ * `/p/<player>/season/<YYYY-YY>`, `/p/<player>/<YYYY-MM-DD>` (one earlier rating),
+ * `/compare/<specA>` (Compare with first player chosen), `/compare/<specA>/vs/<specB>`
+ * (two cards side by side), and `/c/<code>` (a shared conversation). Pure: no reads, no clock
+ * unless one is passed in.
  */
 
 export type CardAddressEdition = 'default' | 'prime' | 'era' | 'season' | 'dated';
@@ -23,6 +25,8 @@ export interface CardAddress {
 export type ParsedAddress =
   | { kind: 'card'; address: CardAddress; canonical: boolean }
   | { kind: 'chat'; code: string; canonical: boolean }
+  | { kind: 'compare'; a: CardAddress; b: CardAddress; canonical: boolean }
+  | { kind: 'compare_pick'; a: CardAddress; canonical: boolean }
   | null;
 
 /** A current card stays its player's default card for this long after its evaluation date. */
@@ -35,6 +39,56 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CODE_RE = /^[A-Za-z0-9]{4,16}$/;
 
 const isRealDate = (s: string): boolean => DATE_RE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+
+/** Encodes a `CardAddress` into a compact single path segment for `/compare/<aSpec>/vs/<bSpec>`. */
+export function encodeCompareSpec(a: CardAddress): string {
+  switch (a.edition) {
+    case 'default':
+      return a.player;
+    case 'prime':
+      return `${a.player}--prime`;
+    case 'dated':
+      return `${a.player}--${a.date}`;
+    default:
+      return `${a.player}--${a.edition}--${a.window}`;
+  }
+}
+
+export function decodeCompareSpec(spec: string): CardAddress | null {
+  const parts = spec.toLowerCase().split('--').filter(Boolean);
+  if (parts.length === 0) return null;
+  const player = parts[0];
+  if (!PLAYER_RE.test(player)) return null;
+  if (parts.length === 1) return { player, edition: 'default' };
+  if (parts.length === 2 && parts[1] === 'prime') return { player, edition: 'prime' };
+  if (parts.length === 2 && isRealDate(parts[1])) return { player, edition: 'dated', date: parts[1] };
+  if (parts.length === 3 && (parts[1] === 'era' || parts[1] === 'season') && WINDOW_RE.test(parts[2])) {
+    return { player, edition: parts[1], window: parts[2] };
+  }
+  return null;
+}
+
+export function comparePickPath(a: CardAddress): string {
+  return `/compare/${encodeCompareSpec(a)}`;
+}
+
+export function comparePickPathFromCardPath(pathA: string): string | null {
+  const pa = parsePath(pathA);
+  if (pa?.kind !== 'card') return null;
+  return comparePickPath(pa.address);
+}
+
+export function comparePath(a: CardAddress, b: CardAddress, scenario?: string): string {
+  const base = `/compare/${encodeCompareSpec(a)}/vs/${encodeCompareSpec(b)}`;
+  return scenario ? `${base}?scenario=${encodeURIComponent(scenario)}` : base;
+}
+
+export function comparePathFromCardPaths(pathA: string, pathB: string, scenario?: string): string | null {
+  const pa = parsePath(pathA);
+  const pb = parsePath(pathB);
+  if (pa?.kind !== 'card' || pb?.kind !== 'card') return null;
+  return comparePath(pa.address, pb.address, scenario);
+}
 
 /**
  * Reads an address. `canonical` is false when the address only differs from its canonical form
@@ -54,6 +108,19 @@ export function parsePath(pathname: string): ParsedAddress {
   if (parts[0] === 'c' && parts.length === 2 && CODE_RE.test(parts[1])) {
     const code = parts[1].toUpperCase();
     return { kind: 'chat', code, canonical: raw === `/c/${code}` };
+  }
+  if (parts[0] === 'compare' && parts.length === 2) {
+    const a = decodeCompareSpec(parts[1]);
+    if (!a) return null;
+    const canon = comparePickPath(a);
+    return { kind: 'compare_pick', a, canonical: raw === canon };
+  }
+  if (parts[0] === 'compare' && parts.length === 4 && parts[2].toLowerCase() === 'vs') {
+    const a = decodeCompareSpec(parts[1]);
+    const b = decodeCompareSpec(parts[3]);
+    if (!a || !b) return null;
+    const canon = comparePath(a, b);
+    return { kind: 'compare', a, b, canonical: raw === canon };
   }
   if (parts[0] !== 'p') return null;
 

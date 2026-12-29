@@ -43,6 +43,7 @@ import { createEspnPacer } from "./services/kb/espnPacer";
 import { memoryAppearanceStore, supabaseAppearanceStore } from "./services/kb/appearancesStore";
 import { createAppearanceFill } from "./services/kb/appearancesFill";
 import { createKbRecords } from "./services/kb/records";
+import { createSeasonFigures } from "./services/kb/seasonFigures";
 import { RECORD_LIMITS, recordsHandlers } from "./services/kb/recordsRoute";
 import { ceilingFromEnv, createSizeGuard, megabytes } from "./services/kb/sizeGuard";
 import { createPageFetcher, isPrivateAddress } from "./services/kb/observationsFetch";
@@ -65,6 +66,7 @@ import { registerAdminRoutes } from "./services/adminAccess";
 import { createUsageLimiter, isLimitRefusal, memoryUsageStore, supabaseUsageStore } from "./services/usageLimits";
 import { extractClientIp } from "./services/visitorIdentity";
 import { CHAT_IMAGE_BODY_LIMIT, createTurnHandlers, RATING_BODY_LIMIT, TITLE_BODY_LIMIT } from "./services/turnApi";
+import { createCompareApiHandlers, COMPARE_BODY_LIMIT } from "./services/compareApi";
 import { createRatingReopener, supabaseReopenStore } from "./services/ratingReopen";
 import { CARD_SHARE_BODY_LIMIT, CHAT_SHARE_BODY_LIMIT, createCardHandlers } from "./services/cardApi";
 import { checkCardSigningSecretAtStartup } from "./services/cardSigning";
@@ -144,6 +146,7 @@ async function startServer() {
   app.post("/api/chat/title", rejectOverLimit(TITLE_BODY_LIMIT));
   app.post("/api/cards/share", rejectOverLimit(CARD_SHARE_BODY_LIMIT));
   app.post("/api/chats", rejectOverLimit(CHAT_SHARE_BODY_LIMIT));
+  app.post("/api/compare/analyze", rejectOverLimit(COMPARE_BODY_LIMIT));
 
   app.use(express.json({ limit: "10mb" }));
   app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
@@ -201,7 +204,7 @@ async function startServer() {
     }
     return next();
   };
-  app.use(["/api/chat", "/api/ratings", "/api/cards", "/api/chats"], checkClientBuild);
+  app.use(["/api/chat", "/api/ratings", "/api/cards", "/api/chats", "/api/compare"], checkClientBuild);
 
   // Phase 2 server-side pipeline and card/chat endpoints (dark-launched before Phase 3 cutover).
   // Pass "" (not undefined) when disabled so `signCard` never falls back to a rejected short env var.
@@ -227,6 +230,10 @@ async function startServer() {
         }
       : {}),
   });
+  const compareHandlers = createCompareApiHandlers({
+    limiter: usageLimiter,
+    visitorSecret,
+  });
   app.post("/api/chat/turn", turnHandlers.chatTurn);
   app.post("/api/ratings", turnHandlers.rate);
   app.post("/api/chat/title", turnHandlers.chatTitle);
@@ -236,6 +243,7 @@ async function startServer() {
   app.post("/api/cards/share", cardHandlers.shareCard);
   app.post("/api/chats", cardHandlers.createSharedChat);
   app.get("/api/chats/:code", cardHandlers.getSharedChat);
+  app.post("/api/compare/analyze", compareHandlers.analyze);
 
   // API Routes
   app.get("/api/health", (_req, res) => {
@@ -946,6 +954,7 @@ async function startServer() {
     identity: async (name, hint) => (await kb.whoIs(name, hint)).result,
     fillClub: (club, deadline) => appearanceFill.fillClub(club, deadline),
     wikipedia: (name, title) => history.playerArticle(name, title),
+    seasonFigures: createSeasonFigures({ pacer: appearancePacer }),
     guard: kbSizeGuard,
   });
   const recordsSalt = randomBytes(16).toString("hex");

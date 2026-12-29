@@ -209,7 +209,7 @@ async function main(): Promise<void> {
     const input = todo.reduce((n, g) => n + buildRatingCasePrompt(withEvidence(g.card), isPrimeCard(g.card)).length / 4 + 400, 0);
     const cost = (output: number) => ((input * ASSUMED_PRICES.inputPerMillion + todo.length * output * ASSUMED_PRICES.outputPerMillion) / 1e6).toFixed(2);
     console.log(`Dry run: ${todo.length} ${edition} cards, ${todo.length} calls (one more for each reason that loses its opening) + 1 cap check, 0 searches. No call is made.`);
-    console.log(`Expected $${cost(1300)}; $${cost(3000)} if the model thinks far longer. Prices are the placeholders in scripts/eval-consistency.ts.`);
+    console.log(`Expected $${cost(1300)}; $${cost(3000)} if the model thinks far longer. Prices are the published rates in scripts/eval-consistency.ts.`);
     return;
   }
 

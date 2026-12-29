@@ -266,6 +266,11 @@ export const PLAYER_PROFILE_SYNTHESIS_SCHEMA: Record<string, unknown> = {
       description:
         'Min 80 words. Biographical introduction giving career path, positional evolution, standing, and trajectory rather than recapping Tactical Brief, Strengths, Latest Update, or Peak Context. Grounded in verified facts with no invented figures.',
     },
+    leadMoment: {
+      type: Type.STRING,
+      description:
+        '30 to 50 words (2-3 short plain sentences) capturing one memorable match picture specific to this edition. Plain spoken football English, varied rhythm, no ratings, no jargon, no forced weakness.',
+    },
     shareLine: {
       type: Type.STRING,
       description:
@@ -377,6 +382,7 @@ export interface RawSynthesizedProfile {
   attributes?: Partial<Attributes>;
   goalkeeperAttributes?: Partial<GoalkeeperAttributes>;
   shortBio?: string;
+  leadMoment?: string;
   shareLine?: string;
   playstyleAndRole?: {
     playstyle?: { archetype?: string; description?: string };
@@ -415,6 +421,20 @@ export const createDefaultProfile = (): PlayerProfile => {
     },
     latestUpdate: 'Update not available.',
   };
+};
+
+/** The longest `leadMoment` a card keeps; anything longer is dropped so openings stay concise. */
+export const LEAD_MOMENT_MAX_CHARS = 420;
+
+export const cleanLeadMoment = (raw: unknown): string | undefined => {
+  if (typeof raw !== 'string') return undefined;
+  const text = raw
+    .replace(/\s*\[[\d\s,]+\]\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^["'“‘]+|["'”’]+$/g, '')
+    .trim();
+  return text && text.length <= LEAD_MOMENT_MAX_CHARS ? text : undefined;
 };
 
 /** The longest `shareLine` a card keeps; a longer one is dropped rather than cut mid-sentence. */
@@ -529,6 +549,9 @@ export const sanitizeProfileData = (
   const clean = (str: string): string => (str || '').replace(/\s*\[[\d\s,]+\]\s*/g, ' ').trim();
 
   sanitized.shortBio = clean(sanitized.shortBio);
+  const leadMoment = cleanLeadMoment(raw.leadMoment);
+  if (leadMoment) sanitized.leadMoment = leadMoment;
+  else delete sanitized.leadMoment;
   const shareLine = cleanShareLine(raw.shareLine);
   if (shareLine) sanitized.shareLine = shareLine;
   else delete sanitized.shareLine;
@@ -1108,7 +1131,7 @@ export type FinishDraftParams = RatingVersionParams &
 export function finishSynthesisDraft(
   raw: RawSynthesizedProfile,
   params: FinishDraftParams,
-): { profile: PlayerProfile; issues: string[]; figureIssues: string[] } {
+): { profile: PlayerProfile; ungated: PlayerProfile; issues: string[]; figureIssues: string[] } {
   // One player, one name: the card always goes under the name he is commonly known by, so a
   // request by his full name or a nickname never publishes a second card for him.
   const named =
@@ -1182,7 +1205,7 @@ export function finishSynthesisDraft(
   // Every figure in the card's prose is held to what the rating read (services/cardFigures.ts): the
   // card comes back with those sentences removed, and the findings let a rater rewrite them once.
   const figures = checkCardFigures(profile, params.foundationText, { historical: params.isHistorical });
-  return { profile: figures.profile, issues, figureIssues: [...cardFigureIssues(figures.findings), ...cardSourceNameIssues(figures.profile)] };
+  return { profile: figures.profile, ungated: profile, issues, figureIssues: [...cardFigureIssues(figures.findings), ...cardSourceNameIssues(figures.profile)] };
 }
 
 export async function synthesizePlayerDossier(
