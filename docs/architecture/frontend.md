@@ -10,6 +10,8 @@ Two persistence layers:
 - **`localStorage`** — Conversations (`futbolpedia-conversations`), active dossiers (`futbolpedia-global-dossiers`), theme, active conversation ID
 - **Supabase (server-only access)** — `player_profiles` (dossier cache, `player_data` JSONB), `dossier_revisions`, `shared_conversations` (share codes), `usage_counters` and `usage_distinct_cards` (shared server rate-limit counters), the shared `club_managers`, `club_snapshots` and `era_snapshots` caches, `kb_entities` and `kb_lookups`, `kb_team_strength`, `kb_matches`, `kb_appearances`, `kb_player_seasons`, `kb_conflicts`, `kb_events` and `kb_observations`. The browser never connects to Supabase; the server reads and writes with `SUPABASE_SECRET_KEY` (Phase 5 migrations close the remaining public write/read policies and grants; historical evals read cards with `SUPABASE_SECRET_KEY` inside the read-only wrapper in `scripts/eval-history.ts`).
 
+While a reply is on its way, the progress line stays and the composer stays locked until the reply's first words arrive; a scorecard alone doesn't clear them. The conversation can't be shared until its reply finishes, so a shared copy never holds half a reply.
+
 On init, `App.tsx` runs a migration path: old `futbolpedia-chat-history` / `futbolpedia-all-profiles` keys are consolidated into the newer `futbolpedia-conversations` schema. A one-time purge (`services/legacyDossiers.ts`, flag `futbolpedia-legacy-purge-v1`) then drops local cards from before the current pipeline, and any card whose player and edition the shared store has never held. Conversation titles are written by Flash from the opening exchange (`services/chatTitle.ts`); a rename sets `titleSource: 'user'` and is never overwritten.
 
 ## Styling and Load
