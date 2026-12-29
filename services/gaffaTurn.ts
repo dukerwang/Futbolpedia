@@ -203,10 +203,28 @@ const isKnownRealWorldClub = (folded: string): boolean => {
   return Boolean(m && m.length === 1 && m[0].trim().toLowerCase() === folded);
 };
 
+/** Stopwords, common adjectives, and generic football/club nouns that alone cannot identify a rival club prefix. */
+const GENERIC_CLUB_PREFIX_WORDS = new Set([
+  'a', 'an', 'the', 'of', 'in', 'on', 'at', 'to', 'for', 'from', 'by', 'with', 'and', 'or', 'no', 'not',
+  'is', 'are', 'was', 'were', 'be', 'my', 'our', 'your', 'their', 'his', 'her', 'its', 'this', 'that',
+  'all', 'new', 'old', 'big', 'little', 'great', 'good', 'best', 'top', 'first', 'last', 'one', 'two',
+  'man', 'men', 'boy', 'boys', 'king', 'kings', 'super', 'hot', 'red', 'blue', 'white', 'black', 'green', 'gold', 'golden',
+  'fc', 'cf', 'sc', 'ac', 'afc', 'cfc', 'lfc', 'mfc', 'ufc', 'rfc', 'club', 'team', 'side', 'xi', 'eleven',
+  'united', 'utd', 'city', 'town', 'athletic', 'rovers', 'wanderers', 'albion', 'palace', 'villa', 'forest',
+  'county', 'hotspur', 'sporting', 'real', 'inter', 'olympic', 'olympique', 'dynamo', 'racing', 'union',
+  'football', 'futbol', 'soccer', 'match', 'game', 'goal', 'goals', 'ball', 'pitch', 'league', 'cup',
+  'play', 'player', 'players', 'squad', 'lineup', 'bench', 'star', 'stars', 'pro', 'pros',
+  'north', 'south', 'east', 'west', 'central', 'royal', 'young',
+]);
+
+/** A shortened club prefix must contain a number (e.g. "08") or a distinctive non-generic word. */
+const hasDistinctivePrefixToken = (tokens: string[]): boolean =>
+  tokens.some((t) => /\d/.test(t) || (t.length >= 3 && !GENERIC_CLUB_PREFIX_WORDS.has(t)));
+
 /**
  * Whether the message names the user's own club, this week's matchup opponent, or another club in
  * `bag.other_clubs` (full name, or a distinctive 2+ word prefix such as "united 08" for
- * "United 08' Vol.2" that isn't itself a known real-world club name).
+ * "United 08' Vol.2" that isn't itself a known real-world club name or generic English/football words).
  */
 export function mentionsLeagueClub(message: string, bag: GaffaContextBag): boolean {
   if (!bag.connected) return false;
@@ -224,8 +242,9 @@ export function mentionsLeagueClub(message: string, bag: GaffaContextBag): boole
     if (!isKnownRealWorldClub(folded) && padded.includes(` ${folded} `)) return true;
     const tokens = folded.split(' ');
     for (let len = 2; len < tokens.length; len++) {
-      const prefix = tokens.slice(0, len).join(' ');
-      if (prefix.length < 6 || isKnownRealWorldClub(prefix)) continue;
+      const prefixTokens = tokens.slice(0, len);
+      const prefix = prefixTokens.join(' ');
+      if (prefix.length < 6 || isKnownRealWorldClub(prefix) || !hasDistinctivePrefixToken(prefixTokens)) continue;
       if (padded.includes(` ${prefix} `)) return true;
     }
   }
@@ -342,13 +361,17 @@ function tradePlayerNames(bag: GaffaContextBag | undefined, targetPlayers: reado
 }
 
 const HISTORICAL_THREAD_CUE = /\b(prime|peak|all[- ]time|(?:19|20)\d0s)\b/i;
+const CLUB_FOLLOW_UP_LINK_RE =
+  /\b(?:i|i['’](?:m|d|ll|ve)|my|our|mine|he|him|his|they|them|their|it|that|this|those|these)\b/i;
 
 /**
  * Whether this turn is explicitly about the user's current-season Gaffa club or league (trade,
  * lineup, market, rules, squad management, or naming a club in the league). Such turns are never
  * historical football debates, even when a rival Gaffa club's name echoes a past team or year
  * (e.g. "United 08", "Arsenal 2004", "Prime FC"). Mere mentions of a roster player do not qualify,
- * so "Was prime Rooney better than Saka is now?" still runs as a historical comparison.
+ * so "Was prime Rooney better than Saka is now?" still runs as a historical comparison, and a
+ * follow-up must link back to the club (I/my/our, roster player, money, or a back-referencing
+ * pronoun without introducing an unrelated subject).
  */
 export function isGaffaClubQuery(
   message: string,
@@ -358,10 +381,12 @@ export function isGaffaClubQuery(
   if (!bag?.connected) return false;
   if (explicitClubFocusOfMessage(message, bag) !== 'none') return true;
   if (HISTORICAL_THREAD_CUE.test(message) || pastSeasonIn(message) !== null) return false;
-  const words = message.trim().split(/\s+/).filter(Boolean).length;
-  const followsThread =
-    words <= 14 || rosterPlayersNamed(message, bag.roster ?? []).length > 0 || !namesOtherSubject(message, bag);
-  if (!followsThread) return false;
+  if (namesOtherSubject(message, bag)) return false;
+  const linksBack =
+    CLUB_FOLLOW_UP_LINK_RE.test(message) ||
+    OUTGOING_CASH_RE.test(message) ||
+    rosterPlayersNamed(message, bag.roster ?? []).length > 0;
+  if (!linksBack) return false;
   const earlier = history.filter(isUserText).map((m) => m.content as string).reverse();
   for (let i = 0; i < Math.min(earlier.length, FOCUS_LOOKBACK); i++) {
     if (explicitClubFocusOfMessage(earlier[i], bag) !== 'none') return true;
