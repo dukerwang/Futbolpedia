@@ -31,6 +31,7 @@ export interface FigureClaim {
 /** Stat nouns and how each one appears in evidence (FPL lines, ESPN tables, digests). */
 const STAT_NOUNS: [RegExp, string[], string[]][] = [
   [/^goals?$/, ['goal', 'scored', 'scorer'], ['g\\b']],
+  [/^(?:fantasy|fpl) assists?$/, ['fantasy assist', 'fpl assist'], ['fa\\b']],
   [/^assists?$/, ['assist'], ['a\\b']],
   [/^(?:appearances|apps|games|matches)$/, ['appearance', 'apps', 'game', 'match', 'played'], []],
   [/^starts?$/, ['start'], []],
@@ -51,8 +52,8 @@ const statWords = (noun: string): { near: string[]; suffix: string[] } => {
   return hit ? { near: hit[1], suffix: hit[2] } : { near: [noun.replace(/s$/, '')], suffix: [] };
 };
 
-const STAT_NOUN_SOURCE =
-  "goals?|assists?|appearances|apps|starts|minutes|clean sheets?|points|pts|shots(?: on target)?|dribbles|tackles|interceptions|key passes|passes|chances(?: created)?|big chances|saves|offsides|pressures|recoveries|duels|touches|crosses|blocks|clearances|fouls|wins|victories|draws|defeats|losses|caps|hat-tricks?|titles|trophies|honours|awards|ballon d'ors|selections|finals";
+export const STAT_NOUN_SOURCE =
+  "goals?|fantasy assists?|fpl assists?|assists?|appearances|apps|starts|minutes|clean sheets?|points|pts|shots(?: on target)?|dribbles|tackles|interceptions|key passes|passes|chances(?: created)?|big chances|saves|offsides|pressures|recoveries|duels|touches|crosses|blocks|clearances|fouls|wins|victories|draws|defeats|losses|caps|hat-tricks?|titles|trophies|honours|awards|ballon d'ors|selections|finals";
 
 /** A stat noun just before a number, which names what the number counts. */
 const LABEL = new RegExp(`\\b(?:${STAT_NOUN_SOURCE})\\s+$`, 'i');
@@ -359,20 +360,25 @@ const inStartsList = (corpus: string, at: number): boolean => {
 
 /**
  * A club report's season list (`formatClubReport`) names its columns once, in its header, so an
- * entry's starts ("Name 11, 912', 0G 5A") have no word beside them. Goals, assists and minutes carry
- * their own marks.
+ * entry's starts ("Name 11, 912', 0G 5FA") have no word beside them. Goals, fantasy assists and
+ * minutes carry their own marks; older cached lists used A instead of FA.
  */
-const SEASON_LIST_HEADER = 'premier league this season, by minutes (starts, minutes, goals, assists): ';
+const SEASON_LIST_HEADERS = [
+  'premier league this season, by minutes (starts, minutes, goals, fantasy assists): ',
+  'premier league this season, by minutes (starts, minutes, goals, assists): ',
+];
 /** One entry, and only a whole one: the list ends where the next text isn't another. */
-const SEASON_LIST_ENTRY = /([^;:\n\\]{1,80}? )(\d{1,2}), \d{1,4}', \d+g \d+a(?:; )?/y;
+const SEASON_LIST_ENTRY = /([^;:\n\\]{1,80}? )(\d{1,2}), \d{1,4}', \d+g \d+(?:fa|a)(?:; )?/y;
 
 /** Where each entry's starts sit in the evidence's season lists. */
 function seasonListStarts(corpus: string): { at: number; value: string }[] {
   const found: { at: number; value: string }[] = [];
-  for (let i = corpus.indexOf(SEASON_LIST_HEADER); i >= 0; i = corpus.indexOf(SEASON_LIST_HEADER, i + 1)) {
-    const entry = new RegExp(SEASON_LIST_ENTRY);
-    entry.lastIndex = i + SEASON_LIST_HEADER.length;
-    for (let m = entry.exec(corpus); m; m = entry.exec(corpus)) found.push({ at: m.index + m[1].length, value: m[2] });
+  for (const header of SEASON_LIST_HEADERS) {
+    for (let i = corpus.indexOf(header); i >= 0; i = corpus.indexOf(header, i + 1)) {
+      const entry = new RegExp(SEASON_LIST_ENTRY);
+      entry.lastIndex = i + header.length;
+      for (let m = entry.exec(corpus); m; m = entry.exec(corpus)) found.push({ at: m.index + m[1].length, value: m[2] });
+    }
   }
   return found;
 }
@@ -394,13 +400,28 @@ function fitsSeasonList(claim: FigureClaim, chunk: string): boolean {
   return anywhere === null || anywhere === 'league';
 }
 
+/** FPL's fantasy-assist figures must not vouch for official assist claims. Strip the entire
+ * known FPL season rows (including the old unlabelled rows in cached thread evidence) rather
+ * than just the count, because the proximity check can also match a neighbouring number.
+ * Explicit fantasy-assist counts in free-text evidence are removed, leaving official figures.
+ * Line delimiters may be actual newlines or escaped newlines in a tool's JSON result. */
+function withoutFantasyAssistEvidence(corpus: string): string {
+  return corpus
+    .replace(/premier league this season \(fantasy premier league data\): [^\n\\]*/g, ' ')
+    .replace(/premier league this season, by minutes \(starts, minutes, goals, (?:fantasy )?assists\): [^\n\\]*/g, ' ')
+    .replace(/\b\d+\s+(?:fantasy|fpl)\s+assists?\b/g, ' ')
+    .replace(/\b(?:fantasy|fpl)\s+assists?\s*[:=]?\s*\d+\b/g, ' ')
+    .replace(/\b\d+\s+assists?\s+(?:in|for)\s+(?:fpl|fantasy premier league)\b/g, ' ');
+}
+
 /**
  * Whether the evidence holds this figure: the quote's words, the exact decimal, or the number (or
  * the whole fraction) beside one of its words or under a list heading that names it. `chunk` is the
  * sentence or cell the figure sits in.
  */
 export function isSupported(claim: FigureClaim, evidence: string, scope?: FigureScope, chunk: string = claim.text): boolean {
-  const corpus = fold(evidence).replace(/(?<=\d),(?=\d{3}\b)/g, '');
+  const folded = fold(evidence).replace(/(?<=\d),(?=\d{3}\b)/g, '');
+  const corpus = claim.kind === 'stat' && claim.near.includes('assist') ? withoutFantasyAssistEvidence(folded) : folded;
   if (claim.kind === 'quote') {
     const words = fold(claim.value).replace(/[^a-z0-9' ]/g, '').split(' ').filter(Boolean);
     const opening = words.slice(0, 6).join(' ');

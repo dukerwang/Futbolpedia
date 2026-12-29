@@ -56,8 +56,22 @@ export function sharedPlayers(question: string, answer: string, library: CardOut
   return matches.sort((a, b) => a.order - b.order).slice(0, 2).map(m => m.card);
 }
 
-/** Pick follow-ups locally. Opening a link must never trigger a paid chat turn. */
-export function relatedQuestions(question: string, answer: string, cards: CardOutline[]): string[] {
+/** True when a shared conversation is a Gaffa chat (e.g. contains a trade scorecard). */
+export function sharedIsGaffa(messages: ChatMessage[]): boolean {
+  return messages.some(
+    (m) => Boolean(m.gaffaScorecard) || Boolean(m.blocks?.some((b) => b.kind === 'scorecard')),
+  );
+}
+
+/** Pick follow-ups locally. Opening a link must never trigger a paid chat turn.
+ * Shared Gaffa conversations skip generic historical follow-ups. */
+export function relatedQuestions(
+  question: string,
+  answer: string,
+  cards: CardOutline[],
+  opts: { gaffa?: boolean } = {},
+): string[] {
+  if (opts.gaffa) return [];
   const club = question.match(KNOWN_CLUB_REGEX)?.[0] ?? question.match(/\b(?:Lazio|Atalanta|Roma|Fiorentina|Wolves|West Ham|Crystal Palace|Everton|Fulham|Leeds|Sunderland)\b/i)?.[0];
   const [first, second] = cards;
   const name = first?.basicInfo.name;

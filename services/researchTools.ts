@@ -12,7 +12,7 @@ import type { HistoryResult } from './historyFootball';
 import { WIKIDATA_ENTITY_PAGE, formatWhoIs, type WhoIsResponse } from './kb/identity';
 import { getCardKey } from './dossierCards';
 import { lookUpDossier } from './dossierLookup';
-import { serializeProfileForHistory } from './dossierContext';
+import { serializeCardForReference } from './dossierContext';
 import {
   addEvidence,
   addGap,
@@ -48,8 +48,8 @@ export interface ResearchCall {
 }
 
 /** How the brief and reflect prompts describe the tools. */
-export const RESEARCH_TOOL_GUIDE = `- club_recent_team (subject: club name): live data for clubs in the major European leagues and several others: results in all competitions, the starting XI and formation of each of its last four competitive matches with every starter's position and the subs used, and next fixtures. For Premier League clubs it adds every player's starts, minutes, goals and assists this season and the injury and suspension list with return news. The most reliable source for who is actually playing and where.
-- player_season (subject: player's full name): Premier League players only: his club, position, starts, minutes, goals, assists, expected goals and assists this season, and injury status. For players elsewhere, use web_search.
+export const RESEARCH_TOOL_GUIDE = `- club_recent_team (subject: club name): live data for clubs in the major European leagues and several others: results in all competitions, the starting XI and formation of each of its last four competitive matches with every starter's position and the subs used, and next fixtures. For Premier League clubs it adds every player's starts, minutes, goals and fantasy assists this season and the injury and suspension list with return news. The most reliable source for who is actually playing and where.
+- player_season (subject: player's full name): Premier League players only: his club, position, starts, minutes, goals, fantasy assists, expected goals and assists this season, and injury status. Fantasy assists are not competition assists. Use a competition match record or authoritative web source for official assists. For players elsewhere, use web_search.
 - league_table (subject: league name; country when the name is shared): the current table with points and goal difference, for the major European leagues, the Champions and Europa League phases, and several others.
 - web_search (subject: the search query): web search with a digest of what the results say, each point dated by its source's publication date, with sources. Use it for tactical analysis, match reports, transfers and their dates, news, and anything the other tools don't cover. Write the query as a researcher would type it, specific and tied to the current season.
 - card (subject: player's name; edition: current or prime): Futbolpedia's stored dossier card for the player, with his ratings and attributes.
@@ -192,7 +192,7 @@ export const liveToolset = (cardPool: PlayerProfile[], get: LiveGet = getLive): 
   async card(name, edition) {
     const hit = await lookUpDossier(name, cardPool, edition === 'prime').catch(() => null);
     return hit?.status === 'found'
-      ? found({ kind: 'card', label: `${hit.card.basicInfo.name} (stored card)`, content: serializeProfileForHistory(hit.card), cardKey: getCardKey(hit.card) })
+      ? found({ kind: 'card', label: `${hit.card.basicInfo.name} (stored card)`, content: serializeCardForReference(hit.card), cardKey: getCardKey(hit.card) })
       : none('empty', 'no stored card');
   },
   async clubSeason(club, season) {

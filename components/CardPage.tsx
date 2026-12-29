@@ -5,6 +5,7 @@ import { CardBody } from './cardParts';
 import { parsePath } from '../services/cardPaths';
 import { cardEdition, getDossierEvaluationDate } from '../services/dossierCards';
 import { fetchCardPageFromApi, type CardPage as ResolvedCardPage } from '../services/cardClient';
+import type { CardChange } from '../services/cardTypes';
 import { cardTitle } from '../services/shareMeta';
 import { starterQuestions } from '../services/starterQuestions';
 import { EditionLabel, InkLabel } from './EditionLabel';
@@ -175,6 +176,35 @@ const AskBlock: React.FC<{ card: PlayerProfile; onAsk: CardPageProps['onAsk'] }>
   );
 };
 
+/** What new facts have changed on this card since it was rated: the numbers, the fact and why it counted. */
+const ChangeList: React.FC<{ changes: CardChange[] }> = ({ changes }) => (
+  <div className="mt-4 pt-4 border-t border-charcoal/[0.08] dark:border-white/[0.07]">
+    <h3 className="text-[13px] font-semibold text-charcoal dark:text-white">Changed by New Facts</h3>
+    <ol className="mt-2 space-y-4">
+      {changes.map((c) => {
+        const moves = [
+          { label: 'Overall', from: c.from.overall, to: c.to.overall },
+          { label: 'Potential', from: c.from.potential, to: c.to.potential },
+        ].filter((m) => m.from !== m.to && !(m.label === 'Potential' && c.from.overall === c.from.potential && c.to.overall === c.to.potential));
+        return (
+          <li key={`${c.date} ${c.fact}`} className="text-[13px] leading-relaxed text-charcoal/75 dark:text-cream-300">
+            <p className="flex flex-wrap items-baseline gap-x-3">
+              <span className="text-[12px] text-charcoal/60 dark:text-cream-400">{fmtDay(c.date)}</span>
+              {moves.map((m) => (
+                <span key={m.label} className="font-semibold text-charcoal dark:text-cream-100" style={LINING}>
+                  {m.label} {m.from} to {m.to}
+                </span>
+              ))}
+            </p>
+            <p className="mt-1">{c.fact}</p>
+            {c.why && <p className="mt-1">{c.why}</p>}
+          </li>
+        );
+      })}
+    </ol>
+  </div>
+);
+
 const HistoryBlock: React.FC<{ page: Extract<ResolvedCardPage, { kind: 'card' }>; onNavigate: CardPageProps['onNavigate'] }> = ({ page, onNavigate }) => {
   const { card, history, banner } = page;
   const type = cardEdition(card);
@@ -230,13 +260,14 @@ const HistoryBlock: React.FC<{ page: Extract<ResolvedCardPage, { kind: 'card' }>
   } else if (banner?.kind === 'superseded_prime') {
     body = 'This prime was later re-rated over a different window, so it no longer answers for the player’s prime. It stays here, with its own link, as a record.';
   } else {
-    body = 'A prime rates the player at their best, over a window of up to three seasons. It’s fixed once rated.';
+    body = 'A prime rates the player at their best, over a window of up to three seasons. It changes only when it’s re-rated or a new fact changes the case for it.';
   }
 
   return (
     <section className="rounded-2xl border border-cream-300/80 dark:border-charcoal-border bg-white dark:bg-charcoal-surface shadow-paper p-5">
       <h2 className="font-serif font-bold text-[17px] text-charcoal dark:text-white mb-2">{type === 'current' ? 'Rating History' : 'About This Card'}</h2>
       {typeof body === 'string' ? <p className="text-[13px] leading-relaxed text-charcoal/70 dark:text-cream-300">{body}</p> : body}
+      {page.changes?.length ? <ChangeList changes={page.changes} /> : null}
     </section>
   );
 };

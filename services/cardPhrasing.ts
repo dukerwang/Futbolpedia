@@ -5,7 +5,7 @@
  * tuned conservatively so genuine football vocabulary is never flagged and only unmistakable
  * cross-card moulds, repeated openers, and stacked contrast/intensifier frames are surfaced.
  *
- * Runs strictly after rating calibration: never touches ratings, attributes, trait titles,
+ * Runs beside rating calibration, on the text the panel reads (`mergePolishedWording` joins the two): never touches ratings, attributes, trait titles,
  * `peerPlacement`, or `calibration`. Any replacement that introduces an unsupported figure,
  * stays flagged, or drifts sharply in length is silently discarded so the original sentence stays.
  */
@@ -606,7 +606,7 @@ function replacementStillTriggers(item: FlaggedSentence, replacement: string, ca
  * that do not appear anywhere in `fieldText` or the card's player, club, or nationality fields.
  * Blocks rewrites from introducing unverified clubs, players, managers, or competitions.
  */
-function findIntroducedProperNouns(replacement: string, fieldText: string, card: PlayerProfile): string[] {
+export function findIntroducedProperNouns(replacement: string, fieldText: string, card: PlayerProfile): string[] {
   const allowedSource = [
     fieldText,
     card.basicInfo?.name ?? '',
@@ -712,7 +712,7 @@ export function applyPhrasingRewrites(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Post-calibration phrasing polish (one fail-closed structured call when moulds are flagged)
+// Phrasing polish, beside the calibration panel (one fail-closed structured call when moulds are flagged)
 
 export const PHRASING_REWRITE_TIMEOUT_MS = 20_000;
 
@@ -777,7 +777,7 @@ export interface PolishCardPhrasingOptions {
 }
 
 /**
- * Post-calibration phrasing polish: flags unmistakable cross-card moulds, schema-echo openers,
+ * Phrasing polish, run beside the calibration panel: flags unmistakable cross-card moulds, schema-echo openers,
  * duplicate list openers, and 3rd+ stacked frames on `profile`, then rewrites only those flagged
  * sentences in one lightweight structured call. Returns `profile` untouched with zero model calls
  * when nothing is flagged, or on any error/timeout. Never modifies ratings, attributes, trait

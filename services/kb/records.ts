@@ -22,6 +22,7 @@ import {
   seasonDates,
   twelveMonths,
   usualGroup,
+  withClubSeasons,
   type DateWindow,
   type KbAppearance,
   type KbConflict,
@@ -223,14 +224,16 @@ export function createKbRecords(deps: RecordsDeps) {
     const r = await resolve(name, (args.club ?? '').trim());
     if ('found' in r) return r;
     const { player, fill } = r;
-    const own = player.espnId ? await store.playerAppearances(player.espnId) : [];
+    const storedRows = player.espnId ? await store.playerAppearances(player.espnId) : [];
+    const own = withClubSeasons(storedRows);
     const inWindow = own.filter((a) => (!window || (a.date >= window.from && a.date <= window.to)) && (!filter || filter(a)));
     const firstStored = own[0]?.date ?? null;
     // Wikipedia covers what the match rows don't: a career, or a window reaching before them.
     const wantsWiki = !window || !firstStored || window.from < firstStored;
     const wiki = wantsWiki ? await wikiSeasons(player, r.searchable) : { rows: [] as KbPlayerSeason[], title: player.wikipediaTitle };
     if (wiki.title) player.wikipediaTitle = wiki.title;
-    const storedSeasons = new Set(own.map((a) => a.season));
+    // By the labels the rows are stored under: a one-off cup moved into an older season doesn't stand for that season.
+    const storedSeasons = new Set(storedRows.map((a) => a.season));
     const overlaps = (season: string) => {
       if (!window) return true;
       const dates = seasonDates(season);

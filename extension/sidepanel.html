@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Futbolpedia Scout</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <div id="app" class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <img class="brand-icon" src="icons/icon-32.png" alt="" width="22" height="22" />
+          <div class="brand-copy">
+            <span class="brand-name">Futbolpedia</span>
+            <span class="brand-tag">Scout Desk</span>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button id="refresh-btn" class="icon-btn" type="button" title="Refresh card directory" aria-label="Refresh card directory">
+            ↻
+          </button>
+          <a id="open-site-link" class="top-link" href="https://futbolpedia.org/" target="_blank" rel="noopener">
+            Open site ↗
+          </a>
+        </div>
+      </header>
+
+      <div class="search-bar">
+        <label class="sr-only" for="search-input">Search players, clubs, or positions</label>
+        <input
+          id="search-input"
+          class="search-input"
+          type="search"
+          placeholder="Search player, club, or position…"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button id="clear-search-btn" class="clear-btn hidden" type="button" aria-label="Clear search">×</button>
+      </div>
+
+      <div id="status-banner" class="status-banner hidden" role="status" aria-live="polite"></div>
+
+      <main id="main-content" class="content" tabindex="-1"></main>
+
+      <footer class="panel-footer">
+        <a id="footer-scout-link" href="https://futbolpedia.org/#/scout" target="_blank" rel="noopener">Rate a player</a>
+        <span class="dot" aria-hidden="true">·</span>
+        <a id="footer-privacy-link" href="https://futbolpedia.org/privacy" target="_blank" rel="noopener">Privacy</a>
+      </footer>
+    </div>
+
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>

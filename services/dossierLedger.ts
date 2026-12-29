@@ -337,7 +337,7 @@ const HISTORICAL_EDITION_TAGS: Record<string, string> = {
 export function buildPositionalPeerLedgerBlock(
   savedDossiers: PlayerProfile[],
   conversationDossiers: PlayerProfile[],
-  options?: PeerLedgerOptions,
+  options?: PeerLedgerOptions & { referenceOnly?: boolean },
   ledger: PlayerProfile[] = selectPositionalPeerLedger(savedDossiers, conversationDossiers, options),
 ): string {
   if (ledger.length === 0) return '';
@@ -365,7 +365,9 @@ export function buildPositionalPeerLedgerBlock(
 
   const header = options?.wholeLibrary
     ? 'Every card already rated on the one all-era scale. Place this version among them by how good a footballer he was compared with each; their ratings stay as they are.'
-    : "Active peer benchmarks already rated on this user's calibrated Futbolpedia ledger (maintain strict relative consistency with these ratings):";
+    : options?.referenceOnly
+      ? 'Stored peer cards on file for calibration reference (quote any figure accurately when citing a card; form your own judgment from the evidence):'
+      : "Active peer benchmarks already rated on this user's calibrated Futbolpedia ledger (maintain strict relative consistency with these ratings):";
   return `
 <calibrated_peer_ledger>
 ${header}

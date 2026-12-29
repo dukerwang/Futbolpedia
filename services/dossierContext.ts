@@ -1,10 +1,12 @@
 import type { Content, Part } from '@google/genai';
 import type { Attributes, ChatMessage, GoalkeeperAttributes, PlayerProfile } from '../types';
 import { ATTRIBUTE_LABELS, GK_ATTRIBUTE_LABELS } from '../constants/ratingTiers';
+import { RATING_REASONS_RULE } from '../prompts/chatPrompt';
 import { dataUrlToInlinePart } from './aiClient';
 import { blockHistory } from './replyBlocks/registry';
 import { formatComparisonLines } from './peerComparisonText';
 import {
+  currentRatingCase,
   formatIsoDate,
   foldPlayerName,
   getCardKey,
@@ -48,8 +50,37 @@ const AUTHORED_DOSSIER_HEADER =
   '[DOSSIER YOU (Futbolpedia) PREVIOUSLY GENERATED — this is your authored analysis; stay consistent with it unless you explicitly revise a value and say so]';
 const SAVED_DOSSIER_HEADER =
   "[USER'S SAVED DOSSIER — from their archive (generated in another conversation). Treat as authoritative when they ask you to reference saved/archived profiles.]";
+export const REFERENCE_CARD_HEADER =
+  '[CARD ON FILE — stored Futbolpedia card for reference; quote its figures accurately when citing it]';
+export const CHALLENGE_CARD_HEADER =
+  '[CARD UNDER REVIEW — stored Futbolpedia card the user is challenging]';
+const SAVED_REFERENCE_HEADER =
+  "[USER'S SAVED CARD — from their saved archive (generated in another conversation). Quote its figures accurately when citing it.]";
 
-const serializeCard = (p: PlayerProfile, header: string, compact = false): string => {
+const CONFIDENCE_TEXT = { settled: 'settled', close: 'a close call' } as const;
+
+/** The reasons behind a rating, as chat and Challenge read them; empty once the numbers have moved. */
+const formatRatingCase = (p: PlayerProfile): string => {
+  const c = currentRatingCase(p);
+  if (!c) return '';
+  const sure = [
+    c.overallConfidence ? `Overall ${CONFIDENCE_TEXT[c.overallConfidence]}` : '',
+    c.potentialConfidence ? `Potential ${CONFIDENCE_TEXT[c.potentialConfidence]}` : '',
+  ].filter(Boolean);
+  return [
+    'Reasons behind this rating, from the day it was rated:',
+    `- Overall: ${c.overall}`,
+    c.potential ? `- Potential: ${c.potential}` : '',
+    sure.length ? `- How sure: ${sure.join('; ')}${c.doubt ? `. ${c.doubt}` : ''}` : '',
+    c.weighed.length ? `- Already weighed: ${c.weighed.join('; ')}` : '',
+    c.wouldRaise ? `- Would raise it: ${c.wouldRaise}` : '',
+    c.wouldLower ? `- Would lower it: ${c.wouldLower}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+};
+
+const serializeCard = (p: PlayerProfile, header: string, compact = false, neutralRevision = false): string => {
   const bi = p.basicInfo;
   const attrs = p.goalkeeperAttributes
     ? Object.entries(p.goalkeeperAttributes)
@@ -69,9 +100,12 @@ const serializeCard = (p: PlayerProfile, header: string, compact = false): strin
       ? `Edition: ${p.version.label} | Evaluated: ${getDossierEvaluationDate(p) ?? 'undated'}`
       : '',
     p.revision && !compact
-      ? `Revision: this user's accepted challenge of the shared card. Stay consistent with it in this conversation; the shared card is unchanged.`
+      ? neutralRevision
+        ? `Revision: this user's accepted challenge of the shared card in this conversation; the shared card is unchanged.`
+        : `Revision: this user's accepted challenge of the shared card. Stay consistent with it in this conversation; the shared card is unchanged.`
       : '',
     `Overall: ${p.ratings?.overall} | Potential: ${p.ratings?.potential}`,
+    neutralRevision ? formatRatingCase(p) : '',
     p.peerPlacement
       ? [
           p.peerPlacement.betterThan.length ? `Rated above: ${p.peerPlacement.betterThan.join(', ')}` : '',
@@ -100,6 +134,14 @@ const serializeCard = (p: PlayerProfile, header: string, compact = false): strin
 
 export const serializeProfileForHistory = (p: PlayerProfile): string =>
   serializeCard(p, AUTHORED_DOSSIER_HEADER);
+
+/** A stored card serialized as a neutral reference record for chat turns and `look_up_dossier`. */
+export const serializeCardForReference = (p: PlayerProfile): string =>
+  serializeCard(p, REFERENCE_CARD_HEADER, false, true);
+
+/** A stored card serialized as the target card under review in Challenge mode. */
+export const serializeCardForChallenge = (p: PlayerProfile): string =>
+  serializeCard(p, CHALLENGE_CARD_HEADER, false, true);
 
 /**
  * A peer's card for a rating to judge a new card against: who he is, the version, Overall and
@@ -247,6 +289,33 @@ export const buildLockedDossiersBlock = (dossiers: PlayerProfile[]): string => {
     </locked_dossiers>`;
 };
 
+export const REFERENCE_CARDS_INTRO =
+  `Stored Futbolpedia card(s) in play for this conversation. Any Overall, Potential, or attribute number you state as the card's must match the card below exactly. ${RATING_REASONS_RULE} For a card without them, facts written on the card are that card's own case: when the user asks whether it is right, give the same answer you would to a neutral question after checking something outside the card (the player's current record or comparable cards), and say whether it looks high or low and why when this turn's evidence gives a concrete football reason. Give a number other than the card's, or name a higher or lower tier band, only when the user asks for one. Quote card numbers only where they help the reader, for the version under discussion.`;
+
+/**
+ * Chat's reference card block on the user turn side. Deduplicates by card key so every card
+ * appears at most once. Separate from `buildLockedDossiersBlock`, which the rating path keeps
+ * byte-identical.
+ */
+export const buildReferenceCardsBlock = (dossiers: PlayerProfile[]): string => {
+  const seen = new Set<string>();
+  const unique: PlayerProfile[] = [];
+  for (const d of dossiers) {
+    if (!d?.basicInfo?.name) continue;
+    const key = getCardKey(d);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(d);
+  }
+  if (unique.length === 0) return '';
+  const body = unique.map(serializeCardForReference).join('\n\n');
+  return `
+    <reference_cards>
+    ${REFERENCE_CARDS_INTRO}
+    ${body}
+    </reference_cards>`;
+};
+
 export const wantsSavedDossierAccess = (message: string): boolean =>
   /\b(my|saved|archived|other|previous)\s+(dossiers?|profiles?|scouts?|ratings?)\b/i.test(
     message,
@@ -293,6 +362,22 @@ export const buildSavedDossiersBlock = (
     </saved_dossiers>`;
 };
 
+/** Chat's saved-archive block: neutral reference framing for full cards, identical index for archive lists. */
+export const buildChatSavedDossiersBlock = (
+  dossiers: PlayerProfile[],
+  inventoryOnly: boolean,
+): string => {
+  if (inventoryOnly) return buildSavedDossiersBlock(dossiers, true);
+  const confident = dossiers.filter(isConfidentDossier);
+  if (confident.length === 0) return '';
+  const body = confident.map((p) => serializeCard(p, SAVED_REFERENCE_HEADER, false, true)).join('\n\n');
+  return `
+    <saved_dossiers>
+    The user explicitly asked you to reference card(s) from their saved archive (cards from other conversations). Quote any Overall, Potential, or attribute from these cards accurately when citing them; they are reference cards on file, not verdicts you must defend.
+    ${body}
+    </saved_dossiers>`;
+};
+
 export const resolveSavedDossiersForRequest = (
   message: string,
   savedDossiers: PlayerProfile[],
@@ -319,22 +404,69 @@ export const resolveSavedDossiersForRequest = (
 
 const MAX_HISTORY_TURNS = 12;
 
+/** Short neutral stub kept in `role: 'model'` history where a card appeared, matching `BLOCK_TEXT.card.toHistory`. */
+export const formatCardHistoryStub = (p: PlayerProfile): string => {
+  const versionLabel = p.version?.label || (p.version?.type === 'prime' ? 'prime' : 'current form');
+  const overall = p.ratings?.overall;
+  return `[shown: dossier card, ${p.basicInfo.name}${versionLabel ? ` (${versionLabel})` : ''}${overall != null ? `, Overall ${overall}` : ''}]`;
+};
+
+/**
+ * Collects every card that should travel in chat's `<reference_cards>` block on the user turn:
+ * explicitly referenced cards, every card shown in the history window (`MAX_HISTORY_TURNS`,
+ * including announced cards, raw profile messages, and legacy comparisons), and every unposted
+ * confident card held by the conversation. Deduplicated by `getCardKey` so each card appears once.
+ */
+export const collectChatReferenceCards = (args: {
+  referenced?: PlayerProfile[];
+  history: ChatMessage[];
+  conversationProfiles?: PlayerProfile[];
+}): PlayerProfile[] => {
+  const seen = new Set<string>();
+  const out: PlayerProfile[] = [];
+  const add = (p: PlayerProfile | undefined) => {
+    if (!p?.basicInfo?.name) return;
+    const key = getCardKey(p);
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(p);
+  };
+
+  for (const p of args.referenced ?? []) add(p);
+
+  const confidentConv = (args.conversationProfiles ?? []).filter(isConfidentDossier);
+  for (const msg of args.history.slice(-MAX_HISTORY_TURNS)) {
+    const isUser = msg.sender === 'user';
+    const announced = announcedCard(msg, confidentConv);
+    if (announced) {
+      add(announced);
+    } else if (isPlayerProfile(msg.content) && !isUser) {
+      add(msg.content);
+    } else if (isLegacyComparisonContent(msg.content) && !isUser) {
+      for (const player of msg.content.players ?? []) add(player);
+    }
+  }
+
+  for (const p of confidentConv) add(p);
+
+  return out;
+};
+
 export const buildHistoryContents = (
   history: ChatMessage[],
   conversationProfiles: PlayerProfile[] = [],
 ): Content[] => {
   const geminiHistory: Content[] = [];
-  const covered = new Set(historyCards(history).map(getCardKey));
+  const confidentConv = conversationProfiles.filter(isConfidentDossier);
   for (const msg of history.slice(-MAX_HISTORY_TURNS)) {
     const isUser = msg.sender === 'user';
     const parts: Part[] = [];
-    // A dossier stub is replaced by the card it announced, so the model sees the card where
-    // the user saw it.
-    const announced = announcedCard(msg, conversationProfiles.filter(isConfidentDossier));
+    // Keep only a short neutral stub in model history; full cards travel in `<reference_cards>`
+    // on the user turn side so the chat analyst never reads a card as its own prior output.
+    const announced = announcedCard(msg, confidentConv);
 
     if (announced) {
-      parts.push({ text: serializeProfileForHistory(announced) });
-      covered.add(getCardKey(announced));
+      parts.push({ text: formatCardHistoryStub(announced) });
     } else if (msg.blocks && !isUser) {
       // A reply stored as blocks is read in the order the reader saw it: each view as its stub.
       for (const block of msg.blocks) {
@@ -344,20 +476,17 @@ export const buildHistoryContents = (
     } else if (typeof msg.content === 'string') {
       parts.push({ text: msg.content });
     } else if (isPlayerProfile(msg.content) && !isUser) {
-      parts.push({ text: serializeProfileForHistory(msg.content) });
+      parts.push({ text: formatCardHistoryStub(msg.content) });
     } else if (isLegacyComparisonContent(msg.content) && !isUser) {
-      parts.push({ text: serializeLegacyComparisonForHistory(msg.content) });
+      if (msg.content.summary?.trim()) parts.push({ text: msg.content.summary.trim() });
+      for (const player of msg.content.players ?? []) {
+        if (player?.basicInfo?.name) parts.push({ text: formatCardHistoryStub(player) });
+      }
     }
 
     if (msg.image && isUser) parts.push(dataUrlToInlinePart(msg.image));
 
     if (parts.length > 0) geminiHistory.push({ role: isUser ? 'user' : 'model', parts });
-  }
-
-  // Cards the conversation holds but never posted (e.g. opened from the library) ride along too.
-  for (const p of conversationProfiles) {
-    if (!isConfidentDossier(p) || covered.has(getCardKey(p))) continue;
-    geminiHistory.push({ role: 'model', parts: [{ text: serializeProfileForHistory(p) }] });
   }
 
   return geminiHistory;

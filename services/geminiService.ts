@@ -24,6 +24,7 @@ import {
 import type { GaffaLeagueReads } from './gaffaLeagueReads';
 import {
   CALIBRATION_EPOCH_MS,
+  buildChatSavedDossiersBlock,
   buildHistoryContents,
   buildLockedDossiersBlock,
   buildPositionalPeerLedgerBlock,
@@ -79,13 +80,17 @@ import { primaryAndSecondaryGroups } from './positionGroups';
 import {
   buildRatingContextBlock,
   calibrateRatedCard,
+  mergePolishedWording,
   type StructuredCall,
 } from './ratingCalibration';
 import { RaterFailure, RaterRetired, runAgenticRater, type RaterDeps } from './agenticRater';
 import { getClubManager, isSameClub } from './clubManagers';
 import { attachVerifiedManager } from './profileManagerGrounding';
 import { deriveOutputSummaryFromEvidence } from './cardOutput';
+import { scrubCardSourceNames } from './cardSources';
+import { readSeasonRecord } from './kb/seasonRecord';
 import { polishCardPhrasing } from './cardPhrasing';
+import { writeRatingCase } from './ratingCase';
 import { reviseCardTraits } from './cardTraits';
 import { namesCardPlayer } from './kb/cardIdentity';
 import {
@@ -236,11 +241,13 @@ interface TurnContext {
   conversationDossiers: PlayerProfile[];
   savedResult: ReturnType<typeof resolveSavedDossiersForRequest>;
   savedDossiersBlock: string;
+  chatSavedDossiersBlock: string;
   referencedDossiers: PlayerProfile[];
   lockedDossiersBlock: string;
   peerLedgerOptions: { targetPlayers: string[]; message: string };
   peerLedger: PlayerProfile[];
   peerLedgerBlock: string;
+  chatPeerLedgerBlock: string;
 }
 
 /** Resolves conversation-locked and saved-archive dossiers and the peer ledger for a turn. */
@@ -257,6 +264,10 @@ const buildTurnContext = (
     route.targetPlayers,
   );
   const savedDossiersBlock = buildSavedDossiersBlock(
+    savedResult.dossiers,
+    savedResult.inventoryOnly,
+  );
+  const chatSavedDossiersBlock = buildChatSavedDossiersBlock(
     savedResult.dossiers,
     savedResult.inventoryOnly,
   );
@@ -292,15 +303,23 @@ const buildTurnContext = (
     peerLedgerOptions,
     peerLedger,
   );
+  const chatPeerLedgerBlock = buildPositionalPeerLedgerBlock(
+    savedDossiers,
+    conversationDossiers,
+    { ...peerLedgerOptions, referenceOnly: true },
+    peerLedger,
+  );
   return {
     conversationDossiers,
     savedResult,
     savedDossiersBlock,
+    chatSavedDossiersBlock,
     referencedDossiers,
     lockedDossiersBlock,
     peerLedgerOptions,
     peerLedger,
     peerLedgerBlock,
+    chatPeerLedgerBlock,
   };
 };
 
@@ -1056,10 +1075,19 @@ const rateDossier = async (params: {
   );
   perf('card traits');
 
+  // The wording polish only edits sentences and reads no rating, so it runs beside the panel, which
+  // still reads the card as the trait check left it.
+  const polishing = polishCardPhrasing(
+    profile,
+    [...getSupabaseCalibratedPool(), ...savedDossiers, ...conversationDossiers],
+    rated.evidence,
+    { generate: params.phrasingGenerate },
+  );
+
   // Two independent locked-ladder calibration reads (without non-anchor live peers or the rater's
   // Overall) settle the final Overall by median of three and build peerPlacement.
   options?.onStageChange?.(`Calibrating ${profile.basicInfo.name}'s rating...`);
-  const calibrated = await calibrateRatedCard(profile, {
+  const { profile: calibrated } = await calibrateRatedCard(profile, {
     isHistorical,
     evidenceBrief: rated.evidenceBrief,
     raterRationale: rated.ratingRationale,
@@ -1068,19 +1096,22 @@ const rateDossier = async (params: {
     ownSlugs,
     generate: params.calibrationGenerate,
   });
-  profile = calibrated.profile;
   perf('ladder calibration');
 
-  // Post-calibration wording polish: runs strictly after calibration so ratings, attributes,
-  // peerPlacement, and calibration stay locked while repeated moulds and schema-echo openers
-  // are rewritten in place with figure-gate and length guardrails.
-  profile = await polishCardPhrasing(
-    profile,
-    [...getSupabaseCalibratedPool(), ...savedDossiers, ...conversationDossiers],
-    rated.evidence,
-    { generate: params.phrasingGenerate },
-  );
-  perf('card phrasing');
+  // The reasons behind the settled numbers are written for chat to answer from
+  // (services/ratingCase.ts); a card whose call fails goes without them.
+  // The season's match record is read once the card's name and club are settled, so the headline
+  // figures don't depend on which records the rater happened to open.
+  const { currentSeason } = getCurrentSeasonInfo();
+  const cardPlayer = { name: calibrated.basicInfo.name, club: calibrated.basicInfo.club };
+  const [polished, ratingCase, seasonRecord] = await Promise.all([
+    polishing,
+    writeRatingCase(calibrated, rated.evidence, { isHistorical }),
+    isHistorical ? null : readSeasonRecord({ ...cardPlayer, season: currentSeason }),
+  ]);
+  profile = mergePolishedWording(calibrated, polished);
+  if (ratingCase) profile = { ...profile, ratingCase };
+  perf('card phrasing and rating case');
 
   if (!isHistorical) {
     // API-Football's registered club decides whose manager is shown. The card's club stands in
@@ -1097,18 +1128,19 @@ const rateDossier = async (params: {
     perf('verified manager');
   }
 
-  profile = gateCardPromptLeaks(profile).card;
+  profile = scrubCardSourceNames(gateCardPromptLeaks(profile).card);
 
   const isGoalkeeper = Boolean(profile.goalkeeperAttributes) || /\bgoalkeeper\b/i.test(profile.basicInfo?.position ?? '');
   const isDefender = /\b(centre-?back|center-?back|full-?back|wing-?back|left back|right back|defender|libero)\b/i.test(profile.basicInfo?.position ?? '');
   const outputSummary = deriveOutputSummaryFromEvidence({
-    evidence: rated.evidence,
+    evidence: seasonRecord ? `${seasonRecord.content}\n\n===\n\n${rated.evidence}` : rated.evidence,
     isHistorical,
     seasonOrEra: profile.version?.seasonOrEra,
     editionType: profile.version?.type ?? (isHistorical ? 'prime' : 'current'),
-    currentSeason: getCurrentSeasonInfo().currentSeason,
+    currentSeason,
     isGoalkeeper,
     isDefender,
+    player: cardPlayer,
   });
   if (outputSummary) {
     profile = { ...profile, outputSummary };
@@ -1322,7 +1354,7 @@ export const sendMessageToAI = async (
 
   // 4. Resolve conversation-locked and saved-archive dossiers
   const context = buildTurnContext(message, route, conversationDossiers, turnDossiers);
-  const { lockedDossiersBlock, savedDossiersBlock, peerLedgerBlock } = context;
+  const { referencedDossiers, chatSavedDossiersBlock, chatPeerLedgerBlock } = context;
 
   // 5. The chat loop handles every chat turn (present, past, archive, images, Gaffa trades, and
   // Gaffa's panel); button-initiated challenges run their own structured handler when a card is
@@ -1337,9 +1369,10 @@ export const sendMessageToAI = async (
     isEAFCRequest,
     conversationDossiers,
     savedDossiers: turnDossiers,
-    lockedDossiersBlock,
-    savedDossiersBlock,
-    peerLedgerBlock,
+    lockedDossiersBlock: '',
+    referenceCards: referencedDossiers,
+    savedDossiersBlock: chatSavedDossiersBlock,
+    peerLedgerBlock: chatPeerLedgerBlock,
     imageData,
     // A thread about the past runs without the club.
     gaffaBag: historicalThread ? undefined : options?.gaffaBag,

@@ -1,3 +1,9 @@
+/**
+ * Calibration (services/ratingCalibration.ts, constants/ratingLadders.ts): the eight locked ladders,
+ * position groups, rating numbers scrubbed from what the blind calls read, the median of the
+ * rater and the calls, live peers of the same version only, Potential, challenges, placement and
+ * attribute reconciliation. The model is faked.
+ */
 import assert from 'node:assert/strict';
 import type { PlayerProfile } from '../types';
 import {
@@ -12,8 +18,10 @@ import { LADDER_GROUPS, positionGroups, primaryAndSecondaryGroups } from '../ser
 import {
   applyCalibrationResult,
   buildRatingContextBlock,
+  CALIBRATION_REVISION,
   calibrateChallenge,
   calibrateRatedCard,
+  mergePolishedWording,
   CALIBRATION_SCHEMA,
   CALIBRATION_WITH_POTENTIAL_SCHEMA,
   combineCalibrationScores,
@@ -173,10 +181,15 @@ async function run() {
     scrubRatingNumbers('High potential winger who created 12 chances.'),
     'High potential winger who created 12 chances.',
   );
-  const serialized = serializeCardForCalibration(makeCard('Jude Bellingham', 'Attacking Midfielder', 93));
+  const serialized = serializeCardForCalibration(
+    makeCard('Jude Bellingham', 'Attacking Midfielder', 93, {
+      shortBio: 'Won three league titles and back-to-back Champions League crowns.',
+    }),
+  );
   assert.ok(!serialized.includes('91'));
   assert.ok(!serialized.includes('92'));
   assert.ok(!serialized.includes('World-Class level'));
+  assert.ok(!serialized.includes('Champions League crowns'), 'shortBio trophies must not reach calibration judges');
 
   // Broad fallback context renders ladders for all matching groups when allowBroad is true
   const broadCtx = buildRatingContextBlock({ position: 'Midfielder', allowBroad: true });
@@ -285,6 +298,7 @@ async function run() {
   assert.equal(calResult.profile.ratings.overall, 91);
   assert.equal(calResult.profile.ratings.potential, 94); // preserved +3 gap
   assert.equal(calResult.profile.calibrationVersion, CALIBRATION_VERSION);
+  assert.equal(calResult.profile.calibration?.calibrationRevision, CALIBRATION_REVISION);
   assert.equal(calResult.profile.peerComparisons, undefined);
   assert.equal(calResult.profile.confidence?.verdict, 'Strong sample.');
   // peerPlacement uses live CALIBRATION_VERSION cards only, never locked ladder anchors
@@ -724,6 +738,18 @@ async function run() {
   );
   const vals = Object.values(reconciled.attributes);
   assert.ok(Math.max(...vals) - Math.min(...vals) >= 12, 'reconciled attributes keep spiky spread >= 12');
+
+  // The wording pass runs beside the panel: numbers from the calibrated card, prose from the polished one.
+  const polishedCard = { ...noPeerDraft, shortBio: 'Polished bio.' };
+  const mergedCard = mergePolishedWording(noPeerCal.profile, polishedCard);
+  assert.equal(mergedCard.shortBio, 'Polished bio.');
+  assert.deepEqual(mergedCard.ratings, noPeerCal.profile.ratings);
+  assert.deepEqual(mergedCard.attributes, noPeerCal.profile.attributes);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(mergePolishedWording(calResult.profile, draft))),
+    JSON.parse(JSON.stringify(calResult.profile)),
+    'with nothing polished, the merge is the calibrated card',
+  );
 
   console.log('test-rating-calibration: all checks passed');
 }

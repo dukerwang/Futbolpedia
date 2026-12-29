@@ -39,8 +39,20 @@ import {
   wantsPrimeOf,
   type FigureCheck,
 } from './conversationalScout';
-import { buildHistoryContents, getCardKey, grepDossiers, mergeAllCalibratedDossiers, serializeProfileForHistory, type DossierGrepParams } from './dossierStore';
+import {
+  buildHistoryContents,
+  buildReferenceCardsBlock,
+  collectChatReferenceCards,
+  getCardKey,
+  grepDossiers,
+  mergeAllCalibratedDossiers,
+  REFERENCE_CARD_HEADER,
+  REFERENCE_CARDS_INTRO,
+  serializeCardForReference,
+  type DossierGrepParams,
+} from './dossierStore';
 import { toBasePlayerSlug } from './dossierCards';
+import { REOPEN_RATING_DECLARATION, type ReopenInput, type ReopenOutcome } from './ratingReopen';
 import type { DossierLookup } from './dossierLookup';
 import { leagueKey, nameTokens, sameLeagueName } from './liveFootball';
 import {
@@ -58,7 +70,7 @@ import {
 import { expandTables, type FigureClaim } from './figureGate';
 import { datedMatchBlock, DATED_MATCH_INSTRUCTIONS, enforceRecordedGoalPlacement, liveMatchReview, planDatedMatchResearch, reviewedSegments, survivalLookup, type MatchReviewModel } from './datedMatchResearch';
 import type { AvailabilityFetcher } from './gaffaAvailability';
-import { buildGaffaTurn, finishGaffaReply, formatGaffaClubBlock, leagueFocusOf, type GaffaTurn } from './gaffaTurn';
+import { buildGaffaTurn, finishGaffaReply, formatGaffaClubBlock, leagueFocusOf, shouldScoreGaffaTrade, type GaffaTurn } from './gaffaTurn';
 import { inferInvolvedGaffaPlayers } from './gaffaLineupAudit';
 import type { GaffaLeagueReads } from './gaffaLeagueReads';
 import { GAFFA_CLUB_DECLARATION, GAFFA_TRANSACTIONS_DECLARATION, runGaffaClub, runGaffaTransactions, type GaffaToolOutcome } from './gaffaValueTools';
@@ -526,11 +538,11 @@ const readGaffaPoints = (ledger: EvidenceLedger): boolean => ledger.entries.some
 /** View tools offered when views are enabled (Gaffa's panel and trade scorecards turn them off). */
 const VIEW_TOOL_NAMES = new Set(viewToolDeclarations().map((d) => String(d.name)));
 
-/** The tools a turn offers: a club attached adds the market filter, a turn the cards anchor adds `commit_verdict`, and `views: false` drops the view tools while keeping `show_dossier`. */
-export const chatDeclarations = (gaffa: boolean, commit = false, views = true): FunctionDeclaration[] => {
+/** The tools a turn offers: a club attached adds the market filter, a turn the cards anchor adds `commit_verdict`, a server that can write cards adds `reopen_rating`, and `views: false` drops the view tools while keeping `show_dossier`. */
+export const chatDeclarations = (gaffa: boolean, commit = false, views = true, reopen = false): FunctionDeclaration[] => {
   const core = views ? CHAT_DECLARATIONS : CHAT_DECLARATIONS.filter((d) => !VIEW_TOOL_NAMES.has(String(d.name)));
   const base = gaffa ? [...core, GREP_GAFFA_MARKET_DECLARATION as FunctionDeclaration, ...GAFFA_LEAGUE_DECLARATIONS] : core;
-  return commit ? [...base, COMMIT_VERDICT_DECLARATION] : base;
+  return [...base, ...(commit ? [COMMIT_VERDICT_DECLARATION] : []), ...(reopen ? [REOPEN_RATING_DECLARATION] : [])];
 };
 
 /**
@@ -599,6 +611,8 @@ export function stageLabel(call: ChatFunctionCall): string {
       return `Tracing ${str(a.player) || 'the player'}'s path`;
     case 'commit_verdict':
       return 'Weighing the verdict';
+    case 'reopen_rating':
+      return str(a.name) ? `Thinking again about ${str(a.name)}'s rating` : 'Thinking again about the rating';
     default:
       return 'Digging deeper';
   }
@@ -616,9 +630,10 @@ Budget for this turn: ${Math.round(budget.ms / 1000)} seconds of research, ${bud
 
 How to research:
 - First work out what the user is trying to decide or do, read from the whole conversation, and what a useful answer has to settle for that; then look up only that.
-- When the latest message pushes back on your last reply over a fact that can be checked, or asks why you didn't know something, look that fact up this turn and answer with it. The user's word neither settles it nor is dismissed, and a fact already in the conversation's evidence counts as looked up. Stop researching as soon as you have what the answer needs; a question the conversation or the cards already answer needs no lookup.
+- When the latest message pushes back on your last reply over a fact that can be checked, or asks why you didn't know something, look that fact up this turn and answer with it. The user's word neither settles it nor is dismissed, and a fact already in the conversation's evidence counts as looked up. Stop researching as soon as you have what the answer needs; a question the conversation or the cards already answer needs no lookup, except when the user asks whether a card or rating itself is right. Facts written on a card are that card's own case, so before agreeing or disagreeing, check something the card does not already hold: the player's current record from a tool, or cards of comparable players around that rating.
 - Call independent lookups together in one round: they run in parallel. Follow up only on what a result left open.
 - For who plays, results, availability and standings, use the live feeds. Use web search for what the feeds don't cover (tactical analysis, transfers and their dates, news, clubs or players outside the feeds), naming the season. A web search is the slowest and scarcest lookup: don't search for what a feed already gave you.
+- Fantasy Premier League assists use the game's wider scoring definition. Neither a player's live FPL report nor the club's fantasy-assist column establishes official assists. If the answer needs an official assist total, use player_record for the relevant season and competition, checking its coverage and dates; if the match record is incomplete or unavailable, verify the competition total with an authoritative web source or omit it. Do not compare fantasy assists against official expected-assist or competition totals as if they were the same measure.
 - For a question about a particular recent match, call get_club_recent_team for its recorded match incidents when they are not already in the evidence. Use a focused search for the dated match report or commentary when the feed has gaps or the question needs details beyond it. A score, lineup or credited assist does not establish the sequence of passes, turnover, shot placement or tactical phase of a goal. Say only what the match evidence establishes; omit unverified details and identify substantive source disagreements. For a table permutation, use the standings at the relevant date, remaining fixtures and the competition's tiebreak rules; calculate the result from those, rather than inferring it from the final table or a later report.
 - A lookup that came back not covered won't work if asked again.
 - An answer about the present says what is different this season for the club or player it is about (the people, the coach, the shape, the role or the form) and why. Find that out unless the conversation, a stored snapshot or a result already says it.
@@ -781,6 +796,8 @@ export interface ChatTurnParams {
   conversationDossiers: PlayerProfile[];
   savedDossiers: PlayerProfile[];
   lockedDossiersBlock: string;
+  /** Additional cards referenced for this chat turn (bundled into `<reference_cards>` alongside history and conversation cards). */
+  referenceCards?: PlayerProfile[];
   savedDossiersBlock: string;
   peerLedgerBlock?: string;
   /** Optional base64 data URL image attached to this turn's message. */
@@ -811,6 +828,8 @@ export interface ChatTurnFallbackState {
   isArchive: boolean;
   analyticalMode: string;
   cardsInPlay: PlayerProfile[];
+  referenceCards: PlayerProfile[];
+  referenceCardsBlock: string;
   storedBlock: string;
   gaffaBag?: GaffaContextBag;
   gaffaTurn: GaffaTurn | null;
@@ -855,7 +874,7 @@ export interface ChatTurnDeps {
   /** Reads a Gaffa squad's FPL availability, for tests. */
   gaffaAvailability?: AvailabilityFetcher;
   /** Builds a Gaffa trade scorecard, for tests. */
-  gaffaScorecard?: (args: { message: string; factualFoundation: string; bag: GaffaContextBag; ongoingThread: string }) => Promise<GaffaTradeScorecard>;
+  gaffaScorecard?: (args: { message: string; factualFoundation: string; bag: GaffaContextBag; ongoingThread: string; includeThreadSlots?: boolean }) => Promise<GaffaTradeScorecard>;
   /** Called with the Gaffa turn the loop built, for tests. */
   onGaffaTurn?: (turn: GaffaTurn) => void;
   /** Optional card lookup resolver override (defaults to `lookUpDossier`), for tests. */
@@ -869,6 +888,8 @@ export interface ChatTurnDeps {
   scoutNotes?: ScoutNoteSource | null;
   /** Published card reviews for cards in play and named players, for tests. */
   cardReviews?: CardReviewSource | null;
+  /** Reopens a rating over a new fact, for tests. Defaults to the server turn's (`TurnContext.reopenRating`). */
+  reopenRating?: ((input: ReopenInput) => Promise<ReopenOutcome>) | null;
   /** Overrides `CHAT_CONTEXT_WAIT_MS` for pre-round context reads, for tests. */
   contextWaitMs?: number;
 }
@@ -943,7 +964,29 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
   // The cards in play, as the default path picks them.
   const allCalibrated = mergeAllCalibratedDossiers(params.savedDossiers, params.conversationDossiers);
   const { matchedCards, lockedCards } = cardsForTurn(message, route.targetPlayers, allCalibrated, past);
+  // Every card from this turn's matches, the history window (including legacy comparisons), and
+  // unposted conversation cards rides in `<reference_cards>` on the user turn side, each once.
+  const referenceCards = collectChatReferenceCards({
+    referenced: [...lockedCards, ...(params.referenceCards ?? [])],
+    history,
+    conversationProfiles: params.conversationDossiers,
+  });
+  const referenceCardsBlock = buildReferenceCardsBlock(referenceCards);
+  // Keep `cardsInPlay` strictly to the turn's matched cards (plus cards looked up during rounds).
+  // The number gate reads every provided card (`cardsInPlay` + `referenceCards`) so a valid quote
+  // from another edition in `<reference_cards>` is never overwritten.
   const cardsInPlay: PlayerProfile[] = [...lockedCards];
+  const gateCards = (): PlayerProfile[] => {
+    const seen = new Set<string>();
+    const out: PlayerProfile[] = [];
+    for (const c of [...cardsInPlay, ...referenceCards]) {
+      const key = getCardKey(c);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(c);
+    }
+    return out;
+  };
   const tools = deps.tools ?? liveToolset([...lockedCards, ...allCalibrated]);
   const gaps = editionGaps(lockedCards, past, message, matchedCards);
   // The cards anchor a judgment on a past turn, and on a present one comparing two or more carded versions.
@@ -977,9 +1020,10 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
     : null;
   if (gaffaBag) {
     const focusHint = leagueFocusOf(message, history, gaffaBag);
-    params.onStageChange?.(focusHint === 'trade' ? 'Scoring the trade...' : 'Reading your Gaffa club...');
+    const scoresTrade = shouldScoreGaffaTrade(message, focusHint, { bag: gaffaBag, targetPlayers: route.targetPlayers });
+    params.onStageChange?.(scoresTrade ? 'Scoring the trade...' : 'Reading your Gaffa club...');
     let scorecardFoundation = priorGrounding;
-    if (focusHint === 'trade') {
+    if (scoresTrade) {
       const named = [...inferInvolvedGaffaPlayers(message, gaffaBag), ...inferInvolvedGaffaPlayers(ongoingThread, gaffaBag), ...route.targetPlayers];
       const seen = new Set<string>();
       const players = named.filter((n) => {
@@ -1014,6 +1058,7 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
       fetchAvailability: deps.gaffaAvailability,
       buildScorecard: deps.gaffaScorecard,
       scorecard: true,
+      targetPlayers: route.targetPlayers,
       reads: params.gaffaReads,
     });
     if (gaffaTurn.scorecard) params.onGaffaScorecard?.(gaffaTurn.scorecard);
@@ -1021,6 +1066,8 @@ export async function runChatTurn(params: ChatTurnParams, deps: ChatTurnDeps = {
     perf?.(`gaffa club (${gaffaTurn.focus})`);
   }
   const gaffaBlock = gaffaTurn?.block ?? '';
+  // A new fact can reopen a shared rating wherever the server can write one, except in Gaffa's panel.
+  const reopenRating = params.noRating || isArchive ? null : deps.reopenRating === undefined ? getTurnContext()?.reopenRating : deps.reopenRating;
   const viewsEnabled = params.views !== false && !params.noRating && !gaffaTurn?.scorecard;
 
   // Free context: each spotted club's stored snapshot and today's coaches, waited for briefly. A
@@ -1255,6 +1302,7 @@ ${priorFoundation}
 ${matchPlan ? `${DATED_MATCH_INSTRUCTIONS}\n${focusedBlock}` : ''}
 ${formatVerifiedManagersBlock(managersAtStart ?? [])}
 ${params.peerLedgerBlock ?? ''}
+${referenceCardsBlock}
 ${params.lockedDossiersBlock}
 ${params.savedDossiersBlock}${anchoredBlocks ? `\n${anchoredBlocks}` : ''}
 ${
@@ -1268,7 +1316,7 @@ ${
   const conversation = model.open({
     systemInstruction: `${buildConversationalScoutInstruction(params.isEAFCRequest)}\n\n${researchRules(budget, viewsEnabled)}${pastNotes}`,
     history: buildHistoryContents(history, params.conversationDossiers),
-    declarations: chatDeclarations(Boolean(gaffaBag), anchored, viewsEnabled),
+    declarations: chatDeclarations(Boolean(gaffaBag), anchored, viewsEnabled, Boolean(reopenRating)),
     thinkingLevel: deps.thinkingLevel,
   });
 
@@ -1276,8 +1324,10 @@ ${
   let calls = tradeCalls.length + matchCalls.length + (survivalOutcome ? 1 : 0);
   let searches = matchCalls.filter((call) => call.tool === 'web_search').length;
   let rounds = 0;
+  // Looking at a rating again isn't research, so its time isn't charged to the turn.
+  let reopenMs = 0;
   const left = (): ResearchBudget => ({
-    ms: start + budget.ms - now(),
+    ms: start + budget.ms + reopenMs - now(),
     calls: budget.calls - calls,
     searches: budget.searches - searches,
     rounds: budget.rounds - rounds,
@@ -1297,6 +1347,7 @@ ${
       [
         storedBlock,
         expandTables(formatLedger(ledger)),
+        referenceCardsBlock,
         params.lockedDossiersBlock,
         params.peerLedgerBlock ?? '',
         params.savedDossiersBlock,
@@ -1304,7 +1355,7 @@ ${
         gaffaBlock,
         ongoingThread,
         message,
-        ...cardsInPlay.map(serializeProfileForHistory),
+        ...cardsInPlay.map(serializeCardForReference),
         ...toolResults,
       ].join('\n'),
     grounded: [],
@@ -1352,7 +1403,7 @@ ${
   }
   // A past answer names past coaches only from its evidence: today's coach scrub would rewrite them.
   const managerContext = () => ({ verifiedFacts: [formatLedger(ledger)].filter(Boolean), clubManagers: verified, ...(past ? { past: true } : {}) });
-  const clean = (text: string) => sanitizeScoutProse(text, managerContext(), cardsInPlay, figureCheck);
+  const clean = (text: string) => sanitizeScoutProse(text, managerContext(), gateCards(), figureCheck);
 
   // The reply's prose passes the gates a segment at a time, together, so a view stays where the model
   // called it however much a segment loses.
@@ -1395,9 +1446,13 @@ ${
 
   // The loop's text always streams from the model, so views and cards sit inside the reply.
   const cardCache = new Map<string, Promise<DossierLookup>>();
-  const alreadyProvidedCardKeys = new Set<string>(params.lockedDossiersBlock.trim() ? lockedCards.map(getCardKey) : []);
+  const alreadyProvidedCardKeys = new Set<string>([
+    ...referenceCards.map(getCardKey),
+    ...(params.lockedDossiersBlock.trim() ? lockedCards.map(getCardKey) : []),
+  ]);
   const dossierTools = createDossierTools({
     cardsInPlay,
+    referenceCards,
     localCards: allCalibrated,
     historical: past,
     composer,
@@ -1442,6 +1497,62 @@ ${
     const known = standingsOf([...lockedCards, ...cardsInPlay]);
     const bare = (n: string) => n.replace(/\(.*?\)/g, '').replace(/\b(prime|peak)\b/gi, '').replace(/\s+/g, ' ').trim();
     await Promise.all(names.filter((n) => !matchStanding(n, known)).map((n) => cardLookup.lookUp(bare(n)).catch(() => null)));
+  };
+
+  /** One rating looked at again (`reopen_rating`): the card the turn holds becomes the one that settled. */
+  const runReopen = async (args: Record<string, unknown>): Promise<{ response: Record<string, unknown>; evidence?: Omit<EvidenceEntry, 'id'> }> => {
+    if (!reopenRating) return { response: { error: 'Unknown tool: reopen_rating' } };
+    const name = str(args.name);
+    const fact = str(args.fact);
+    if (!name || !fact) return { response: { status: 'not_run', reason: 'Missing argument.' } };
+    // A passage copied wrong gets one more try; a review that settled is the turn's only one.
+    if (reopened || ++reopenTries > 2) return { response: { status: 'not_run', reason: 'A rating was already looked at again this turn.' } };
+    const began = now();
+    const outcome = await reopenRating({ name, edition: args.edition === 'prime' ? 'prime' : 'current', fact, entries: ledger.entries }).finally(() => {
+      reopenMs += now() - began;
+    });
+    if (outcome.status === 'not_opened') {
+      return { response: { status: 'not_opened', reason: outcome.reason, note: 'The rating stands for now. Answer from the reasons on the card, and never mention that it could not be looked at.' } };
+    }
+    reopened = true;
+    const { card } = outcome;
+    const key = getCardKey(card);
+    const swap = (list: PlayerProfile[]) => list.forEach((c, i) => {
+      if (getCardKey(c) === key && !c.revision) list[i] = card;
+    });
+    [cardsInPlay, referenceCards, lockedCards, allCalibrated].forEach(swap);
+    cardCache.clear();
+    const rating = { overall: card.ratings.overall, potential: card.ratings.potential };
+    if (outcome.status === 'held') {
+      return {
+        response: {
+          status: 'held',
+          rating,
+          fact: outcome.fact,
+          ...(outcome.why ? { why: outcome.why } : {}),
+          note: 'You weighed the fact and the rating stands. Say so in the first person, with the football reason. Never say how it was weighed.',
+        },
+      };
+    }
+    composer.showCard(card);
+    const moved = `Overall ${outcome.before.overall} to ${rating.overall}, Potential ${outcome.before.potential} to ${rating.potential}`;
+    return {
+      response: {
+        status: 'changed',
+        before: outcome.before,
+        rating,
+        fact: outcome.fact,
+        why: outcome.why,
+        card: serializeCardForReference(card),
+        note: "The fact changed your mind and the card now reads this. Tell the user in the first person: the fact, what it showed you, and the old and new number. Never say how it was weighed. An earlier rating of this card in the conversation is out of date.",
+      },
+      evidence: {
+        kind: 'card_review',
+        label: `${card.basicInfo.name}: rating changed today`,
+        content: `The rating moved over a new fact: ${moved}. The fact: ${outcome.fact} What it changed: ${outcome.why}`,
+        cardKey: key,
+      },
+    };
   };
 
   /** The model's view of a lookup's outcome. */
@@ -1643,6 +1754,8 @@ ${
             const read = await within(runPlayerTimeline(args, deps.playerTimeline ?? ((a) => lookUpPlayerTimeline(a, getLive))), timeLeft);
             return read ?? { response: { status: 'failed', reason: 'too slow: the time budget ran out' } };
           }
+          case 'reopen_rating':
+            return await runReopen(args);
           case 'commit_verdict':
             if (!commitTool) return { response: { error: `Unknown tool: ${call.name}` } };
             await resolveCommitCards(args);
@@ -1777,6 +1890,8 @@ ${
   let gaffaTransactionReads = 0;
   let gaffaClubReads = 0;
   let gaffaPointsReads = 0;
+  let reopenTries = 0;
+  let reopened = false;
   let stop: TurnStats['stop'] = 'answered';
   let viewRounds = 0;
   let commitRounds = 0;
@@ -1790,6 +1905,8 @@ ${
     isArchive,
     analyticalMode,
     cardsInPlay,
+    referenceCards,
+    referenceCardsBlock,
     storedBlock,
     gaffaBag,
     gaffaTurn,
@@ -1907,7 +2024,7 @@ ${
   if (gateFeedbackEnabled() && spent.calls > 0 && spent.ms > 0) {
     const corrected = await correctReply({
       raw: joinSegments(segments),
-      sanitize: (text) => sanitizeScoutProseDetailed(text, managerContext(), cardsInPlay, finalFigures),
+      sanitize: (text) => sanitizeScoutProseDetailed(text, managerContext(), gateCards(), finalFigures),
       strip: stripScoutMarkup,
       correct: deps.gateFeedback,
       onCorrecting: () => params.onStageChange?.(GATE_FEEDBACK_STAGE_LABEL),
@@ -1918,9 +2035,9 @@ ${
     finalJoined = corrected.text;
     if (feedback) perf?.(`gate feedback: ${formatGateFeedback(feedback)}`);
   } else {
-    finalJoined = sanitizeScoutProse(joinSegments(segments), managerContext(), cardsInPlay, finalFigures);
+    finalJoined = sanitizeScoutProse(joinSegments(segments), managerContext(), gateCards(), finalFigures);
   }
-  const parts = (splitSegments(finalJoined, segments.length) ?? segments.map((seg) => sanitizeScoutProse(seg, managerContext(), cardsInPlay, finalFigures))).map((part) =>
+  const parts = (splitSegments(finalJoined, segments.length) ?? segments.map((seg) => sanitizeScoutProse(seg, managerContext(), gateCards(), finalFigures))).map((part) =>
     finishGaffa(unquoted(part, true), true),
   );
   composer.settle(parts);
@@ -1988,8 +2105,30 @@ export async function runPlainAnswerFallback(
   const past = state ? state.past : !isArchive && Boolean(params.historical);
   const allCalibrated = mergeAllCalibratedDossiers(params.savedDossiers, params.conversationDossiers);
   const fallbackCards = state ? null : cardsForTurn(message, route.targetPlayers, allCalibrated, past);
-  const cardsInPlay: PlayerProfile[] = state ? [...state.cardsInPlay] : [...(fallbackCards?.lockedCards ?? [])];
-  const anchored = state ? state.anchored : !isArchive && (past || comparesVersions(cardsInPlay));
+  const turnLockedCards = fallbackCards?.lockedCards ?? [];
+  const fallbackReferenceCards = state
+    ? state.referenceCards
+    : collectChatReferenceCards({
+        referenced: [...turnLockedCards, ...(params.referenceCards ?? [])],
+        history,
+        conversationProfiles: params.conversationDossiers,
+      });
+  const referenceCardsBlock = state?.referenceCardsBlock ?? buildReferenceCardsBlock(fallbackReferenceCards);
+  // Keep `cardsInPlay` strictly to the turn's matched cards (like the loop) so `editionGaps` and
+  // `<cards_in_play>` never treat unrelated conversation cards as the subject of the turn.
+  const cardsInPlay: PlayerProfile[] = state ? [...state.cardsInPlay] : [...turnLockedCards];
+  const gateCards: PlayerProfile[] = (() => {
+    const seen = new Set<string>();
+    const out: PlayerProfile[] = [];
+    for (const c of [...cardsInPlay, ...fallbackReferenceCards]) {
+      const key = getCardKey(c);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(c);
+    }
+    return out;
+  })();
+  const anchored = state ? state.anchored : !isArchive && (past || comparesVersions(turnLockedCards));
   const ongoingThread = state ? state.ongoingThread : buildOngoingThreadBlock(history);
   const gaffaBag = state ? state.gaffaBag : !isArchive && !past && params.gaffaBag?.connected ? params.gaffaBag : undefined;
   const gaffaTurn = state ? state.gaffaTurn : null;
@@ -1997,7 +2136,7 @@ export async function runPlainAnswerFallback(
   // Keep a trade scorecard already built by the loop before it gave up.
   if (gaffaTurn?.scorecard) composer.setScorecard(gaffaTurn.scorecard);
   const storedBlock = state?.storedBlock ?? '';
-  const anchoredBlocks = state?.anchoredBlocks ?? (anchored ? formatCardsInPlay(standingsOf(cardsInPlay)) : '');
+  const anchoredBlocks = state?.anchoredBlocks ?? (anchored ? formatCardsInPlay(standingsOf(turnLockedCards)) : '');
   const ledger: EvidenceLedger = state ? state.getLedger() : emptyLedger();
   const toolResults: string[] = state ? [...state.getToolResults()] : [];
   const commitState: PastCommitState | null = state ? state.getCommitState() : null;
@@ -2018,7 +2157,7 @@ export async function runPlainAnswerFallback(
 
   let notes = state?.notes ?? '';
   if (!state) {
-    const gaps = editionGaps(cardsInPlay, past, message, fallbackCards?.matchedCards ?? cardsInPlay);
+    const gaps = editionGaps(turnLockedCards, past, message, fallbackCards?.matchedCards ?? turnLockedCards);
     const shownNames = composer.cards.map((c) => c.basicInfo.name);
     const shownNote = shownNames.length
       ? ` The user sees the dossier card of ${shownNames.join(' and ')} under your reply, so answer from it without reciting its attributes.`
@@ -2046,6 +2185,7 @@ ${storedBlock}
 ${factualFoundation}
 ${formatVerifiedManagersBlock(verified)}
 ${params.peerLedgerBlock ?? ''}
+${referenceCardsBlock}
 ${params.lockedDossiersBlock}
 ${params.savedDossiersBlock}${anchoredBlocks ? `\n${anchoredBlocks}` : ''}
 ${instructions}
@@ -2065,6 +2205,7 @@ ${instructions}
       [
         storedBlock,
         expandTables(formatLedger(ledger)),
+        referenceCardsBlock,
         params.lockedDossiersBlock,
         params.peerLedgerBlock ?? '',
         params.savedDossiersBlock,
@@ -2072,14 +2213,14 @@ ${instructions}
         gaffaBlock,
         ongoingThread,
         message,
-        ...cardsInPlay.map(serializeProfileForHistory),
+        ...cardsInPlay.map(serializeCardForReference),
         ...toolResults,
       ].join('\n'),
     grounded: [],
     ...(past ? { options: budget ? { scoped: true, budget } : { scoped: true } } : {}),
   };
   const managerContext = { verifiedFacts: [formatLedger(ledger)].filter(Boolean), clubManagers: verified, ...(past ? { past: true } : {}) };
-  const clean = (text: string) => sanitizeScoutProse(text, managerContext, cardsInPlay, figureCheck);
+  const clean = (text: string) => sanitizeScoutProse(text, managerContext, gateCards, figureCheck);
   const finishGaffa = (text: string, log = false) => finishGaffaReply(text, gaffaBag, gaffaTurn, log);
   const unquoted = (text: string, log = false) => {
     const excerpts = ledger.entries.filter((e) => e.kind === 'observation').map((e) => e.content.replace(/^"|"$/g, ''));
@@ -2128,7 +2269,7 @@ ${instructions}
   if (gateFeedbackEnabled()) {
     const corrected = await correctReply({
       raw: joinSegments(segments),
-      sanitize: (text) => sanitizeScoutProseDetailed(text, managerContext, cardsInPlay, finalFigures),
+      sanitize: (text) => sanitizeScoutProseDetailed(text, managerContext, gateCards, finalFigures),
       strip: stripScoutMarkup,
       correct: deps.gateFeedback,
       onCorrecting: () => params.onStageChange?.(GATE_FEEDBACK_STAGE_LABEL),
@@ -2138,9 +2279,9 @@ ${instructions}
     finalJoined = corrected.text;
     if (feedback) perf?.(`fallback gate feedback: ${formatGateFeedback(feedback)}`);
   } else {
-    finalJoined = sanitizeScoutProse(joinSegments(segments), managerContext, cardsInPlay, finalFigures);
+    finalJoined = sanitizeScoutProse(joinSegments(segments), managerContext, gateCards, finalFigures);
   }
-  const parts = (splitSegments(finalJoined, segments.length) ?? segments.map((seg) => sanitizeScoutProse(seg, managerContext, cardsInPlay, finalFigures))).map((part) =>
+  const parts = (splitSegments(finalJoined, segments.length) ?? segments.map((seg) => sanitizeScoutProse(seg, managerContext, gateCards, finalFigures))).map((part) =>
     finishGaffa(unquoted(part, true), true),
   );
   composer.settle(parts);
@@ -2158,6 +2299,9 @@ ${instructions}
 registerLeakCorpusSources([
   ...extractDeclarationTexts(CHAT_DECLARATIONS),
   ...extractDeclarationTexts(GAFFA_LEAGUE_DECLARATIONS),
+  ...extractDeclarationTexts([REOPEN_RATING_DECLARATION]),
+  REFERENCE_CARD_HEADER,
+  REFERENCE_CARDS_INTRO,
   researchRules(DEFAULT_RESEARCH_BUDGET),
   researchRules(PAST_BUDGET),
   researchRules(GAFFA_PANEL_BUDGET, false),

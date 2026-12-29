@@ -21,12 +21,22 @@ import {
   SCOUT_CORE_INSTRUCTION,
 } from '../prompts/scoutCore';
 import { DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION } from '../prompts/dossierPrompt';
-import { buildConversationalScoutInstruction } from '../prompts/chatPrompt';
+import { buildConversationalScoutInstruction, RATING_REASONS_RULE } from '../prompts/chatPrompt';
 import type { PlayerProfile } from '../types';
 import { CALIBRATION_EPOCH_MS } from '../services/dossierCache';
-import { buildLockedDossiersBlock, buildSavedDossiersBlock } from '../services/dossierContext';
+import {
+  buildChatSavedDossiersBlock,
+  buildLockedDossiersBlock,
+  buildReferenceCardsBlock,
+  REFERENCE_CARDS_INTRO,
+  buildSavedDossiersBlock,
+  serializeCardForChallenge,
+  serializeCardForReference,
+  serializeProfileForHistory,
+} from '../services/dossierContext';
 import { challengeInstructions } from '../services/conversationalScout';
 import { CHAT_DECLARATIONS, DEFAULT_RESEARCH_BUDGET, chatInstructions, researchRules } from '../services/chatTurn';
+import { LOOK_UP_DOSSIER_DECLARATION, SHOW_DOSSIER_DECLARATION } from '../services/aiClient';
 import { RATER_BUDGET, RATER_DECLARATIONS } from '../services/agenticRater';
 import { raterRules } from '../prompts/raterPrompt';
 import { formatSituation } from '../services/situationSnapshot';
@@ -56,12 +66,16 @@ const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
  * `chat` and `chatWithEafc` updated on 2026-12-19 to drop the numbered 1-2-3-4 head-to-head phase checklist while keeping direct contrast across on-ball, out-of-possession, and transition phases.
  * All four updated on 2026-12-19 so `60–89` rating tiers in `constants/ratingTiers.ts` describe individual on-pitch ability rather than squad role or starter status.
  * All four updated on 2026-12-20 to remove rigid age-bracket Potential gates and calibrate Potential organically on the 1–99 scale and anchor ladder.
+ * `synthesis` updated on 2026-12-24 to remove forced team-impact/club/league padding on card traits and keep trait claims proportional to sample size (current-form cards with thin current-season minutes draw from the last 18 to 24 months).
+ * `chat` and `chatWithEafc` updated on 2026-12-25 to separate chat analyst identity from stored cards (neutral reference framing, strict card-quote accuracy, direction+reason by default with own number only when asked, and dropping forced-card-obedience rules).
+ * `synthesis` updated on 2026-12-25 to stop minor box-score noise (offside counts, front-foot pressing fouls, isolated yellow cards) from being turned into headline card weaknesses.
+ * `chat` and `chatWithEafc` updated on 2026-12-25 so chat answers for a rating from the reasons its card carries, and otherwise judges it from the evidence.
  */
 const PINNED = {
   core: 'a9c6bdfbf2b0fbdd989a3869d78f63ca4052f17428590788db999f65937fe160',
-  synthesis: '4a041f1d509227375fb75540759e5e9713df5a7dd865492efd70f98e3c348f92',
-  chat: 'd8d785046fabfb146880b098ab188dd2a6aea3c4e94179c34e468a305dc04ab1',
-  chatWithEafc: 'f2389732046438cbf9be936f9383e378c2d13734b0a619c48ef35d5191c6e710',
+  synthesis: '4de86d6a7e1c81799d13536d0f3be7bdec544ff14dee6e229e2a2fcfa990aa3c',
+  chat: 'ce491fc28be7f8bc5370b3feda23f89ddbd2761609890713fbe9e0386c02de23',
+  chatWithEafc: '4708bfad381b8f3115c61ac707a4d943d18f1871a1abd0d6e72989cb3b219c9e',
 };
 
 await test('the scouting core is byte-identical to the single string it was', () => {
@@ -83,6 +97,21 @@ await test("chat explains an order between carded players from the cards, never 
   assert.match(chat, /head-to-head comparisons and the reasons given/);
   assert.match(chat, /Never introduce a criterion the cards don't state in order to defend it/);
   assert.match(chat, /point them to Challenge on the card/);
+});
+
+await test("chat's system instruction answers for a rating from its card's reasons without exposing rating internals", () => {
+  const chat = buildConversationalScoutInstruction(false);
+  assert.ok(chat.includes(RATING_REASONS_RULE), 'chat answers for a rating from the reasons on its card');
+  assert.ok(REFERENCE_CARDS_INTRO.includes(RATING_REASONS_RULE), 'the cards block carries the same rule');
+  assert.match(chat, /Any Overall, Potential or attribute number you state as the card's must match that card exactly/);
+  assert.match(chat, /only when the user asks for one/);
+  assert.match(chat, /Naming a higher or lower rating tier band counts as giving a number/);
+  assert.match(chat, /how they put the question is not evidence: give the same answer you would give to a neutral version of the question/);
+  assert.doesNotMatch(chat, /Ratings Follow the Verdict/);
+  assert.doesNotMatch(chat, /Rating Desk/i);
+  const rules = researchRules(DEFAULT_RESEARCH_BUDGET);
+  assert.match(rules, /except when the user asks whether a card or rating itself is right/);
+  assert.match(rules, /check something the card does not already hold/);
 });
 
 await test('the sections compose the core in order, each starting with its heading', () => {
@@ -148,7 +177,9 @@ const pathOutputs = (): Record<string, string> => {
   out.challenge = challengeInstructions();
   out.researchRules = researchRules(DEFAULT_RESEARCH_BUDGET);
   out.lockedDossiers = buildLockedDossiersBlock([card('Player One')]);
+  out.referenceCards = buildReferenceCardsBlock([card('Player One')]);
   out.savedDossiers = buildSavedDossiersBlock([card('Player One')], false);
+  out.chatSavedDossiers = buildChatSavedDossiersBlock([card('Player One')], false);
   out.savedArchive = buildSavedDossiersBlock([card('Player One')], true);
   out.situation = formatSituation(situation);
   out.gaffaReasoning = GAFFA_MANAGER_REASONING;
@@ -164,28 +195,47 @@ const pathOutputs = (): Record<string, string> => {
  * the two were identical. A deliberate change to a builder updates its hash here.
  */
 const PINS: Record<string, string> = {
-  "chat head_to_head": 'f26470877551af744a93df5edc98ed289f5119bec2c065685ba95d3ecdf2cbc0',
+  // 2026-12-28: researchRules, chatTools and raterTools distinguish fantasy assists from official competition totals.
+  // 2026-12-25: chat modes read `<reference_cards>` as neutral reference records, keep strict card-quote accuracy, and form independent evidence-backed judgment; `player_qa` and `debate_or_verdict` answer from the reasons on a card where it has them.
+  "chat head_to_head": 'fb2127515e9cff6796a329254bde7d4101e6434b60ece7d497cbdaa465e76da0',
   "chat archive": 'd73b7880f0eacce29f9d1156716d30ddc02b8ec627a527770962ee7a6df6f5cd',
-  "chat player_qa": '32145f50eb5203c47b8feb8ff38e910a09e01fcdd1b8554802338bf300692852',
-  "chat ranking_or_tierlist": '2050814cbaa7b3ff347729572334da256122829bd59ce059a80e42f2a797ab13',
+  "chat player_qa": 'e8df8f1a7e8f495c9ccfbd2d05aed2e48a5e505020f5b6fee0f85482c7fa5a4b',
+  "chat ranking_or_tierlist": '23a6f2b66109aa112586fd91a1b03e8514d866f13a0f8cf1437e6c3aa39f4ea9',
   "chat tactical_or_system": 'dd828f986166b9b7677c46b63f15865923c7ee150a1d87662cf30fbb3558954f',
   "chat squad_or_recruitment": '0e55f3211a44ec7e1c44b87ee3c459510a4dd4d9c091f04685942d8270efda11',
-  "chat debate_or_verdict": 'bfb7d737d756393656eb4bf1ac51291daa331588f85b6334d104c37b7f398371',
-  "chat dossier": 'b793cf5f4dd78ce357ee255f680832bb6c9ee53935d09ab1b5dd0e9fc0448ff0',
+  "chat debate_or_verdict": 'c61c4876cea0ff884831b9005c58c3193db2fed793c4169e03855522652726cd',
+  "chat dossier": 'bc0d8a9b2d837bb00852ae92ede17d50e46aad37590f4076f73bdc179b686fe8',
   "chat gaffa": 'e7e09f9465d7c4b92aef4f9e4b71f604115bfec4f1a36457269737635d55ea9a', // 2026-12-15: the league tools: moves, clubs and scores
-  // 2026-12-17: a moved Overall is checked by the locked-ladder calibration panel; reply explains standing strictly in football terms without exposing internal anchors/ladder/panel.
-  "challenge": 'bcb5af9b4d62a16575c5934e3789f34aa453c206a618ef134e70310f159e6731',
-  "researchRules": '6affda363ecb0c47e174b804096916b857ef0c2d2657e3834d9d7c040a3b46c6', // 2026-12-22: specific match incidents and date-specific table permutations require evidence
+  // 2026-12-17: a moved Overall is checked by the locked-ladder calibration panel; 2026-12-25: other cards travel in `<reference_cards>`.
+  "challenge": '1df708e75ebc8262be4c56da3d9452b3fcbb201ef4d613116884e0259adf0674',
+  "researchRules": 'de4e218d3f58cf2ee2af4944ba1e423de1d6ac2eaace225ce7db34750f743e01', // 2026-12-25: evaluating whether a card itself is right requires checking outside the card's own text
   "lockedDossiers": '3ffe99ef18557cdb462c8ba157a36603189bd3f41db0476f8a20db8cbe37992f',
+  "referenceCards": '267fbab5545086786f04769fe2a355be6e93776ddf44dc2ced38d34179e9764b', // 2026-12-26: a new fact can reopen a rating; 2026-12-25: chat's neutral reference block, answering for a rating from the reasons on its card (rating path keeps lockedDossiers unchanged)
   "savedDossiers": '97c351563c4a3e9f56e9f25df0be73f1876c69dab353401289bc837383d491ee',
+  "chatSavedDossiers": '1e91e35e56058c81eab1463e22d3354c0b16170af31a8aedc3e1d36c8baa8289', // 2026-12-25: chat's neutral saved-card reference block
   "savedArchive": '5a8a8e5a33893fd8c4ccd22894c0c1a2fd2d8e34abe71f7372c62445aabc2177',
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
   "gaffaReasoning": 'cfa2be2077619ba41ada9bc5d010d02b211cc819d24deff8ac1e273ae4850540', // 2026-12-15: value against the league's fees, points in context, a trade on both horizons
-  "chatTools": '317496ee28da170b14717bfa1f4296374428594aae38b58ff50ef0365c754d75', // 2026-11-30: views are drawn before the text that refers to them
-  // 2026-12-18: Light editorial Card v2 schema & rater prompt; 2026-12-19: weakness `whereItShows` renamed to `situations`, and evidenceBrief notes injury/rotation-shortened seasons; 2026-12-20: add `potentialRationale` and ladder-grounded Potential calibration.
-  "raterRules": '7c2ed1cd84711e8fb17efe58ac56160185770d5dd28bbf17217a435fd762250b',
-  "raterTools": '09d3be4c4f233b06dd08ae2aac466873971784f6322987236c747ff416b355fd',
+  "chatTools": 'b75f655e80afbf53e3cacc802d8bc0022d535655e22372dc9ae6f6a144151a5b', // 2026-12-25: look_up_dossier & show_dossier point to <reference_cards> and drop forced-consistency wording
+  // 2026-12-18: Light editorial Card v2 schema & rater prompt; 2026-12-19: weakness `whereItShows` renamed to `situations`, and evidenceBrief notes injury/rotation-shortened seasons; 2026-12-20: add `potentialRationale` and ladder-grounded Potential calibration; 2026-12-24: drop generic team-impact/club/league padding and use the last 18 to 24 months on current-form cards with thin current-season minutes; 2026-12-25: 18-to-24-month evidence briefs without team trophies and no offside/pressing-foul weakness noise.
+  "raterRules": '1164329015973fa359e7034074b3ea9784648647b1f91cdeb301334c750e3627',
+  // 2026-12-24: STRENGTH_ITEM_SCHEMA.impact and WEAKNESS_ITEM_SCHEMA.cost are now optional and drop forced team/league padding and sample phrases; 2026-12-25: evidenceBrief covers 18-to-24-month level without team trophies; 2026-12-29: get_player_season names its defending and goalkeeping figures.
+  "raterTools": 'bfa347593d1f8898eb5d12120d8b595b6f517a90ec7f716c9c2e53d50841b220',
 };
+
+await test('rating-path card serialization is untouched while chat and challenge use neutral headers', () => {
+  const sample = card('Player One');
+  assert.equal(sha(serializeProfileForHistory(sample)), '2c43e6392e2a5c0ca2725c11663126c41fab78568ca51f5469bb9b4eb4e1e125');
+  assert.match(serializeProfileForHistory(sample), /DOSSIER YOU \(Futbolpedia\) PREVIOUSLY GENERATED/);
+  assert.match(serializeCardForReference(sample), /CARD ON FILE/);
+  assert.doesNotMatch(serializeCardForReference(sample), /DOSSIER YOU/);
+  assert.match(serializeCardForChallenge(sample), /CARD UNDER REVIEW/);
+  assert.doesNotMatch(serializeCardForChallenge(sample), /DOSSIER YOU/);
+  assert.match(LOOK_UP_DOSSIER_DECLARATION.description, /<reference_cards>/);
+  assert.doesNotMatch(LOOK_UP_DOSSIER_DECLARATION.description, /<locked_dossiers>|consistent with its numbers/);
+  assert.match(SHOW_DOSSIER_DECLARATION.description, /<reference_cards>/);
+  assert.doesNotMatch(SHOW_DOSSIER_DECLARATION.description, /<locked_dossiers>/);
+});
 
 await test('every path builds the instructions it always did', () => {
   const outputs = pathOutputs();

@@ -504,7 +504,7 @@ export const GREP_GAFFA_MARKET_DECLARATION = {
 export const LOOK_UP_DOSSIER_DECLARATION = {
   name: 'look_up_dossier',
   description:
-    'Reads the published Futbolpedia dossier card for one player from the user’s dossiers and every shared card: Overall, Potential, all attributes, archetype, strengths and weaknesses. Call it before judging, ranking or describing a player who is not already in <locked_dossiers>, and judge from everything on it, consistent with its numbers; quote numbers only where they help the reader, for the version under discussion. Returns found: false when nobody has rated him yet; then answer from grounding without inventing card numbers, and Futbolpedia offers the user a rating.',
+    'Reads the published Futbolpedia dossier card for one player from the user’s dossiers and every shared card: Overall, Potential, all attributes, archetype, strengths and weaknesses. Call it before judging, ranking or describing a player who is not already in <reference_cards>, and read what is on it alongside the evidence; quote any card figure accurately, only where it helps the reader, for the version under discussion. Returns found: false when nobody has rated him yet; then answer from grounding without inventing card numbers, and Futbolpedia offers the user a rating.',
   parameters: {
     type: Type.OBJECT,
     properties: {
@@ -526,7 +526,7 @@ export const LOOK_UP_DOSSIER_DECLARATION = {
 export const SHOW_DOSSIER_DECLARATION = {
   name: 'show_dossier',
   description:
-    'Shows a player’s dossier card to the user in your reply. Use it when the user asks to see a player or his card, or when the card itself answers what they asked. Only for players whose card you have, in <locked_dossiers> or from look_up_dossier. Never repeat the whole card in prose after showing it.',
+    'Shows a player’s dossier card to the user in your reply. Use it when the user asks to see a player or his card, or when the card itself answers what they asked. Only for players whose card you have, in <reference_cards> or from look_up_dossier. Never repeat the whole card in prose after showing it.',
   parameters: {
     type: Type.OBJECT,
     properties: {
@@ -549,7 +549,7 @@ export const NETWORK_FUNCTION_DECLARATIONS = [
   {
     name: 'get_club_recent_team',
     description:
-      "Gets a club's live current-season data from ESPN match records: results in all competitions, the starting XI and formation of each of its last four competitive matches with every starter's position and the subs used, and next fixtures. For Premier League clubs it adds each player's starts, minutes, goals and assists this season and the injury and suspension list. Use it to establish who is actually playing and where.",
+      "Gets a club's live current-season data from ESPN match records: results in all competitions, the starting XI and formation of each of its last four competitive matches with every starter's position and the subs used, and next fixtures. For Premier League clubs it adds each player's starts, minutes, goals and explicitly labeled fantasy assists this season, and the injury and suspension list. Fantasy assists are not official league assists; read the player's competition match record or verify with the competition. Use it to establish who is actually playing and where.",
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -564,7 +564,7 @@ export const NETWORK_FUNCTION_DECLARATIONS = [
   {
     name: 'get_player_season',
     description:
-      "Gets a Premier League player's current season from the Fantasy Premier League feed: club, position, starts, minutes, goals, assists, expected goals and assists, and injury status. Covers Premier League players only.",
+      "Gets a Premier League player's current season from the Fantasy Premier League feed: club, position, starts, minutes, goals, fantasy assists, expected goals and assists, and injury status. The fantasy assist count is not an official competition count. Covers Premier League players only.",
     parameters: {
       type: Type.OBJECT,
       properties: {

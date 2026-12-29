@@ -1,4 +1,4 @@
-import type { PlayerProfile } from '../types';
+import type { PlayerProfile, RatingCase } from '../types';
 import { CLUB_CANON } from '../constants/ratingTiers';
 
 /**
@@ -487,4 +487,11 @@ export const CURRENT_FORM_RULES_EPOCH_MS = Date.parse('2026-11-27T23:41:04-05:00
 export const isRatedOnCurrentScale = (p: PlayerProfile, rowTimeMsFallback?: number): boolean => {
   const ratedAtMs = p.createdAt || rowTimeMsFallback;
   return !!ratedAtMs && ratedAtMs >= CALIBRATION_EPOCH_MS;
+};
+
+/** The case, only while the card still carries the numbers it was written for. */
+export const currentRatingCase = (card: PlayerProfile): RatingCase | null => {
+  const c = card.ratingCase;
+  if (!c?.overall || !c.writtenFor) return null;
+  return c.writtenFor.overall === card.ratings?.overall && c.writtenFor.potential === card.ratings?.potential ? c : null;
 };

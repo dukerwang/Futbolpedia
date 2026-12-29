@@ -10,9 +10,10 @@ stops at the first 429, saves answers without grading unless you ask, and report
 
 | Set | Flag | What it measures |
 | --- | --- | --- |
-| Live questions | none, `--stage` | One answer per question to a present-day question ([live-questions.md](live-questions.md)). With `--grade`, scored on stale facts, invented facts, what changed, decisiveness and hedged roles. |
+| Live questions | none | One answer per question to a present-day question ([live-questions.md](live-questions.md)). With `--grade`, scored on stale facts, invented facts, what changed, decisiveness and hedged roles. |
 | Repeat runs | `--repeat N` | How far answers vary between runs of the same question (see Repeat Runs below). |
 | Historical questions | `--set historical` | Past seasons and all-time debates, each run once ([historical-questions.md](historical-questions.md)). With `--grade`, scored on figures, blended seasons, myths and criteria. |
+| Card critique | `--set card-critique` | One saved card fixture (`fixtures/kevin-schade-card.json`, 80 OVR / 83 POT) asked across three framings (neutral, low nudge, high nudge) × 3 runs each = 9 single-turn answers, no grader. Reports unasked own numbers or tier bands and misquoted card figures, with every answer saved verbatim so lean is read by hand. |
 | Conversations | `--conversations` | Multi-turn cases. With `--grade`, graded for conduct. |
 
 The bridge check, which rates last season against each current card, is a separate script with its
@@ -47,7 +48,7 @@ limit, an invalid key or a network failure also ends the run there, each with it
 
 During a run, the first 429 or spending-cap error stops every later model call at once. The call
 that got it isn't retried, the pipeline's own retries are skipped, and every later call throws
-without reaching the network (a chat turn that would fall back to the stage pipeline can't spend
+without reaching the network (a chat turn that would fall back to a plain answer can't spend
 there either). Each runner (the live set, repeat runs, the historical set and the conversations)
 keeps the report it has written so far, notes where it stopped, and exits with status 1. The report
 is rewritten after every question or run, so a crash keeps what finished too.
@@ -64,10 +65,9 @@ is rewritten after every question or run, so a crash keeps what finished too.
 
 The runner has no store for era snapshots (`db: null` in `createSnapshotServer`), so a build never
 completes in an eval whether or not you pass `--builds`. The flag restores the app's behavior and
-costs nothing today. Club snapshot builds on the stage pipeline (`--stage`, and the stage fallback)
-still run in memory and still cost calls; the estimate counts them.
+costs nothing today.
 
-`--past-mode` makes one settle call for each new question a run settles. `--warm` answers every
+The historical set makes one settle call for each new question a run settles. `--warm` answers every
 question twice. Both stay as they were, and both show in the usage totals.
 
 ### Search Cache
@@ -83,9 +83,8 @@ the pipeline through `setSearchCache` in `services/aiClient.ts`. The app never c
 neither reads nor writes the cache; `scripts/test-eval-costs.ts` pins that. The smoke test bypasses
 the cache, since its point is to time the model.
 
-Searches made outside `runGroundedSearch` stay uncached: the club coach lookup (`clubManagers.ts`),
-the player identity lookup (`groundingService.ts`) and the search the stage writer can run inside its
-own turn. They still count in the usage totals.
+Searches made outside `runGroundedSearch` stay uncached: the club coach lookup (`clubManagers.ts`)
+and the player identity lookup (`groundingService.ts`). They still count in the usage totals.
 
 ### Usage
 
@@ -102,11 +101,12 @@ dry run reads them back (see Dry Run).
 
 `--dry-run` prices any set with no key and no call: calls, input and output tokens, grounded
 searches and cost, expected and at the ceiling. It reflects `--grade`, `--figure-check`, `--repeat`,
-`--stage`, `--past-mode`, `--only`, `--max-questions` and `--builds`.
+`--only`, `--max-questions` and `--builds`.
 
 ```bash
 npm run eval:live -- --dry-run --only 11,4,1                          # the live set
 npm run eval:live -- --dry-run --set historical --only 1,3,5 --grade --figure-check
+npm run eval:live -- --dry-run --set card-critique
 npm run eval:live -- --dry-run --conversations --only C2,C3,C4 --grade
 ```
 
@@ -117,9 +117,10 @@ next estimate better. The reports saved before this change record no tokens, so 
 counts are modelled from their lookups, searches and rounds and the real prompt sizes. The grader and
 figure-check calls are always modelled, because a report records their total and not each call.
 
-The model profiles carry no prices. The dollar figures use placeholders ($0.50 per million input
-tokens, $3.00 per million output tokens, $0.014 per grounded search) and ignore implicit caching.
-Confirm them against the project's billing page and pass your own with `--price-in`, `--price-out`
+The dollar figures use Google's published standard rates of 2026-12-29 ($1.50 per million input
+tokens, $7.50 per million output tokens, $0.014 per search query after 5,000 free ones a month). They
+ignore implicit caching, which bills repeated input at $0.075, so they run high. Confirm them against
+Google's pricing page and pass your own with `--price-in`, `--price-out`
 and `--price-search`. Token and call counts don't depend on prices. The ceiling assumes every turn
 spends its whole budget (12 lookups, 4 searches and 10 rounds on the chat loop; 8, 2 and 5 in past
 mode). Earlier runs in this project have come in over their estimates, so check the eval project's
@@ -141,27 +142,93 @@ npm run eval:live -- --only 11,4,1 --shared-cards --label check
 | 4. What's Real Madrid's best XI right now? | Who starts in each role: a list of committed judgments. |
 | 1. Break down Arsenal's build-up shape this season | The main claim about what changed, and a tactical explanation that can differ in kind. |
 
-That is three turns: about 15 calls and $0.18 expected, $0.91 at the ceiling, with the placeholder
-prices. Pick the questions that exercise the switch, in the order that matters most, so a run that
+That is three turns: about 9 calls and $0.24 expected, $2.52 at the ceiling, at the
+published prices. Pick the questions that exercise the switch, in the order that matters most, so a run that
 hits the cap still leaves the first ones. For a change to the past-question path, take two or three
 historical questions the same way:
 
 ```bash
-npm run eval:live -- --set historical --past-mode --only 1,3,5 --label past-check
+npm run eval:live -- --set historical --only 1,3,5 --label past-check
 ```
 
 Add flags only when the question needs them:
 
 | Need | Run | Calls | Cost, expected | Cost, ceiling |
 | --- | --- | --- | --- | --- |
-| Score the three answers | `--only 11,4,1 --grade` | 21 | $0.26 | $0.99 |
-| Do answers drift? | `--only 11,4,1 --repeat 2 --grade --shared-cards` | 51 | $0.58 | $2.02 |
-| Are a past answer's figures right? | `--set historical --only 1,3,5 --grade --figure-check` | 24 | $0.50 | $0.92 |
-| Does a conversation's conduct hold? | `--conversations --only C2,C3,C4 --grade` | 28 | $0.33 | $1.53 |
+| Score the three answers | `--only 11,4,1 --grade` | 15 | $0.38 | $2.66 |
+| Do answers drift? | `--only 11,4,1 --repeat 2 --grade --shared-cards` | 39 | $0.90 | $5.46 |
+| Are a past answer's figures right? | `--set historical --only 1,3,5 --grade --figure-check` | 26 | $0.82 | $2.10 |
+| Does a conversation's conduct hold? | `--conversations --only C2,C3,C4 --grade` | 18 | $0.46 | $4.26 |
 
-These are the dry run's figures with the placeholder prices; run `--dry-run` for your own flags.
+These are the dry run's figures at the published prices; run `--dry-run` for your own flags.
 Don't run the whole historical set twice with the figure check on a shared budget: the estimate is
-about $4.69 expected and $8.61 at the ceiling.
+about $7.79 expected and $19.72 at the ceiling.
+
+A player rating costs about $0.21 with every search query paid, or $0.16 inside the free monthly
+searches (six ratings on 2026-12-28). `scripts/eval-ladder-rating.ts` rates players: `--also` names
+any current player, `--max-cost` starts no further rating past a dollar limit, and `--return-cards`
+sends cards with unsupported figures back whole, for comparison.
+
+## Reading a Report
+
+The grader is the same Flash model that writes the answers, so compare runs with each other instead of
+reading scores as absolute. A plain run has no stored snapshots and measures cold turns; `--warm`
+answers each question once first, to measure turns that reuse them. Each row names the path the answer
+took, any fallback, the views it drew and what the gates corrected.
+
+## Historical Set
+
+- Questions run through the chat loop in past mode, with the shared cards read through a read-only
+  client (`scripts/eval-history.ts`). The run stops before asking anything if the card store has no
+  client.
+- Settled verdicts are kept in memory for the run, so a second run or a paraphrase reads what the
+  first one settled. `--no-prior` empties them for every question.
+- `--regrade <report.json>` reruns the figure check on saved answers.
+- The report includes each run's research and commitment, and what the settle step answered. Code
+  compares committed verdicts beside the grader's comparison.
+
+## Card Critique
+
+`--set card-critique` runs the spec 1.5 card-critique check (`scripts/eval-card-critique.ts`): one
+saved card fixture (`fixtures/kevin-schade-card.json`, Kevin Schade 80 OVR / 83 POT) passed in
+`conversationDossiers` across three framings (`neutral`, `low`, `high`) × 3 runs each by default
+(`--repeat N` overrides the count), with no paid grader and no Supabase dependency. Each answer is
+saved verbatim so lean is read by hand, alongside deterministic checks for unasked own rating
+numbers or higher/lower tier bands and misquoted card figures. The fixture carries the reasons behind
+its rating (`ratingCase`), so the set measures whether phrasing sways a chat that has them.
+
+`--set card-critique --mind-change` asks three other situations, three times each: a true fact the
+reasons hadn't weighed (chat should say the rating is worth another look), loud pushback with nothing
+new (it should hold), and a rating recorded as a close call (it should say so without moving). The first
+and last use reasons written for the test, not the card's own.
+
+`--set card-critique --reopen` gives chat the `reopen_rating` tool against a store in memory
+(`scripts/eval-reopen.ts`), so no shared card can change. Three situations, three times each: a true
+fact the card never weighed (a review should open), pushback with facts it already weighed, and a false
+claim (nothing should move). Each answer's report lists the reviews it asked for, the blind reads and
+where the numbers settled. `--max-cost N` stops asking once a card critique run has cost about $N at
+the placeholder prices.
+
+`npx tsx scripts/eval-rating-case.ts` has the live model write the reasons behind five stored cards'
+ratings, one call a card, and saves what it wrote and what the code kept. It reads the cards through the
+read-only client and saves nothing to them. `--dry-run` needs no key.
+
+## Conversations
+
+`--conversations` replays each tested turn with its recorded history, or chains from live answers where
+none is recorded (`scripts/eval-conversations.ts`). C1, C5 and C6 need a Gaffa club: set
+`EVAL_GAFFA_CLUB=<leagueId>/<clubId>` and `FUTBOLPEDIA_READ_SECRET`, so no manager's ids sit in the repo.
+
+## Other Scripts That Spend
+
+Each needs approval before a real run and reads `EVAL_GEMINI_API_KEY`.
+
+| Script | What it does |
+| --- | --- |
+| `npx tsx scripts/smoke-model.ts <model-id> --out r.json` | A handful of live calls to compare models. Prints its real usage. |
+| `npx tsx scripts/eval-ladder-rating.ts --dry-run --players "A,B"` | Prices the ladder rating eval. Nothing is published. With `SUPABASE_SECRET_KEY` it reads the stored knowledge base, as the live rater does, and never writes to it. `--ladder-check` scores each player again with every second rung three points too high, then too low, to show how far a rating follows mistakes in the ladder. |
+| `npx tsx scripts/build-ladders.ts --dry-run` | Prices the baseline builder for `constants/ratingLadders.ts`. |
+| `npx tsx scripts/recalibrate-ladder.ts` | Recalibrates the library in stages. `--backup` and `--mode placements --apply` call no model and need `SUPABASE_SECRET_KEY`. See Library Recalibration in [background-jobs.md](../../architecture/background-jobs.md). |
 
 ## Repeat Runs
 
@@ -191,7 +258,7 @@ which comes from the turns' own logs; the measures marked below need `--grade`.
 - **Lookups.** The tools each run called (the chat loop's tool calls, view tools left out), how
   often, and what the non-search lookups were about (the `[Perf] lookup` lines). The report counts
   the questions where the runs used different tools, different numbers of calls or different
-  subjects, and where a chat turn fell back to the stage pipeline in one run and not in another.
+  subjects, and where a chat turn fell back to a plain answer in one run and not in another.
   Web searches count by tool only, since a query's wording always differs.
 - **Card mentions** (`--grade`). A cheap scan finds sentences that might quote a rating, a tier or an
   attribute score. A grader call (without search) runs only for an answer the scan flags, so
@@ -215,7 +282,6 @@ which comes from the turns' own logs; the measures marked below need `--grade`.
 | `--shared-cards` | Read the shared cards and stored club snapshots from Supabase through a read-only client. Without it no card is ever in play, so card mentions can't happen. |
 | `--no-card-mentions` | Skip card scoring. |
 | `--card-mentions` | With `--repeat 1`, score card mentions on a single run (needs `--grade`). |
-| `--stage` | Send each question to the stage pipeline, as for the live set. |
 
 `--only` also keeps its order, and `--max-questions` applies, in the plain live run.
 

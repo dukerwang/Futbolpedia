@@ -6,6 +6,7 @@ import { DOSSIER_SYNTHESIS_SYSTEM_INSTRUCTION } from '../prompts/dossierPrompt';
 import { raterRules } from '../prompts/raterPrompt';
 import { extractDeclarationTexts, registerLeakCorpusSources } from './promptLeakGate';
 import { getAi, getCurrentSeasonInfo, THINKING_LEVEL_MAP } from './aiClient';
+import { FIGURE_REPAIR_TIMEOUT_MS, repairCardFigures } from './cardFigureRepair';
 import { cardFigureIssues, type CardFigureFinding } from './cardFigures';
 import { liveClubSnapshots, type SnapshotSource } from './clubSnapshots';
 import { cardEdition, formWindowFor, todayIso, toBasePlayerSlug } from './dossierCards';
@@ -27,7 +28,7 @@ import type { TimelineResult } from './kb/timelineStore';
 import { lookUpObservations, OBSERVATIONS_DECLARATION, runObservations } from './kb/observationsTool';
 import type { ObservationsRead } from './kb/observationsStore';
 import { primaryAndSecondaryGroups, type LadderGroup } from './positionGroups';
-import { buildRatingContextBlock, serializeCardForCalibration } from './ratingCalibration';
+import { buildRatingContextBlock, serializeCardForCalibration, type StructuredCall } from './ratingCalibration';
 import { executeCall, fileOutcomes, getLive, liveToolset, type ResearchCall, type ResearchToolset, type ToolOutcome } from './researchTools';
 import { applyStory, deriveClubCore, formatClubSituation, formatFactContext, type ClubCore } from './situationSnapshot';
 
@@ -168,7 +169,7 @@ const evidenceDeclarations: FunctionDeclaration[] = [
   {
     name: 'get_player_season',
     description:
-      "A Premier League player's current season from the Fantasy Premier League feed: club, position, starts, minutes, goals, assists, expected goals and assists, and availability. Premier League players only. Costs one lookup.",
+      "A Premier League player's current season from the Fantasy Premier League feed: club, position, starts, minutes, goals, fantasy assists (not official competition assists), expected goals and assists, and availability; for defenders and goalkeepers also defensive actions, saves, and what the team conceded against its expected goals with him on the pitch. Premier League players only. Costs one lookup.",
     parameters: { type: Type.OBJECT, properties: { name: { type: Type.STRING, description: 'Full name of the footballer.' } }, required: ['name'] },
   },
   {
@@ -289,7 +290,7 @@ const ratingDeclarations: FunctionDeclaration[] = [
           type: Type.ARRAY,
           items: { type: Type.STRING },
           description:
-            '4 to 6 short factual bullets from your tool results (age or version window, club and competition level, minutes and key output or per-90 figures—noting when a season was shortened by injury or rotation—tactical role, and confirmed trajectory facts). No ratings.',
+            '4 to 6 short factual bullets from your tool results (age or version window, club and competition level, established 18-to-24-month level and prior full season alongside current-season minutes and key output or per-90 figures—noting when a season was shortened by injury or rotation—and tactical role; omit team trophies or club honours). No ratings.',
         },
         ratingRationale: {
           type: Type.STRING,
@@ -358,6 +359,8 @@ export interface RaterDeps {
   playerTimeline?: (args: { player: string; hint?: string; from?: string; to?: string }) => Promise<TimelineResult>;
   observations?: (args: { player: string; topic?: string }) => Promise<ObservationsRead>;
   budget?: Partial<RaterBudget>;
+  /** The call that rewrites sentences with unsupported figures. Null sends the card back instead, for tests and the eval. */
+  repairFigures?: StructuredCall | null;
   now?: () => number;
   thinkingLevel?: ThinkingTier;
 }
@@ -573,7 +576,7 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     potentialRationale: '',
   };
   let figuresReturned = false;
-  const submitCard = (args: Record<string, unknown>): Record<string, unknown> => {
+  const submitCard = async (args: Record<string, unknown>): Promise<Record<string, unknown>> => {
     const refuse = (issues: string[], extra: Record<string, unknown> = {}): Record<string, unknown> => {
       if (stats.returned >= MAX_SUBMIT_RETURNS) {
         throw new RaterFailure('invariants', `the card still breaks the rules: ${issues.join('; ').slice(0, 300)}`, stats);
@@ -620,23 +623,46 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
         `evidenceBrief has ${cleanedBrief.length} bullet${cleanedBrief.length === 1 ? '' : 's'}; provide 4 to 6 short factual bullets from your tool results (age or window, club and competition level, minutes and output, tactical role, and trajectory).`,
       );
     }
-    const briefFindings: CardFigureFinding[] = [];
-    const gatedBrief: string[] = [];
-    for (let i = 0; i < cleanedBrief.length; i++) {
-      const gated = gateFigureFindings(cleanedBrief[i], expandTables(evidenceForCheck), [], { scoped: params.isHistorical });
-      for (const f of gated.findings) {
-        briefFindings.push({ field: `evidenceBrief[${i}]`, sentence: f.sentence.trim(), figure: f.claim.text });
-      }
-      const next = gated.text.trim();
-      if (next) gatedBrief.push(next);
-    }
+    const gateBrief = (brief: string[]) => {
+      const findings: CardFigureFinding[] = [];
+      const bullets: string[] = [];
+      brief.forEach((bullet, i) => {
+        const gated = gateFigureFindings(bullet, expandTables(evidenceForCheck), [], { scoped: params.isHistorical });
+        for (const f of gated.findings) findings.push({ field: `evidenceBrief[${i}]`, sentence: f.sentence.trim(), figure: f.claim.text });
+        const next = gated.text.trim();
+        if (next) bullets.push(next);
+      });
+      return { findings, bullets };
+    };
+    let { findings: briefFindings, bullets: gatedBrief } = gateBrief(cleanedBrief);
+    let profile = finished.profile;
     const allFigureIssues = [...finished.figureIssues, ...cardFigureIssues(briefFindings)];
     if (issues.length) return refuse([...issues, ...allFigureIssues]);
-    // Unsupported figures alone send the card back once, while a return and a round are left;
-    // otherwise the card and brief stand with those sentences removed.
-    if (allFigureIssues.length && !figuresReturned && stats.returned < MAX_SUBMIT_RETURNS && left().rounds >= 1) {
-      figuresReturned = true;
-      return refuse(allFigureIssues);
+    // Unsupported figures alone get those sentences rewritten in one short call. When that call
+    // fails or leaves the brief too thin, the card goes back once, while a return and a round are
+    // left; otherwise the card and brief stand with the sentences removed.
+    if (allFigureIssues.length && !figuresReturned) {
+      const repaired =
+        deps.repairFigures === null || left().ms < 1_000
+          ? null
+          : await repairCardFigures({
+              card: finished.ungated,
+              brief: cleanedBrief,
+              evidence: evidenceForCheck,
+              historical: params.isHistorical,
+              generate: deps.repairFigures,
+              timeoutMs: Math.min(left().ms, FIGURE_REPAIR_TIMEOUT_MS),
+            });
+      const repairedBrief = repaired ? gateBrief(repaired.brief).bullets : [];
+      // The calibration panel reads only the brief, so one left too thin goes back to be filled in.
+      const thinBrief = repairedBrief.length < 4 && stats.returned < MAX_SUBMIT_RETURNS && left().rounds >= 1;
+      if (repaired && !thinBrief) {
+        profile = repaired.profile;
+        gatedBrief = repairedBrief;
+      } else if (stats.returned < MAX_SUBMIT_RETURNS && left().rounds >= 1) {
+        figuresReturned = true;
+        return refuse(allFigureIssues);
+      }
     }
     if (gatedBrief.length < 4) {
       console.warn(
@@ -646,7 +672,7 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
     result.evidenceBrief = gatedBrief;
     result.ratingRationale = str(args.ratingRationale);
     result.potentialRationale = str(args.potentialRationale);
-    result.card = finished.profile;
+    result.card = profile;
     return { status: 'accepted' };
   };
 
@@ -755,7 +781,7 @@ export async function runAgenticRater(params: RaterParams, deps: RaterDeps = {})
           case 'read_card':
             return { response: readCard(args) };
           case 'submit_card':
-            return { response: submitCard(args) };
+            return { response: await submitCard(args) };
           default:
             return { response: { error: `Unknown tool: ${call.name}` } };
         }
@@ -811,11 +837,13 @@ ${buildTemporalRules(params).trim()}${params.cardName ? `\n- Set \`basicInfo.nam
     thinkingLevel: deps.thinkingLevel,
   });
 
+  /** Each round's input and its cached part, for the log: uncached input costs 20 times as much. */
+  const roundInputs: string[] = [];
   const finish = (outcome: string) => {
     stats.ms = now() - start;
     const u = stats.usage;
     console.log(
-      `[Rater] ${subject}: ${outcome}, rounds ${stats.rounds}, tool calls ${stats.toolCalls.length}${stats.toolCalls.length ? ` (${stats.toolCalls.join(', ')})` : ''}, lookups ${stats.lookups}, searches ${stats.searches}, returned ${stats.returned}, tokens in ${u.prompt} (cached ${u.cached}), out ${u.output}, thoughts ${u.thoughts} (${stats.ms}ms)`,
+      `[Rater] ${subject}: ${outcome}, rounds ${stats.rounds}, tool calls ${stats.toolCalls.length}${stats.toolCalls.length ? ` (${stats.toolCalls.join(', ')})` : ''}, lookups ${stats.lookups}, searches ${stats.searches}, returned ${stats.returned}, tokens in ${u.prompt} (cached ${u.cached}; by round ${roundInputs.join(', ')}), out ${u.output}, thoughts ${u.thoughts} (${stats.ms}ms)`,
     );
   };
 
@@ -835,6 +863,7 @@ ${buildTemporalRules(params).trim()}${params.cardName ? `\n- Set \`basicInfo.nam
       stats.rounds += 1;
       const u = reply.usage;
       lastPrompt = u.prompt;
+      roundInputs.push(`${u.prompt}/${u.cached}`);
       stats.usage = { prompt: stats.usage.prompt + u.prompt, cached: stats.usage.cached + u.cached, output: stats.usage.output + u.output, thoughts: stats.usage.thoughts + u.thoughts };
       if (reply.calls.length === 0) {
         if (++idle > MAX_IDLE_ROUNDS) throw new RaterFailure('no_card', 'the model stopped without a card', stats);

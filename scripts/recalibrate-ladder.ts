@@ -955,7 +955,7 @@ async function main(): Promise<void> {
       console.log(`Staging output: ${outPath}`);
       console.log(`Matching entries: ${matching.length} (${flaggedCards} flagged, ${totalFlags} flagged sentences)`);
       console.log(`Estimated calls: ~${flaggedCards} (+ 1 cap check), 0 web searches`);
-      console.log(`Estimated cost (placeholder prices): ~$${estCost.toFixed(2)} (ceiling ~$${(estCost * 2.1).toFixed(2)})`);
+      console.log(`Estimated cost (published prices): ~$${estCost.toFixed(2)} (ceiling ~$${(estCost * 2.1).toFixed(2)})`);
       return;
     }
     const session = await startEvalSessionOrExit(flags, ROOT);
@@ -1030,7 +1030,7 @@ async function main(): Promise<void> {
     console.log(`Staging output: ${outPath}`);
     console.log(`Estimated calls: ~${estCalls} (+ 1 cap check), ~${estSearches} web searches`);
     console.log(`Estimated tokens: ~${(estInput / 1000).toFixed(0)}k input, ~${(estOutput / 1000).toFixed(0)}k output+thinking`);
-    console.log(`Estimated cost (placeholder prices): ~$${estCost.toFixed(2)} (ceiling ~$${(estCost * 2.1).toFixed(2)})`);
+    console.log(`Estimated cost (published prices): ~$${estCost.toFixed(2)} (ceiling ~$${(estCost * 2.1).toFixed(2)})`);
     return;
   }
 

@@ -18,7 +18,7 @@ import {
 import { createLiveFootball } from "./services/liveFootball";
 import { createHistoryFootball, type PermanentStore } from "./services/historyFootball";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
-import { supabasePublishableKey, supabaseUrl } from "./services/dossierCache";
+import { fetchSupabaseCalibratedPool, supabasePublishableKey, supabaseUrl, upsertCachedDossier } from "./services/dossierCache";
 import { createSnapshotServer, inProcessGet, supabaseSnapshotDb } from "./services/snapshotServer";
 import { createClubManagerServer, supabaseClubManagerDb } from "./services/clubManagerServer";
 import { useServerClubManagers } from "./services/clubManagers";
@@ -48,12 +48,13 @@ import { createPageFetcher, isPrivateAddress } from "./services/kb/observationsF
 import { createObservationsJob } from "./services/kb/observationsJob";
 import { createObservationsStore, memoryObservationsDb, supabaseObservationsDb } from "./services/kb/observationsStore";
 import { OBSERVATIONS_LIMITS, observationsHandler } from "./services/kb/observationsRoute";
-import { subjectKey } from "./services/kb/observations";
+import { observationSubjects } from "./services/kb/observations";
+import { seasonLabel, seasonOfDate } from "./services/kb/teamStrength";
 import { setGlobalModelCallHook, setGroundingSink } from "./services/aiClient";
 import { lookup as dnsLookup } from "dns/promises";
 
 import { restrictedCorsMiddleware } from "./services/corsPolicy";
-import { apiNotFoundHandler, proxyGoneHandler, requireReadSecret } from "./services/serverGuards";
+import { apiNotFoundHandler, assetNotFoundHandler, proxyGoneHandler, requireReadSecret } from "./services/serverGuards";
 import { installServerTurnContext } from "./services/serverTurnContext";
 import { awaitPendingBackground, createTurnContext, exitTurnContext, getTurnContext, runWithTurnContext, trackBackground } from "./services/turnContext";
 import { useServerLiveGet } from "./services/serverLiveGet";
@@ -63,9 +64,11 @@ import { registerAdminRoutes } from "./services/adminAccess";
 import { createUsageLimiter, isLimitRefusal, memoryUsageStore, supabaseUsageStore } from "./services/usageLimits";
 import { extractClientIp } from "./services/visitorIdentity";
 import { CHAT_IMAGE_BODY_LIMIT, createTurnHandlers, RATING_BODY_LIMIT, TITLE_BODY_LIMIT } from "./services/turnApi";
+import { createRatingReopener, supabaseReopenStore } from "./services/ratingReopen";
 import { CARD_SHARE_BODY_LIMIT, CHAT_SHARE_BODY_LIMIT, createCardHandlers } from "./services/cardApi";
 import { checkCardSigningSecretAtStartup } from "./services/cardSigning";
 import { BUILD_ID_HEADER, isBuildCompatible, STALE_BUILD_MESSAGE } from "./services/buildId";
+import { renderPrivacyHtml } from "./services/privacyPage";
 import { eraEntry, rowToSnapshot } from "./services/eraSnapshots";
 import { getCardKey } from "./services/dossierCards";
 import {
@@ -213,6 +216,15 @@ async function startServer() {
     visitorSecret,
     signingSecret: effectiveSigningSecret,
     onCardPublished: () => cardHandlers.invalidateOutlines(),
+    // A new sourced fact raised in chat may reopen a shared rating. It needs the secret key to write.
+    ...(secretClient
+      ? {
+          reopenRating: createRatingReopener({
+            store: supabaseReopenStore(secretClient, async (card) => void (await upsertCachedDossier("", card, { supersede: true, throwOnError: true }))),
+            pool: fetchSupabaseCalibratedPool,
+          }),
+        }
+      : {}),
   });
   app.post("/api/chat/turn", turnHandlers.chatTurn);
   app.post("/api/ratings", turnHandlers.rate);
@@ -965,10 +977,20 @@ async function startServer() {
   // (the server's, and the browser's as they pass through the Gemini proxy below) only order which
   // feeds are read first. No search is added and no model is called. Everything is read politely
   // (robots.txt and AI opt-outs respected, one request at a time per site, a daily cap), and code
-  // keeps only sentences that name a player with a card and speak to how he plays. Stored in
+  // keeps only sentences that name a player with a card, or a regular in the big five leagues, and speak
+  // to how he plays. Stored in
   // `kb_observations` with the secret key (nothing is written until the table exists, or while the
   // database is over 300 MB); without the key, in this process's memory.
   const observationsStore = createObservationsStore(secretClient ? supabaseObservationsDb(secretClient) : memoryObservationsDb());
+  // The big five leagues' regulars, read once a day; a failed read keeps the last list.
+  let regulars: { at: number; names: string[] } | null = null;
+  const regularNames = async (): Promise<string[]> => {
+    if (regulars && Date.now() - regulars.at < 24 * 60 * 60 * 1000) return regulars.names;
+    const season = seasonLabel(seasonOfDate(new Date().toISOString().slice(0, 10)));
+    const rows = await appearanceStore.regulars(["eng.1", "esp.1", "ita.1", "ger.1", "fra.1"], season, 450).catch(() => null);
+    if (rows) regulars = { at: Date.now(), names: rows.map((r) => r.name) };
+    return regulars?.names ?? [];
+  };
   const observationsJob = createObservationsJob({
     fetcher: createPageFetcher({
       get: async (url, { headers, timeoutMs, maxBytes }) => {
@@ -1000,12 +1022,8 @@ async function startServer() {
     cache: diskStore(path.join(process.cwd(), ".cache", "kb-observations")),
     subjects: async () => {
       const { fetchCardIndex } = await import("./services/dossierCache");
-      const names = new Map<string, string>();
-      for (const card of await fetchCardIndex()) {
-        const name = card.basicInfo?.name?.trim();
-        if (name && subjectKey(name)) names.set(subjectKey(name), name);
-      }
-      return [...names.entries()].map(([key, name]) => ({ key, name }));
+      const cards = (await fetchCardIndex()).map((card) => card.basicInfo?.name ?? "");
+      return observationSubjects(cards, await regularNames());
     },
   });
   observationsJob.start();
@@ -1355,6 +1373,12 @@ async function startServer() {
     res.type("text/plain").send("User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /gemini-api-proxy/\n");
   });
 
+  // Public Privacy Policy for the web app, PWA / Microsoft Store, and Chrome / Edge extension.
+  app.get("/privacy", (_req, res) => {
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.type("html").send(renderPrivacyHtml());
+  });
+
   // Shareable links (/p/…, /c/<code>) and their preview images (/og/…). Registered before the
   // app's own files, so a card's address gets its own tags in index.html. Kept open to crawlers
   // under a generous per-address rate limit without setting cookies on cached responses.
@@ -1389,7 +1413,20 @@ async function startServer() {
   } else {
     const distPath = path.join(process.cwd(), 'dist');
     registerShareRoutes(app, { html: builtIndexHtml(distPath), onCardPage: (name) => scoutTally.cardView(name) });
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        setHeaders(res, filePath) {
+          if (filePath.endsWith(`${path.sep}sw.js`)) {
+            res.setHeader("Cache-Control", "no-cache");
+          } else if (filePath.endsWith(".webmanifest")) {
+            res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+          }
+        },
+      }),
+    );
+    // Missing hashed bundles must return 404 (never index.html with 200) so browsers and sw.js
+    // never treat HTML as a JavaScript/CSS asset during rolling deploys.
+    app.get("/assets/*path", assetNotFoundHandler);
     app.get('*all', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
