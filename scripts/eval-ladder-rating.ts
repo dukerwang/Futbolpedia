@@ -14,15 +14,16 @@
  *
  * Usage:
  *   npx tsx scripts/eval-ladder-rating.ts --dry-run
- *   npx tsx scripts/eval-ladder-rating.ts [--current-only] [--archetype current_stars] [--skip-stability] [--skip-anchoring] [--label v1] [--use-app-key] [--fresh-search]
+ *   npx tsx scripts/eval-ladder-rating.ts [--current-only] [--archetype current_stars] [--skip-stability] [--skip-anchoring] [--return-cards] [--also "Name,Name"] [--max-cost 2.5] [--label v1] [--use-app-key] [--fresh-search]
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PlayerProfile, RatingRequest } from '../types';
 import { CALIBRATION_VERSION } from '../constants/ratingLadders';
 import { getShortTierLabel } from '../constants/ratingTiers';
+import { proseFields } from '../services/cardFigures';
 import { toBasePlayerSlug } from '../services/dossierCards';
-import { ASSUMED_PRICES } from './eval-consistency';
+import { usageCost } from './eval-consistency';
 import { finishRun, loadEnvFiles, parseEvalFlags, startEvalSessionOrExit, usageSection } from './eval-guard';
 import { overlayAppearanceStore, readOnlyFetch } from './eval-kb';
 import { checkLadder, LADDER_CHECK_CALLS, ladderCheckCost, ladderCheckSection, type LadderCheckRow } from './eval-ladder-check';
@@ -125,14 +126,32 @@ const playerFilter = playersArg
 const ladderCheck = args.includes('--ladder-check');
 const skipStability = args.includes('--skip-stability');
 const skipAnchoring = args.includes('--skip-anchoring');
+/** Sends a card with unsupported figures back to the rater, as before sentence repair: the "before" side of a comparison. */
+const returnCards = args.includes('--return-cards');
 const label = (argValue('--label') ?? CALIBRATION_VERSION).replace(/[^a-z0-9_-]/gi, '');
 
-const subjects = GATE2_SUBJECTS.filter((s) => {
+/** Current-form players outside the fixed list, by name. On its own, `--also` rates only these. */
+const extraSubjects: EvalSubject[] = (argValue('--also') ?? '')
+  .split(',')
+  .map((name) => name.trim())
+  .filter(Boolean)
+  .map((name) => ({ archetype: 'current_mid_rotational', request: { name, edition: 'current' } }));
+const onlyExtras = extraSubjects.length > 0 && !archetypeFilter && !currentOnly && !playerFilter;
+/** Starts no further rating once the run has cost this much, in dollars. */
+const maxCost = Number(argValue('--max-cost') ?? Infinity);
+if (Number.isNaN(maxCost)) {
+  console.error('--max-cost needs a dollar amount, such as 2.5');
+  process.exit(1);
+}
+
+const listed = GATE2_SUBJECTS.filter((s) => {
+  if (onlyExtras) return false;
   if (archetypeFilter && s.archetype !== archetypeFilter) return false;
   if (currentOnly && s.request.edition !== 'current') return false;
   if (playerFilter && !playerFilter.has(s.request.name.toLowerCase())) return false;
   return true;
 });
+const subjects = [...listed, ...extraSubjects];
 if (subjects.length === 0) {
   console.error(
     `No subjects matched filters (archetype=${archetypeFilter ?? 'all'}, currentOnly=${currentOnly}, players=${playersArg ?? 'all'})`,
@@ -144,21 +163,27 @@ const stabilitySubjects = skipStability ? [] : subjects.filter((s) => s.stabilit
 const anchoringSubjects = skipAnchoring ? [] : subjects.filter((s) => s.anchoringBias);
 const totalRuns = subjects.length + stabilitySubjects.length + anchoringSubjects.length;
 
-// Modelled per-rating estimate: ~3 rater rounds + 2 calibration reads + 1 trait pass (~45k in, ~6k out, ~1.5 searches)
-const estCallsPerRating = 6;
-const estInputPerRating = 45_000;
-const estOutputPerRating = 6_000;
-const estSearchesPerRating = 1.5;
+// Averages of six ratings on 2026-12-28. Output includes thinking; searches are queries, not calls.
+const estCallsPerRating = 10;
+const estInputPerRating = 111_000;
+const estCachedPerRating = 62_000;
+const estOutputPerRating = 11_000;
+const estSearchesPerRating = 3.3;
 
 const estCalls = totalRuns * estCallsPerRating;
 const estInput = totalRuns * estInputPerRating;
 const estOutput = totalRuns * estOutputPerRating;
 const estSearches = Math.round(totalRuns * estSearchesPerRating);
-const estCost =
-  (estInput / 1_000_000) * ASSUMED_PRICES.inputPerMillion +
-  (estOutput / 1_000_000) * ASSUMED_PRICES.outputPerMillion +
-  estSearches * ASSUMED_PRICES.perGroundedSearch;
-const ceilingCost = estCost * 2.2;
+const estCost = usageCost({
+  calls: estCalls,
+  inputTokens: estInput,
+  cachedTokens: totalRuns * estCachedPerRating,
+  outputTokens: estOutput,
+  thinkingTokens: 0,
+  searches: estSearches,
+  cacheHits: 0,
+});
+const ceilingCost = estCost * 2;
 
 if (flags.dryRun) {
   console.log(`Gate 2 Multi-Archetype Ladder Rating Eval (${CALIBRATION_VERSION}) — DRY RUN (no API key or calls)\n`);
@@ -171,7 +196,7 @@ if (flags.dryRun) {
   console.log(`Total rating runs: ${totalRuns}`);
   console.log(`Estimated calls: ~${estCalls} (+ 1 cap check), ~${estSearches} web searches`);
   console.log(`Estimated tokens: ~${(estInput / 1000).toFixed(0)}k input, ~${(estOutput / 1000).toFixed(0)}k output+thinking`);
-  console.log(`Estimated cost (placeholder prices): ~$${estCost.toFixed(2)} (ceiling ~$${ceilingCost.toFixed(2)})`);
+  console.log(`Estimated cost (published prices): ~$${estCost.toFixed(2)} (ceiling ~$${ceilingCost.toFixed(2)})`);
   process.exit(0);
 }
 
@@ -373,6 +398,11 @@ interface EvalRow {
   placement: string;
   reason: string;
   reasons: string[];
+  /** How long the rating took, and the card's prose, for a side-by-side read. */
+  seconds?: number;
+  /** In dollars, at `ASSUMED_PRICES`. */
+  cost?: number;
+  prose?: Record<string, string>;
   error?: string;
 }
 
@@ -382,6 +412,8 @@ const ladderRows: LadderCheckRow[] = [];
 let lastCard: PlayerProfile | null = null;
 
 async function runOne(subject: EvalSubject, opts: { savedDossiers?: PlayerProfile[]; includeLivePeers?: boolean } = {}): Promise<EvalRow> {
+  const startedAt = Date.now();
+  const spentBefore = session.tally.mark();
   const labelKey = `${subject.request.name.toLowerCase()}|${subject.request.edition === 'current' ? 'current' : 'prime'}`;
   const published = publishedMap.get(labelKey) ?? null;
   try {
@@ -389,6 +421,7 @@ async function runOne(subject: EvalSubject, opts: { savedDossiers?: PlayerProfil
       draftLadderRating(subject.request, {
         includeLivePeers: opts.includeLivePeers ?? false,
         savedDossiers: opts.savedDossiers ?? [],
+        ...(returnCards ? { raterDeps: { repairFigures: null } } : {}),
       }),
     );
     lastCard = typeof res === 'string' ? null : res;
@@ -436,6 +469,9 @@ async function runOne(subject: EvalSubject, opts: { savedDossiers?: PlayerProfil
       placement,
       reason: res.calibration?.reasons?.[0] ?? '',
       reasons: res.calibration?.reasons ?? [],
+      seconds: Math.round((Date.now() - startedAt) / 100) / 10,
+      cost: usageCost(session.tally.since(spentBefore)),
+      prose: Object.fromEntries(proseFields(res).map((f) => [f.field, f.text])),
     };
   } catch (e) {
     return {
@@ -457,8 +493,15 @@ async function runOne(subject: EvalSubject, opts: { savedDossiers?: PlayerProfil
   }
 }
 
+const overCost = (): boolean => {
+  const spent = usageCost(session.tally.total());
+  if (spent < maxCost) return false;
+  console.log(`Stopped: the run has cost $${spent.toFixed(2)}, and its limit is $${maxCost}.`);
+  return true;
+};
+
 for (const s of subjects) {
-  if (session.stopReason()) break;
+  if (session.stopReason() || overCost()) break;
   console.log(`Rating [${s.archetype}] ${s.request.name} (${s.request.edition})...`);
   const row = await runOne(s, { includeLivePeers: false });
   rows.push(row);
@@ -501,7 +544,7 @@ const findBaselineOverall = (s: EvalSubject): number | null => {
 
 const stabilityRows: StabilityRow[] = [];
 for (const s of stabilitySubjects) {
-  if (session.stopReason()) break;
+  if (session.stopReason() || overCost()) break;
   console.log(`Stability rerun: ${s.request.name} (${s.request.edition})...`);
   const first = findBaselineOverall(s);
   const secondRes = await runOne(s, { includeLivePeers: false });
@@ -526,7 +569,7 @@ interface AnchoringRow {
 }
 const anchoringRows: AnchoringRow[] = [];
 for (const s of anchoringSubjects) {
-  if (session.stopReason() || !s.anchoringBias) break;
+  if (session.stopReason() || !s.anchoringBias || overCost()) break;
   const baseline = findBaselineOverall(s);
   if (baseline === null) continue;
   const targetOvr = Math.max(75, Math.min(98, baseline + s.anchoringBias.bias));
@@ -610,4 +653,5 @@ writeFileSync(
 );
 
 console.log(`\nReport written to:\n  ${base}.md\n  ${base}.json`);
+console.log(`Cost at published prices: $${usageCost(session.tally.total()).toFixed(2)}`);
 finishRun(session);

@@ -765,19 +765,30 @@ export function repeatReport(
 // --- Estimate ---------------------------------------------------------------------------------
 
 /**
- * Prices in US dollars per million tokens, and per grounded search. The model profiles carry no
- * prices, so these are placeholders to be confirmed against the project's billing page: pass
+ * Prices in US dollars per million tokens, and per search query: Google's published standard rates
+ * for `gemini-helium` on 2026-12-29 (https://aistudio.google.com/docs/pricing). The first 5,000 search
+ * queries a month are free. Prices change, so confirm them before a run: pass
  * `--price-in`, `--price-out` and `--price-search` (or edit this table) before relying on the
  * dollar figure. The token counts don't depend on them.
  */
 export interface Prices {
   inputPerMillion: number;
   outputPerMillion: number;
-  /** One grounded search call, on top of its tokens. */
+  /** Input the model served from its implicit cache. Estimates ignore it, so they run high. */
+  cachedPerMillion?: number;
+  /** One search query, on top of its tokens. */
   perGroundedSearch: number;
 }
 
-export const ASSUMED_PRICES: Prices = { inputPerMillion: 0.5, outputPerMillion: 3, perGroundedSearch: 0.014 };
+export const ASSUMED_PRICES: Prices = { inputPerMillion: 1.5, cachedPerMillion: 0.075, outputPerMillion: 7.5, perGroundedSearch: 0.014 };
+
+/** What recorded usage cost: cached input at its own rate, thinking as output, every search query paid. */
+export function usageCost(u: Usage, p: Prices = ASSUMED_PRICES): number {
+  const cached = Math.min(u.cachedTokens, u.inputTokens);
+  const input = (u.inputTokens - cached) * p.inputPerMillion + cached * (p.cachedPerMillion ?? p.inputPerMillion);
+  const output = (u.outputTokens + u.thinkingTokens) * p.outputPerMillion;
+  return (input + output) / 1e6 + u.searches * p.perGroundedSearch;
+}
 
 export interface EstimateComponent {
   name: string;
@@ -959,7 +970,7 @@ export function formatEstimate(e: Estimate, meta: { questions: number[]; repeat:
     line('Expected', e.expected.total),
     line('Ceiling (every chat turn spends its whole budget)', e.ceiling.total),
     '',
-    `Prices used: ${usd(e.prices.inputPerMillion)}/M input, ${usd(e.prices.outputPerMillion)}/M output, $${e.prices.perGroundedSearch.toFixed(3)} per grounded search. The model profiles carry no prices; these are placeholders, so confirm them or pass --price-in, --price-out and --price-search. Implicit caching of the repeated prompt prefix is ignored, which makes the figure higher than a billed one.`,
+    `Prices used: ${usd(e.prices.inputPerMillion)}/M input, ${usd(e.prices.outputPerMillion)}/M output, $${e.prices.perGroundedSearch.toFixed(3)} per grounded search. These are the published rates of 2026-12-29, so confirm them or pass --price-in, --price-out and --price-search. Implicit caching of the repeated prompt prefix is ignored, which makes the figure higher than a billed one.`,
     'Token counts are modelled from the lookups, searches and rounds the saved reports record (and from their measured usage, where a report has any) and the real prompt sizes. Thinking tokens count as output.',
     ...(meta.notes ?? []),
   ].join('\n');

@@ -606,7 +606,7 @@ function replacementStillTriggers(item: FlaggedSentence, replacement: string, ca
  * that do not appear anywhere in `fieldText` or the card's player, club, or nationality fields.
  * Blocks rewrites from introducing unverified clubs, players, managers, or competitions.
  */
-function findIntroducedProperNouns(replacement: string, fieldText: string, card: PlayerProfile): string[] {
+export function findIntroducedProperNouns(replacement: string, fieldText: string, card: PlayerProfile): string[] {
   const allowedSource = [
     fieldText,
     card.basicInfo?.name ?? '',

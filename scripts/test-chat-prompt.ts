@@ -220,8 +220,8 @@ const PINS: Record<string, string> = {
   "chatTools": '2ba8582ea5aeb874c215a4bea21deb3a615a445266fbff2c767a79b78571a970', // 2026-12-25: look_up_dossier & show_dossier point to <reference_cards> and drop forced-consistency wording
   // 2026-12-18: Light editorial Card v2 schema & rater prompt; 2026-12-19: weakness `whereItShows` renamed to `situations`, and evidenceBrief notes injury/rotation-shortened seasons; 2026-12-20: add `potentialRationale` and ladder-grounded Potential calibration; 2026-12-24: drop generic team-impact/club/league padding and use the last 18 to 24 months on current-form cards with thin current-season minutes; 2026-12-25: 18-to-24-month evidence briefs without team trophies and no offside/pressing-foul weakness noise.
   "raterRules": 'c11554b7e28a745932a53dc0afe79fb12654ecd685fc1c370ebf9536a5543308',
-  // 2026-12-24: STRENGTH_ITEM_SCHEMA.impact and WEAKNESS_ITEM_SCHEMA.cost are now optional and drop forced team/league padding and sample phrases; 2026-12-25: evidenceBrief covers 18-to-24-month level without team trophies.
-  "raterTools": '9a1aea2b8664b0ccef502ddfa5f8c02bbf62bd5d92020e13b1ad3e598b097874',
+  // 2026-12-24: STRENGTH_ITEM_SCHEMA.impact and WEAKNESS_ITEM_SCHEMA.cost are now optional and drop forced team/league padding and sample phrases; 2026-12-25: evidenceBrief covers 18-to-24-month level without team trophies; 2026-12-29: get_player_season names its defending and goalkeeping figures.
+  "raterTools": '72caafc5acd77d4d604654ce1a5948cf21e7a0c3646e84ad6f45ba1ca0170e90',
 };
 
 await test('rating-path card serialization is untouched while chat and challenge use neutral headers', () => {
