@@ -10,13 +10,14 @@
  *
  * Usage:
  *   npx tsx scripts/eval-ladder-rating.ts --dry-run
- *   npx tsx scripts/eval-ladder-rating.ts [--current-only] [--archetype current_stars] [--skip-stability] [--skip-anchoring] [--label v1] [--use-app-key] [--fresh-search]
+ *   npx tsx scripts/eval-ladder-rating.ts [--current-only] [--archetype current_stars] [--skip-stability] [--skip-anchoring] [--return-cards] [--label v1] [--use-app-key] [--fresh-search]
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PlayerProfile, RatingRequest } from '../types';
 import { CALIBRATION_VERSION } from '../constants/ratingLadders';
 import { getShortTierLabel } from '../constants/ratingTiers';
+import { proseFields } from '../services/cardFigures';
 import { toBasePlayerSlug } from '../services/dossierCards';
 import { ASSUMED_PRICES } from './eval-consistency';
 import { finishRun, loadEnvFiles, parseEvalFlags, startEvalSessionOrExit, usageSection } from './eval-guard';
@@ -118,6 +119,8 @@ const playerFilter = playersArg
   : null;
 const skipStability = args.includes('--skip-stability');
 const skipAnchoring = args.includes('--skip-anchoring');
+/** Sends a card with unsupported figures back to the rater, as before sentence repair: the "before" side of a comparison. */
+const returnCards = args.includes('--return-cards');
 const label = (argValue('--label') ?? CALIBRATION_VERSION).replace(/[^a-z0-9_-]/gi, '');
 
 const subjects = GATE2_SUBJECTS.filter((s) => {
@@ -336,12 +339,16 @@ interface EvalRow {
   placement: string;
   reason: string;
   reasons: string[];
+  /** How long the rating took, and the card's prose, for a side-by-side read. */
+  seconds?: number;
+  prose?: Record<string, string>;
   error?: string;
 }
 
 const rows: EvalRow[] = [];
 
 async function runOne(subject: EvalSubject, opts: { savedDossiers?: PlayerProfile[]; includeLivePeers?: boolean } = {}): Promise<EvalRow> {
+  const startedAt = Date.now();
   const labelKey = `${subject.request.name.toLowerCase()}|${subject.request.edition === 'current' ? 'current' : 'prime'}`;
   const published = publishedMap.get(labelKey) ?? null;
   try {
@@ -349,6 +356,7 @@ async function runOne(subject: EvalSubject, opts: { savedDossiers?: PlayerProfil
       draftLadderRating(subject.request, {
         includeLivePeers: opts.includeLivePeers ?? false,
         savedDossiers: opts.savedDossiers ?? [],
+        ...(returnCards ? { raterDeps: { repairFigures: null } } : {}),
       }),
     );
     if (typeof res === 'string') {
@@ -395,6 +403,8 @@ async function runOne(subject: EvalSubject, opts: { savedDossiers?: PlayerProfil
       placement,
       reason: res.calibration?.reasons?.[0] ?? '',
       reasons: res.calibration?.reasons ?? [],
+      seconds: Math.round((Date.now() - startedAt) / 100) / 10,
+      prose: Object.fromEntries(proseFields(res).map((f) => [f.field, f.text])),
     };
   } catch (e) {
     return {

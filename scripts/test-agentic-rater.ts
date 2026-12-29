@@ -231,6 +231,7 @@ async function main() {
     playerRecord: async () => ({ found: true, player: { name: 'Test Player' }, text: 'Record: 30 apps, 2,400 minutes.', sources: ['ESPN'] }) as any,
     positionPercentiles: async () => ({ found: false, status: 'empty', reason: 'none' }) as any,
     playerTimeline: async () => ({ found: false, status: 'empty', reason: 'none' }) as any,
+    repairFigures: null,
     ...extra,
   });
 
@@ -372,6 +373,59 @@ async function main() {
     assert.match(first.issues.join(' '), /47 league goals/);
     assert.equal(result.stats.returned, 1);
     assert.equal(result.profile.shortBio, 'He ran the midfield from deep.');
+  });
+
+  await test('a card with unsupported figures is accepted after one short call rewrites only those sentences', async () => {
+    const bio = 'He scored 47 league goals in the window. He ran the midfield from deep.';
+    const brief = [...submitArgs('prime').evidenceBrief];
+    brief[1] = 'He made 63 assists from midfield. Press-resistant distribution set the tempo.';
+    const prompts: string[] = [];
+    const repairFigures = async ({ prompt }: { prompt: string }) => {
+      prompts.push(prompt);
+      const id = (sentence: string) => prompt.split('- id: ').find((b) => b.includes(`sentence: "${sentence}"`))!.split('\n')[0];
+      return {
+        replacements: [
+          { id: id('He scored 47 league goals in the window.'), replacement: 'He scored often from midfield in the window.' },
+          { id: id('He made 63 assists from midfield.'), replacement: 'He made 58 assists from midfield.' },
+        ],
+      };
+    };
+    const m = scriptedModel((round) =>
+      round === 1
+        ? { calls: [call('rating_context', { position: 'Central Midfielder' })] }
+        : { calls: [call('submit_card', submitArgs('prime', { shortBio: bio }, brief))] },
+    );
+    quiet();
+    const result = await runAgenticRater(baseParams(), deps(m.model, { repairFigures })).finally(loud);
+    assert.equal(prompts.length, 1);
+    assert.equal(m.sent.length, 2, 'the card never goes back to the rater');
+    assert.equal(result.stats.returned, 0);
+    assert.equal(result.profile.shortBio, 'He scored often from midfield in the window. He ran the midfield from deep.');
+    assert.equal(result.profile.ratings.overall, 91);
+    assert.equal(result.evidenceBrief[1], 'Press-resistant distribution set the tempo.', 'a rewrite with a new unsupported figure is refused, and its sentence goes');
+  });
+
+  await test('a rewrite that brings in a new name is refused, and a failed call sends the card back', async () => {
+    const bio = 'He scored 47 league goals in the window. He ran the midfield from deep.';
+    const script: Script = (round) =>
+      round === 1
+        ? { calls: [call('rating_context', { position: 'Central Midfielder' })] }
+        : { calls: [call('submit_card', submitArgs('prime', { shortBio: bio }))] };
+    quiet();
+    const named = scriptedModel(script);
+    const refused = await runAgenticRater(baseParams(), deps(named.model, { repairFigures: async () => ({ replacements: [{ id: 's1', replacement: 'He scored often for Northtown.' }] }) })).finally(loud);
+    assert.equal(refused.profile.shortBio, 'He ran the midfield from deep.');
+    assert.equal(refused.stats.returned, 0);
+    quiet();
+    const failing = scriptedModel(script);
+    const { warn } = console;
+    console.warn = () => {};
+    const back = await runAgenticRater(baseParams(), deps(failing.model, { repairFigures: async () => { throw new Error('down'); } })).finally(() => {
+      loud();
+      console.warn = warn;
+    });
+    assert.equal(back.stats.returned, 1);
+    assert.equal(responseOf(failing.sent[2], 'submit_card')!.status, 'refused');
   });
 
   await test('evidenceBrief refuses fewer than 4 bullets and gates unsupported figures in bullets', async () => {
