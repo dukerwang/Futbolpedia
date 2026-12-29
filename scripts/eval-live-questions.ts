@@ -42,7 +42,7 @@
  * still compares what each run looked up, from the turns' own logs. `--only` keeps the order given,
  * `--max-questions K` keeps the first K, `--no-card-mentions` skips the card scoring, and
  * `--shared-cards` reads the shared cards from Supabase (read-only) so cards can come into play.
- * `--price-in`, `--price-out` and `--price-search` replace the placeholder prices in the estimate.
+ * `--price-in`, `--price-out` and `--price-search` replace the published prices in the estimate.
  *
  * `--conversations` runs the Conversations section of the live set: each tested turn with the turns
  * before it as history (their recorded replies, or this run's answers where none was recorded). With
@@ -732,9 +732,7 @@ if (set === 'card-critique') {
   const reopen = reopenSet ? await import('./eval-reopen') : null;
   const overCost = () => {
     const spent = session.tally.total();
-    const p = consistency.ASSUMED_PRICES;
-    const cost = (spent.inputTokens * p.inputPerMillion + (spent.outputTokens + spent.thinkingTokens) * p.outputPerMillion) / 1e6 + spent.searches * p.perGroundedSearch;
-    return cost >= maxCost ? `the run reached its $${maxCost} limit` : null;
+    return consistency.usageCost(spent) >= maxCost ? `the run reached its $${maxCost} limit` : null;
   };
   const outcome = await critique.runCardCritiqueSet({
     card,

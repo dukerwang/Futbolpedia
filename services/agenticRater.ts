@@ -834,11 +834,13 @@ ${buildTemporalRules(params).trim()}${params.cardName ? `\n- Set \`basicInfo.nam
     thinkingLevel: deps.thinkingLevel,
   });
 
+  /** Each round's input and its cached part, for the log: uncached input costs 20 times as much. */
+  const roundInputs: string[] = [];
   const finish = (outcome: string) => {
     stats.ms = now() - start;
     const u = stats.usage;
     console.log(
-      `[Rater] ${subject}: ${outcome}, rounds ${stats.rounds}, tool calls ${stats.toolCalls.length}${stats.toolCalls.length ? ` (${stats.toolCalls.join(', ')})` : ''}, lookups ${stats.lookups}, searches ${stats.searches}, returned ${stats.returned}, tokens in ${u.prompt} (cached ${u.cached}), out ${u.output}, thoughts ${u.thoughts} (${stats.ms}ms)`,
+      `[Rater] ${subject}: ${outcome}, rounds ${stats.rounds}, tool calls ${stats.toolCalls.length}${stats.toolCalls.length ? ` (${stats.toolCalls.join(', ')})` : ''}, lookups ${stats.lookups}, searches ${stats.searches}, returned ${stats.returned}, tokens in ${u.prompt} (cached ${u.cached}; by round ${roundInputs.join(', ')}), out ${u.output}, thoughts ${u.thoughts} (${stats.ms}ms)`,
     );
   };
 
@@ -858,6 +860,7 @@ ${buildTemporalRules(params).trim()}${params.cardName ? `\n- Set \`basicInfo.nam
       stats.rounds += 1;
       const u = reply.usage;
       lastPrompt = u.prompt;
+      roundInputs.push(`${u.prompt}/${u.cached}`);
       stats.usage = { prompt: stats.usage.prompt + u.prompt, cached: stats.usage.cached + u.cached, output: stats.usage.output + u.output, thoughts: stats.usage.thoughts + u.thoughts };
       if (reply.calls.length === 0) {
         if (++idle > MAX_IDLE_ROUNDS) throw new RaterFailure('no_card', 'the model stopped without a card', stats);

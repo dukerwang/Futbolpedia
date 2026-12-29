@@ -117,9 +117,10 @@ next estimate better. The reports saved before this change record no tokens, so 
 counts are modelled from their lookups, searches and rounds and the real prompt sizes. The grader and
 figure-check calls are always modelled, because a report records their total and not each call.
 
-The model profiles carry no prices. The dollar figures use placeholders ($0.50 per million input
-tokens, $3.00 per million output tokens, $0.014 per grounded search) and ignore implicit caching.
-Confirm them against the project's billing page and pass your own with `--price-in`, `--price-out`
+The dollar figures use Google's published standard rates of 2026-12-29 ($1.50 per million input
+tokens, $7.50 per million output tokens, $0.014 per search query after 5,000 free ones a month). They
+ignore implicit caching, which bills repeated input at $0.075, so they run high. Confirm them against
+Google's pricing page and pass your own with `--price-in`, `--price-out`
 and `--price-search`. Token and call counts don't depend on prices. The ceiling assumes every turn
 spends its whole budget (12 lookups, 4 searches and 10 rounds on the chat loop; 8, 2 and 5 in past
 mode). Earlier runs in this project have come in over their estimates, so check the eval project's
@@ -141,8 +142,8 @@ npm run eval:live -- --only 11,4,1 --shared-cards --label check
 | 4. What's Real Madrid's best XI right now? | Who starts in each role: a list of committed judgments. |
 | 1. Break down Arsenal's build-up shape this season | The main claim about what changed, and a tactical explanation that can differ in kind. |
 
-That is three turns: about 15 calls and $0.18 expected, $0.91 at the ceiling, with the placeholder
-prices. Pick the questions that exercise the switch, in the order that matters most, so a run that
+That is three turns: about 9 calls and $0.24 expected, $2.52 at the ceiling, at the
+published prices. Pick the questions that exercise the switch, in the order that matters most, so a run that
 hits the cap still leaves the first ones. For a change to the past-question path, take two or three
 historical questions the same way:
 
@@ -154,14 +155,19 @@ Add flags only when the question needs them:
 
 | Need | Run | Calls | Cost, expected | Cost, ceiling |
 | --- | --- | --- | --- | --- |
-| Score the three answers | `--only 11,4,1 --grade` | 21 | $0.26 | $0.99 |
-| Do answers drift? | `--only 11,4,1 --repeat 2 --grade --shared-cards` | 51 | $0.58 | $2.02 |
-| Are a past answer's figures right? | `--set historical --only 1,3,5 --grade --figure-check` | 24 | $0.50 | $0.92 |
-| Does a conversation's conduct hold? | `--conversations --only C2,C3,C4 --grade` | 28 | $0.33 | $1.53 |
+| Score the three answers | `--only 11,4,1 --grade` | 15 | $0.38 | $2.66 |
+| Do answers drift? | `--only 11,4,1 --repeat 2 --grade --shared-cards` | 39 | $0.90 | $5.46 |
+| Are a past answer's figures right? | `--set historical --only 1,3,5 --grade --figure-check` | 26 | $0.82 | $2.10 |
+| Does a conversation's conduct hold? | `--conversations --only C2,C3,C4 --grade` | 18 | $0.46 | $4.26 |
 
-These are the dry run's figures with the placeholder prices; run `--dry-run` for your own flags.
+These are the dry run's figures at the published prices; run `--dry-run` for your own flags.
 Don't run the whole historical set twice with the figure check on a shared budget: the estimate is
-about $4.69 expected and $8.61 at the ceiling.
+about $7.79 expected and $19.72 at the ceiling.
+
+A player rating costs about $0.21 with every search query paid, or $0.16 inside the free monthly
+searches (six ratings on 2026-12-28). `scripts/eval-ladder-rating.ts` rates players: `--also` names
+any current player, `--max-cost` starts no further rating past a dollar limit, and `--return-cards`
+sends cards with unsupported figures back whole, for comparison.
 
 ## Reading a Report
 
