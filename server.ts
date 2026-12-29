@@ -42,6 +42,7 @@ import { createEspnPacer } from "./services/kb/espnPacer";
 import { memoryAppearanceStore, supabaseAppearanceStore } from "./services/kb/appearancesStore";
 import { createAppearanceFill } from "./services/kb/appearancesFill";
 import { createKbRecords } from "./services/kb/records";
+import { createSeasonFigures } from "./services/kb/seasonFigures";
 import { RECORD_LIMITS, recordsHandlers } from "./services/kb/recordsRoute";
 import { ceilingFromEnv, createSizeGuard, megabytes } from "./services/kb/sizeGuard";
 import { createPageFetcher, isPrivateAddress } from "./services/kb/observationsFetch";
@@ -960,6 +961,7 @@ async function startServer() {
     identity: async (name, hint) => (await kb.whoIs(name, hint)).result,
     fillClub: (club, deadline) => appearanceFill.fillClub(club, deadline),
     wikipedia: (name, title) => history.playerArticle(name, title),
+    seasonFigures: createSeasonFigures({ pacer: appearancePacer }),
     guard: kbSizeGuard,
   });
   const recordsSalt = randomBytes(16).toString("hex");
