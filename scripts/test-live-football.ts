@@ -21,6 +21,7 @@ import {
   findFplTeam,
   findLeague,
   formatClubReport,
+  formatFplPlayer,
   formatLiveXI,
   FPL_BOOTSTRAP,
   parseClubSchedule,
@@ -319,6 +320,21 @@ await test('FPL teams and players match by name, preferring the one who plays mo
   assert.equal(findFplPlayer('Lionel Nobody', fpl), null);
 });
 
+await test("a defender's and a goalkeeper's line carry their own job's figures, and nobody else's does", () => {
+  const base = { team: 1, status: 'a', news: '', minutes: 1530, starts: 17, clean_sheets: 6, goals_conceded: 18, expected_goals_conceded: '19.42', tackles: 31, clearances_blocks_interceptions: 140, recoveries: 62, saves: 48, penalties_saved: 1 };
+  const people = [
+    { ...base, id: 1, first_name: 'Dee', second_name: 'Fender', web_name: 'Fender', element_type: 2 },
+    { ...base, id: 2, first_name: 'Kay', second_name: 'Keeper', web_name: 'Keeper', element_type: 1 },
+    { ...base, id: 3, first_name: 'Finn', second_name: 'Isher', web_name: 'Isher', element_type: 4 },
+  ];
+  const [back, keeper, forward] = parseFpl({ ...fplJson, elements: people })!.players.map((p) => formatFplPlayer(p));
+  assert.match(back, /31 tackles, 140 clearances, blocks and interceptions combined, 62 recoveries, team conceded 18 from 19\.42 expected goals against with him on the pitch/);
+  assert.doesNotMatch(back, /saves/);
+  assert.match(keeper, /48 saves, 1 penalties saved, team conceded 18/);
+  assert.doesNotMatch(keeper, /tackles/);
+  assert.doesNotMatch(forward, /tackles|conceded/);
+});
+
 await test('leagues resolve by name, with the country splitting shared names', () => {
   assert.equal(findLeague('Premier League')?.slug, 'eng.1');
   assert.equal(findLeague('La Liga')?.slug, 'esp.1');
@@ -342,7 +358,7 @@ await test('a Premier League club report has results, XIs, season usage, injurie
   assert.match(text, /Subs used: Gabriel Magalhães/);
   assert.match(text, /Starts in these 2 matches: Keeper One 2\/2/);
   // FPL names follow ESPN's ("Ben Striker", "Gabriel Magalhães"); a departed player is left out.
-  assert.match(text, /by minutes .*Gabriel Magalhães 8, 720', 1G 0A; Ben Striker 8, 700', 6G 1A; Ten Man 6, 500'/);
+  assert.match(text, /by minutes .*Gabriel Magalhães 8, 720', 1G 0FA; Ben Striker 8, 700', 6G 1FA; Ten Man 6, 500'/);
   assert.doesNotMatch(text, /Gone Away/);
   assert.match(text, /Injured, suspended or doubtful .*: Ten Man \(Thigh injury - Unknown return date\); Gabriel Magalhães \(Hip injury - 75% chance of playing\)\./);
   assert.match(text, /Next fixtures: 2026-11-02 Premier League, away at Liverpool\./);
@@ -379,7 +395,7 @@ await test('player seasons use the name asked for, and tables read from ESPN sta
   assert.equal(gabriel.name, 'Gabriel Magalhães');
   assert.match(
     gabriel.text,
-    /Defender\. .*8 starts, 720 minutes, 1 goal, 0 assists, 5 clean sheets\. Status: doubtful: 75% chance of playing in the next Premier League gameweek \(Hip injury; FPL note dated 2026-10-30\)\./,
+    /Defender\. .*8 starts, 720 minutes, 1 goal, 0 fantasy assists, 5 clean sheets\. Status: doubtful: 75% chance of playing in the next Premier League gameweek \(Hip injury; FPL note dated 2026-10-30\)\./,
   );
   const table = await live.table('Premier League');
   assert.ok(table.found);

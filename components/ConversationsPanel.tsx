@@ -8,6 +8,8 @@ interface ConversationsPanelProps {
   onClose: () => void;
   conversations: Conversation[];
   activeConversationId: string | null;
+  /** The conversation whose reply is still being written: it can't be shared until the reply is whole. */
+  replyingConversationId?: string | null;
   onSelectConversation: (id: string) => void;
   onNewConversation: () => void;
   onRenameConversation: (id: string, newTitle: string) => void;
@@ -19,6 +21,7 @@ export const ConversationsPanel: React.FC<ConversationsPanelProps> = ({
   onClose,
   conversations,
   activeConversationId,
+  replyingConversationId = null,
   onSelectConversation,
   onNewConversation,
   onRenameConversation,
@@ -75,7 +78,7 @@ export const ConversationsPanel: React.FC<ConversationsPanelProps> = ({
 
   const handleShareClick = async (conv: Conversation, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (sharingId) return;
+    if (sharingId || conv.id === replyingConversationId) return;
     setShareError(null);
     setSharingId(conv.id);
     try {
@@ -255,13 +258,13 @@ export const ConversationsPanel: React.FC<ConversationsPanelProps> = ({
                     <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 opacity-0 group-hover:opacity-100 md:group-focus-within:opacity-100 transition-opacity bg-gradient-to-l from-white dark:from-charcoal-surface via-white dark:via-charcoal-surface to-transparent pl-4 py-1.5 rounded-r-xl">
                       <button
                         onClick={(e) => handleShareClick(conv, e)}
-                        disabled={sharingId === conv.id}
+                        disabled={sharingId === conv.id || conv.id === replyingConversationId}
                         className={`p-1 rounded transition-all ${
                           sharedId === conv.id
                             ? 'text-emerald-600 dark:text-emerald-400'
                             : 'text-charcoal/50 dark:text-cream-400/60 hover:text-blue-500 hover:bg-cream-300/30 dark:hover:bg-charcoal-light/40'
-                        }`}
-                        title="Share Briefing"
+                        } disabled:opacity-40 disabled:cursor-not-allowed`}
+                        title={conv.id === replyingConversationId ? 'You can share this chat when the reply finishes' : 'Share Briefing'}
                       >
                         <span className="material-symbols-outlined text-[14px] block">
                           {sharingId === conv.id ? 'hourglass_empty' : sharedId === conv.id ? 'check' : 'link'}

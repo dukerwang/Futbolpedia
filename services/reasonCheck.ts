@@ -14,7 +14,10 @@ const AVAILABILITY: RegExp[] = [
   /\binjur(?:y|ies|ed)\b/i,
   /\binjury[- ]prone\b/i,
   /\b(?:muscle|hamstring|knee|ankle|groin|calf|thigh|back|foot)\s+(?:problems?|issues?|tears?|strains?|surgery|operations?)\b/i,
-  /\bsidelined\b|\bon the sidelines\b|\blay-?offs?\b/i,
+  /\bsidelined\b|\bon the sidelines\b/i,
+  // A lay-off is also a pass, so it counts only as time away.
+  /\b(?:long|longer|lengthy|extended|enforced|(?:day|week|month|year|season)s?['’]?(?:-long)?)\s+lay-?offs?\b/i,
+  /\b(?:return(?:s|ed|ing)?|(?:come|came|coming)\s+back|back)\s+(?:from|after)\s+(?:\w+\s+){0,2}lay-?offs?\b/i,
   /\bfitness\s+(?:record|issues?|problems?|concerns?)\b/i,
   /\b(?:stayed|kept|remained)\s+(?:fit|healthy)\b/i,
   /\bdurab(?:le|ility)\b/i,

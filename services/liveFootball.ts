@@ -404,6 +404,16 @@ export interface FplPlayer {
   goals: number;
   assists: number;
   cleanSheets: number;
+  /** Defending and goalkeeping counts; null or left out when the feed doesn't carry them. */
+  tackles?: number | null;
+  /** Clearances, blocks and interceptions, which the feed counts together. */
+  cbi?: number | null;
+  recoveries?: number | null;
+  saves?: number | null;
+  penaltiesSaved?: number | null;
+  goalsConceded?: number | null;
+  /** Expected goals his team conceded while he was on the pitch. */
+  xgc?: number | null;
   xg: number | null;
   xa: number | null;
 }
@@ -444,6 +454,13 @@ export function parseFpl(json: any): FplData | null {
       goals: num(p.goals_scored),
       assists: num(p.assists),
       cleanSheets: num(p.clean_sheets),
+      tackles: optNum(p.tackles),
+      cbi: optNum(p.clearances_blocks_interceptions),
+      recoveries: optNum(p.recoveries),
+      saves: optNum(p.saves),
+      penaltiesSaved: optNum(p.penalties_saved),
+      goalsConceded: optNum(p.goals_conceded),
+      xgc: optNum(p.expected_goals_conceded),
       xg: optNum(p.expected_goals),
       xa: optNum(p.expected_assists),
     }));
@@ -557,6 +574,28 @@ const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** Matches PER90_MIN_MINUTES in services/kb/appearances.ts: below this, season totals say more about variance than the player. */
 export const FPL_SMALL_SAMPLE_MINUTES = 450;
 
+/** The game credits assists more freely than the official count, so the two can differ. */
+const FPL_ASSISTS_NOTE = "Fantasy assists follow a wider scoring rule, not the competition's assist definition. For official assists, read the player's match record for the relevant competition or verify with a competition source.";
+
+/**
+ * What the feed records of a defender's or goalkeeper's own job, else nothing. Conceded figures are
+ * the team's while he was on the pitch, and say so.
+ */
+function defendingFigures(p: FplPlayer): string[] {
+  const keeper = p.position === 'Goalkeeper';
+  if (!keeper && p.position !== 'Defender') return [];
+  const own: [number | null | undefined, string][] = keeper
+    ? [[p.saves, 'saves'], [p.penaltiesSaved, 'penalties saved']]
+    : [[p.tackles, 'tackles'], [p.cbi, 'clearances, blocks and interceptions combined'], [p.recoveries, 'recoveries']];
+  const known = (v: number | null | undefined): v is number => v !== null && v !== undefined;
+  return [
+    ...own.filter(([v]) => known(v)).map(([v, word]) => `${v} ${word}`),
+    ...(known(p.goalsConceded) && known(p.xgc)
+      ? [`team conceded ${p.goalsConceded} from ${p.xgc.toFixed(2)} expected goals against with him on the pitch`]
+      : []),
+  ];
+}
+
 /** A player's FPL season as one line, under the name the user knows him by when it is part of his full name. */
 export function formatFplPlayer(p: FplPlayer, knownAs?: string): string {
   const name = knownAs && inOrder(nameTokens(p.fullName), nameTokens(knownAs)) ? knownAs.trim() : p.fullName;
@@ -564,14 +603,15 @@ export function formatFplPlayer(p: FplPlayer, knownAs?: string): string {
     count(p.starts, 'start'),
     count(p.minutes, 'minute'),
     count(p.goals, 'goal'),
-    count(p.assists, 'assist'),
+    count(p.assists, 'fantasy assist'),
     ...(p.xg !== null ? [`xG ${p.xg.toFixed(2)}`] : []),
     ...(p.xa !== null ? [`xA ${p.xa.toFixed(2)}`] : []),
     ...(p.position === 'Goalkeeper' || p.position === 'Defender' ? [count(p.cleanSheets, 'clean sheet')] : []),
+    ...defendingFigures(p),
   ].join(', ');
   const sampleNote =
     p.minutes < FPL_SMALL_SAMPLE_MINUTES ? ` Small sample: ${count(p.minutes, 'minute')} so far.` : '';
-  return `${name} — ${p.team}, ${p.position}. Premier League this season (Fantasy Premier League data): ${line}. Status: ${describeFplStatus(p)}.${sampleNote}`;
+  return `${name} — ${p.team}, ${p.position}. Premier League this season (Fantasy Premier League data): ${line}. Status: ${describeFplStatus(p)}.${sampleNote} ${FPL_ASSISTS_NOTE}`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -727,9 +767,10 @@ export function formatClubReport(r: LiveClubReport): string {
     const used = r.fplPlayers.filter((p) => p.minutes > 0).sort((a, b) => b.minutes - a.minutes);
     if (used.length) {
       lines.push(
-        `Premier League this season, by minutes (starts, minutes, goals, assists): ${used
-          .map((p) => `${named(p)} ${p.starts}, ${p.minutes}', ${p.goals}G ${p.assists}A`)
+        `Premier League this season, by minutes (starts, minutes, goals, fantasy assists): ${used
+          .map((p) => `${named(p)} ${p.starts}, ${p.minutes}', ${p.goals}G ${p.assists}FA`)
           .join('; ')}.`,
+        FPL_ASSISTS_NOTE,
       );
     }
     const out = fplAbsences(r.fplPlayers);

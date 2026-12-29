@@ -317,6 +317,15 @@ await test('nothing flagged means no model call', async () => {
   assert.equal(fake.prompts.length, 0);
 });
 
+await test('an attribute misquote and a coach with a verified replacement are fixed without a model call', async () => {
+  const fake = fakeCorrection(() => []);
+  const { result } = await run("Mohamed Salah's Flair 88 stands out. Southside press under Marco Olde.", fake.correct, [SALAH]);
+  assert.equal(fake.prompts.length, 0);
+  assert.match(result.text, /Flair 89/);
+  assert.match(result.text, /under Ivan Verity/);
+  assert.equal(result.called, false);
+});
+
 await test('the stage label shows while the round runs, and the log line counts each outcome', async () => {
   const reply = ['- **Main Nine:** 14 league goals.', '- **Anchor:** Allows a PPDA of 8.4 when pressing.', '- **Keeper:** Has 7 clean sheets.', '- Eight One links play.'].join('\n');
   const fake = fakeCorrection(([a, b, c]) => [

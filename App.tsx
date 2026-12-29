@@ -117,10 +117,16 @@ const preserveOrStamp = (p: PlayerProfile, fallbackMs: number): PlayerProfile =>
 const LEGACY_LAST_GAFFA_CLUB_KEY = 'futbolpedia-gaffa-last-club';
 const LEGACY_CLIENT_ID_KEY = 'futbolpedia-client-id';
 
+/** Whether this update to a streaming reply carries any prose, rather than only a scorecard or view. */
+const hasReplyText = (patch: Partial<ChatMessage>): boolean =>
+  Boolean((typeof patch.content === 'string' && patch.content.trim()) || patch.blocks?.some(b => b.kind === 'prose' && b.text.trim()));
+
 const App: React.FC = () => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loadingMessage, setLoadingMessage] = useState<string>('Processing...');
   const [isLoading, setIsLoading] = useState(false);
+  // Chat turns still being written. `isLoading` ends when a reply's text appears; this ends with the reply.
+  const [turnsInFlight, setTurnsInFlight] = useState(0);
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -801,6 +807,7 @@ const App: React.FC = () => {
 
     setLoadingMessage(specificLoadingMessage);
     setIsLoading(true);
+    setTurnsInFlight(n => n + 1);
 
     const newUserMessage: ChatMessage = {
       id: generateId(),
@@ -822,9 +829,12 @@ const App: React.FC = () => {
       // The reply's blocks as the composer last announced them, and the cards behind its card blocks.
       let replyBlocks: ReplyBlock[] | null = null;
       let shownCards: PlayerProfile[] = [];
+      let textShown = false;
       const upsertStreaming = (patch: Partial<ChatMessage>) => {
-        if (!streamStarted) {
-          streamStarted = true;
+        streamStarted = true;
+        // A scorecard can land well before any text, so the progress line stays until there is some.
+        if (!textShown && hasReplyText(patch)) {
+          textShown = true;
           setIsLoading(false);
         }
         setMessages(prev =>
@@ -904,6 +914,7 @@ const App: React.FC = () => {
       setMessages(prev => [...prev, errorReply(err)]);
     } finally {
       setIsLoading(false);
+      setTurnsInFlight(n => n - 1);
     }
   }, [messages, allProfiles, globalDossiers, gaffaClub, gaffaGrant, activeConversationId, saveAndSetActiveProfile, dossierReply, challengeCard]);
 
@@ -1506,6 +1517,7 @@ const App: React.FC = () => {
           isOpen={isConversationsOpen} 
           onClose={() => setIsConversationsOpen(false)} 
           conversations={conversations}
+          replyingConversationId={isLoading || turnsInFlight > 0 ? activeConversationId : null}
           activeConversationId={activeConversationId}
           onSelectConversation={handleSelectConversation}
           onNewConversation={handleNewConversation}

@@ -54,6 +54,7 @@ import {
 } from './dossierCards';
 import { applyPeerPlacement } from './ratingPlacement';
 import { cardFigureIssues, checkCardFigures } from './cardFigures';
+import { cardSourceNameIssues } from './cardSources';
 import { evidenceConfirmsFoot, filterMomentsToWindow } from './cardOutput';
 
 const OUTFIELD_ATTRIBUTES_SCHEMA = {
@@ -1181,7 +1182,7 @@ export function finishSynthesisDraft(
   // Every figure in the card's prose is held to what the rating read (services/cardFigures.ts): the
   // card comes back with those sentences removed, and the findings let a rater rewrite them once.
   const figures = checkCardFigures(profile, params.foundationText, { historical: params.isHistorical });
-  return { profile: figures.profile, issues, figureIssues: cardFigureIssues(figures.findings) };
+  return { profile: figures.profile, issues, figureIssues: [...cardFigureIssues(figures.findings), ...cardSourceNameIssues(figures.profile)] };
 }
 
 export async function synthesizePlayerDossier(

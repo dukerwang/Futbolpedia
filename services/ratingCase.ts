@@ -116,6 +116,8 @@ function scrubSentence(sentence: string): string {
   return scrubbed !== sentence && CUT_OFF.test(scrubbed) && !CUT_OFF.test(sentence) ? '' : scrubbed;
 }
 
+const SENTENCE_END = /(?<=[.!?])\s+/;
+
 const fold = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const hasWord = (text: string, word: string): boolean =>
   new RegExp(`(?<![\\p{L}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'u').test(text);
@@ -159,7 +161,7 @@ export function caseCleaner(profile: PlayerProfile, evidence: string, isHistoric
     if (typeof value !== 'string' || !value.trim()) return '';
     const kept = value
       .trim()
-      .split(/(?<=[.!?])\s+/)
+      .split(SENTENCE_END)
       .filter((s) => !namesComparison(s) && !SPLIT_VOICES.test(s) && !(argument && offFootballReason(s)))
       .map(scrubSentence)
       .filter(Boolean)
@@ -196,7 +198,17 @@ export function sanitizeRatingCase(raw: RawRatingCase | null | undefined, profil
   };
 }
 
-/** Writes the case for a calibrated card. A failed, slow or empty call leaves the card without one. */
+/** Asks again when the rules took the opening out of a reason, which would leave only half of the argument. */
+const SECOND_TRY = `Your last answer opened a reason with a sentence that broke the rules above, so it had to be cut and what was left told half the story. Write every field again. Open each reason with what he does on the pitch, in words that name no other player, rating number, tier or band.`;
+
+/** Whether the card rules take out the first sentence of a reason. */
+const lostOpening = (value: unknown, clean: (value: unknown, argument: boolean) => string): boolean =>
+  typeof value === 'string' && !!value.trim() && !clean(value.trim().split(SENTENCE_END)[0], true);
+
+/**
+ * Writes the case for a calibrated card, with one more try when a reason loses its opening. A reason
+ * that loses it twice is left out, and a failed, slow or empty call leaves the card without a case.
+ */
 export async function writeRatingCase(
   profile: PlayerProfile,
   evidence: string,
@@ -204,24 +216,23 @@ export async function writeRatingCase(
 ): Promise<RatingCase | null> {
   if (!profile.calibration?.reasons?.length) return null;
   const generate = options.generate ?? (generateStructured as StructuredCall);
+  const prompt = buildRatingCasePrompt(profile, options.isHistorical);
+  const clean = caseCleaner(profile, evidence, options.isHistorical);
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const raw = await Promise.race([
-      generate<RawRatingCase>({
-        task: 'synthesis',
-        prompt: buildRatingCasePrompt(profile, options.isHistorical),
-        schema: RATING_CASE_SCHEMA,
-        abortSignal: controller.signal,
-      }),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          controller.abort();
-          reject(new Error('timed out'));
-        }, options.timeoutMs ?? RATING_CASE_TIMEOUT_MS);
-      }),
-    ]);
-    return sanitizeRatingCase(raw, profile, evidence, options.isHistorical);
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error('timed out'));
+      }, options.timeoutMs ?? RATING_CASE_TIMEOUT_MS);
+    });
+    const ask = (text: string) =>
+      Promise.race([generate<RawRatingCase>({ task: 'synthesis', prompt: text, schema: RATING_CASE_SCHEMA, abortSignal: controller.signal }), timeout]);
+    let raw = await ask(prompt);
+    if (lostOpening(raw?.overall, clean) || lostOpening(raw?.potential, clean)) raw = await ask(`${prompt}\n${SECOND_TRY}`);
+    if (lostOpening(raw?.overall, clean)) return null;
+    return sanitizeRatingCase(lostOpening(raw?.potential, clean) ? { ...raw, potential: '' } : raw, profile, evidence, options.isHistorical);
   } catch (err) {
     console.warn(`[RatingCase] ${profile.basicInfo?.name ?? 'card'}: not written.`, err);
     return null;
@@ -230,4 +241,4 @@ export async function writeRatingCase(
   }
 }
 
-registerLeakCorpusSources([RATING_CASE_RULES]);
+registerLeakCorpusSources([RATING_CASE_RULES, SECOND_TRY]);

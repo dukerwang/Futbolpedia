@@ -303,6 +303,27 @@ const CLUB_JSON = JSON.stringify({ name: 'get_club_recent_team', response: { res
 const bothForms: [string, string][] = [['as text', CLUB_TEXT], ['as a JSON tool result', CLUB_JSON]];
 const cuts = (reply: string, evidence: string, scoped = false) => gateUnsupportedFigures(reply, evidence, [], { scoped }).removed.map((r) => r.text);
 
+test('FPL fantasy assists never support ordinary league assist totals, including cached legacy reports', () => {
+  const legacyPlayer = 'Bo Anchor — Northside, Midfielder. Premier League this season (Fantasy Premier League data): 11 starts, 912 minutes, 0 goals, 5 assists, xG 1.20, xA 2.40. Status: available.';
+  const labeledPlayer = legacyPlayer.replace('5 assists', '5 fantasy assists');
+  const legacyClub = "Premier League this season, by minutes (starts, minutes, goals, assists): Bo Anchor 11, 912', 0G 5A.";
+  const explicitFantasy = 'The fantasy game awarded Bo Anchor 5 fantasy assists.';
+  const official = 'Official competition match record: Bo Anchor has 3 assists.';
+  for (const evidence of [legacyPlayer, labeledPlayer, legacyClub, CLUB_TEXT, CLUB_JSON, explicitFantasy, JSON.stringify({ result: legacyPlayer }), JSON.stringify({ result: legacyClub })]) {
+    assert.deepEqual(cuts('Bo Anchor has 5 Premier League assists.', evidence), ['5 Premier League assists'], evidence);
+    assert.deepEqual(cuts('Bo Anchor has 3 Premier League assists.', evidence + '\n' + official), [], evidence);
+  }
+  assert.deepEqual(cuts('Bo Anchor has 5 fantasy assists.', labeledPlayer), []);
+  assert.deepEqual(cuts('Bo Anchor has 5 fantasy assists.', CLUB_TEXT), []);
+  assert.deepEqual(cuts('Bo Anchor has 5 fantasy assists.', 'Official competition: Bo Anchor 5 assists.'), ['5 fantasy assists']);
+  // The observed live discrepancy: FPL credits two, the competition record credits one.
+  const jackson = 'Nicolas Jackson — Aston Villa, Forward. Premier League this season (Fantasy Premier League data): 16 starts, 1261 minutes, 10 goals, 2 fantasy assists. Status: available.';
+  assert.deepEqual(cuts('Nicolas Jackson has 2 Premier League assists.', jackson + '\nOfficial match record: 1 assist.'), ['2 Premier League assists']);
+  assert.deepEqual(cuts('Nicolas Jackson has 2 fantasy assists.', jackson), []);
+  assert.deepEqual(cuts('Bo Anchor has 11 starts.', legacyClub), []);
+  assert.deepEqual(cuts('Ada Eight has 3 goals.', CLUB_TEXT), []);
+});
+
 test('a fraction is one figure, and it stands where the starts list states it', () => {
   assert.deepEqual(findFigures('He has 3/4 starts.').map((c) => [c.text, c.value]), [['3/4 starts', '3/4']]);
   const reply = 'Ada Eight has 4/4 starts. Bo Anchor has 3/4 starts. Cy Deputy has 1/4 recent starts.';

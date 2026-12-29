@@ -14,6 +14,7 @@ import {
   parseMatchRecordOutputSummary,
   parseWindowBounds,
 } from '../services/cardOutput';
+import { scrubSourceNames } from '../services/cardSources';
 import { addEvidence, emptyLedger } from '../services/evidenceLedger';
 import { formatFplPlayer } from '../services/liveFootball';
 import { executeCall, fileOutcomes, liveToolset } from '../services/researchTools';
@@ -56,7 +57,6 @@ assert.deepEqual(fplOut.metrics, [
   { label: 'PL Starts', value: '15' },
   { label: 'Minutes', value: '1,340' },
   { label: 'Goals', value: '2' },
-  { label: 'Assists', value: '6' },
 ]);
 
 // Missing structured sources return undefined (no invented metrics)
@@ -202,7 +202,6 @@ assert.deepEqual(fromRealLedger.metrics, [
   { label: 'PL Starts', value: '14' },
   { label: 'Minutes', value: '1,180' },
   { label: 'Goals', value: '7' },
-  { label: 'Assists', value: '6' },
 ]);
 
 // Also verify `match_record` ledger entry takes priority when complete
@@ -282,5 +281,41 @@ const smallSampleFpl = formatFplPlayer(
 assert.match(smallSampleFpl, /Small sample: 134 minutes so far\./);
 assert.doesNotMatch(smallSampleFpl, /judge traits/);
 assert.doesNotMatch(realFplText, /Small sample:/);
+
+// 10. Evidence that holds several records: only his, never added together, never a competition slice
+const sakaSeason = `Bukayo Saka (Arsenal): match record from ESPN's match summaries, added up by code.
+Window: 2026-27 (2026-07-01 to 2026-12-17).
+- 2026-27, Arsenal, Premier League: 14 appearances (13 starts), 1120 minutes, 6 goals, 5 assists.`;
+const rival = `Cole Palmer (Chelsea): match record from ESPN's match summaries, added up by code.
+- 2026-27, Chelsea, Premier League: 17 appearances (17 starts), 1400 minutes, 8 goals, 3 assists.`;
+const several = `[E1] Match record — Cole Palmer\n${rival}\n\n[E2] Match record — Bukayo Saka\n${kbOutfield}\n\n[E3] Match record — Bukayo Saka\n${sakaSeason}`;
+const saka = { name: 'Bukayo Saka', club: 'Arsenal' };
+const apps = (text: string, player?: typeof saka) => parseMatchRecordOutputSummary(text, { currentSeason: '2026-27', asOf: '2026-12-17', player })?.metrics[0].value;
+assert.equal(apps(several, saka), '19');
+assert.equal(apps(rival, saka), undefined, "a rival's record is never his");
+assert.equal(apps(sakaSeason.replace('2026-12-17).', '2026-12-17), league.'), saka), undefined, "one competition isn't the season");
+
+const twoFpl = `${fplText}\n${realFplText}`;
+const fplFor = (player: typeof saka) => parseFplOutputSummary(twoFpl, { currentSeason: '2026-27', asOf: '2026-12-17', player })?.metrics[0].value;
+assert.equal(fplFor(saka), '14');
+assert.equal(fplFor({ name: 'Bukayo Saka', club: 'SSC Napoli' }), undefined, 'a season line for a club he has left is not his');
+assert.equal(fplFor({ name: 'Kevin De Bruyne', club: 'SSC Napoli' }), undefined);
+assert.match(realFplText, /For official assists, read the player.s match record/);
+
+// 11. Feed names stay out of card prose
+const scrubs: Array<[string, string]> = [
+  ['He has 11 starts and 1 assist per FPL data, in a double pivot.', 'He has 11 starts and 1 assist, in a double pivot.'],
+  ['FPL lists him as available.', 'He is listed as available.'],
+  ['He played on Saturday, and FPL lists him as available.', 'He played on Saturday, and he is listed as available.'],
+  ['FPL lists no injury or suspension as of 24 December.', 'No injury or suspension is listed as of 24 December.'],
+  ['12 starts, 881 ESPN minutes / 871 FPL minutes, so far', '12 starts, 881 minutes, so far'],
+  ['3 starts, 382 minutes ESPN / 380 minutes FPL, 2 goals', '3 starts, 382 minutes, 2 goals'],
+  ['1 start, 134 minutes per ESPN; 133 per FPL)', '1 start, 134 minutes)'],
+  ['logging 1,215 minutes in ESPN records (1,206 in FPL) with 3 goals', 'logging 1,215 minutes with 3 goals'],
+  ['on 3.82 xG and 0.78 xA (FPL).', 'on 3.82 xG and 0.78 xA.'],
+  ['among stored Premier League midfielders', 'among Premier League midfielders'],
+  ['He made the ESPN FC list.', 'He made the ESPN FC list.'],
+];
+for (const [from, to] of scrubs) assert.equal(scrubSourceNames(from), to);
 
 console.log('test-card-output: all checks passed');

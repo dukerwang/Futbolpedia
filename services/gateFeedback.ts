@@ -41,6 +41,12 @@ export interface GateFindings {
 
 export const noFindings = (): GateFindings => ({ figures: [], attributes: [], coaches: [] });
 export const hasFindings = (f: GateFindings): boolean => f.figures.length + f.attributes.length + f.coaches.length > 0;
+/**
+ * Whether the findings need the model. The gates put the stored attribute and the verified coach in
+ * place themselves, so only a figure, whose sentence they would delete, or a coach with nobody
+ * verified to name instead is worth a call the reader waits for.
+ */
+export const needsModel = (f: GateFindings): boolean => f.figures.length > 0 || f.coaches.some((c) => !c.verifiedCoach);
 
 /** A reply sanitized, with what the gates flagged in it. */
 export interface Sanitized {
@@ -307,7 +313,7 @@ async function withinTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 export async function correctReply(args: CorrectReplyArgs): Promise<CorrectReplyResult> {
   const now = args.now ?? Date.now;
   const first = args.sanitize(args.raw);
-  if (!hasFindings(first.findings)) return { text: first.text, stats: null, called: false };
+  if (!needsModel(first.findings)) return { text: first.text, stats: null, called: false };
   const flagged = flaggedSentences(first.stripped, first.findings).slice(0, GATE_FEEDBACK_MAX_FLAGGED);
   if (flagged.length === 0) return { text: first.text, stats: null, called: false };
 

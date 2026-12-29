@@ -287,7 +287,7 @@ export function splitSentences(paragraph: string): string[] {
 // ---------------------------------------------------------------------------------------------
 // Names
 
-/** A player observations may be kept about: his card name, and the key his rows are stored under. */
+/** A player observations may be kept about: his name, and the key his rows are stored under. */
 export interface ObservationSubject {
   name: string;
   key: string;
@@ -295,6 +295,33 @@ export interface ObservationSubject {
 
 /** The key a player's observations are stored and read under: his name folded. */
 export const subjectKey = (name: string): string => foldWords(name).join(' ');
+
+/**
+ * The players excerpts are kept about: everyone with a card, and the regulars who have none, so a
+ * first rating has something to read. A regular is left out when his name alone can't tell him
+ * apart: one word, a name two regulars share, or one that contains or sits inside a card's name
+ * (often the same man under a shorter name, whose rows belong under his card's).
+ */
+export function observationSubjects(cardNames: string[], regularNames: string[]): ObservationSubject[] {
+  const out = new Map<string, ObservationSubject>();
+  for (const raw of cardNames) {
+    const name = raw.trim();
+    const key = subjectKey(name);
+    if (key) out.set(key, { key, name });
+  }
+  const cardWords = [...out.keys()].map((k) => new Set(k.split(' ')));
+  const within = (a: Set<string>, b: Set<string>) => [...a].every((w) => b.has(w));
+  const count = new Map<string, number>();
+  for (const name of regularNames) count.set(subjectKey(name), (count.get(subjectKey(name)) ?? 0) + 1);
+  for (const raw of regularNames) {
+    const name = raw.trim();
+    const key = subjectKey(name);
+    const words = new Set(key.split(' '));
+    if (words.size < 2 || count.get(key) !== 1 || cardWords.some((c) => within(c, words) || within(words, c))) continue;
+    out.set(key, { key, name });
+  }
+  return [...out.values()];
+}
 
 /** A text's words, folded, with possessives read as the name ("Fenwick’s" is Fenwick). */
 const textWords = (text: string): string[] => foldWords(text.replace(/(\p{L})['’]s\b/gu, '$1'));
@@ -324,12 +351,19 @@ interface NameForms {
   surname: string[] | null;
 }
 
+/** Each subject's forms, worked out once: a feed pass asks for all of them for every item. */
+const formsMemo = new WeakMap<ObservationSubject, NameForms>();
+
 function formsOf(subject: ObservationSubject): NameForms {
+  const held = formsMemo.get(subject);
+  if (held) return held;
   const words = foldWords(subject.name);
   const core = words.length > 1 && NAME_SUFFIXES.has(words[words.length - 1]) ? words.slice(0, -1) : words;
   const full = [words];
   if (core.length !== words.length && core.length === 1) full.push(core);
-  return { subject, full, surname: core.length > 1 ? core.slice(1) : null };
+  const forms: NameForms = { subject, full, surname: core.length > 1 ? core.slice(1) : null };
+  formsMemo.set(subject, forms);
+  return forms;
 }
 
 /**

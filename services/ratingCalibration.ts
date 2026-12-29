@@ -686,6 +686,26 @@ async function runPanelCalls(
 }
 
 /**
+ * The card with its settled numbers and its polished wording. The wording pass runs beside the
+ * panel, on the text the panel read, so everything a calibration sets comes from `calibrated` and
+ * everything else from `polished`.
+ */
+export function mergePolishedWording(calibrated: PlayerProfile, polished: PlayerProfile): PlayerProfile {
+  const { peerComparisons: _oldComparisons, ...rest } = polished;
+  return {
+    ...rest,
+    ratings: calibrated.ratings,
+    attributes: calibrated.attributes,
+    peerPlacement: calibrated.peerPlacement,
+    calibrationVersion: calibrated.calibrationVersion,
+    calibration: calibrated.calibration,
+    ...(polished.confidence
+      ? { confidence: { ...polished.confidence, verdict: withoutMixedNote(polished.confidence.verdict ?? '') } }
+      : {}),
+  };
+}
+
+/**
  * Calibrates a newly drafted card by running 2 parallel locked-ladder calibration reads (without
  * non-anchor live peers and without the rater's Overall or Potential) and taking the median of the
  * 3 scores for Overall (and for Potential on current and season-snapshot cards).

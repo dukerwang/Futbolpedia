@@ -8,7 +8,7 @@
  *
  *   1. Propose (EVAL_GEMINI_API_KEY, and SUPABASE_SECRET_KEY to read the cards):
  *        npx tsx scripts/backfill-rating-cases.ts --edition current [--dry-run] [--out cases.json] [--player "Name"] [--limit N]
- *      --edition is current or past (primes, eras and seasons). Writes the cases to the JSON report
+ *      --edition is current, past (primes, eras and seasons) or all. Writes the cases to the JSON report
  *      and a Markdown copy beside it. Nothing is written to Supabase.
  *
  *   2. Apply a reviewed report (SUPABASE_SECRET_KEY and the 20261226120000_rating_case_backfill migration):
@@ -31,7 +31,7 @@ import { cardEvidence, type ApplyOutcome, type CardRow, type CardStore } from '.
 import { ASSUMED_PRICES } from './eval-consistency';
 import { finishRun, loadEnvFiles, parseEvalFlags, startEvalSessionOrExit } from './eval-guard';
 
-export type CaseEdition = 'current' | 'past';
+export type CaseEdition = 'current' | 'past' | 'all';
 
 export interface CaseGroup {
   slugs: string[];
@@ -62,7 +62,7 @@ export function cardsWithoutCase(rows: CardRow[], edition: CaseEdition): CaseGro
   const groups = new Map<string, CaseGroup>();
   for (const { player_slug: slug, player_data: card } of rows) {
     if (slug.includes('--rev-') || !card?.basicInfo?.name || !card.calibration?.reasons?.length) continue;
-    if (isPrimeCard(card) !== (edition === 'past') || currentRatingCase(card)) continue;
+    if ((edition !== 'all' && isPrimeCard(card) !== (edition === 'past')) || currentRatingCase(card)) continue;
     const key = `${card.version?.id ?? ''}|${ratingSource(card)}`;
     const group = groups.get(key);
     if (group) group.slugs.push(slug);
@@ -78,11 +78,14 @@ export function withEvidence(card: PlayerProfile): PlayerProfile {
   return { ...card, calibration: { ...calibration, evidenceBrief: cardEvidence(card).split('\n').filter(Boolean) } };
 }
 
+/** Nobody waits on a backfill, so a slow call gets longer than it does while a card is being rated. */
+const CASE_TIMEOUT_MS = 90_000;
+
 export async function proposeCase(group: CaseGroup, generate?: StructuredCall): Promise<CaseEntry | null> {
   const card = withEvidence(group.card);
   // Figures on the card passed the figure gate when it was rated, so they count as evidence here.
   const evidence = [cardEvidence(card), ...(card.strengths ?? []), ...(card.weaknesses ?? [])].join('\n');
-  const ratingCase = await writeRatingCase(card, evidence, { isHistorical: isPrimeCard(card), generate });
+  const ratingCase = await writeRatingCase(card, evidence, { isHistorical: isPrimeCard(card), generate, timeoutMs: CASE_TIMEOUT_MS });
   if (!ratingCase) return null;
   return {
     player: card.basicInfo.name,
@@ -194,7 +197,7 @@ async function main(): Promise<void> {
   }
 
   const edition = arg('--edition');
-  if (edition !== 'current' && edition !== 'past') throw new Error('Pass --edition current, --edition past or --apply <report.json>.');
+  if (edition !== 'current' && edition !== 'past' && edition !== 'all') throw new Error('Pass --edition current, past or all, or --apply <report.json>.');
   const only = arg('--player')?.toLowerCase();
   const todo = cardsWithoutCase(await readAll(), edition)
     .filter((g) => !only || g.card.basicInfo.name.toLowerCase().includes(only))
@@ -205,7 +208,7 @@ async function main(): Promise<void> {
     // Four characters a token, plus the schema; output is what the five-card eval averaged, thinking included.
     const input = todo.reduce((n, g) => n + buildRatingCasePrompt(withEvidence(g.card), isPrimeCard(g.card)).length / 4 + 400, 0);
     const cost = (output: number) => ((input * ASSUMED_PRICES.inputPerMillion + todo.length * output * ASSUMED_PRICES.outputPerMillion) / 1e6).toFixed(2);
-    console.log(`Dry run: ${todo.length} ${edition} cards, ${todo.length} calls + 1 cap check, 0 searches. No call is made.`);
+    console.log(`Dry run: ${todo.length} ${edition} cards, ${todo.length} calls (one more for each reason that loses its opening) + 1 cap check, 0 searches. No call is made.`);
     console.log(`Expected $${cost(1300)}; $${cost(3000)} if the model thinks far longer. Prices are the placeholders in scripts/eval-consistency.ts.`);
     return;
   }

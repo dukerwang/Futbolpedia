@@ -12,6 +12,7 @@ import { serializeCardForChallenge, serializeCardForReference, serializePeerCard
 import { applyDossierPatch } from '../services/dossierPatch';
 import { toPublicCard } from '../services/publicCard';
 import { buildRatingCasePrompt, confidenceOf, sanitizeRatingCase, writeRatingCase } from '../services/ratingCase';
+import { offFootballReason } from '../services/reasonCheck';
 import { loadSchadeFixture, MIND_CHANGE_FRAMINGS } from './eval-card-critique';
 
 let passes = 0;
@@ -80,6 +81,11 @@ await test('a true count survives when the evidence names the competition betwee
   assert.deepEqual(sanitizeRatingCase({ ...RAW, weighed }, card, evidence, false)!.weighed, [weighed[0]]);
 });
 
+await test('a lay-off pass is football; time away from the pitch is not', () => {
+  for (const s of ['His one-touch layoffs bring runners into play.', 'His cushioned lay-offs turn long balls into possession.', 'He drops back to offer a lay-off.']) assert.equal(offFootballReason(s), null, s);
+  for (const s of ['He has not been the same since a long lay-off.', 'He returned from a layoff short of sharpness.', 'A six-month layoff slowed him.', 'He came back after his lay-off a slower player.']) assert.equal(offFootballReason(s), 'availability', s);
+});
+
 await test('a sentence cut short by taking out a tier name is dropped whole', () => {
   const overall = 'His dribbling sustains him at a World-Class level. His shot selection keeps him from sitting higher.';
   const c = sanitizeRatingCase({ ...RAW, overall }, bare(), EVIDENCE, false)!;
@@ -122,6 +128,24 @@ await test('a failed, slow or empty call leaves the card without a case', async 
   const uncalibrated = bare();
   delete uncalibrated.calibration;
   assert.equal(await writeRatingCase(uncalibrated, EVIDENCE, { isHistorical: false, generate: async () => assert.fail('called') }), null);
+});
+
+await test('a reason that loses its opening is asked for once more, then left out', async () => {
+  const half = { ...RAW, overall: 'He sits level with Jack Harrison. His final ball holds him back.' };
+  const run = async (answers: unknown[]) => {
+    const prompts: string[] = [];
+    const out = await writeRatingCase(bare(), EVIDENCE, { isHistorical: false, generate: (async ({ prompt }: any) => (prompts.push(prompt), answers[prompts.length - 1])) as any });
+    return { out, prompts };
+  };
+  assert.equal((await run([RAW])).prompts.length, 1);
+  const fixed = await run([half, RAW]);
+  assert.equal(fixed.prompts.length, 2);
+  assert.ok(fixed.prompts[1].startsWith(fixed.prompts[0]) && fixed.prompts[1].length > fixed.prompts[0].length);
+  assert.deepEqual(fixed.out, (await run([RAW])).out);
+  assert.equal((await run([half, half])).out, null);
+  const halfPotential = { ...RAW, potential: 'He could reach Jarrod Bowen. His timing can still sharpen.' };
+  const kept = (await run([halfPotential, halfPotential])).out!;
+  assert.ok(kept.overall && !kept.potential && !kept.potentialConfidence);
 });
 
 await test('chat and Challenge read the case; ratings and the browser never do', () => {
