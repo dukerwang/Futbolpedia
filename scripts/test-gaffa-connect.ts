@@ -205,6 +205,10 @@ await test('a question’s league focus follows what it asks about the club', ()
   assert.equal(focus('Should I trade Saka for Free Winger and €10m?'), 'trade');
   assert.equal(focus('Which free agents are worth a bid?'), 'market');
   assert.equal(focus('How does the auto-sub order work?'), 'rules');
+  for (const q of ["Which substitute comes on if my starter doesn't play?", 'Does bench order matter?', 'What is the bench bonus?', 'How do targets work?']) {
+    assert.equal(focus(q), 'rules', q);
+  }
+  assert.equal(focus('Which substitute comes on for Arsenal most often?'), 'none', 'a real match, not the game');
   assert.equal(focus('Where is my squad weakest?'), 'squad');
   assert.equal(focus('How is Declan Rice playing this season?'), 'squad', 'a squad player named');
   assert.equal(focus('Compare Pedri and Vitinha as deep playmakers'), 'none');
