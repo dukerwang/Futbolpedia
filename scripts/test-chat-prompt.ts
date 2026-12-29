@@ -195,6 +195,7 @@ const pathOutputs = (): Record<string, string> => {
  * the two were identical. A deliberate change to a builder updates its hash here.
  */
 const PINS: Record<string, string> = {
+  // 2026-12-28: researchRules, chatTools and raterTools distinguish fantasy assists from official competition totals.
   // 2026-12-25: chat modes read `<reference_cards>` as neutral reference records, keep strict card-quote accuracy, and form independent evidence-backed judgment; `player_qa` and `debate_or_verdict` answer from the reasons on a card where it has them.
   "chat head_to_head": 'fb2127515e9cff6796a329254bde7d4101e6434b60ece7d497cbdaa465e76da0',
   "chat archive": 'd73b7880f0eacce29f9d1156716d30ddc02b8ec627a527770962ee7a6df6f5cd',
@@ -207,7 +208,7 @@ const PINS: Record<string, string> = {
   "chat gaffa": 'e7e09f9465d7c4b92aef4f9e4b71f604115bfec4f1a36457269737635d55ea9a', // 2026-12-15: the league tools: moves, clubs and scores
   // 2026-12-17: a moved Overall is checked by the locked-ladder calibration panel; 2026-12-25: other cards travel in `<reference_cards>`.
   "challenge": '1df708e75ebc8262be4c56da3d9452b3fcbb201ef4d613116884e0259adf0674',
-  "researchRules": 'ba8611d03c47933064fc8cbec97467e2a456a5cce06aef8755b6bfb199c96a79', // 2026-12-25: evaluating whether a card itself is right requires checking outside the card's own text
+  "researchRules": 'de4e218d3f58cf2ee2af4944ba1e423de1d6ac2eaace225ce7db34750f743e01', // 2026-12-25: evaluating whether a card itself is right requires checking outside the card's own text
   "lockedDossiers": '3ffe99ef18557cdb462c8ba157a36603189bd3f41db0476f8a20db8cbe37992f',
   "referenceCards": '267fbab5545086786f04769fe2a355be6e93776ddf44dc2ced38d34179e9764b', // 2026-12-26: a new fact can reopen a rating; 2026-12-25: chat's neutral reference block, answering for a rating from the reasons on its card (rating path keeps lockedDossiers unchanged)
   "savedDossiers": '97c351563c4a3e9f56e9f25df0be73f1876c69dab353401289bc837383d491ee',
@@ -215,11 +216,11 @@ const PINS: Record<string, string> = {
   "savedArchive": '5a8a8e5a33893fd8c4ccd22894c0c1a2fd2d8e34abe71f7372c62445aabc2177',
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
   "gaffaReasoning": 'cfa2be2077619ba41ada9bc5d010d02b211cc819d24deff8ac1e273ae4850540', // 2026-12-15: value against the league's fees, points in context, a trade on both horizons
-  "chatTools": 'c5e37625884296a52b16c11fdc0fc0d834f7dc622e5a8d5d6e082d4eef773019', // 2026-12-25: look_up_dossier & show_dossier point to <reference_cards> and drop forced-consistency wording
+  "chatTools": 'b75f655e80afbf53e3cacc802d8bc0022d535655e22372dc9ae6f6a144151a5b', // 2026-12-25: look_up_dossier & show_dossier point to <reference_cards> and drop forced-consistency wording
   // 2026-12-18: Light editorial Card v2 schema & rater prompt; 2026-12-19: weakness `whereItShows` renamed to `situations`, and evidenceBrief notes injury/rotation-shortened seasons; 2026-12-20: add `potentialRationale` and ladder-grounded Potential calibration; 2026-12-24: drop generic team-impact/club/league padding and use the last 18 to 24 months on current-form cards with thin current-season minutes; 2026-12-25: 18-to-24-month evidence briefs without team trophies and no offside/pressing-foul weakness noise.
-  "raterRules": 'b9452b365f71ced8d8e8f58a75e0c392e840c5dc6e63d202c3bfa9fa2d292ab3',
+  "raterRules": '1164329015973fa359e7034074b3ea9784648647b1f91cdeb301334c750e3627',
   // 2026-12-24: STRENGTH_ITEM_SCHEMA.impact and WEAKNESS_ITEM_SCHEMA.cost are now optional and drop forced team/league padding and sample phrases; 2026-12-25: evidenceBrief covers 18-to-24-month level without team trophies.
-  "raterTools": '196107aad3e15a3ef92e9cf1e0e25f3a1e21bccc00760e8188bb3013895243c8',
+  "raterTools": 'b70ea86292262235ef8eac9ac3bc7e653779f3b4fdf023d21eac8c5d21fb81c3',
 };
 
 await test('rating-path card serialization is untouched while chat and challenge use neutral headers', () => {

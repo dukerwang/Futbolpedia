@@ -557,6 +557,9 @@ const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** Matches PER90_MIN_MINUTES in services/kb/appearances.ts: below this, season totals say more about variance than the player. */
 export const FPL_SMALL_SAMPLE_MINUTES = 450;
 
+/** The game credits assists more freely than the official count, so the two can differ. */
+const FPL_ASSISTS_NOTE = "Fantasy assists follow a wider scoring rule, not the competition's assist definition. For official assists, read the player's match record for the relevant competition or verify with a competition source.";
+
 /** A player's FPL season as one line, under the name the user knows him by when it is part of his full name. */
 export function formatFplPlayer(p: FplPlayer, knownAs?: string): string {
   const name = knownAs && inOrder(nameTokens(p.fullName), nameTokens(knownAs)) ? knownAs.trim() : p.fullName;
@@ -564,14 +567,14 @@ export function formatFplPlayer(p: FplPlayer, knownAs?: string): string {
     count(p.starts, 'start'),
     count(p.minutes, 'minute'),
     count(p.goals, 'goal'),
-    count(p.assists, 'assist'),
+    count(p.assists, 'fantasy assist'),
     ...(p.xg !== null ? [`xG ${p.xg.toFixed(2)}`] : []),
     ...(p.xa !== null ? [`xA ${p.xa.toFixed(2)}`] : []),
     ...(p.position === 'Goalkeeper' || p.position === 'Defender' ? [count(p.cleanSheets, 'clean sheet')] : []),
   ].join(', ');
   const sampleNote =
     p.minutes < FPL_SMALL_SAMPLE_MINUTES ? ` Small sample: ${count(p.minutes, 'minute')} so far.` : '';
-  return `${name} — ${p.team}, ${p.position}. Premier League this season (Fantasy Premier League data): ${line}. Status: ${describeFplStatus(p)}.${sampleNote}`;
+  return `${name} — ${p.team}, ${p.position}. Premier League this season (Fantasy Premier League data): ${line}. Status: ${describeFplStatus(p)}.${sampleNote} ${FPL_ASSISTS_NOTE}`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -727,9 +730,10 @@ export function formatClubReport(r: LiveClubReport): string {
     const used = r.fplPlayers.filter((p) => p.minutes > 0).sort((a, b) => b.minutes - a.minutes);
     if (used.length) {
       lines.push(
-        `Premier League this season, by minutes (starts, minutes, goals, assists): ${used
-          .map((p) => `${named(p)} ${p.starts}, ${p.minutes}', ${p.goals}G ${p.assists}A`)
+        `Premier League this season, by minutes (starts, minutes, goals, fantasy assists): ${used
+          .map((p) => `${named(p)} ${p.starts}, ${p.minutes}', ${p.goals}G ${p.assists}FA`)
           .join('; ')}.`,
+        FPL_ASSISTS_NOTE,
       );
     }
     const out = fplAbsences(r.fplPlayers);

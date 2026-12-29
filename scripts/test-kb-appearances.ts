@@ -29,6 +29,7 @@ import {
   saveShare,
   seasonDates,
   seasonOfSummary,
+  withClubSeasons,
   seasonRowsFrom,
   twelveMonths,
   usualGroup,
@@ -662,6 +663,29 @@ await test("player_record: a window's totals from the box scores, earlier season
   assert.ok(!('reason' in past) && /- 2019-20, West Ham United: league \(Premier League\) 38 appearances, 1 goal; national cup 2 appearances, 0 goals\./.test(past.text));
   const cup = await records.playerRecord({ player: 'Declan Rice', from: '2026-11-01', competition: 'cup' });
   assert.ok('reason' in cup && /no stored matches for Declan Rice in 2026-11-01 to 2026-11-29/.test(cup.reason));
+});
+
+await test("player_record: a one-off cup ESPN files by calendar year counts in his club's season", async () => {
+  const { parseMatchRecordOutputSummary } = await import('../services/cardOutput');
+  const p = parsed('401879232');
+  const rice = p.appearances.find((a) => a.playerId === '238262')!;
+  const cup = { ...rice, matchId: '1', date: '2026-08-16', season: '2026', competition: 'eng.charity', kind: 'domestic_cup' as const };
+  const cwc = { ...rice, matchId: '2', date: '2025-07-05', season: '2025', competition: 'fifa.cwc', kind: 'continental' as const };
+  const seasons = (rows: KbAppearance[]) => withClubSeasons(rows).map((r) => r.season);
+  assert.deepEqual(seasons([rice, cup, cwc]), ['2026-27', '2026-27', '2024-25']);
+  assert.deepEqual(seasons([{ ...rice, season: '2026', competition: 'usa.1' }, cup]), ['2026', '2026'], 'a calendar-year club keeps its labels');
+  assert.deepEqual(seasons([cup]), ['2026'], 'no league match to tell by: left as stored');
+
+  const store = await storeWith('401879232');
+  await store.writeMatch({ ...p.match, id: '1', date: cup.date, season: '2026', competition: 'eng.charity' }, [cup], TODAY);
+  const records = createKbRecords({ store, teams: async () => [ARSENAL], identity: async () => ({ status: 'resolved', entity: RICE }), now: () => NOW });
+  const out = await records.playerRecord({ player: 'Declan Rice', from: '2026-27', to: '2026-27' });
+  assert.ok(!('reason' in out));
+  if ('reason' in out) return;
+  assert.match(out.text, /all competitions: 2 appearances/);
+  assert.match(out.text, /- 2026-27, Arsenal, Community Shield: 1 appearance/);
+  const tile = parseMatchRecordOutputSummary(`${out.text}\nfilled`, { currentSeason: '2026-27', asOf: TODAY, player: { name: 'Declan Rice' } });
+  assert.equal(tile?.metrics[0].value, '2', "the headline counts the matches the record's own total counts");
 });
 
 await test('player_record: a conflict between sources is recorded once and reported with both values', async () => {
