@@ -149,6 +149,7 @@ const RULES_CUES = [
   /\bbench\s+(?:order|bonus)\b/i,
   /\b(?:subs?|substitutes?)\b[^?.!]{0,20}\bcomes?\s+on\b[^?.!]{0,20}\b(?:my|our|missing)\b|\bcomes?\s+on\s+for\s+(?:my|our|a\s+missing)\b/i,
   /\btargets?\s+(?:work|expire)\b/i,
+  /\b(?:draft\s+queue|auto[-\s]?draft|auto[-\s]?pick|mock\s+draft)\b/i,
 ];
 
 const MARKET_CUES =
