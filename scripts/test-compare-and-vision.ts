@@ -18,12 +18,14 @@ import {
   buildComparePrompt,
   buildLeadMomentPrompt,
   COMPARE_SYSTEM_INSTRUCTION,
+  dropRatingMentionSentences,
   gateCompareOutput,
   inferComparisonMode,
   runBlindCompare,
   scrubRatingLanguage,
   toBlindTacticalDossier,
 } from '../services/compareAnalysis';
+import { resolveHistoryTransition, type NavOrigin } from '../services/navHistory';
 import { comparisonSideLabel, isSamePlayerPair, scenariosForPair } from '../services/compareScenarios';
 import { createCompareApiHandlers } from '../services/compareApi';
 import { checkCardFigures } from '../services/cardFigures';
@@ -175,6 +177,17 @@ const xavi = makeCard({
 });
 
 assert.doesNotMatch(scrubRatingLanguage('A 91-rated World-Class Elite midfielder'), /91|World-Class/i);
+assert.doesNotMatch(
+  scrubRatingLanguage('Rated at 91/99, he sits at 91 on the all-time scale and his ceiling is 94.', {
+    overall: 91,
+    potential: 94,
+  }),
+  /\/99|\b91\b|\b94\b|all-time scale/i,
+);
+assert.equal(
+  dropRatingMentionSentences('Pedri wins the ball cleanly. Alpha rates 91 and Beta 88. World-class touch and elite vision.'),
+  'Pedri wins the ball cleanly. World-class touch and elite vision.',
+);
 const blind = toBlindTacticalDossier(leakyProseCard);
 assert.equal((blind as any).ratings, undefined);
 assert.equal((blind as any).attributes, undefined);
@@ -225,6 +238,47 @@ assert.doesNotMatch(leadPrompt, /91-rated|Overall 96|94 OVR|World-Class|Generati
   assert.doesNotMatch(gated.sections[0]?.sideA ?? '', /Guardiola|tracing how one player evolved/i);
   assert.doesNotMatch(gated.closing.summary, /88 assists/);
   assert.equal(gated.nextConditions.length, 1);
+
+  // 5b. Match-condition minutes, pitch distances, and question figures survive; stats and rating guesses are cut;
+  // empty closing drops flipsPick.
+  const matchCond = gateCompareOutput(
+    {
+      mode: 'selection',
+      question: 'Who handles 70% possession in the final 20 minutes?',
+      verdict:
+        'Start Pedri for the final 20 minutes. At 70% possession he keeps play moving. Pedri steps thirty yards out, 30 yards from goal. Pedri rates 91 and Xavi 96.',
+      sections: [
+        {
+          heading: 'Late Game',
+          sideA: 'He logged 912 minutes this season. Pedri finds space after 70 minutes.',
+          sideB: 'He played 45 minutes this season. Xavi dictates by the 80th minute.',
+        },
+      ],
+      closing: {
+        heading: 'What Would Change My Pick?',
+        summary: 'He scored 47 goals from 63 shots this winter.',
+        flipsPick: true,
+      },
+      nextConditions: [
+        'How does that change over 90 minutes?',
+        'Who do you trust in the final 20 minutes?',
+      ],
+      analysisVersion: 'test',
+    },
+    pedri,
+    xavi,
+  );
+  assert.match(matchCond.verdict, /final 20 minutes/);
+  assert.match(matchCond.verdict, /70% possession/);
+  assert.match(matchCond.verdict, /30 yards from goal/);
+  assert.doesNotMatch(matchCond.verdict, /rates 91/i);
+  assert.doesNotMatch(matchCond.sections[0]?.sideA ?? '', /912 minutes/);
+  assert.match(matchCond.sections[0]?.sideA ?? '', /after 70 minutes/);
+  assert.doesNotMatch(matchCond.sections[0]?.sideB ?? '', /played 45 minutes/);
+  assert.match(matchCond.sections[0]?.sideB ?? '', /80th minute/);
+  assert.equal(matchCond.closing.summary, '');
+  assert.equal(matchCond.closing.flipsPick, undefined, 'flipsPick must be dropped when closing summary is empty');
+  assert.equal(matchCond.nextConditions.length, 2, 'match-condition follow-ups must survive figure gate');
 }
 
 // 6. Mode inference, same-player edition labels, and Title Case scenarios
@@ -382,7 +436,7 @@ assert.equal(scenariosForPair(pedri, xavi)[0]?.label, 'Escaping a Tight Press');
   assert.equal(editedRes.jsonBody.cached, false);
   assert.equal(compareCalls, 2, 'Edited card prose must bust scenario cache');
 
-  // 8f. runBlindCompare also invokes output gates automatically
+  // 8f. runBlindCompare invokes output gates automatically, retries once if emptied, and throws if still empty
   const gatedRun = await runBlindCompare(pedri, xavi, 'Who starts?', {
     mode: 'selection',
     generate: async () =>
@@ -394,6 +448,174 @@ assert.equal(scenariosForPair(pedri, xavi)[0]?.label, 'Escaping a Tight Press');
       }) as any,
   });
   assert.doesNotMatch(gatedRun.verdict, /47 goals/);
+
+  let retryCalls = 0;
+  const recovered = await runBlindCompare(pedri, xavi, 'Who starts?', {
+    mode: 'selection',
+    generate: async () => {
+      retryCalls++;
+      if (retryCalls === 1) {
+        return {
+          verdict: 'He scored 47 goals in 63 shots.',
+          sections: [],
+          closing: { summary: 'He made 88 assists in 12 games.', flipsPick: true },
+          nextConditions: [],
+        } as any;
+      }
+      return {
+        verdict: 'Pedri starts in tight midfield traffic.',
+        sections: [{ heading: 'First Touch', sideA: 'Pedri turns early.', sideB: 'Xavi checks his shoulder.' }],
+        closing: { summary: 'With a nearby runner, Xavi edges ahead.', flipsPick: true },
+        nextConditions: ['What about the final 20 minutes?'],
+      } as any;
+    },
+  });
+  assert.equal(retryCalls, 2, 'runBlindCompare must retry once when verdict or closing is emptied');
+  assert.match(recovered.verdict, /Pedri starts/);
+  assert.equal(recovered.closing.flipsPick, true);
+
+  let failCalls = 0;
+  await assert.rejects(
+    () =>
+      runBlindCompare(pedri, xavi, 'Who starts?', {
+        mode: 'selection',
+        generate: async () => {
+          failCalls++;
+          return {
+            verdict: 'He scored 47 goals from 63 shots.',
+            sections: [],
+            closing: { summary: 'He scored 22 goals in 10 appearances.', flipsPick: true },
+            nextConditions: [],
+          } as any;
+        },
+      }),
+    /incomplete after verification/i,
+  );
+  assert.equal(failCalls, 2, 'runBlindCompare must throw after retry if verdict or closing remains empty');
+
+  // 8g. Failed / emptied compare run is NOT cached and refunds the visitor turn
+  let failingCompareCalls = 0;
+  let shouldFail = true;
+  const failLimiter = createUsageLimiter({ store: memoryUsageStore(), config: { chatPerDay: 1 } });
+  const failHandlers = createCompareApiHandlers({
+    limiter: failLimiter,
+    visitorSecret: 'test-secret-01234567890123456789',
+    reads,
+    runCompare: async (a, b, q, opts) => {
+      failingCompareCalls++;
+      return runBlindCompare(a, b, q, {
+        ...opts,
+        maxRetries: 0,
+        generate: async () =>
+          shouldFail
+            ? ({
+                verdict: 'He scored 47 goals in 63 shots.',
+                sections: [],
+                closing: { summary: 'He had 88 assists in 12 appearances.', flipsPick: true },
+                nextConditions: [],
+              } as any)
+            : ({
+                verdict: 'Start Pedri for the final 20 minutes.',
+                sections: [{ heading: 'Under Pressure', sideA: 'Pedri turns early.', sideB: 'Xavi sets the angle.' }],
+                closing: { summary: 'Give him a close wall-pass and Xavi holds the edge.', flipsPick: true },
+                nextConditions: ['How does that hold up over 90 minutes?'],
+              } as any),
+      });
+    },
+  });
+  const invokeFail = async (body: Record<string, unknown>) => {
+    let statusCode = 200;
+    let jsonBody: any = null;
+    const req = {
+      headers: { host: 'localhost:3000', origin: 'http://localhost:3000' },
+      body,
+      socket: { remoteAddress: '127.0.0.1' },
+    } as unknown as Request;
+    const res = {
+      status(code: number) {
+        statusCode = code;
+        return this;
+      },
+      json(payload: unknown) {
+        jsonBody = payload;
+        return this;
+      },
+      setHeader() {
+        return this;
+      },
+      getHeader() {
+        return undefined;
+      },
+    } as unknown as Response;
+    await failHandlers.analyze(req, res);
+    return { statusCode, jsonBody };
+  };
+  const failedRes = await invokeFail({
+    pathA: '/p/pedri',
+    pathB: '/p/xavi-hernandez/prime',
+    scenarioId: 'mid_high_press',
+  });
+  assert.equal(failedRes.statusCode, 502);
+  assert.equal(failedRes.jsonBody.code, 'COMPARE_FAILED');
+  assert.equal(failingCompareCalls, 1);
+
+  // Because the failed run refunded the 1-turn daily limit AND was not cached, the next call runs cleanly!
+  shouldFail = false;
+  const retryRes = await invokeFail({
+    pathA: '/p/pedri',
+    pathB: '/p/xavi-hernandez/prime',
+    scenarioId: 'mid_high_press',
+  });
+  assert.equal(retryRes.statusCode, 200, 'Turn must be refunded and failed run must not be cached');
+  assert.equal(retryRes.jsonBody.cached, false);
+  assert.equal(failingCompareCalls, 2);
+  assert.match(retryRes.jsonBody.analysis.verdict, /final 20 minutes/);
+}
+
+// 9. History / "Back to ..." 1-step invariant across in-page edition switches and player swaps
+{
+  const stack: Array<{ url: string; origin: NavOrigin | null }> = [{ url: '/', origin: null }];
+  const visit = (targetUrl: string, leavingLabel: string, replace = false) => {
+    const cur = stack[stack.length - 1];
+    const t = resolveHistoryTransition({
+      currentUrl: cur.url,
+      targetUrl,
+      replace,
+      currentOrigin: cur.origin,
+      leavingViewOrigin: { label: leavingLabel, canHistoryBack: true },
+    });
+    if (t.method === 'replace') {
+      stack[stack.length - 1] = { url: targetUrl, origin: t.origin };
+    } else {
+      stack.push({ url: targetUrl, origin: t.origin });
+    }
+  };
+
+  // Explore -> Pedri Card -> switch Pedri to Prime (replace) -> Compare vs Iniesta (push)
+  visit('/p/pedri', 'Explore', false);
+  assert.equal(stack[stack.length - 1].origin?.label, 'Explore');
+  visit('/p/pedri/prime', 'Player Card', true);
+  assert.equal(stack.length, 2, 'edition switch on CardPage must replace, not push');
+  assert.equal(stack[stack.length - 1].origin?.label, 'Explore');
+
+  visit('/compare/pedri--prime/vs/andres-iniesta--prime?scenario=mid_high_press', 'Player Card', false);
+  assert.equal(stack.length, 3);
+  assert.equal(stack[stack.length - 1].origin?.label, 'Player Card');
+
+  // Inside Compare: switch Pedri edition and swap Iniesta -> Xavi (both replace)
+  visit('/compare/pedri/vs/andres-iniesta--prime?scenario=mid_high_press', 'Compare', true);
+  visit('/compare/pedri/vs/xavi-hernandez--prime?scenario=mid_high_press', 'Compare', true);
+  assert.equal(stack.length, 3, 'edition switch and player swap inside Compare must replace, not push');
+  assert.equal(stack[stack.length - 1].origin?.label, 'Player Card');
+
+  // One history.back() lands directly on Pedri's card, NOT the previous comparison!
+  stack.pop();
+  assert.equal(stack[stack.length - 1].url, '/p/pedri/prime');
+  assert.equal(stack[stack.length - 1].origin?.label, 'Explore');
+
+  // One more history.back() lands directly on Explore
+  stack.pop();
+  assert.equal(stack[stack.length - 1].url, '/');
 }
 
 console.log('test-compare-and-vision: all assertions passed');

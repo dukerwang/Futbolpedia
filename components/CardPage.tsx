@@ -573,7 +573,7 @@ const HistoryBlock: React.FC<{
               ) : (
                 <button
                   type="button"
-                  onClick={() => onNavigate(r.path)}
+                  onClick={() => onNavigate(r.path, { replace: true })}
                   className="w-full flex items-center gap-3 rounded-lg px-2 py-1.5 -mx-2 hover:bg-cream-200/60 dark:hover:bg-charcoal-light/40 text-left"
                 >
                   {inner}
@@ -626,7 +626,7 @@ const Banner: React.FC<{
         </div>
         <button
           type="button"
-          onClick={() => onNavigate(banner.to)}
+          onClick={() => onNavigate(banner.to, { replace: true })}
           className="self-start @lg:self-auto shrink-0 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap"
         >
           See the current prime →
@@ -644,7 +644,7 @@ const Banner: React.FC<{
       </div>
       <button
         type="button"
-        onClick={() => onNavigate(banner.currentPath)}
+        onClick={() => onNavigate(banner.currentPath, { replace: true })}
         className="self-start @lg:self-auto shrink-0 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap"
       >
         Current form →
@@ -791,7 +791,7 @@ export const CardPage: React.FC<CardPageProps> = ({
       }
       pendingAnchorRef.current = activeId;
     }
-    onNavigate(nextPath);
+    onNavigate(nextPath, { replace: true });
   };
 
   const loading = !page || loadedPath !== path;

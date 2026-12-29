@@ -462,8 +462,9 @@ test('the second half of a season label is not a count', () => {
   assert.deepEqual(findFigures('Across 596–599 minutes.').map((c) => c.value), ['599']);
 });
 
-test('the length of a match is not a tally', () => {
-  assert.deepEqual(findFigures('He covers ground across all 90 minutes, the full 120 minutes too.'), []);
+test('the length of a match and pitch distances are not tallies', () => {
+  assert.deepEqual(findFigures('He covers ground across all 90 minutes, over 90 minutes, and the full 120 minutes too.'), []);
+  assert.deepEqual(findFigures('He steps 30 yards from goal and holds his line 25 metres from goal.'), []);
   assert.deepEqual(findFigures('He has played 90 minutes this season.').map((c) => c.value), ['90']);
 });
 

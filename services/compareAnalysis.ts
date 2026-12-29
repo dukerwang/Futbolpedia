@@ -94,34 +94,65 @@ const TIER_PHRASES = [
 
 const TIER_LABEL_RE = new RegExp(`\\b(?:${TIER_PHRASES.map(escapeRe).join('|')})\\b`, 'gi');
 const RATING_NUM_RE =
-  /\b(?:(?:overall|ovr|potential|pot|rating|rated)\s*(?:of\s*|at\s*|[:=]\s*)?\d{2}\b|\d{2}\s*(?:-|–)?\s*(?:rated|ovr|overall|potential)\b|(?:a|an)\s+\d{2}\s+(?:card|rating|player)\b)/gi;
+  /\b(?:(?:overall|ovr|potential|pot|rating|rated|rates)\s*(?:of\s*|at\s*|as\s*|is\s*|[:=]\s*)?\d{2}(?:\/99)?|\d{2}(?:\/99)?\s*(?:-|–)?\s*(?:rated|ovr|overall|potential|out\s+of\s+99)|\d{2}\/99|(?:a|an)\s+\d{2}(?:\/99)?\s+(?:card|rating|player)|(?:sits|stands)\s+at\s+\d{2}(?:\/99)?(?:\s+on\s+the\s+all-time\s+scale)?|ceiling\s+(?:is|of|at)\s+\d{2}(?:\/99)?)\b/gi;
 
-/** Removes rating numerals ("91-rated", "Overall 96", "94 OVR") and tier names from card prose. */
-export function scrubRatingLanguage(text: string | undefined): string {
+/** Matches explicit rating numbers or scale phrases in Compare output so a sentence guessing ratings is dropped. */
+const OUTPUT_RATING_SENTENCE_RE =
+  /\b(?:(?:overall|ovr|potential|pot|rating|rated|rates)\s*(?:of|at|as|is|[:=])?\s*\d{2}(?:\/99)?|(?:overall|ovr|potential|pot|rating|rated|rates)\b[^.!?]{0,40}\b[6-9]\d(?:\/99)?|\d{2}(?:\/99)?\s*(?:-|–)?\s*(?:rated|ovr|overall|potential|out\s+of\s+99)|\d{2}\/99|(?:a|an)\s+[6-9]\d\s+(?:card|rating|player)|(?:sits|stands)\s+at\s+[6-9]\d(?:\/99)?|ceiling\s+(?:is|of|at)\s+[6-9]\d(?:\/99)?|on\s+the\s+all-time\s+scale)\b/i;
+
+/**
+ * Removes rating numerals ("91-rated", "Rated at 91/99", "Overall 96", "sits at 91 on the all-time
+ * scale", "ceiling is 94") and tier names from card prose before sending it to the blind analyst.
+ */
+export function scrubRatingLanguage(
+  text: string | undefined,
+  ownRatings?: { overall?: number; potential?: number },
+): string {
   if (!text) return '';
-  return text
-    .replace(RATING_NUM_RE, '')
-    .replace(TIER_LABEL_RE, '')
+  let out = text.replace(RATING_NUM_RE, '').replace(TIER_LABEL_RE, '');
+  const ownNums = [...new Set([ownRatings?.overall, ownRatings?.potential].filter((n): n is number => typeof n === 'number' && n >= 50 && n <= 99))];
+  if (ownNums.length > 0) {
+    const nums = ownNums.map(String).join('|');
+    const ownScaleRe = new RegExp(
+      `\\b(?:(?:sits|stands|grades?|marks?|peaked|peaks|projects?|projected|ceiling|floor|scale|tier|bracket|band)\\s+(?:is\\s+|of\\s+|at\\s+|around\\s+|to\\s+)?(?:${nums})(?:\\/99)?|(?:${nums})(?:\\/99)?\\s+(?:on\\s+the\\s+all-time\\s+scale|all-time\\s+scale|ceiling|overall|potential))\\b`,
+      'gi',
+    );
+    out = out.replace(ownScaleRe, '');
+  }
+  return out
+    .replace(/\bon\s+the\s+all-time\s+scale\b/gi, '')
     .replace(/\(\s*\)/g, '')
     .replace(/\s+([,.;:!?])/g, '$1')
     .replace(/\s{2,}/g, ' ')
     .trim();
 }
 
+/** Drops any sentence in model output that cites or guesses a numeric rating. */
+export function dropRatingMentionSentences(text: string): string {
+  if (!text.trim()) return '';
+  return text
+    .split(/(?<=[.!?])\s+(?=\S)/)
+    .filter((sentence) => !OUTPUT_RATING_SENTENCE_RE.test(sentence))
+    .join(' ')
+    .trim();
+}
+
 export function toBlindTacticalDossier(card: PlayerProfile): BlindTacticalDossier {
   const editionType = cardEdition(card);
+  const ownRatings = card.ratings;
+  const scrub = (s: string | undefined) => scrubRatingLanguage(s, ownRatings);
   const cleanOpt = (s: string | null | undefined): string | undefined => {
-    const out = scrubRatingLanguage(s ?? undefined);
+    const out = scrub(s ?? undefined);
     return out ? out : undefined;
   };
   const outputSummary = card.outputSummary
     ? {
-        windowLabel: scrubRatingLanguage(card.outputSummary.windowLabel),
+        windowLabel: scrub(card.outputSummary.windowLabel),
         metrics: (card.outputSummary.metrics ?? [])
           .filter((m) => m?.label && m?.value)
-          .map((m) => ({ label: scrubRatingLanguage(m.label), value: scrubRatingLanguage(m.value) })),
+          .map((m) => ({ label: scrub(m.label), value: scrub(m.value) })),
         ...(Array.isArray(card.outputSummary.honours) && card.outputSummary.honours.length > 0
-          ? { honours: card.outputSummary.honours.map(scrubRatingLanguage).filter(Boolean) }
+          ? { honours: card.outputSummary.honours.map(scrub).filter(Boolean) }
           : {}),
         ...(card.outputSummary.asOf ? { asOf: card.outputSummary.asOf } : {}),
       }
@@ -145,17 +176,17 @@ export function toBlindTacticalDossier(card: PlayerProfile): BlindTacticalDossie
     ...(card.basicInfo?.preferredFoot ? { preferredFoot: card.basicInfo.preferredFoot } : {}),
     ...(archetype ? { archetype } : {}),
     ...(leadMoment ? { leadMoment } : {}),
-    bestRoles: (card.playstyleAndRole?.bestRoles ?? []).map(scrubRatingLanguage).filter(Boolean),
+    bestRoles: (card.playstyleAndRole?.bestRoles ?? []).map(scrub).filter(Boolean),
     ...(playstyleDescription ? { playstyleDescription } : {}),
     ...(shortBio ? { shortBio } : {}),
     ...(peakContext ? { peakContext } : {}),
-    strengths: (card.strengths ?? []).map(scrubRatingLanguage).filter(Boolean),
-    weaknesses: (card.weaknesses ?? []).map(scrubRatingLanguage).filter(Boolean),
+    strengths: (card.strengths ?? []).map(scrub).filter(Boolean),
+    weaknesses: (card.weaknesses ?? []).map(scrub).filter(Boolean),
     definingMoments: (card.definingMoments ?? [])
       .map((m) => ({
         year: m.year,
-        title: scrubRatingLanguage(m.title),
-        description: scrubRatingLanguage(m.description),
+        title: scrub(m.title),
+        description: scrub(m.description),
       }))
       .filter((m) => m.title || m.description),
     ...(outputSummary && (outputSummary.metrics.length > 0 || (outputSummary.honours?.length ?? 0) > 0)
@@ -409,8 +440,10 @@ registerLeakCorpusSources([
 ]);
 
 /**
- * Deterministic output safety gate for Compare replies: runs prompt-leak removal, figure grounding
- * against both cards' evidence, and manager-mention scrubbing across every returned string.
+ * Deterministic output safety gate for Compare replies: runs prompt-leak removal, rating-mention
+ * sentence dropping, figure grounding against both cards' evidence plus the question (letting
+ * match-condition minutes and distances through while still checking stats), and manager-mention
+ * scrubbing across every returned string. Drops `flipsPick` whenever `closing.summary` is empty.
  */
 export function gateCompareOutput(
   analysis: ComparisonAnalysis,
@@ -420,7 +453,13 @@ export function gateCompareOutput(
   const dossierA = toBlindTacticalDossier(cardA);
   const dossierB = toBlindTacticalDossier(cardB);
   const evidence = expandTables(
-    [formatDossierBlock('Side A', dossierA), formatDossierBlock('Side B', dossierB)].join('\n\n'),
+    [
+      analysis.question ? `Question: ${analysis.question}` : '',
+      formatDossierBlock('Side A', dossierA),
+      formatDossierBlock('Side B', dossierB),
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
   );
   const verifiedManagers = [cardA, cardB]
     .filter((c) => c.clubManager?.name)
@@ -436,7 +475,8 @@ export function gateCompareOutput(
   const gateText = (raw: string | undefined): string => {
     if (!raw?.trim()) return '';
     const noLeak = gatePromptLeaks(raw, { log: false }).text;
-    const figGated = gateFigureFindings(noLeak, evidence, [], { scoped: false }).text;
+    const noRatings = dropRatingMentionSentences(noLeak);
+    const figGated = gateFigureFindings(noRatings, evidence, [], { scoped: false, allowMatchConditions: true }).text;
     return scrubUnverifiedManagerText(figGated, managerCtx).trim();
   };
 
@@ -455,14 +495,20 @@ export function gateCompareOutput(
     });
   }
 
+  const closingSummary = gateText(analysis.closing?.summary);
+  const closing: ComparisonClosing = {
+    heading: analysis.closing?.heading ?? CLOSING_HEADING[analysis.mode],
+    summary: closingSummary,
+    ...(closingSummary && analysis.mode === 'selection' && typeof analysis.closing?.flipsPick === 'boolean'
+      ? { flipsPick: analysis.closing.flipsPick }
+      : {}),
+  };
+
   return {
     ...analysis,
     verdict: gateText(analysis.verdict),
     sections,
-    closing: {
-      ...analysis.closing,
-      summary: gateText(analysis.closing?.summary),
-    },
+    closing,
     nextConditions: (analysis.nextConditions ?? []).map((q) => gateText(q)).filter(Boolean).slice(0, 2),
   };
 }
@@ -473,37 +519,51 @@ export async function runBlindCompare(
   cardA: PlayerProfile,
   cardB: PlayerProfile,
   question: string,
-  opts?: { mode?: ComparisonMode; generate?: GenerateFn },
+  opts?: { mode?: ComparisonMode; generate?: GenerateFn; maxRetries?: number },
 ): Promise<ComparisonAnalysis> {
   const mode = opts?.mode ?? inferComparisonMode(cardA, cardB, question);
   const generate = opts?.generate ?? generateStructured;
-  const raw = await generate<{
-    verdict: string;
-    sections: ComparisonSection[];
-    closing: { summary: string; flipsPick?: boolean };
-    nextConditions: string[];
-  }>({
-    task: 'chat',
-    systemInstruction: COMPARE_SYSTEM_INSTRUCTION,
-    prompt: buildComparePrompt(cardA, cardB, question, mode),
-    schema: COMPARE_SCHEMA,
-  });
-  const built: ComparisonAnalysis = {
-    mode,
-    question: question.trim(),
-    verdict: raw.verdict.trim(),
-    sections: (raw.sections ?? []).slice(0, 2),
-    closing: {
-      heading: CLOSING_HEADING[mode],
-      summary: raw.closing.summary.trim(),
-      ...(mode === 'selection' && typeof raw.closing.flipsPick === 'boolean'
-        ? { flipsPick: raw.closing.flipsPick }
-        : {}),
-    },
-    nextConditions: (raw.nextConditions ?? []).slice(0, 2),
-    analysisVersion: COMPARE_ANALYSIS_VERSION,
-  };
-  return gateCompareOutput(built, cardA, cardB);
+  const maxRetries = opts?.maxRetries ?? 1;
+  const basePrompt = buildComparePrompt(cardA, cardB, question, mode);
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const prompt =
+      attempt === 0
+        ? basePrompt
+        : `${basePrompt}\n\nCorrection: the previous draft lost its opening verdict or closing summary because it included unverified statistics or numeric ratings. Rewrite strictly from the scouting notes above with zero invented statistics or rating numbers.`;
+    const raw = await generate<{
+      verdict: string;
+      sections: ComparisonSection[];
+      closing: { summary: string; flipsPick?: boolean };
+      nextConditions: string[];
+    }>({
+      task: 'chat',
+      systemInstruction: COMPARE_SYSTEM_INSTRUCTION,
+      prompt,
+      schema: COMPARE_SCHEMA,
+    });
+    const built: ComparisonAnalysis = {
+      mode,
+      question: question.trim(),
+      verdict: (raw.verdict ?? '').trim(),
+      sections: (raw.sections ?? []).slice(0, 2),
+      closing: {
+        heading: CLOSING_HEADING[mode],
+        summary: (raw.closing?.summary ?? '').trim(),
+        ...(mode === 'selection' && typeof raw.closing?.flipsPick === 'boolean'
+          ? { flipsPick: raw.closing.flipsPick }
+          : {}),
+      },
+      nextConditions: (raw.nextConditions ?? []).slice(0, 2),
+      analysisVersion: COMPARE_ANALYSIS_VERSION,
+    };
+    const gated = gateCompareOutput(built, cardA, cardB);
+    if (gated.verdict.trim() && gated.closing.summary.trim()) {
+      return gated;
+    }
+  }
+
+  throw new Error('Comparison output was incomplete after verification.');
 }
 
 export async function runActionRelationPool(

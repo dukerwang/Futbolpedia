@@ -183,6 +183,9 @@ export function createCompareApiHandlers(deps: CompareApiDeps) {
       const orderedA = cacheMeta?.reversed ? cardB : cardA;
       const orderedB = cacheMeta?.reversed ? cardA : cardB;
       const generated = await runCompare(orderedA, orderedB, question, { mode });
+      if (!generated.verdict?.trim() || !generated.closing?.summary?.trim()) {
+        throw new Error('Comparison output was incomplete after verification.');
+      }
       if (cacheMeta) {
         if (scenarioCache.size >= MAX_CACHE_ENTRIES) {
           const oldest = scenarioCache.keys().next().value;

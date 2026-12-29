@@ -15,6 +15,7 @@ const CardPage = lazy(() => import('./components/CardPage').then((m) => ({ defau
 const ComparePage = lazy(() => import('./components/ComparePage').then((m) => ({ default: m.ComparePage })));
 const ScoutDesk = lazy(() => import('./components/ScoutDesk').then((m) => ({ default: m.ScoutDesk })));
 import { addressPath, cardPath, comparePathFromCardPaths, comparePickPathFromCardPath, legacyHashToPath, parsePath } from './services/cardPaths';
+import { resolveHistoryTransition, type NavOrigin } from './services/navHistory';
 import type { ComparisonAnalysis } from './services/compareAnalysis';
 import { comparisonSideLabel, isSamePlayerPair } from './services/compareScenarios';
 import { recordRecentCard, type SavedJudgment } from './services/scoutMemory';
@@ -198,7 +199,7 @@ const App: React.FC = () => {
     judgment?: SavedJudgment | null;
   } | null>(null);
   // Contextual origin stored alongside `history.state` so in-app Back and browser Back always agree.
-  const [navOrigin, setNavOrigin] = useState<{ label: string; threadTopic?: string; canHistoryBack?: boolean } | null>(null);
+  const [navOrigin, setNavOrigin] = useState<NavOrigin | null>(null);
   // The view to return to when browser Back leaves `/p/…` or `/compare/…` back to `/`.
   const lastListViewRef = useRef<'chat' | 'hub'>('chat');
   // A question a card page asked, sent once the new conversation is in place.
@@ -1301,26 +1302,28 @@ const App: React.FC = () => {
   }, [view, activeConvTitle]);
 
   // The card page has a real address: opening a card pushes `/p/…` with its origin in `history.state`,
-  // so in-app Back (`history.back()`) and browser Back stay perfectly in sync.
+  // while in-place edition switches replace the current entry so 1-step Back always matches the label.
   const openCardPage = useCallback((path: string, options?: { replace?: boolean }) => {
-    const nextOrigin = options?.replace
-      ? navOrigin
-      : view !== 'card'
-        ? currentOriginMeta()
-        : navOrigin;
-    const state = { fpView: 'card', fpOrigin: nextOrigin };
-    if (options?.replace || window.location.pathname === path) {
+    const transition = resolveHistoryTransition({
+      currentUrl: window.location.pathname,
+      targetUrl: path,
+      replace: options?.replace,
+      currentOrigin: navOrigin,
+      leavingViewOrigin: currentOriginMeta(),
+    });
+    const state = { fpView: 'card', fpOrigin: transition.origin };
+    if (transition.method === 'replace') {
       window.history.replaceState(state, '', path);
     } else {
       window.history.pushState(state, '', path);
     }
-    setNavOrigin(nextOrigin);
+    setNavOrigin(transition.origin);
     setCardPagePath(path);
     setView(prev => {
       if (prev === 'chat' || prev === 'hub') lastListViewRef.current = prev;
       return 'card';
     });
-  }, [view, navOrigin, currentOriginMeta]);
+  }, [navOrigin, currentOriginMeta]);
 
   // Standalone Compare (`/compare/<specA>` or `/compare/<specA>/vs/<specB>`).
   const openComparePage = useCallback(
@@ -1329,27 +1332,29 @@ const App: React.FC = () => {
       const targetUrl = pathB
         ? comparePathFromCardPaths(pathA, pathB, scenarioId)
         : comparePickPathFromCardPath(pathA);
-      const nextOrigin = opts?.replace
-        ? navOrigin
-        : view !== 'compare'
-          ? currentOriginMeta()
-          : navOrigin;
+      const transition = resolveHistoryTransition({
+        currentUrl: window.location.pathname + window.location.search,
+        targetUrl: targetUrl ?? window.location.pathname + window.location.search,
+        replace: opts?.replace,
+        currentOrigin: navOrigin,
+        leavingViewOrigin: currentOriginMeta(),
+      });
       if (targetUrl) {
-        const state = { fpView: 'compare', fpOrigin: nextOrigin };
-        if (opts?.replace || window.location.pathname + window.location.search === targetUrl) {
+        const state = { fpView: 'compare', fpOrigin: transition.origin };
+        if (transition.method === 'replace') {
           window.history.replaceState(state, '', targetUrl);
         } else {
           window.history.pushState(state, '', targetUrl);
         }
       }
-      setNavOrigin(nextOrigin);
+      setNavOrigin(transition.origin);
       setCompareState(nextCompare);
       setView((prev) => {
         if (prev === 'chat' || prev === 'hub') lastListViewRef.current = prev;
         return 'compare';
       });
     },
-    [view, navOrigin, currentOriginMeta],
+    [navOrigin, currentOriginMeta],
   );
 
   const handleBackFromOrigin = useCallback(() => {
@@ -1758,7 +1763,7 @@ const App: React.FC = () => {
                 initialJudgment={compareState.judgment}
                 backLabel={navOrigin?.label}
                 onBack={navOrigin ? handleBackFromOrigin : undefined}
-                onChangePair={(nextA, nextB, nextScenario) => openComparePage(nextA, nextB, nextScenario, { replace: false })}
+                onChangePair={(nextA, nextB, nextScenario) => openComparePage(nextA, nextB, nextScenario, { replace: true })}
                 onOpenCard={(cardUrl) => openCardPage(cardUrl)}
                 onContinueInChat={handleContinueCompareInChat}
                 isPersonalized={Boolean(gaffaClub)}

@@ -712,18 +712,20 @@ export const ComparePage: React.FC<ComparePageProps> = ({
             {analysis && !analyzing && (
               <article className="space-y-6">
                 {/* Direct Opening Answer */}
-                <div className="border-l-2 border-emerald-600/70 dark:border-emerald-400/60 pl-4 py-0.5">
-                  <p className="text-[11px] font-sans font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 mb-1.5">
-                    {analysis.mode === 'selection'
-                      ? 'The Call'
-                      : analysis.mode === 'evolution'
-                        ? 'Evolution'
-                        : 'The Difference'}
-                  </p>
-                  <p className="text-[16.5px] @lg:text-[18px] leading-[1.68] text-charcoal dark:text-cream-50 max-w-[66ch]">
-                    {analysis.verdict}
-                  </p>
-                </div>
+                {analysis.verdict.trim() && (
+                  <div className="border-l-2 border-emerald-600/70 dark:border-emerald-400/60 pl-4 py-0.5">
+                    <p className="text-[11px] font-sans font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 mb-1.5">
+                      {analysis.mode === 'selection'
+                        ? 'The Call'
+                        : analysis.mode === 'evolution'
+                          ? 'Evolution'
+                          : 'The Difference'}
+                    </p>
+                    <p className="text-[16.5px] @lg:text-[18px] leading-[1.68] text-charcoal dark:text-cream-50 max-w-[66ch]">
+                      {analysis.verdict}
+                    </p>
+                  </div>
+                )}
 
                 {/* Flexible Sections (alternating mobile-friendly beats or unified prose) */}
                 {analysis.sections.map((sec, idx) => (
@@ -766,21 +768,23 @@ export const ComparePage: React.FC<ComparePageProps> = ({
                 ))}
 
                 {/* Mode-Matched Closing */}
-                <section className="rounded-2xl border border-emerald-600/25 bg-emerald-500/[0.06] p-4 @lg:p-5">
-                  <div className="flex flex-wrap items-baseline gap-2 mb-1.5">
-                    <h3 className="font-serif font-bold text-[17.5px] text-charcoal dark:text-cream-50">
-                      {analysis.closing.heading}
-                    </h3>
-                    {analysis.mode === 'selection' && typeof analysis.closing.flipsPick === 'boolean' && (
-                      <span className="text-[11px] font-sans font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-cream-50 dark:bg-charcoal text-charcoal/70 dark:text-cream-300 border border-charcoal/10 dark:border-white/10">
-                        {analysis.closing.flipsPick ? 'Flips the pick' : 'Same pick holds'}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[14.5px] leading-[1.68] text-charcoal/90 dark:text-cream-100 max-w-[66ch]">
-                    {analysis.closing.summary}
-                  </p>
-                </section>
+                {analysis.closing.summary.trim() && (
+                  <section className="rounded-2xl border border-emerald-600/25 bg-emerald-500/[0.06] p-4 @lg:p-5">
+                    <div className="flex flex-wrap items-baseline gap-2 mb-1.5">
+                      <h3 className="font-serif font-bold text-[17.5px] text-charcoal dark:text-cream-50">
+                        {analysis.closing.heading}
+                      </h3>
+                      {analysis.mode === 'selection' && typeof analysis.closing.flipsPick === 'boolean' && (
+                        <span className="text-[11px] font-sans font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-cream-50 dark:bg-charcoal text-charcoal/70 dark:text-cream-300 border border-charcoal/10 dark:border-white/10">
+                          {analysis.closing.flipsPick ? 'Flips the pick' : 'Same pick holds'}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[14.5px] leading-[1.68] text-charcoal/90 dark:text-cream-100 max-w-[66ch]">
+                      {analysis.closing.summary}
+                    </p>
+                  </section>
+                )}
 
                 {/* Conversational Next Conditions */}
                 {analysis.nextConditions.length > 0 && (
