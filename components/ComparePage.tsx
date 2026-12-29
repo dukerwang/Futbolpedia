@@ -270,7 +270,7 @@ const CompareSideSlot: React.FC<{
         )}
       </div>
 
-      <div className={`mt-1 w-full max-w-full flex flex-col @sm:flex-row @sm:flex-wrap gap-y-1 gap-x-2 ${side === 'B' ? 'items-end @sm:justify-end' : 'items-start @sm:justify-start'}`}>
+      <div className={`mt-1 w-full max-w-full flex flex-col @lg:flex-row @lg:flex-wrap @lg:items-center gap-y-1 gap-x-2 ${side === 'B' ? 'items-end @lg:justify-end' : 'items-start @lg:justify-start'}`}>
         {versions.length >= 2 ? (
           <select
             aria-label={`Edition for ${card.basicInfo.name}`}
@@ -657,7 +657,7 @@ export const ComparePage: React.FC<ComparePageProps> = ({
                     mode: matchedScenario?.mode,
                   });
                 }}
-                className="flex flex-col @sm:flex-row gap-2"
+                className="flex flex-col @xl:flex-row gap-2"
               >
                 <textarea
                   rows={3}
@@ -678,12 +678,12 @@ export const ComparePage: React.FC<ComparePageProps> = ({
                   }}
                   placeholder="Ask about a match situation…"
                   aria-label="Comparison question"
-                  className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-charcoal/15 dark:border-white/15 bg-white dark:bg-charcoal text-[14px] leading-snug text-charcoal dark:text-cream-100 placeholder:text-charcoal/40 dark:placeholder:text-cream-400/50 outline-none focus:border-emerald-600/60 resize-none"
+                  className="w-full @xl:flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-charcoal/15 dark:border-white/15 bg-white dark:bg-charcoal text-[14px] leading-snug text-charcoal dark:text-cream-100 placeholder:text-charcoal/40 dark:placeholder:text-cream-400/50 outline-none focus:border-emerald-600/60 resize-none"
                 />
                 <button
                   type="submit"
                   disabled={analyzing || !question.trim()}
-                  className="shrink-0 self-end @sm:self-stretch inline-flex items-center justify-center gap-1.5 min-h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-charcoal/15 disabled:text-charcoal/40 dark:disabled:bg-white/10 dark:disabled:text-cream-400/40 text-white text-[13.5px] font-semibold transition-colors"
+                  className="shrink-0 w-full @xl:w-auto @xl:self-stretch inline-flex items-center justify-center gap-1.5 min-h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-charcoal/15 disabled:text-charcoal/40 dark:disabled:bg-white/10 dark:disabled:text-cream-400/40 text-white text-[13.5px] font-semibold transition-colors"
                 >
                   <Icon name={analyzing ? 'hourglass_top' : 'compare_arrows'} className="text-[18px]" />
                   <span>{analyzing ? 'Reading Matchup…' : 'Ask About This Matchup'}</span>
@@ -853,12 +853,12 @@ export const ComparePage: React.FC<ComparePageProps> = ({
                       <label className="block text-[12.5px] font-medium text-charcoal/75 dark:text-cream-300">
                         Your takeaway (saved beside these exact editions in this browser)
                       </label>
-                      <div className="flex flex-col @sm:flex-row gap-2">
+                      <div className="flex flex-col @lg:flex-row gap-2">
                         <input
                           value={judgmentNote}
                           onChange={(e) => setJudgmentNote(e.target.value)}
                           placeholder="e.g. I’d take Pedri if he has a quick wall-pass option"
-                          className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-charcoal/15 dark:border-white/15 bg-white dark:bg-charcoal text-[13.5px] text-charcoal dark:text-cream-100 outline-none focus:border-emerald-600/60"
+                          className="w-full @lg:flex-1 min-w-0 h-10 px-3 rounded-lg border border-charcoal/15 dark:border-white/15 bg-white dark:bg-charcoal text-[13.5px] text-charcoal dark:text-cream-100 outline-none focus:border-emerald-600/60"
                         />
                         <button
                           type="submit"
