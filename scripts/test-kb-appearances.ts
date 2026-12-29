@@ -575,6 +575,46 @@ await test('the fill stops when the day is spent and carries on later; settled s
   assert.deepEqual([seasonNumberSettled('eng.1', 2025, TODAY), seasonNumberSettled('eng.1', 2026, TODAY), seasonNumberSettled('usa.1', 2026, TODAY)], [true, false, false]);
 });
 
+await test('last season is read beside the current one, league by league, and can be read alone', async () => {
+  const clock = fakeClock();
+  const { getJson } = fakeEspn();
+  const order: string[] = [];
+  const league = (slug: string) => ({ ...ENG1[0], slug });
+  const club = (id: string) => ({ children: [{ standings: { entries: [{ team: { id, displayName: `Club ${id}` } }] } }] });
+  const fetchJson = async (u: string) => {
+    const standings = u.match(/\/(eng\.1|esp\.1)\/standings/);
+    if (standings) return club(standings[1] === 'eng.1' ? '1' : '2');
+    const schedule = u.match(/\/teams\/(\d+)\/schedule\?season=(\d+)/);
+    if (schedule) order.push(`${schedule[1]}:${schedule[2]}`);
+    return schedule ? { events: [] } : getJson(u);
+  };
+  const make = () =>
+    createAppearanceFill({
+      pacer: createEspnPacer({ getJson: fetchJson, now: clock.now, sleep: clock.sleep }),
+      store: memoryAppearanceStore(),
+      teams: async () => [],
+      leagues: [league('eng.1'), league('esp.1')],
+      now: clock.now,
+      log: () => {},
+    });
+  await make().tick();
+  assert.deepEqual(order, ['1:2026', '1:2025', '2:2026', '2:2025', '1:2024', '2:2024']);
+  order.length = 0;
+  const alone = await make().fillSeason(['esp.1'], 1);
+  assert.equal(alone!.halted, null);
+  assert.deepEqual(order, ['2:2025']);
+});
+
+await test('regulars are the players whose minutes over a season reach the minimum', async () => {
+  const store = await storeWith('401879232');
+  const p = parsed('401879232');
+  await store.writeSeasons(seasonRowsFrom(p.appearances, TODAY, TODAY, false));
+  const all = await store.regulars(['eng.1'], '2026-27', 90);
+  assert.ok(all.some((r) => r.id === '238262'));
+  assert.deepEqual(await store.regulars(['eng.1'], '2026-27', 91), []);
+  assert.deepEqual(await store.regulars(['esp.1'], '2026-27', 1), []);
+});
+
 await test('a missing table stops the fill before any request, and says so once', async () => {
   const { getJson, asked } = fakeEspn();
   const lines: string[] = [];
