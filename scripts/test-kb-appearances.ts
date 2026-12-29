@@ -736,10 +736,10 @@ const FULL_BACK = { minutes: 1083, totalPasses: 581, accuratePasses: 514, totalL
 
 await test('season figures: rates and shares in words, a zero left out as unrecorded, and nothing on few minutes', () => {
   const line = describeSeasonFigures(readSeasonFigures(figuresJson(FULL_BACK))!, '2026-27', 'ita.1', false)!;
-  assert.match(line, /^How he plays, 2026-27 .* only, from ESPN's season totals over 1083 minutes: 581 passes, 514 completed \(88%\); 48 long balls, 23 completed \(48%\); 26 crosses, 5 completed \(19%\); 6 passes leading to a shot \(0\.50 per 90\); 26 tackles, 17 won \(65%\); 1 interception \(0\.08 per 90\); 79 duels, 42 won \(53%\)\./);
+  assert.match(line, /^How he plays, 2026-27 .* only, from ESPN's season totals over 1083 minutes: 581 passes, 514 completed \(88%\); 48 long balls among those passes \(8% of them\), 23 completed \(48%\); 26 crosses, 5 completed \(19%\); 6 passes leading to a shot \(0\.50 per 90\); 26 tackles, 17 won \(65%\); 1 interception \(0\.08 per 90\); 79 duels, 42 won \(53%\)\./);
   assert.ok(!/recover/.test(line), 'a zero is unrecorded, so it is not reported');
   const one = describeSeasonFigures({ minutes: 900, totalPasses: 1, totalLongBalls: 1, totalCrosses: 1, touchesInOppBox: 1, recoveries: 1 }, '2026-27', 'eng.1', false)!;
-  assert.match(one, /1 pass, .*1 long ball, .*1 cross, .*1 recovery \(.*1 touch in the opposition box/);
+  assert.match(one, /1 pass, .*1 long ball among those passes .*.*1 cross, .*1 recovery \(.*1 touch in the opposition box/);
   const keeper = describeSeasonFigures({ minutes: 1530, totalPasses: 699, accuratePasses: 388, crossesCaught: 22, punches: 6, totalTackles: 2 }, '2026-27', 'eng.1', true)!;
   assert.match(keeper, /699 passes, 388 completed \(56%\); 22 crosses claimed \(1\.29 per 90\); 6 punches/);
   assert.ok(!/tackle/.test(keeper));

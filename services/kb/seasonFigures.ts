@@ -59,7 +59,11 @@ export function describeSeasonFigures(f: Record<string, number>, season: string,
     if (n) parts.push(`${counted(n, noun)} (${rate(n)})`);
   };
   attempts(f.totalPasses, f.accuratePasses, 'passes', 'completed');
-  attempts(f.totalLongBalls, f.accurateLongBalls, 'long balls', 'completed');
+  // ESPN counts long balls among his passes; said apart, 473 of 699 reads as busy short passing.
+  if (f.totalLongBalls && f.totalLongBalls <= f.totalPasses) {
+    const long = f.accurateLongBalls ?? 0;
+    parts.push(`${counted(f.totalLongBalls, 'long balls')} among those passes (${share(f.totalLongBalls, f.totalPasses)} of them), ${long} completed (${share(long, f.totalLongBalls)})`);
+  }
   if (keeper) {
     count(f.crossesCaught, 'crosses claimed');
     count(f.punches, 'punches');
