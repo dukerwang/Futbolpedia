@@ -1541,5 +1541,105 @@ await test('firewall: a verdict committed on a turn that read points reports not
   assert.deepEqual(withPoints, { reported: [], settled: [] });
 });
 
+await test('a Gaffa trade proposal naming a historic-sounding rival club stays in Gaffa, keeps the saved XI, and skips a bogus scorecard', async () => {
+  const { isGaffaClubQuery, asksForTradeProposal, mentionsLeagueClub } = await import('../services/gaffaTurn');
+  const moisesBag: GaffaContextBag = {
+    ...bag,
+    club_name: 'Moises FC',
+    other_clubs: [
+      { club_id: 'club-u08', club_name: "United 08' Vol.2" },
+      { club_id: 'club-inv', club_name: 'Arsenal 2004' },
+      { club_id: 'club-prime', club_name: 'Prime FC' },
+    ],
+  };
+
+  const q = "what's a fair trade proposal i could give united 08 for lewis hall. don't want to make my starting xi weaker though";
+  assert.equal(mentionsLeagueClub(q, moisesBag), true, 'shortened rival club name matches other_clubs');
+  assert.equal(mentionsLeagueClub('what does united 08 need?', moisesBag), true, 'rival club inquiry matches other_clubs');
+  assert.equal(isGaffaClubQuery(q, [], moisesBag), true);
+  assert.equal(isGaffaClubQuery('what should I offer Arsenal 2004 for Lewis Hall?', [], moisesBag), true);
+  assert.equal(isGaffaClubQuery('would you trade Saka to Prime FC for Lewis Hall?', [], moisesBag), true);
+  assert.equal(isGaffaClubQuery('Prime Zidane or prime Kaká?', [], moisesBag), false, 'pure history stays historical');
+  assert.equal(isGaffaClubQuery('Was prime Rooney better than Saka is now?', [], moisesBag), false, 'mentioning a roster player in a prime debate stays historical');
+  assert.equal(isGaffaClubQuery('What about 2006 Ronaldinho?', [user('Who should I start this week?')], moisesBag), false, 'pivoting to a past season leaves club mode');
+
+  assert.equal(asksForTradeProposal(q, moisesBag), true);
+  assert.equal(shouldScoreGaffaTrade(q, 'trade', { bag: moisesBag }), false, 'open-ended trade proposal is not scorecarded');
+  assert.equal(
+    shouldScoreGaffaTrade('Would Saka + €10m be a fair trade proposal for Lewis Hall?', 'trade', { bag: moisesBag }),
+    true,
+    'concrete proposal with outgoing assets still gets a scorecard',
+  );
+
+  // Even if the router model mistakenly returns isHistorical: true for "united 08", the turn stays
+  // in Gaffa mode with the club bag, saved XI audit, rival-club tools, and no scorecard cap.
+  const prevFetch = globalThis.fetch;
+  let routerPromptSeen = '';
+  globalThis.fetch = (async (input: any, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input?.url ?? String(input);
+    if (url.includes('generativelanguage.googleapis.com')) {
+      routerPromptSeen = typeof init?.body === 'string' ? init.body : '';
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      intent: 'tactical_chat',
+                      analyticalMode: 'debate_or_verdict',
+                      targetPlayers: ['Lewis Hall'],
+                      targetClubs: ['Manchester United'],
+                      reasoningComplexity: 'medium',
+                      isHistorical: true,
+                      wantsRegeneration: false,
+                      needsSearch: false,
+                    }),
+                  },
+                ],
+              },
+              finishReason: 'STOP',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return prevFetch(input, init);
+  }) as typeof fetch;
+
+  try {
+    const proposalReply = [
+      "United 08' Vol.2 owns Lewis Hall, so target a package built from your non-XI depth plus Club Balance rather than touching Moises FC's starters.",
+      'Start by checking United 08\'s squad gaps and offering a bench asset plus cash so your starting XI stays intact.',
+      'A third paragraph stays intact because open-ended trade proposals are not truncated by the scorecard cap.',
+    ].join('\n\n');
+    const t = await sendGaffa(q, [answer(proposalReply)], {
+      bag: moisesBag,
+      options: { noRating: true, gaffaReads: fakeReads().reads },
+      gaffaScorecard: async () => {
+        throw new Error('open-ended trade proposal must not build a Hold/Take scorecard');
+      },
+    });
+    assert.match(routerPromptSeen, /Moises FC/, 'router receives the connected Gaffa club');
+    assert.match(routerPromptSeen, /United 08' Vol\.2/, 'router receives the league rival clubs');
+    assert.ok(t.opened, 'chat loop ran');
+    assert.equal(t.gaffaTurn?.focus, 'trade');
+    assert.equal(t.scorecards.length, 0, 'no bogus scorecard emitted');
+    assert.ok(!t.stages.includes('Scoring the trade...'));
+    assert.match(t.first, /<gaffa_club>[\s\S]*Moises FC[\s\S]*United 08' Vol\.2/);
+    assert.match(t.first, /<locked_lineup_audit>/, 'trade turn includes the saved starting XI audit');
+    assert.doesNotMatch(t.first, /<locked_scorecard>/);
+    assert.ok(!t.opened!.systemInstruction.includes(PAST_RESEARCH_NOTE), 'did not misroute into past mode');
+    assert.ok(t.opened!.declarations.includes('gaffa_club'), 'rival-club tool stays available');
+    assert.ok(t.opened!.declarations.includes('grep_gaffa_market'));
+    assert.ok(t.reply.includes('third paragraph'), 'open-ended proposal prose is not truncated');
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
 console.log(`${passes} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

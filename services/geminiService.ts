@@ -21,6 +21,7 @@ import {
   type ChatTurnParams,
   type PathInfo,
 } from './chatTurn';
+import { isGaffaClubQuery } from './gaffaTurn';
 import type { GaffaLeagueReads } from './gaffaLeagueReads';
 import {
   CALIBRATION_EPOCH_MS,
@@ -1251,13 +1252,23 @@ export const sendMessageToAI = async (
 
   // 1. Classify turn via Structured Turn Router (warm Supabase pool in background without blocking routing).
   void fetchSupabaseCalibratedPool();
-  // A conversation with a club attached is about the present unless the user's own words say otherwise.
-  const gaffaThread = { userOnly: Boolean(options?.gaffaBag?.connected) };
+  // A conversation with a club attached is about the present unless the user's own words say
+  // otherwise, and an explicit Gaffa club/league question is never a historical football debate.
+  const gaffaClubQuery = isGaffaClubQuery(message, history, options?.gaffaBag);
+  const gaffaThread = { userOnly: Boolean(options?.gaffaBag?.connected), gaffaClubQuery };
   let route = await classifyTurn({
     message,
     history,
     conversationDossiers,
     hasImage: Boolean(imageData),
+    gaffaClub: options?.gaffaBag?.connected
+      ? {
+          clubName: options.gaffaBag.club_name,
+          leagueName: options.gaffaBag.league_name,
+          otherClubs: options.gaffaBag.other_clubs?.map((c) => c.club_name).filter(Boolean),
+          isClubQuery: gaffaClubQuery,
+        }
+      : undefined,
   });
   perf(`turn router (${route.intent})`);
   options?.onRoute?.(route);

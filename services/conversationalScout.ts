@@ -124,9 +124,15 @@ const recentThreadText = (history: ChatMessage[], count = 6, userOnly = false): 
  * user's own words count, so a reply that called a free agent "in his prime years" doesn't turn the
  * squad thread into one about the past.
  */
-export const threadIsHistorical = (route: TurnRoute, history: ChatMessage[], message = '', opts: { userOnly?: boolean } = {}): boolean =>
-  route.isHistorical ||
-  (!route.wantsCurrentForm && /\b(prime|peak|all[- ]time|(?:19|20)\d0s)\b/i.test(`${recentThreadText(history, 6, opts.userOnly)}\n${message}`));
+export const threadIsHistorical = (
+  route: TurnRoute,
+  history: ChatMessage[],
+  message = '',
+  opts: { userOnly?: boolean; gaffaClubQuery?: boolean } = {},
+): boolean =>
+  !opts.gaffaClubQuery &&
+  (route.isHistorical ||
+    (!route.wantsCurrentForm && /\b(prime|peak|all[- ]time|(?:19|20)\d0s)\b/i.test(`${recentThreadText(history, 6, opts.userOnly)}\n${message}`)));
 
 /** Leaked internal grounding tags and search citations, removed from user-facing prose. */
 export function stripScoutMarkup(text: string): string {

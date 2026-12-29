@@ -10,6 +10,7 @@ import {
 } from './gaffaLineupAudit';
 import type { GaffaLeagueReads } from './gaffaLeagueReads';
 import { comparableFeeLines } from './gaffaValueTools';
+import { KNOWN_CLUB_REGEX, pastSeasonIn } from './turnCues';
 import { foldPlayerName } from './dossierStore';
 import { gateUnsupportedFigures, segmentReply } from './figureGate';
 import {
@@ -195,9 +196,44 @@ function namesOtherSubject(message: string, bag: GaffaContextBag): boolean {
 }
 
 const foldWord = (w: string): string => foldPlayerName(w.replace(/[^\p{L}]/gu, ''));
+const foldClubName = (s: string): string => foldPlayerName(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-/** What one message asks about the attached club, by its wording alone. */
-function focusOfMessage(message: string, bag: GaffaContextBag): LeagueFocus {
+const isKnownRealWorldClub = (folded: string): boolean => {
+  const m = folded.match(KNOWN_CLUB_REGEX);
+  return Boolean(m && m.length === 1 && m[0].trim().toLowerCase() === folded);
+};
+
+/**
+ * Whether the message names the user's own club, this week's matchup opponent, or another club in
+ * `bag.other_clubs` (full name, or a distinctive 2+ word prefix such as "united 08" for
+ * "United 08' Vol.2" that isn't itself a known real-world club name).
+ */
+export function mentionsLeagueClub(message: string, bag: GaffaContextBag): boolean {
+  if (!bag.connected) return false;
+  const msgFolded = foldClubName(message);
+  if (!msgFolded) return false;
+  const padded = ` ${msgFolded} `;
+  const clubs = [
+    bag.club_name,
+    bag.matchup?.opponent_club_name,
+    ...(bag.other_clubs ?? []).map((c) => c.club_name),
+  ];
+  for (const raw of clubs) {
+    const folded = raw ? foldClubName(raw) : '';
+    if (folded.length < 4) continue;
+    if (!isKnownRealWorldClub(folded) && padded.includes(` ${folded} `)) return true;
+    const tokens = folded.split(' ');
+    for (let len = 2; len < tokens.length; len++) {
+      const prefix = tokens.slice(0, len).join(' ');
+      if (prefix.length < 6 || isKnownRealWorldClub(prefix)) continue;
+      if (padded.includes(` ${prefix} `)) return true;
+    }
+  }
+  return false;
+}
+
+/** Explicit Gaffa club/league focus by wording alone, excluding bare roster-player mentions. */
+function explicitClubFocusOfMessage(message: string, bag: GaffaContextBag): LeagueFocus {
   // Before the trade and market cues: an Offer Sheet can name a player and a fee without being a
   // negotiated trade or an auction. A trade that only mentions a protected player is still a trade.
   if (OFFER_SHEET_CUE.test(message)) return 'rules';
@@ -206,7 +242,15 @@ function focusOfMessage(message: string, bag: GaffaContextBag): LeagueFocus {
   if (LINEUP_CUES.some((re) => re.test(message))) return 'lineup';
   if (looksLikeGaffaAvailabilityQuery(message, bag) || MARKET_CUES.test(message)) return 'market';
   if (RULES_CUES.some((re) => re.test(message))) return 'rules';
-  if (SQUAD_CUES.some((re) => re.test(message)) || mentionsRosterPlayer(message, bag)) return 'squad';
+  if (SQUAD_CUES.some((re) => re.test(message)) || mentionsLeagueClub(message, bag)) return 'squad';
+  return 'none';
+}
+
+/** What one message asks about the attached club, by its wording alone. */
+function focusOfMessage(message: string, bag: GaffaContextBag): LeagueFocus {
+  const explicit = explicitClubFocusOfMessage(message, bag);
+  if (explicit !== 'none') return explicit;
+  if (mentionsRosterPlayer(message, bag)) return 'squad';
   return 'none';
 }
 
@@ -297,11 +341,56 @@ function tradePlayerNames(bag: GaffaContextBag | undefined, targetPlayers: reado
   return [...names].sort((a, b) => b.length - a.length);
 }
 
+const HISTORICAL_THREAD_CUE = /\b(prime|peak|all[- ]time|(?:19|20)\d0s)\b/i;
+
+/**
+ * Whether this turn is explicitly about the user's current-season Gaffa club or league (trade,
+ * lineup, market, rules, squad management, or naming a club in the league). Such turns are never
+ * historical football debates, even when a rival Gaffa club's name echoes a past team or year
+ * (e.g. "United 08", "Arsenal 2004", "Prime FC"). Mere mentions of a roster player do not qualify,
+ * so "Was prime Rooney better than Saka is now?" still runs as a historical comparison.
+ */
+export function isGaffaClubQuery(
+  message: string,
+  history: ChatMessage[],
+  bag: GaffaContextBag | undefined,
+): boolean {
+  if (!bag?.connected) return false;
+  if (explicitClubFocusOfMessage(message, bag) !== 'none') return true;
+  if (HISTORICAL_THREAD_CUE.test(message) || pastSeasonIn(message) !== null) return false;
+  const words = message.trim().split(/\s+/).filter(Boolean).length;
+  const followsThread =
+    words <= 14 || rosterPlayersNamed(message, bag.roster ?? []).length > 0 || !namesOtherSubject(message, bag);
+  if (!followsThread) return false;
+  const earlier = history.filter(isUserText).map((m) => m.content as string).reverse();
+  for (let i = 0; i < Math.min(earlier.length, FOCUS_LOOKBACK); i++) {
+    if (explicitClubFocusOfMessage(earlier[i], bag) !== 'none') return true;
+  }
+  return false;
+}
+
+const TRADE_PROPOSAL_ASK_RE =
+  /\b(?:what(?:'s|’s| is| would be)?\s+(?:a\s+)?(?:fair|good|realistic|reasonable|sensible)?\s*(?:trade|swap|package|offer|proposal)|what\s+(?:should|could|can|would)\s+i\s+(?:offer|give|send|put\s+together|propose)|who\s+(?:should|could|can)\s+i\s+(?:offer|trade|give|send)|(?:suggest|build|propose|craft|put\s+together)\s+(?:a\s+)?(?:fair\s+)?(?:trade|swap|package|offer|proposal))\b/i;
+
+const OUTGOING_CASH_RE = /(?:€|\$|£)\s*\d|\b\d+(?:\.\d+)?\s*(?:m|mil|million)\b/i;
+
+/**
+ * Open-ended request to design a trade offer ("what's a fair trade proposal I could give X for Y")
+ * with no outgoing roster player or cash amount yet on the table to scorecard.
+ */
+export function asksForTradeProposal(message: string, bag?: GaffaContextBag): boolean {
+  if (!TRADE_PROPOSAL_ASK_RE.test(message)) return false;
+  if (OUTGOING_CASH_RE.test(message)) return false;
+  if (bag?.roster?.length && rosterPlayersNamed(message, bag.roster).length > 0) return false;
+  return true;
+}
+
 /**
  * Shared check for whether a Gaffa turn builds a trade scorecard (used by both `chatTurn.ts` and
  * `buildGaffaTurn` so stage labels, season-record lookups, and scorecard emission always agree).
  * Scores fresh trades and follow-ups where a named player or an amount is added, removed, or swapped.
- * When unclear, returns false.
+ * When unclear, or when the user is asking for a trade proposal to be constructed with no outgoing
+ * asset yet specified, returns false.
  */
 export function shouldScoreGaffaTrade(
   message: string,
@@ -309,6 +398,7 @@ export function shouldScoreGaffaTrade(
   context: { bag?: GaffaContextBag; targetPlayers?: readonly string[] } = {},
 ): boolean {
   if (focus !== 'trade') return false;
+  if (asksForTradeProposal(message, context.bag)) return false;
   if (looksLikeAssetTrade(message)) return true;
 
   const trimmed = message.trim();
@@ -411,6 +501,9 @@ export function formatGaffaClubBlock(bag: GaffaContextBag, focus: LeagueFocus, a
   }
   if (bag.other_clubs?.length) lines.push(`Other clubs in the league: ${bag.other_clubs.map((c) => c.club_name).join(', ')}.`);
   lines.push(
+    'Rival club names the user mentions in trade, matchup, or league questions are custom Gaffa clubs in this league (even if they echo real or historic teams), not real-world or historical squads.',
+  );
+  lines.push(
     'Fantasy points are never evidence of how good a footballer is. A squad player\'s Premier League club is the one listed here. Treat a player as available in this league only when the market list for this turn names him, never from memory or the web.',
   );
   lines.push("Gaffa points are evidence of a player's output and of his value in this league.");
@@ -484,7 +577,7 @@ export async function buildGaffaTurn(params: {
   if (focus === 'rules' || focus === 'lineup' || focus === 'market' || focus === 'trade') {
     blocks.push(`<gaffa_rules>\nPrefer these over memory for how Gaffa works.\n${GAFFA_RULES_SNAPSHOT}\n</gaffa_rules>`);
   }
-  if (focus === 'lineup' || focus === 'squad') {
+  if (focus === 'lineup' || focus === 'squad' || focus === 'trade') {
     const audit = formatLineupAuditPromptBlock(bag, cards);
     if (audit) blocks.push(audit);
   }
