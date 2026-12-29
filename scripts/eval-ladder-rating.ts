@@ -8,13 +8,13 @@
  * aging legends in lower leagues) plus a 6-player repeatability subset and a 3-player
  * anti-anchoring check. Writes nothing to Supabase.
  *
- * Usage:
- *   npx tsx scripts/eval-ladder-rating.ts --dry-run
- *   npx tsx scripts/eval-ladder-rating.ts [--current-only] [--archetype current_stars] [--skip-stability] [--skip-anchoring] [--label v1] [--use-app-key] [--fresh-search]
- *
  * `--ladder-check` scores each rated player again with mistakes put in the ladder on purpose
  * (`eval-ladder-check.ts`). With `SUPABASE_SECRET_KEY`, ratings read the stored knowledge base, as
  * the live rater does, and still write nothing (`eval-kb.ts`).
+ *
+ * Usage:
+ *   npx tsx scripts/eval-ladder-rating.ts --dry-run
+ *   npx tsx scripts/eval-ladder-rating.ts [--current-only] [--archetype current_stars] [--skip-stability] [--skip-anchoring] [--label v1] [--use-app-key] [--fresh-search]
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,9 +23,9 @@ import { CALIBRATION_VERSION } from '../constants/ratingLadders';
 import { getShortTierLabel } from '../constants/ratingTiers';
 import { toBasePlayerSlug } from '../services/dossierCards';
 import { ASSUMED_PRICES } from './eval-consistency';
+import { finishRun, loadEnvFiles, parseEvalFlags, startEvalSessionOrExit, usageSection } from './eval-guard';
 import { overlayAppearanceStore, readOnlyFetch } from './eval-kb';
 import { checkLadder, LADDER_CHECK_CALLS, ladderCheckCost, ladderCheckSection, type LadderCheckRow } from './eval-ladder-check';
-import { finishRun, loadEnvFiles, parseEvalFlags, startEvalSessionOrExit, usageSection } from './eval-guard';
 
 const ROOT = process.cwd();
 loadEnvFiles(ROOT);
@@ -122,9 +122,9 @@ const playerFilter = playersArg
         .filter(Boolean),
     )
   : null;
+const ladderCheck = args.includes('--ladder-check');
 const skipStability = args.includes('--skip-stability');
 const skipAnchoring = args.includes('--skip-anchoring');
-const ladderCheck = args.includes('--ladder-check');
 const label = (argValue('--label') ?? CALIBRATION_VERSION).replace(/[^a-z0-9_-]/gi, '');
 
 const subjects = GATE2_SUBJECTS.filter((s) => {
