@@ -1114,7 +1114,7 @@ export type FinishDraftParams = RatingVersionParams &
 export function finishSynthesisDraft(
   raw: RawSynthesizedProfile,
   params: FinishDraftParams,
-): { profile: PlayerProfile; issues: string[]; figureIssues: string[] } {
+): { profile: PlayerProfile; ungated: PlayerProfile; issues: string[]; figureIssues: string[] } {
   // One player, one name: the card always goes under the name he is commonly known by, so a
   // request by his full name or a nickname never publishes a second card for him.
   const named =
@@ -1188,7 +1188,7 @@ export function finishSynthesisDraft(
   // Every figure in the card's prose is held to what the rating read (services/cardFigures.ts): the
   // card comes back with those sentences removed, and the findings let a rater rewrite them once.
   const figures = checkCardFigures(profile, params.foundationText, { historical: params.isHistorical });
-  return { profile: figures.profile, issues, figureIssues: [...cardFigureIssues(figures.findings), ...cardSourceNameIssues(figures.profile)] };
+  return { profile: figures.profile, ungated: profile, issues, figureIssues: [...cardFigureIssues(figures.findings), ...cardSourceNameIssues(figures.profile)] };
 }
 
 export async function synthesizePlayerDossier(

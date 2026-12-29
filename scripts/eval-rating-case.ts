@@ -34,7 +34,7 @@ if (flags.dryRun) {
   const cost = (output: number) => (SLUGS.length * (input * ASSUMED_PRICES.inputPerMillion + output * ASSUMED_PRICES.outputPerMillion)) / 1e6;
   console.log(`Dry run, rating case: ${SLUGS.length} cards, ${SLUGS.length} calls + 1 cap check, 0 searches. No call is made.`);
   console.log(`About ${input} tokens in a call. Expected $${cost(1300).toFixed(3)} at 1,300 tokens out a call; $${cost(5000).toFixed(3)} at 5,000.`);
-  console.log('Prices are the placeholders in scripts/eval-consistency.ts.');
+  console.log('Prices are the published rates in scripts/eval-consistency.ts.');
   process.exit(0);
 }
 

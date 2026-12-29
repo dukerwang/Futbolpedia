@@ -65,7 +65,7 @@ if (flags.dryRun) {
   console.log(`Passes per group: ${PASSES_PER_GROUP} (shuffled order per pass) + ${includeCrossCheck ? '1 cross-position check' : '0 cross-position checks'}`);
   console.log(`Estimated calls: ${estCalls} (+ 1 cap check), 0 web searches`);
   console.log(`Estimated tokens: ~${(estInput / 1000).toFixed(0)}k input, ~${(estOutput / 1000).toFixed(0)}k output+thinking`);
-  console.log(`Estimated cost (placeholder prices): ~$${estCost.toFixed(2)} (ceiling ~$${(estCost * 2).toFixed(2)})`);
+  console.log(`Estimated cost (published prices): ~$${estCost.toFixed(2)} (ceiling ~$${(estCost * 2).toFixed(2)})`);
   process.exit(0);
 }
 

@@ -61,7 +61,7 @@ if (flags.dryRun) {
   console.log(`Runs per group: ${runsPerGroup} (shuffled order, draft Overalls stripped)`);
   console.log(`Total calls: ${totalCalls} (+ 1 cap check), 0 web searches`);
   console.log(`Estimated tokens: ~${(estInput / 1000).toFixed(1)}k input, ~${(estOutput / 1000).toFixed(1)}k output+thinking`);
-  console.log(`Estimated cost (placeholder prices): ~$${estCost.toFixed(2)} (ceiling ~$${ceilingCost.toFixed(2)})`);
+  console.log(`Estimated cost (published prices): ~$${estCost.toFixed(2)} (ceiling ~$${ceilingCost.toFixed(2)})`);
   process.exit(0);
 }
 

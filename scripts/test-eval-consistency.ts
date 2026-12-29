@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ASSUMED_PRICES,
+  usageCost,
   CEILING_TURN,
   consistencyPrompt,
   estimateRun,
@@ -543,13 +544,19 @@ await test('the dollar figure follows the prices given and counts grounded searc
   assert.ok(Math.abs(t.usd - expected) < 1e-9);
 });
 
-await test('the dry run prints calls, tokens and cost, and says the prices are placeholders', () => {
+await test('recorded usage is priced with cached input at its own rate and thinking as output', () => {
+  const usage = { calls: 1, inputTokens: 1_000_000, cachedTokens: 600_000, outputTokens: 60_000, thinkingTokens: 40_000, searches: 2, cacheHits: 0 };
+  const cost = usageCost(usage, { inputPerMillion: 1, cachedPerMillion: 0.1, outputPerMillion: 10, perGroundedSearch: 0.5 });
+  assert.ok(Math.abs(cost - (0.4 + 0.06 + 1 + 1)) < 1e-9);
+});
+
+await test('the dry run prints calls, tokens and cost, and says when its prices are from', () => {
   const e = estimateRun({ questions: [4, 11, 1], repeat: 2, consistency: true, cardMentions: true, sizes });
   const text = formatEstimate(e, { questions: [4, 11, 1], repeat: 2, path: 'the chat loop' });
   assert.match(text, /^Dry run: 3 questions \(4, 11, 1\) × 2 runs = 6 turns through the chat loop\. No call is made\./);
   assert.match(text, /Expected: \d+ calls, [\d.]+M input tokens, [\d.]+M output tokens, \d+ grounded searches, \$[\d.]+/);
   assert.match(text, /Ceiling \(every chat turn spends its whole budget\): /);
-  assert.match(text, /placeholders, so confirm them or pass --price-in, --price-out and --price-search/);
+  assert.match(text, /published rates of 2026-12-29, so confirm them or pass --price-in, --price-out and --price-search/);
 });
 
 await test('--dry-run exits before any key check or call, so it runs with no key and no network', () => {

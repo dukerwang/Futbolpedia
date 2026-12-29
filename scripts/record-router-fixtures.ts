@@ -109,7 +109,7 @@ export function loadRouterEvalCases(root: string): RouterEvalCase[] {
   return out;
 }
 
-/** Placeholder pricing matching `eval-consistency.ts` ($0.50/M in, $3.00/M out, $0.014/search). */
+/** Estimated tokens and cost of recording the fixtures. */
 export function estimateRecorderCost(caseCount: number): {
   calls: number;
   expectedInputTokens: number;
