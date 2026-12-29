@@ -119,9 +119,12 @@ export const ConversationsPanel: React.FC<ConversationsPanelProps> = ({
 
       <div
         style={getPanelStyle()}
+        aria-hidden={!isOpen}
+        inert={!isOpen}
         className={`fixed z-[60] bg-cream-100 dark:bg-charcoal border-l border-cream-300 dark:border-charcoal-border shadow-float flex flex-col
           left-0 right-0 bottom-0 h-[85vh] rounded-t-2xl transition-transform duration-500 ease-ios-ease will-change-transform
           md:left-auto md:right-0 md:top-0 md:bottom-0 md:h-full md:w-[350px] md:rounded-none
+          ${isOpen ? '' : 'invisible pointer-events-none'}
         `}
       >
         {/* Header Area */}

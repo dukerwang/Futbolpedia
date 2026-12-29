@@ -660,7 +660,7 @@ export const ComparePage: React.FC<ComparePageProps> = ({
                 className="flex flex-col @sm:flex-row gap-2"
               >
                 <textarea
-                  rows={2}
+                  rows={3}
                   value={question}
                   onChange={(e) => {
                     setQuestion(e.target.value);
