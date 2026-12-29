@@ -69,13 +69,13 @@ export function scenariosForPair(cardA: PlayerProfile, cardB: PlayerProfile): Co
     return [
       {
         id: 'same_evolution',
-        label: 'How his role changed',
+        label: 'How His Role Changed',
         question: 'How did his role, movement, and decision-making change between these two editions?',
         mode: 'evolution',
       },
       {
         id: 'same_build_around',
-        label: 'Which version to build around',
+        label: 'Which Version to Build Around',
         question: 'Which version would you build a team around today?',
         mode: 'selection',
       },
@@ -89,19 +89,19 @@ export function scenariosForPair(cardA: PlayerProfile, cardB: PlayerProfile): Co
     return [
       {
         id: 'gk_high_line',
-        label: 'Defending a high line',
+        label: 'Defending a High Line',
         question: 'Your centre-backs are pushed up to the halfway line and the opposition plays balls in behind. Who starts in goal?',
         mode: 'selection',
       },
       {
         id: 'gk_box_siege',
-        label: 'Defending a crowded box',
+        label: 'Defending a Crowded Box',
         question: 'You are protecting a one-goal lead under heavy crosses and close-range shots. Who do you want in goal?',
         mode: 'selection',
       },
       {
         id: 'gk_buildup_press',
-        label: 'Playing out under pressure',
+        label: 'Playing Out Under Pressure',
         question: 'How do they handle playing out from the back when opponents press high?',
         mode: 'stylistic',
       },
@@ -112,19 +112,19 @@ export function scenariosForPair(cardA: PlayerProfile, cardB: PlayerProfile): Co
     return [
       {
         id: 'mid_high_press',
-        label: 'Escaping a tight press',
+        label: 'Escaping a Tight Press',
         question: 'A marker is closing directly on his back in a tight press. Who do you want receiving the ball?',
         mode: 'selection',
       },
       {
         id: 'mid_tempo_control',
-        label: 'Controlling possession',
+        label: 'Controlling Possession',
         question: 'How do they control possession and run a game differently?',
         mode: 'stylistic',
       },
       {
         id: 'mid_between_lines',
-        label: 'Opening a low block',
+        label: 'Opening a Low Block',
         question: 'Who does more to unlock a stubborn low block defending the edge of its box?',
         mode: 'selection',
       },
@@ -135,19 +135,19 @@ export function scenariosForPair(cardA: PlayerProfile, cardB: PlayerProfile): Co
     return [
       {
         id: 'fwd_low_block',
-        label: 'Breaking a low block',
+        label: 'Breaking a Low Block',
         question: 'The opponent sits ten men behind the ball with no space in behind. Who starts?',
         mode: 'selection',
       },
       {
         id: 'fwd_transition',
-        label: 'Attacking in transition',
+        label: 'Attacking in Transition',
         question: 'How do they hurt a high defensive line differently when space opens up?',
         mode: 'stylistic',
       },
       {
         id: 'fwd_big_chance',
-        label: 'One chance in a tight game',
+        label: 'One Chance in a Tight Game',
         question: 'Your team is only going to create two clear openings all night. Who do you want leading the line?',
         mode: 'selection',
       },
@@ -158,19 +158,19 @@ export function scenariosForPair(cardA: PlayerProfile, cardB: PlayerProfile): Co
     return [
       {
         id: 'def_high_line',
-        label: 'Defending a high line',
+        label: 'Defending a High Line',
         question: 'Your defensive line is pushed high with space behind it. Who starts?',
         mode: 'selection',
       },
       {
         id: 'def_box_duels',
-        label: 'Defending the box',
+        label: 'Defending the Box',
         question: 'How do they defend crosses, duels, and penalty-box danger differently?',
         mode: 'stylistic',
       },
       {
         id: 'def_buildup',
-        label: 'Starting attacks from deep',
+        label: 'Starting Attacks From Deep',
         question: 'Who does more to beat the first line of a press with the ball at his feet?',
         mode: 'selection',
       },
@@ -180,13 +180,13 @@ export function scenariosForPair(cardA: PlayerProfile, cardB: PlayerProfile): Co
   return [
     {
       id: 'cross_tactical_edge',
-      label: 'How each tilts a tight game',
+      label: 'How Each Tilts a Tight Game',
       question: 'In a tight knockout match, how does each player tilt the game in a different way?',
       mode: 'stylistic',
     },
     {
       id: 'cross_direct_plan',
-      label: 'Long-ball or transition plan',
+      label: 'Long-Ball or Transition Plan',
       question: 'If the match becomes direct and stretched, how do their roles shape what happens next?',
       mode: 'stylistic',
     },

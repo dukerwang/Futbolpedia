@@ -1,9 +1,13 @@
 import { Type } from '@google/genai';
-import type { PlayerProfile } from '../types';
+import type { OutputSummary, PlayerProfile } from '../types';
+import { RATING_TIERS } from '../constants/ratingTiers';
 import { cardEdition } from './dossierCards';
 import { generateStructured, type GenerateStructuredParams } from './aiClient';
+import { expandTables, gateFigureFindings } from './figureGate';
+import { gatePromptLeaks, registerLeakCorpusSources } from './promptLeakGate';
+import { scrubUnverifiedManagerText } from '../packages/engine/src/gates/managerMentions.ts';
 
-export const COMPARE_ANALYSIS_VERSION = 'compare-v3';
+export const COMPARE_ANALYSIS_VERSION = 'compare-v4';
 
 export type ComparisonMode = 'selection' | 'stylistic' | 'evolution';
 
@@ -54,7 +58,8 @@ export interface LeadMomentResult {
 /**
  * Strictly rating-free tactical dossier passed to Compare, Action-Relation, and Lead-Moment
  * prompts. Deliberately excludes Overall, Potential, tier labels, attribute numbers, peerPlacement,
- * peerComparisons, and ratingCase so football judgment cannot back-rationalize a number.
+ * peerComparisons, and ratingCase, AND scrubs rating/tier mentions from every prose field so
+ * football judgment cannot back-rationalize a number.
  */
 export interface BlindTacticalDossier {
   name: string;
@@ -66,6 +71,7 @@ export interface BlindTacticalDossier {
   age?: number;
   preferredFoot?: string;
   archetype?: string;
+  leadMoment?: string;
   bestRoles: string[];
   playstyleDescription?: string;
   shortBio?: string;
@@ -73,11 +79,61 @@ export interface BlindTacticalDossier {
   strengths: string[];
   weaknesses: string[];
   definingMoments: Array<{ year: string; title: string; description: string }>;
+  outputSummary?: OutputSummary;
   latestUpdate?: string;
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** All tier labels from `constants/ratingTiers.ts`, longest first so composite names match whole. */
+const TIER_PHRASES = [
+  ...new Set(
+    RATING_TIERS.flatMap((t) => [t.label, t.shortLabel]).filter((s) => s && s.length >= 4),
+  ),
+].sort((a, b) => b.length - a.length);
+
+const TIER_LABEL_RE = new RegExp(`\\b(?:${TIER_PHRASES.map(escapeRe).join('|')})\\b`, 'gi');
+const RATING_NUM_RE =
+  /\b(?:(?:overall|ovr|potential|pot|rating|rated)\s*(?:of\s*|at\s*|[:=]\s*)?\d{2}\b|\d{2}\s*(?:-|–)?\s*(?:rated|ovr|overall|potential)\b|(?:a|an)\s+\d{2}\s+(?:card|rating|player)\b)/gi;
+
+/** Removes rating numerals ("91-rated", "Overall 96", "94 OVR") and tier names from card prose. */
+export function scrubRatingLanguage(text: string | undefined): string {
+  if (!text) return '';
+  return text
+    .replace(RATING_NUM_RE, '')
+    .replace(TIER_LABEL_RE, '')
+    .replace(/\(\s*\)/g, '')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
 export function toBlindTacticalDossier(card: PlayerProfile): BlindTacticalDossier {
   const editionType = cardEdition(card);
+  const cleanOpt = (s: string | null | undefined): string | undefined => {
+    const out = scrubRatingLanguage(s ?? undefined);
+    return out ? out : undefined;
+  };
+  const outputSummary = card.outputSummary
+    ? {
+        windowLabel: scrubRatingLanguage(card.outputSummary.windowLabel),
+        metrics: (card.outputSummary.metrics ?? [])
+          .filter((m) => m?.label && m?.value)
+          .map((m) => ({ label: scrubRatingLanguage(m.label), value: scrubRatingLanguage(m.value) })),
+        ...(Array.isArray(card.outputSummary.honours) && card.outputSummary.honours.length > 0
+          ? { honours: card.outputSummary.honours.map(scrubRatingLanguage).filter(Boolean) }
+          : {}),
+        ...(card.outputSummary.asOf ? { asOf: card.outputSummary.asOf } : {}),
+      }
+    : undefined;
+
+  const archetype = cleanOpt(card.playstyleAndRole?.playstyle?.archetype);
+  const leadMoment = cleanOpt(card.leadMoment);
+  const playstyleDescription = cleanOpt(card.playstyleAndRole?.playstyle?.description);
+  const shortBio = cleanOpt(card.shortBio);
+  const peakContext = cleanOpt(card.version?.peakContext);
+  const latestUpdate = editionType === 'current' ? cleanOpt(card.latestUpdate) : undefined;
+
   return {
     name: card.basicInfo?.name ?? '',
     editionType,
@@ -87,21 +143,25 @@ export function toBlindTacticalDossier(card: PlayerProfile): BlindTacticalDossie
     club: card.basicInfo?.club ?? '',
     ...(editionType === 'current' && card.basicInfo?.age ? { age: card.basicInfo.age } : {}),
     ...(card.basicInfo?.preferredFoot ? { preferredFoot: card.basicInfo.preferredFoot } : {}),
-    ...(card.playstyleAndRole?.playstyle?.archetype ? { archetype: card.playstyleAndRole.playstyle.archetype } : {}),
-    bestRoles: card.playstyleAndRole?.bestRoles ?? [],
-    ...(card.playstyleAndRole?.playstyle?.description
-      ? { playstyleDescription: card.playstyleAndRole.playstyle.description }
+    ...(archetype ? { archetype } : {}),
+    ...(leadMoment ? { leadMoment } : {}),
+    bestRoles: (card.playstyleAndRole?.bestRoles ?? []).map(scrubRatingLanguage).filter(Boolean),
+    ...(playstyleDescription ? { playstyleDescription } : {}),
+    ...(shortBio ? { shortBio } : {}),
+    ...(peakContext ? { peakContext } : {}),
+    strengths: (card.strengths ?? []).map(scrubRatingLanguage).filter(Boolean),
+    weaknesses: (card.weaknesses ?? []).map(scrubRatingLanguage).filter(Boolean),
+    definingMoments: (card.definingMoments ?? [])
+      .map((m) => ({
+        year: m.year,
+        title: scrubRatingLanguage(m.title),
+        description: scrubRatingLanguage(m.description),
+      }))
+      .filter((m) => m.title || m.description),
+    ...(outputSummary && (outputSummary.metrics.length > 0 || (outputSummary.honours?.length ?? 0) > 0)
+      ? { outputSummary }
       : {}),
-    ...(card.shortBio ? { shortBio: card.shortBio } : {}),
-    ...(card.version?.peakContext ? { peakContext: card.version.peakContext } : {}),
-    strengths: card.strengths ?? [],
-    weaknesses: card.weaknesses ?? [],
-    definingMoments: (card.definingMoments ?? []).map((m) => ({
-      year: m.year,
-      title: m.title,
-      description: m.description,
-    })),
-    ...(editionType === 'current' && card.latestUpdate ? { latestUpdate: card.latestUpdate } : {}),
+    ...(latestUpdate ? { latestUpdate } : {}),
   };
 }
 
@@ -112,7 +172,17 @@ function formatDossierBlock(label: string, d: BlindTacticalDossier): string {
   ];
   if (d.archetype) lines.push(`Archetype: ${d.archetype}`);
   if (d.bestRoles.length > 0) lines.push(`Best Roles: ${d.bestRoles.join(', ')}`);
+  if (d.leadMoment) lines.push(`Opening Moment: ${d.leadMoment}`);
   if (d.peakContext) lines.push(`Window Context: ${d.peakContext}`);
+  if (d.outputSummary) {
+    const bits = [
+      ...d.outputSummary.metrics.map((m) => `${m.label}: ${m.value}`),
+      ...(d.outputSummary.honours ?? []),
+    ];
+    if (bits.length > 0) {
+      lines.push(`Verified Output (${d.outputSummary.windowLabel || d.seasonOrEra}): ${bits.join(' · ')}`);
+    }
+  }
   if (d.playstyleDescription) lines.push(`Playstyle: ${d.playstyleDescription}`);
   if (d.shortBio) lines.push(`Summary: ${d.shortBio}`);
   if (d.strengths.length > 0) lines.push(`Strengths:\n${d.strengths.map((s) => `- ${s}`).join('\n')}`);
@@ -134,9 +204,9 @@ const VOICE_PRINCIPLES = [
 ].join('\n');
 
 const CLOSING_HEADING: Record<ComparisonMode, string> = {
-  selection: 'What would change my pick?',
-  stylistic: 'Where you notice the difference most',
-  evolution: 'What stayed with him',
+  selection: 'What Would Change My Pick?',
+  stylistic: 'Where You Notice the Difference Most',
+  evolution: 'What Stayed With Him',
 };
 
 export const COMPARE_SYSTEM_INSTRUCTION = [
@@ -168,7 +238,7 @@ const COMPARE_SCHEMA = {
       items: {
         type: Type.OBJECT,
         properties: {
-          heading: { type: Type.STRING, description: 'Plain, short heading (3-6 words).' },
+          heading: { type: Type.STRING, description: 'Plain, short Title Case heading (3-6 words).' },
           sideA: { type: Type.STRING, description: 'Short 2-sentence observation for Side A (optional if prose is used).' },
           sideB: { type: Type.STRING, description: 'Short 2-sentence observation for Side B (optional if prose is used).' },
           prose: { type: Type.STRING, description: 'Unified 3-4 sentence paragraph (optional if sideA/sideB are used).' },
@@ -192,7 +262,7 @@ const COMPARE_SCHEMA = {
     },
     nextConditions: {
       type: Type.ARRAY,
-      description: '1 to 2 natural follow-up questions changing one match condition.',
+      description: '1 to 2 short conversational follow-up questions (5-10 words each).',
       items: { type: Type.STRING },
     },
   },
@@ -219,10 +289,10 @@ export function buildComparePrompt(
   const b = toBlindTacticalDossier(cardB);
   const modeNote =
     mode === 'selection'
-      ? 'Mode: selection (closing section answers: "What would change my pick?").'
+      ? 'Mode: selection (closing section answers: "What Would Change My Pick?").'
       : mode === 'evolution'
-        ? 'Mode: evolution (same player across two dated editions; closing section answers: "What stayed with him").'
-        : 'Mode: stylistic (closing section answers: "Where you notice the difference most").';
+        ? 'Mode: evolution (same player across two dated editions; closing section answers: "What Stayed With Him").'
+        : 'Mode: stylistic (closing section answers: "Where You Notice the Difference Most").';
 
   return [
     modeNote,
@@ -235,7 +305,7 @@ export function buildComparePrompt(
 }
 
 export const ACTION_RELATION_POOL_SYSTEM_INSTRUCTION = [
-  'You choose which candidates from a pool belong under "Players worth comparing" on a player\'s card — players whose game helps a reader understand how the subject plays.',
+  'You choose which candidates from a pool belong under "Players Worth Comparing" on a player\'s card — players whose game helps a reader understand how the subject plays.',
   'You see scouting notes only — no ratings or scores.',
   VOICE_PRINCIPLES,
   'Selection rules:',
@@ -331,6 +401,72 @@ export function buildLeadMomentPrompt(card: PlayerProfile): string {
   ].join('\n');
 }
 
+// Register Compare / Action-Relation / Lead-Moment system instructions with the prompt-leak corpus.
+registerLeakCorpusSources([
+  COMPARE_SYSTEM_INSTRUCTION,
+  ACTION_RELATION_POOL_SYSTEM_INSTRUCTION,
+  LEAD_MOMENT_SYSTEM_INSTRUCTION,
+]);
+
+/**
+ * Deterministic output safety gate for Compare replies: runs prompt-leak removal, figure grounding
+ * against both cards' evidence, and manager-mention scrubbing across every returned string.
+ */
+export function gateCompareOutput(
+  analysis: ComparisonAnalysis,
+  cardA: PlayerProfile,
+  cardB: PlayerProfile,
+): ComparisonAnalysis {
+  const dossierA = toBlindTacticalDossier(cardA);
+  const dossierB = toBlindTacticalDossier(cardB);
+  const evidence = expandTables(
+    [formatDossierBlock('Side A', dossierA), formatDossierBlock('Side B', dossierB)].join('\n\n'),
+  );
+  const verifiedManagers = [cardA, cardB]
+    .filter((c) => c.clubManager?.name)
+    .map((c) => ({ club: c.basicInfo.club, coach: c.clubManager!.name }));
+  const managerCtx = {
+    verifiedFacts: [evidence],
+    currentHeadCoach: verifiedManagers[0]?.coach ?? null,
+    currentClub: cardA.basicInfo.club,
+    strictCurrentCoach: true,
+    ...(verifiedManagers.length > 0 ? { clubManagers: verifiedManagers } : {}),
+  };
+
+  const gateText = (raw: string | undefined): string => {
+    if (!raw?.trim()) return '';
+    const noLeak = gatePromptLeaks(raw, { log: false }).text;
+    const figGated = gateFigureFindings(noLeak, evidence, [], { scoped: false }).text;
+    return scrubUnverifiedManagerText(figGated, managerCtx).trim();
+  };
+
+  const sections: ComparisonSection[] = [];
+  for (const s of analysis.sections ?? []) {
+    const heading = gateText(s.heading);
+    const prose = s.prose ? gateText(s.prose) : undefined;
+    const sideA = s.sideA ? gateText(s.sideA) : undefined;
+    const sideB = s.sideB ? gateText(s.sideB) : undefined;
+    if (!heading || (!prose && !sideA && !sideB)) continue;
+    sections.push({
+      heading,
+      ...(prose ? { prose } : {}),
+      ...(!prose && sideA ? { sideA } : {}),
+      ...(!prose && sideB ? { sideB } : {}),
+    });
+  }
+
+  return {
+    ...analysis,
+    verdict: gateText(analysis.verdict),
+    sections,
+    closing: {
+      ...analysis.closing,
+      summary: gateText(analysis.closing?.summary),
+    },
+    nextConditions: (analysis.nextConditions ?? []).map((q) => gateText(q)).filter(Boolean).slice(0, 2),
+  };
+}
+
 type GenerateFn = <T>(params: GenerateStructuredParams) => Promise<T>;
 
 export async function runBlindCompare(
@@ -352,7 +488,7 @@ export async function runBlindCompare(
     prompt: buildComparePrompt(cardA, cardB, question, mode),
     schema: COMPARE_SCHEMA,
   });
-  return {
+  const built: ComparisonAnalysis = {
     mode,
     question: question.trim(),
     verdict: raw.verdict.trim(),
@@ -367,6 +503,7 @@ export async function runBlindCompare(
     nextConditions: (raw.nextConditions ?? []).slice(0, 2),
     analysisVersion: COMPARE_ANALYSIS_VERSION,
   };
+  return gateCompareOutput(built, cardA, cardB);
 }
 
 export async function runActionRelationPool(

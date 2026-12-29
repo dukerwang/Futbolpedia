@@ -42,13 +42,15 @@ import { createEspnPacer } from "./services/kb/espnPacer";
 import { memoryAppearanceStore, supabaseAppearanceStore } from "./services/kb/appearancesStore";
 import { createAppearanceFill } from "./services/kb/appearancesFill";
 import { createKbRecords } from "./services/kb/records";
+import { createSeasonFigures } from "./services/kb/seasonFigures";
 import { RECORD_LIMITS, recordsHandlers } from "./services/kb/recordsRoute";
 import { ceilingFromEnv, createSizeGuard, megabytes } from "./services/kb/sizeGuard";
 import { createPageFetcher, isPrivateAddress } from "./services/kb/observationsFetch";
 import { createObservationsJob } from "./services/kb/observationsJob";
 import { createObservationsStore, memoryObservationsDb, supabaseObservationsDb } from "./services/kb/observationsStore";
 import { OBSERVATIONS_LIMITS, observationsHandler } from "./services/kb/observationsRoute";
-import { subjectKey } from "./services/kb/observations";
+import { observationSubjects } from "./services/kb/observations";
+import { seasonLabel, seasonOfDate } from "./services/kb/teamStrength";
 import { setGlobalModelCallHook, setGroundingSink } from "./services/aiClient";
 import { lookup as dnsLookup } from "dns/promises";
 
@@ -966,6 +968,7 @@ async function startServer() {
     identity: async (name, hint) => (await kb.whoIs(name, hint)).result,
     fillClub: (club, deadline) => appearanceFill.fillClub(club, deadline),
     wikipedia: (name, title) => history.playerArticle(name, title),
+    seasonFigures: createSeasonFigures({ pacer: appearancePacer }),
     guard: kbSizeGuard,
   });
   const recordsSalt = randomBytes(16).toString("hex");
@@ -983,10 +986,20 @@ async function startServer() {
   // (the server's, and the browser's as they pass through the Gemini proxy below) only order which
   // feeds are read first. No search is added and no model is called. Everything is read politely
   // (robots.txt and AI opt-outs respected, one request at a time per site, a daily cap), and code
-  // keeps only sentences that name a player with a card and speak to how he plays. Stored in
+  // keeps only sentences that name a player with a card, or a regular in the big five leagues, and speak
+  // to how he plays. Stored in
   // `kb_observations` with the secret key (nothing is written until the table exists, or while the
   // database is over 300 MB); without the key, in this process's memory.
   const observationsStore = createObservationsStore(secretClient ? supabaseObservationsDb(secretClient) : memoryObservationsDb());
+  // The big five leagues' regulars, read once a day; a failed read keeps the last list.
+  let regulars: { at: number; names: string[] } | null = null;
+  const regularNames = async (): Promise<string[]> => {
+    if (regulars && Date.now() - regulars.at < 24 * 60 * 60 * 1000) return regulars.names;
+    const season = seasonLabel(seasonOfDate(new Date().toISOString().slice(0, 10)));
+    const rows = await appearanceStore.regulars(["eng.1", "esp.1", "ita.1", "ger.1", "fra.1"], season, 450).catch(() => null);
+    if (rows) regulars = { at: Date.now(), names: rows.map((r) => r.name) };
+    return regulars?.names ?? [];
+  };
   const observationsJob = createObservationsJob({
     fetcher: createPageFetcher({
       get: async (url, { headers, timeoutMs, maxBytes }) => {
@@ -1018,12 +1031,8 @@ async function startServer() {
     cache: diskStore(path.join(process.cwd(), ".cache", "kb-observations")),
     subjects: async () => {
       const { fetchCardIndex } = await import("./services/dossierCache");
-      const names = new Map<string, string>();
-      for (const card of await fetchCardIndex()) {
-        const name = card.basicInfo?.name?.trim();
-        if (name && subjectKey(name)) names.set(subjectKey(name), name);
-      }
-      return [...names.entries()].map(([key, name]) => ({ key, name }));
+      const cards = (await fetchCardIndex()).map((card) => card.basicInfo?.name ?? "");
+      return observationSubjects(cards, await regularNames());
     },
   });
   observationsJob.start();

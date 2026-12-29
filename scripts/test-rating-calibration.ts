@@ -21,6 +21,7 @@ import {
   CALIBRATION_REVISION,
   calibrateChallenge,
   calibrateRatedCard,
+  mergePolishedWording,
   CALIBRATION_SCHEMA,
   CALIBRATION_WITH_POTENTIAL_SCHEMA,
   combineCalibrationScores,
@@ -737,6 +738,18 @@ async function run() {
   );
   const vals = Object.values(reconciled.attributes);
   assert.ok(Math.max(...vals) - Math.min(...vals) >= 12, 'reconciled attributes keep spiky spread >= 12');
+
+  // The wording pass runs beside the panel: numbers from the calibrated card, prose from the polished one.
+  const polishedCard = { ...noPeerDraft, shortBio: 'Polished bio.' };
+  const mergedCard = mergePolishedWording(noPeerCal.profile, polishedCard);
+  assert.equal(mergedCard.shortBio, 'Polished bio.');
+  assert.deepEqual(mergedCard.ratings, noPeerCal.profile.ratings);
+  assert.deepEqual(mergedCard.attributes, noPeerCal.profile.attributes);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(mergePolishedWording(calResult.profile, draft))),
+    JSON.parse(JSON.stringify(calResult.profile)),
+    'with nothing polished, the merge is the calibrated card',
+  );
 
   console.log('test-rating-calibration: all checks passed');
 }

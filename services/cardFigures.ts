@@ -16,7 +16,7 @@ export interface CardFigureFinding {
   figure: string;
 }
 
-interface ProseField {
+export interface ProseField {
   field: string;
   text: string;
   /** Writes the gated text back; an empty result removes a list item. */
@@ -26,12 +26,13 @@ interface ProseField {
 /** A strength or weakness reduced to its bold title, with nothing after it, says nothing. */
 const isEmptyItem = (text: string): boolean => !text.replace(/^\s*\*\*[^*]+\*\*:?\s*/, '').trim();
 
-function proseFields(card: PlayerProfile): ProseField[] {
+export function proseFields(card: PlayerProfile): ProseField[] {
   const fields: ProseField[] = [];
   const add = (field: string, text: string | null | undefined, set: (next: string) => void) => {
     if (typeof text === 'string' && text.trim()) fields.push({ field, text, set });
   };
   add('shortBio', card.shortBio, (t) => (card.shortBio = t));
+  add('leadMoment', card.leadMoment, (t) => (t ? (card.leadMoment = t) : delete card.leadMoment));
   add('latestUpdate', card.latestUpdate, (t) => (card.latestUpdate = t));
   add('shareLine', card.shareLine, (t) => (t ? (card.shareLine = t) : delete card.shareLine));
   if (card.version) add('version.peakContext', card.version.peakContext, (t) => (card.version!.peakContext = t || null));

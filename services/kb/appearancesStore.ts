@@ -43,6 +43,8 @@ export interface AppearanceStore {
   readConflicts(playerKeys: string[]): Promise<KbConflict[]>;
   /** ESPN season rows of one competition and season, for percentiles once its matches are pruned. */
   competitionSeasons(competition: string, season: string): Promise<KbPlayerSeason[]>;
+  /** Players with at least this many minutes in one of these competitions in a season. */
+  regulars(competitions: string[], season: string, minMinutes: number): Promise<{ id: string; name: string }[]>;
   /** Deletes a club season's per-match rows, in batches; returns how many went. */
   deleteClubSeason(clubId: string, season: string): Promise<number>;
   /** The database's size in bytes; null when it can't be read. Memory has no database: 0. */
@@ -95,6 +97,18 @@ function playersFrom(rows: KbAppearance[], name: string): StoredPlayer[] {
   return [...by.values()].sort((a, b) => b.last.localeCompare(a.last));
 }
 
+/** A player's minutes over his rows (two clubs in one season are two rows), kept when they reach the minimum. */
+function regularsFrom(rows: { id: string; name: string; minutes: number }[], minMinutes: number): { id: string; name: string }[] {
+  const by = new Map<string, { id: string; name: string; minutes: number }>();
+  for (const r of rows) {
+    if (!r.id) continue;
+    const held = by.get(r.id);
+    if (held) held.minutes += r.minutes;
+    else by.set(r.id, { ...r });
+  }
+  return [...by.values()].filter((p) => p.minutes >= minMinutes).map(({ id, name }) => ({ id, name }));
+}
+
 export function memoryAppearanceStore(options: { bytes?: () => number | null } = {}): AppearanceStore {
   const matches = new Map<string, KbMatch>();
   const appearances = new Map<string, KbAppearance>();
@@ -131,6 +145,13 @@ export function memoryAppearanceStore(options: { bytes?: () => number | null } =
     },
     readConflicts: async (keys) => [...conflicts.values()].filter((c) => keys.includes(c.playerKey)),
     competitionSeasons: async (competition, season) => [...seasons.values()].filter((r) => r.source === 'espn' && r.competition === competition && r.season === season),
+    regulars: async (competitions, season, minMinutes) =>
+      regularsFrom(
+        [...seasons.values()]
+          .filter((r) => r.source === 'espn' && r.season === season && competitions.includes(r.competition))
+          .map((r) => ({ id: r.espnId ?? '', name: r.name, minutes: r.stats.minutes?.value ?? 0 })),
+        minMinutes,
+      ),
     async deleteClubSeason(clubId, season) {
       let n = 0;
       for (const [k, r] of appearances) if (r.clubId === clubId && r.season === season && appearances.delete(k)) n++;
@@ -387,6 +408,23 @@ export function supabaseAppearanceStore(client: any): AppearanceStore {
     async competitionSeasons(competition, season) {
       const rows = await paged(() => client.from('kb_player_seasons').select('*').eq('source', 'espn').eq('competition', competition).eq('season', season).order('player_key').order('club'), 'season pool read');
       return rows.map(fromSeasonRow);
+    },
+    async regulars(competitions, season, minMinutes) {
+      // Names and minutes alone: this list is long and read again after every restart.
+      const rows = await paged(
+        () =>
+          client
+            .from('kb_player_seasons')
+            .select('espn_player_id, player_name, minutes:stats->minutes')
+            .eq('source', 'espn')
+            .eq('season', season)
+            .in('competition', competitions)
+            .order('player_key')
+            .order('club')
+            .order('competition'),
+        'regulars read',
+      );
+      return regularsFrom(rows.map((r) => ({ id: String(r.espn_player_id ?? ''), name: String(r.player_name), minutes: Number(r.minutes) || 0 })), minMinutes);
     },
     async deleteClubSeason(clubId, season) {
       // The match ids first, then the rows a batch of matches at a time, so no delete is large.

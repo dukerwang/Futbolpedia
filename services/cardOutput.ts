@@ -3,6 +3,7 @@ import type { EvidenceLedger } from './evidenceLedger';
 import type { KbPlayerSeason } from './kb/appearances';
 import { parseSeason } from './historyFootball';
 import { todayIso } from './dossierCards';
+import { nameScore, samePlayerName } from './liveFootball';
 
 /**
  * Pure-code derivation of Card v2's `outputSummary` strip and deterministic window enforcement for
@@ -182,12 +183,46 @@ const fmtShortDate = (iso: string): string => {
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 };
 
+/** Whose card the figures are for. Evidence often holds other players' records too. */
+export interface CardPlayer {
+  name: string;
+  club?: string | null;
+}
+
+/** The figures of the season line that is his: the evidence may hold a rival's, or his own from a club he has left. */
+function fplSeasonLine(text: string, player?: CardPlayer): string | undefined {
+  if (!player) return text.match(/Premier League this season[^:]*:\s*([^.]+)\./i)?.[1];
+  const club = player.club && player.club !== 'N/A' ? player.club : null;
+  for (const m of text.matchAll(/^(.+?) — (.+?), [^,\n]+?\. Premier League this season[^:\n]*:\s*([^.\n]+)\./gim)) {
+    const [, name, team, body] = m;
+    if (!samePlayerName(player.name, name)) continue;
+    if (club && !nameScore(club, [team]) && !nameScore(team, [club])) continue;
+    return body;
+  }
+  return undefined;
+}
+
+const RECORD_HEADER_RE = /^(.+?)(?: \([^()\n]*\))?: match record from ESPN's match summaries/m;
+
+/**
+ * Each match record in the text on its own, cut where the next ledger entry starts. A rater may read
+ * one player's record twice, or a rival's, and adding those up would inflate the totals.
+ */
+function matchRecordBlocks(text: string, player?: CardPlayer): string[] {
+  const blocks = text
+    .split(/(?=^.+: match record from ESPN's match summaries)/m)
+    .filter((b) => RECORD_HEADER_RE.test(b))
+    .map((b) => b.split(/\n\n(?=\[|===)/)[0]);
+  if (!blocks.length) return player ? [] : [text];
+  return player ? blocks.filter((b) => samePlayerName(player.name, b.match(RECORD_HEADER_RE)![1])) : blocks;
+}
+
 /** Parses FPL `formatFplPlayer` text into a current-season Premier League `OutputSummary`. */
 export function parseFplOutputSummary(
   text: string,
-  options: { currentSeason: string; isGoalkeeper?: boolean; isDefender?: boolean; asOf?: string },
+  options: { currentSeason: string; isGoalkeeper?: boolean; isDefender?: boolean; asOf?: string; player?: CardPlayer },
 ): OutputSummary | undefined {
-  const body = text.match(/Premier League this season[^:]*:\s*([^.]+)\./i)?.[1];
+  const body = fplSeasonLine(text, options.player);
   if (!body) return undefined;
 
   const num = (re: RegExp): number | null => {
@@ -197,7 +232,8 @@ export function parseFplOutputSummary(
   const starts = num(/\b(\d+)\s+starts?\b/i);
   const minutes = num(/\b(\d[\d,]*)\s+minutes?\b/i);
   const goals = num(/\b(\d+)\s+goals?\b/i);
-  const assists = num(/\b(\d+)\s+assists?\b/i);
+  // FPL assists follow a different scoring rule, even in older unlabelled evidence.
+  // Leave the official Assists metric to a competition match record.
   const cleanSheets = num(/\b(\d+)\s+clean sheets?\b/i);
 
   // Never render an all-zero Premier League strip (happens for injured players with 0 minutes or
@@ -211,7 +247,6 @@ export function parseFplOutputSummary(
     if (cleanSheets !== null) metrics.push({ label: 'Clean Sheets', value: fmtInt(cleanSheets) });
   } else {
     if (goals !== null) metrics.push({ label: 'Goals', value: fmtInt(goals) });
-    if (assists !== null) metrics.push({ label: 'Assists', value: fmtInt(assists) });
     if (options.isDefender && cleanSheets !== null && metrics.length < 4) {
       metrics.push({ label: 'Clean Sheets', value: fmtInt(cleanSheets) });
     }
@@ -238,8 +273,22 @@ export function parseFplOutputSummary(
  * - Drops `Minutes` when any matched line reports `(minutes unknown in ...)`, and drops box-score
  *   metrics (`Goals`, `Assists`, `Saves`, `Save %`, `Conceded`) when any matched line reports
  *   `(figures from the ... with a box score)` or `no box score`.
+ * - Reads each record in the text on its own, only this player's when one is named, and keeps the
+ *   fullest, so a record read twice or a rival's is never added in.
  */
 export function parseMatchRecordOutputSummary(
+  text: string,
+  options: { currentSeason: string; isGoalkeeper?: boolean; asOf?: string; player?: CardPlayer },
+): OutputSummary | undefined {
+  let best: OutputSummary | undefined;
+  for (const block of matchRecordBlocks(text, options.player)) {
+    const read = parseMatchRecordBlock(block, options);
+    if (read && (!best || metricInt(read, 'Apps') > metricInt(best, 'Apps'))) best = read;
+  }
+  return best;
+}
+
+function parseMatchRecordBlock(
   text: string,
   options: { currentSeason: string; isGoalkeeper?: boolean; asOf?: string },
 ): OutputSummary | undefined {
@@ -253,6 +302,9 @@ export function parseMatchRecordOutputSummary(
   if (seasonStartYear && windowMatch && windowMatch[1] > `${seasonStartYear}-07-01`) {
     return undefined;
   }
+
+  // A record read for some competitions only ("Window: 2026-27 (...), league.") isn't the season's total.
+  if (/^Window:.*\d{4}-\d{2}-\d{2}\)?, [^\n]+\.$/m.test(text)) return undefined;
 
   // Stop before whole-season ESPN summaries and Wikipedia career table rows so we never double-count.
   const stopIdx = [
@@ -384,6 +436,7 @@ export function deriveCurrentOutputSummary(args: {
   isGoalkeeper?: boolean;
   isDefender?: boolean;
   asOf?: string;
+  player?: CardPlayer;
 }): OutputSummary | undefined {
   const entries = args.ledger?.entries ?? [];
   let fromKb: OutputSummary | undefined;
@@ -393,6 +446,7 @@ export function deriveCurrentOutputSummary(args: {
         currentSeason: args.currentSeason,
         isGoalkeeper: args.isGoalkeeper,
         asOf: args.asOf,
+        player: args.player,
       });
       if (parsed) {
         fromKb = parsed;
@@ -412,6 +466,7 @@ export function deriveCurrentOutputSummary(args: {
       isGoalkeeper: args.isGoalkeeper,
       isDefender: args.isDefender,
       asOf: args.asOf,
+      player: args.player,
     });
     if (parsed) {
       fromFpl = parsed;
@@ -631,6 +686,7 @@ export function deriveOutputSummaryFromEvidence(args: {
   isGoalkeeper?: boolean;
   isDefender?: boolean;
   asOf?: string;
+  player?: CardPlayer;
 }): OutputSummary | undefined {
   const text = args.evidence ?? '';
   if (!text.trim()) return undefined;
@@ -646,12 +702,14 @@ export function deriveOutputSummaryFromEvidence(args: {
     currentSeason: args.currentSeason,
     isGoalkeeper: args.isGoalkeeper,
     asOf: args.asOf,
+    player: args.player,
   });
   const fromFpl = parseFplOutputSummary(text, {
     currentSeason: args.currentSeason,
     isGoalkeeper: args.isGoalkeeper,
     isDefender: args.isDefender,
     asOf: args.asOf,
+    player: args.player,
   });
   return pickBestCurrentSummary(fromKb, fromFpl);
 }

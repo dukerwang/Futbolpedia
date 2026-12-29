@@ -141,6 +141,29 @@ export function seasonOfSummary(season: any, date: string): string {
   return seasonLabel(seasonOfDate(date));
 }
 
+/**
+ * A player's rows with each one-off cup filed under his club's season. ESPN names a super cup, the
+ * Intercontinental Cup and the Club World Cup by calendar year ("2026"), so a club whose league runs
+ * from autumn to spring would have those matches left out of its season. The club's nearest league
+ * match says which kind of season it plays; a calendar-year club's rows stay as they are.
+ */
+export function withClubSeasons(rows: KbAppearance[]): KbAppearance[] {
+  const leagueRows = rows.filter((r) => r.kind === 'league');
+  return rows.map((row) => {
+    if (row.kind === 'league' || !/^\d{4}$/.test(row.season)) return row;
+    const at = Date.parse(row.date);
+    let nearest: KbAppearance | null = null;
+    for (const l of leagueRows) {
+      if (l.clubId !== row.clubId) continue;
+      if (!nearest || Math.abs(Date.parse(l.date) - at) < Math.abs(Date.parse(nearest.date) - at)) nearest = l;
+    }
+    if (!nearest || /^\d{4}$/.test(nearest.season)) return row;
+    // A Club World Cup played into July closes the season before it.
+    const closing = row.competition === 'fifa.cwc' && row.date.slice(5, 7) === '07';
+    return { ...row, season: seasonLabel(seasonOfDate(row.date) - (closing ? 1 : 0)) };
+  });
+}
+
 /** The minute an event happened, on the 90- or 120-minute scale: added time counts as the period's last minute. */
 export function eventMinute(event: any): number | null {
   const period = num(event?.period?.number) ?? 0;
@@ -465,6 +488,7 @@ export function competitionLabel(slug: string): string {
     'esp.copa_del_rey': 'Copa del Rey', 'esp.super_cup': 'Supercopa de España', 'ita.coppa_italia': 'Coppa Italia', 'ita.super_cup': 'Supercoppa Italiana',
     'ger.dfb_pokal': 'DFB-Pokal', 'ger.super_cup': 'German Super Cup', 'fra.coupe_de_france': 'Coupe de France', 'fra.super_cup': 'Trophée des Champions',
     'por.taca.portugal': 'Taça de Portugal', 'ned.cup': 'KNVB Cup', 'sco.tennents': 'Scottish Cup', 'sco.cis': 'Scottish League Cup', 'fifa.cwc': 'Club World Cup',
+    'fifa.intercontinental_cup': 'Intercontinental Cup', 'fifa.intercontinental.cup': 'Intercontinental Cup', 'ned.supercup': 'Johan Cruyff Shield',
   };
   return known[slug] ?? slug;
 }

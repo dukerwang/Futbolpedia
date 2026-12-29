@@ -46,6 +46,7 @@ export function findProfileManagerGroundingIssues(
 ): string[] {
   const prose = [
     profile.shortBio,
+    profile.leadMoment,
     profile.shareLine,
     profile.latestUpdate,
     profile.playstyleAndRole?.playstyle?.description,
@@ -59,31 +60,39 @@ export function findProfileManagerGroundingIssues(
   return findUnverifiedManagerMentions(prose, buildManagerVerificationContext(facts));
 }
 
-const scrubProfileProse = (profile: PlayerProfile, ctx: ManagerVerificationContext): PlayerProfile => ({
-  ...profile,
-  shortBio: scrubUnverifiedManagerText(profile.shortBio, ctx),
-  ...(profile.shareLine ? { shareLine: scrubUnverifiedManagerText(profile.shareLine, ctx) } : {}),
-  latestUpdate: scrubUnverifiedManagerText(profile.latestUpdate, ctx),
-  playstyleAndRole: {
-    ...profile.playstyleAndRole,
-    playstyle: {
-      ...profile.playstyleAndRole.playstyle,
-      description: scrubUnverifiedManagerText(profile.playstyleAndRole.playstyle.description, ctx),
+const scrubProfileProse = (profile: PlayerProfile, ctx: ManagerVerificationContext): PlayerProfile => {
+  const scrubbedLead = profile.leadMoment ? scrubUnverifiedManagerText(profile.leadMoment, ctx).trim() : '';
+  const scrubbedShare = profile.shareLine ? scrubUnverifiedManagerText(profile.shareLine, ctx).trim() : '';
+  const out: PlayerProfile = {
+    ...profile,
+    shortBio: scrubUnverifiedManagerText(profile.shortBio, ctx),
+    latestUpdate: scrubUnverifiedManagerText(profile.latestUpdate, ctx),
+    playstyleAndRole: {
+      ...profile.playstyleAndRole,
+      playstyle: {
+        ...profile.playstyleAndRole.playstyle,
+        description: scrubUnverifiedManagerText(profile.playstyleAndRole.playstyle.description, ctx),
+      },
     },
-  },
-  ...(profile.archetypeAnalysis
-    ? {
-        archetypeAnalysis: {
-          ...profile.archetypeAnalysis,
-          ...(profile.archetypeAnalysis.playsLikeBlend
-            ? { playsLikeBlend: scrubUnverifiedManagerText(profile.archetypeAnalysis.playsLikeBlend, ctx) }
-            : {}),
-          tacticalSynergy: scrubUnverifiedManagerText(profile.archetypeAnalysis.tacticalSynergy, ctx),
-          tacticalKryptonite: scrubUnverifiedManagerText(profile.archetypeAnalysis.tacticalKryptonite, ctx),
-        },
-      }
-    : {}),
-});
+    ...(profile.archetypeAnalysis
+      ? {
+          archetypeAnalysis: {
+            ...profile.archetypeAnalysis,
+            ...(profile.archetypeAnalysis.playsLikeBlend
+              ? { playsLikeBlend: scrubUnverifiedManagerText(profile.archetypeAnalysis.playsLikeBlend, ctx) }
+              : {}),
+            tacticalSynergy: scrubUnverifiedManagerText(profile.archetypeAnalysis.tacticalSynergy, ctx),
+            tacticalKryptonite: scrubUnverifiedManagerText(profile.archetypeAnalysis.tacticalKryptonite, ctx),
+          },
+        }
+      : {}),
+  };
+  if (scrubbedLead) out.leadMoment = scrubbedLead;
+  else delete out.leadMoment;
+  if (scrubbedShare) out.shareLine = scrubbedShare;
+  else delete out.shareLine;
+  return out;
+};
 
 /** Deterministically scrub any unverified manager mentions from profile prose in 0ms. */
 export function scrubProfileManagerMentions(

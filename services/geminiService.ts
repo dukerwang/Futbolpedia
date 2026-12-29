@@ -80,12 +80,15 @@ import { primaryAndSecondaryGroups } from './positionGroups';
 import {
   buildRatingContextBlock,
   calibrateRatedCard,
+  mergePolishedWording,
   type StructuredCall,
 } from './ratingCalibration';
 import { RaterFailure, RaterRetired, runAgenticRater, type RaterDeps } from './agenticRater';
 import { getClubManager, isSameClub } from './clubManagers';
 import { attachVerifiedManager } from './profileManagerGrounding';
 import { deriveOutputSummaryFromEvidence } from './cardOutput';
+import { scrubCardSourceNames } from './cardSources';
+import { readSeasonRecord } from './kb/seasonRecord';
 import { polishCardPhrasing } from './cardPhrasing';
 import { writeRatingCase } from './ratingCase';
 import { reviseCardTraits } from './cardTraits';
@@ -1072,10 +1075,19 @@ const rateDossier = async (params: {
   );
   perf('card traits');
 
+  // The wording polish only edits sentences and reads no rating, so it runs beside the panel, which
+  // still reads the card as the trait check left it.
+  const polishing = polishCardPhrasing(
+    profile,
+    [...getSupabaseCalibratedPool(), ...savedDossiers, ...conversationDossiers],
+    rated.evidence,
+    { generate: params.phrasingGenerate },
+  );
+
   // Two independent locked-ladder calibration reads (without non-anchor live peers or the rater's
   // Overall) settle the final Overall by median of three and build peerPlacement.
   options?.onStageChange?.(`Calibrating ${profile.basicInfo.name}'s rating...`);
-  const calibrated = await calibrateRatedCard(profile, {
+  const { profile: calibrated } = await calibrateRatedCard(profile, {
     isHistorical,
     evidenceBrief: rated.evidenceBrief,
     raterRationale: rated.ratingRationale,
@@ -1084,24 +1096,21 @@ const rateDossier = async (params: {
     ownSlugs,
     generate: params.calibrationGenerate,
   });
-  profile = calibrated.profile;
   perf('ladder calibration');
 
-  // Post-calibration wording polish: runs strictly after calibration so ratings, attributes,
-  // peerPlacement, and calibration stay locked while repeated moulds and schema-echo openers
-  // are rewritten in place with figure-gate and length guardrails.
-  // Beside it, the reasons behind the settled numbers are written for chat to answer from
+  // The reasons behind the settled numbers are written for chat to answer from
   // (services/ratingCase.ts); a card whose call fails goes without them.
-  const [polished, ratingCase] = await Promise.all([
-    polishCardPhrasing(
-      profile,
-      [...getSupabaseCalibratedPool(), ...savedDossiers, ...conversationDossiers],
-      rated.evidence,
-      { generate: params.phrasingGenerate },
-    ),
-    writeRatingCase(profile, rated.evidence, { isHistorical }),
+  // The season's match record is read once the card's name and club are settled, so the headline
+  // figures don't depend on which records the rater happened to open.
+  const { currentSeason } = getCurrentSeasonInfo();
+  const cardPlayer = { name: calibrated.basicInfo.name, club: calibrated.basicInfo.club };
+  const [polished, ratingCase, seasonRecord] = await Promise.all([
+    polishing,
+    writeRatingCase(calibrated, rated.evidence, { isHistorical }),
+    isHistorical ? null : readSeasonRecord({ ...cardPlayer, season: currentSeason }),
   ]);
-  profile = ratingCase ? { ...polished, ratingCase } : polished;
+  profile = mergePolishedWording(calibrated, polished);
+  if (ratingCase) profile = { ...profile, ratingCase };
   perf('card phrasing and rating case');
 
   if (!isHistorical) {
@@ -1119,18 +1128,19 @@ const rateDossier = async (params: {
     perf('verified manager');
   }
 
-  profile = gateCardPromptLeaks(profile).card;
+  profile = scrubCardSourceNames(gateCardPromptLeaks(profile).card);
 
   const isGoalkeeper = Boolean(profile.goalkeeperAttributes) || /\bgoalkeeper\b/i.test(profile.basicInfo?.position ?? '');
   const isDefender = /\b(centre-?back|center-?back|full-?back|wing-?back|left back|right back|defender|libero)\b/i.test(profile.basicInfo?.position ?? '');
   const outputSummary = deriveOutputSummaryFromEvidence({
-    evidence: rated.evidence,
+    evidence: seasonRecord ? `${seasonRecord.content}\n\n===\n\n${rated.evidence}` : rated.evidence,
     isHistorical,
     seasonOrEra: profile.version?.seasonOrEra,
     editionType: profile.version?.type ?? (isHistorical ? 'prime' : 'current'),
-    currentSeason: getCurrentSeasonInfo().currentSeason,
+    currentSeason,
     isGoalkeeper,
     isDefender,
+    player: cardPlayer,
   });
   if (outputSummary) {
     profile = { ...profile, outputSummary };

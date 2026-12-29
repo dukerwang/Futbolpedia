@@ -270,13 +270,13 @@ const CompareSideSlot: React.FC<{
         )}
       </div>
 
-      <div className={`mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 ${side === 'B' ? 'justify-end' : 'justify-start'}`}>
+      <div className={`mt-1 w-full max-w-full flex flex-col @sm:flex-row @sm:flex-wrap gap-y-1 gap-x-2 ${side === 'B' ? 'items-end @sm:justify-end' : 'items-start @sm:justify-start'}`}>
         {versions.length >= 2 ? (
           <select
             aria-label={`Edition for ${card.basicInfo.name}`}
             value={page.canonical}
             onChange={(e) => onSwitchEdition(e.target.value)}
-            className="text-[11.5px] font-sans font-medium rounded-md border border-charcoal/15 dark:border-white/15 bg-cream-50 dark:bg-charcoal-surface px-1.5 py-0.5 text-charcoal/80 dark:text-cream-200 outline-none focus:border-emerald-600/60"
+            className="min-w-0 max-w-full truncate text-[11.5px] font-sans font-medium rounded-md border border-charcoal/15 dark:border-white/15 bg-cream-50 dark:bg-charcoal-surface px-1.5 py-0.5 text-charcoal/80 dark:text-cream-200 outline-none focus:border-emerald-600/60"
           >
             {versions.map((v) => (
               <option key={v.path} value={v.path}>
@@ -285,13 +285,15 @@ const CompareSideSlot: React.FC<{
             ))}
           </select>
         ) : (
-          <EditionLabel profile={card} size="xs" />
+          <div className="min-w-0 max-w-full">
+            <EditionLabel profile={card} size="xs" />
+          </div>
         )}
 
         <button
           type="button"
           onClick={onSwap}
-          className="inline-flex items-center gap-0.5 text-[11.5px] font-sans font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
+          className="shrink-0 inline-flex items-center gap-0.5 text-[11.5px] font-sans font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
         >
           <Icon name="swap_horiz" className="text-[15px]" />
           <span>Swap</span>
@@ -430,11 +432,9 @@ export const ComparePage: React.FC<ComparePageProps> = ({
         body: JSON.stringify({
           pathA: pageA.canonical,
           pathB: pageB.canonical,
-          question: trimmed,
-          mode: opts?.mode,
-          scenarioId: opts?.scenarioId,
-          isFollowUp: opts?.isFollowUp ?? false,
-          isPersonalized,
+          ...(opts?.scenarioId && !opts?.isFollowUp && !isPersonalized
+            ? { scenarioId: opts.scenarioId }
+            : { question: trimmed, mode: opts?.mode }),
         }),
       });
       const body = (await res.json()) as { analysis?: ComparisonAnalysis; message?: string };

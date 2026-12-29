@@ -1,5 +1,5 @@
-import type { PlayerProfile } from '../types';
-import { toBasePlayerSlug } from './dossierCards';
+import type { DossierVersionType, PlayerProfile } from '../types';
+import { cardEdition, toBasePlayerSlug } from './dossierCards';
 import { fetchCardOutlines, type CardOutline } from './cardClient';
 
 /**
@@ -25,6 +25,8 @@ export interface ActionComparisonLink {
 
 interface CuratedRelationSeed {
   subjectSlug: string;
+  /** Restricts this relation copy to the exact edition it was written for (e.g. current vs prime). */
+  subjectEdition: DossierVersionType;
   targetPath: string;
   targetName: string;
   targetEditionLabel: string;
@@ -40,6 +42,7 @@ interface CuratedRelationSeed {
 const CURATED_ACTION_RELATIONS: CuratedRelationSeed[] = [
   {
     subjectSlug: 'pedri',
+    subjectEdition: 'current',
     targetPath: '/p/andres-iniesta/prime',
     targetName: 'Andrés Iniesta',
     targetEditionLabel: 'Prime (2010–13)',
@@ -50,6 +53,7 @@ const CURATED_ACTION_RELATIONS: CuratedRelationSeed[] = [
   },
   {
     subjectSlug: 'pedri',
+    subjectEdition: 'current',
     targetPath: '/p/xavi-hernandez/prime',
     targetName: 'Xavi Hernández',
     targetEditionLabel: 'Prime (2008–11)',
@@ -60,6 +64,7 @@ const CURATED_ACTION_RELATIONS: CuratedRelationSeed[] = [
   },
   {
     subjectSlug: 'pedri',
+    subjectEdition: 'current',
     targetPath: '/p/david-silva/prime',
     targetName: 'David Silva',
     targetEditionLabel: 'Prime (2011–14)',
@@ -70,6 +75,7 @@ const CURATED_ACTION_RELATIONS: CuratedRelationSeed[] = [
   },
   {
     subjectSlug: 'andres-iniesta',
+    subjectEdition: 'prime',
     targetPath: '/p/pedri',
     targetName: 'Pedri',
     targetEditionLabel: 'Current Form',
@@ -80,6 +86,7 @@ const CURATED_ACTION_RELATIONS: CuratedRelationSeed[] = [
   },
   {
     subjectSlug: 'xavi-hernandez',
+    subjectEdition: 'prime',
     targetPath: '/p/pedri',
     targetName: 'Pedri',
     targetEditionLabel: 'Current Form',
@@ -90,6 +97,7 @@ const CURATED_ACTION_RELATIONS: CuratedRelationSeed[] = [
   },
   {
     subjectSlug: 'manuel-neuer',
+    subjectEdition: 'prime',
     targetPath: '/p/gianluigi-buffon/prime',
     targetName: 'Gianluigi Buffon',
     targetEditionLabel: 'Prime (2003–06)',
@@ -100,6 +108,7 @@ const CURATED_ACTION_RELATIONS: CuratedRelationSeed[] = [
   },
   {
     subjectSlug: 'gianluigi-buffon',
+    subjectEdition: 'prime',
     targetPath: '/p/manuel-neuer/prime',
     targetName: 'Manuel Neuer',
     targetEditionLabel: 'Prime (2013–16)',
@@ -112,6 +121,7 @@ const CURATED_ACTION_RELATIONS: CuratedRelationSeed[] = [
 
 /**
  * Resolves validated "Players worth comparing" links for a card against live library outlines.
+ * Matches both player slug AND edition so copy written for one edition never appears on another.
  * Returns `[]` whenever no verified high-signal link exists (never backfills with weak matches).
  */
 export async function getActionComparisonLinks(
@@ -120,7 +130,10 @@ export async function getActionComparisonLinks(
 ): Promise<ActionComparisonLink[]> {
   const subjectSlug = toBasePlayerSlug(card.basicInfo?.name ?? '');
   if (!subjectSlug) return [];
-  const seeds = CURATED_ACTION_RELATIONS.filter((s) => s.subjectSlug === subjectSlug);
+  const edition = cardEdition(card);
+  const seeds = CURATED_ACTION_RELATIONS.filter(
+    (s) => s.subjectSlug === subjectSlug && s.subjectEdition === edition,
+  );
   if (seeds.length === 0) return [];
 
   let library = outlines;

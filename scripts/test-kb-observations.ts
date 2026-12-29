@@ -21,6 +21,7 @@ import {
   dropLongQuotes,
   extractObservations,
   namerFor,
+  observationSubjects,
   readDate,
   readTopic,
   readablePage,
@@ -636,6 +637,11 @@ await test('an item is about a player only when its title, else its description,
   assert.deepEqual(itemPlayers(item('Riverside’s new striker', 'Teo Marlowe is leading the press'), players).map((p) => p.name), ['Teo Marlowe'], 'the description is the fallback');
   assert.deepEqual(itemPlayers(item('Ashdown wins it late', 'Ben Hollis and Ashdown combine'), players), [], 'a shared surname never matches');
   assert.deepEqual(itemPlayers(item('Neymar’s return'), players).map((p) => p.name), ['Neymar Jr']);
+});
+
+await test('regulars without a card are in scope, unless a name alone cannot tell them apart', () => {
+  const names = observationSubjects(['Gabriel', 'Teo Marlowe'], ['Jory Castellane', 'teo marlowe', 'Gabriel Santos', 'Rautio', 'Sam Vale', 'Sam Vale']).map((s) => s.name);
+  assert.deepEqual(names, ['Gabriel', 'Teo Marlowe', 'Jory Castellane']);
 });
 
 await test('feeds are read with conditional GETs, at most once per interval, and a 304 queues nothing', async () => {

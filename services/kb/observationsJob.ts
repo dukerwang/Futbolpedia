@@ -60,7 +60,7 @@ interface FeedState {
 export function createObservationsJob(options: {
   fetcher: PageFetcher;
   store: ObservationsStore;
-  /** The players excerpts may be kept about: those with a shared card. */
+  /** The players excerpts may be kept about: those with a shared card, and regulars without one. */
   subjects: () => Promise<ObservationSubject[]>;
   feeds?: ObservationFeed[];
   cache?: PermanentStore;

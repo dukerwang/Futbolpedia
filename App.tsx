@@ -14,9 +14,10 @@ const DossierHub = lazy(() => import('./components/DossierHub').then((m) => ({ d
 const CardPage = lazy(() => import('./components/CardPage').then((m) => ({ default: m.CardPage })));
 const ComparePage = lazy(() => import('./components/ComparePage').then((m) => ({ default: m.ComparePage })));
 const ScoutDesk = lazy(() => import('./components/ScoutDesk').then((m) => ({ default: m.ScoutDesk })));
-import { addressPath, cardPath, comparePathFromCardPaths, legacyHashToPath, parsePath } from './services/cardPaths';
+import { addressPath, cardPath, comparePathFromCardPaths, comparePickPathFromCardPath, legacyHashToPath, parsePath } from './services/cardPaths';
 import type { ComparisonAnalysis } from './services/compareAnalysis';
-import type { SavedJudgment } from './services/scoutMemory';
+import { comparisonSideLabel, isSamePlayerPair } from './services/compareScenarios';
+import { recordRecentCard, type SavedJudgment } from './services/scoutMemory';
 import { cardReference } from './components/pills';
 import type {
   ChatMessage,
@@ -120,10 +121,16 @@ const preserveOrStamp = (p: PlayerProfile, fallbackMs: number): PlayerProfile =>
 const LEGACY_LAST_GAFFA_CLUB_KEY = 'futbolpedia-gaffa-last-club';
 const LEGACY_CLIENT_ID_KEY = 'futbolpedia-client-id';
 
+/** Whether this update to a streaming reply carries any prose, rather than only a scorecard or view. */
+const hasReplyText = (patch: Partial<ChatMessage>): boolean =>
+  Boolean((typeof patch.content === 'string' && patch.content.trim()) || patch.blocks?.some(b => b.kind === 'prose' && b.text.trim()));
+
 const App: React.FC = () => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loadingMessage, setLoadingMessage] = useState<string>('Processing...');
   const [isLoading, setIsLoading] = useState(false);
+  // Chat turns still being written. `isLoading` ends when a reply's text appears; this ends with the reply.
+  const [turnsInFlight, setTurnsInFlight] = useState(0);
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -190,17 +197,9 @@ const App: React.FC = () => {
     scenarioId?: string;
     judgment?: SavedJudgment | null;
   } | null>(null);
-  // Contextual Back stack so opening a card or Compare from Explore/Ask restores where you came from.
-  const [originStack, setOriginStack] = useState<
-    Array<{
-      view: AppView;
-      label: string;
-      cardPath?: string;
-      compare?: { pathA: string; pathB?: string; scenarioId?: string; judgment?: SavedJudgment | null };
-      threadTopic?: string;
-    }>
-  >([]);
-  // The view to return to when leaving a card or compare page by browser Back.
+  // Contextual origin stored alongside `history.state` so in-app Back and browser Back always agree.
+  const [navOrigin, setNavOrigin] = useState<{ label: string; threadTopic?: string; canHistoryBack?: boolean } | null>(null);
+  // The view to return to when browser Back leaves `/p/…` or `/compare/…` back to `/`.
   const lastListViewRef = useRef<'chat' | 'hub'>('chat');
   // A question a card page asked, sent once the new conversation is in place.
   const [pendingSend, setPendingSend] = useState<string | null>(null);
@@ -572,6 +571,9 @@ const App: React.FC = () => {
       if (address?.kind === 'card') {
         setCardPagePath(window.location.pathname);
         setView('card');
+      } else if (address?.kind === 'compare_pick') {
+        setCompareState({ pathA: addressPath(address.a) });
+        setView('compare');
       } else if (address?.kind === 'compare') {
         const params = new URLSearchParams(window.location.search);
         setCompareState({
@@ -829,6 +831,7 @@ const App: React.FC = () => {
 
     setLoadingMessage(specificLoadingMessage);
     setIsLoading(true);
+    setTurnsInFlight(n => n + 1);
 
     const newUserMessage: ChatMessage = {
       id: generateId(),
@@ -850,9 +853,12 @@ const App: React.FC = () => {
       // The reply's blocks as the composer last announced them, and the cards behind its card blocks.
       let replyBlocks: ReplyBlock[] | null = null;
       let shownCards: PlayerProfile[] = [];
+      let textShown = false;
       const upsertStreaming = (patch: Partial<ChatMessage>) => {
-        if (!streamStarted) {
-          streamStarted = true;
+        streamStarted = true;
+        // A scorecard can land well before any text, so the progress line stays until there is some.
+        if (!textShown && hasReplyText(patch)) {
+          textShown = true;
           setIsLoading(false);
         }
         setMessages(prev =>
@@ -932,6 +938,7 @@ const App: React.FC = () => {
       setMessages(prev => [...prev, errorReply(err)]);
     } finally {
       setIsLoading(false);
+      setTurnsInFlight(n => n - 1);
     }
   }, [messages, allProfiles, globalDossiers, gaffaClub, gaffaGrant, activeConversationId, saveAndSetActiveProfile, dossierReply, challengeCard]);
 
@@ -1282,109 +1289,108 @@ const App: React.FC = () => {
     return title && title !== 'New Briefing' ? title : undefined;
   }, [conversations, activeConversationId]);
 
-  const currentOriginEntry = useCallback(() => {
-    if (view === 'hub') return { view: 'hub' as const, label: 'Explore' };
-    if (view === 'card' && cardPagePath) {
-      return { view: 'card' as const, label: 'Player Card', cardPath: cardPagePath };
-    }
-    if (view === 'compare' && compareState) {
-      return { view: 'compare' as const, label: 'Compare', compare: compareState };
-    }
+  const currentOriginMeta = useCallback((): { label: string; threadTopic?: string; canHistoryBack: boolean } => {
+    if (view === 'hub') return { label: 'Explore', canHistoryBack: true };
+    if (view === 'card') return { label: 'Player Card', canHistoryBack: true };
+    if (view === 'compare') return { label: 'Compare', canHistoryBack: true };
     return {
-      view: 'chat' as const,
       label: activeConvTitle ?? 'Ask',
       ...(activeConvTitle ? { threadTopic: activeConvTitle } : {}),
+      canHistoryBack: true,
     };
-  }, [view, cardPagePath, compareState, activeConvTitle]);
+  }, [view, activeConvTitle]);
 
-  // The card page has a real address: opening a card pushes `/p/…`, Back returns to where you were.
+  // The card page has a real address: opening a card pushes `/p/…` with its origin in `history.state`,
+  // so in-app Back (`history.back()`) and browser Back stay perfectly in sync.
   const openCardPage = useCallback((path: string, options?: { replace?: boolean }) => {
-    if (options?.replace) window.history.replaceState({ card: true }, '', path);
-    else if (window.location.pathname !== path) window.history.pushState({ card: true }, '', path);
-    if (!options?.replace && view !== 'card') {
-      setOriginStack((prev) => [...prev.slice(-8), currentOriginEntry()]);
+    const nextOrigin = options?.replace
+      ? navOrigin
+      : view !== 'card'
+        ? currentOriginMeta()
+        : navOrigin;
+    const state = { fpView: 'card', fpOrigin: nextOrigin };
+    if (options?.replace || window.location.pathname === path) {
+      window.history.replaceState(state, '', path);
+    } else {
+      window.history.pushState(state, '', path);
     }
+    setNavOrigin(nextOrigin);
     setCardPagePath(path);
     setView(prev => {
       if (prev === 'chat' || prev === 'hub') lastListViewRef.current = prev;
       return 'card';
     });
-  }, [view, currentOriginEntry]);
+  }, [view, navOrigin, currentOriginMeta]);
 
-  // Standalone Compare (`/compare/<specA>/vs/<specB>`).
+  // Standalone Compare (`/compare/<specA>` or `/compare/<specA>/vs/<specB>`).
   const openComparePage = useCallback(
     (pathA: string, pathB?: string, scenarioId?: string, opts?: { replace?: boolean; judgment?: SavedJudgment | null }) => {
       const nextCompare = { pathA, pathB, scenarioId, judgment: opts?.judgment ?? null };
-      const targetUrl = pathB ? comparePathFromCardPaths(pathA, pathB, scenarioId) : null;
+      const targetUrl = pathB
+        ? comparePathFromCardPaths(pathA, pathB, scenarioId)
+        : comparePickPathFromCardPath(pathA);
+      const nextOrigin = opts?.replace
+        ? navOrigin
+        : view !== 'compare'
+          ? currentOriginMeta()
+          : navOrigin;
       if (targetUrl) {
-        if (opts?.replace) window.history.replaceState({ compare: true }, '', targetUrl);
-        else if (window.location.pathname + window.location.search !== targetUrl) {
-          window.history.pushState({ compare: true }, '', targetUrl);
+        const state = { fpView: 'compare', fpOrigin: nextOrigin };
+        if (opts?.replace || window.location.pathname + window.location.search === targetUrl) {
+          window.history.replaceState(state, '', targetUrl);
+        } else {
+          window.history.pushState(state, '', targetUrl);
         }
       }
-      if (!opts?.replace && view !== 'compare') {
-        setOriginStack((prev) => [...prev.slice(-8), currentOriginEntry()]);
-      }
+      setNavOrigin(nextOrigin);
       setCompareState(nextCompare);
       setView((prev) => {
         if (prev === 'chat' || prev === 'hub') lastListViewRef.current = prev;
         return 'compare';
       });
     },
-    [view, currentOriginEntry],
+    [view, navOrigin, currentOriginMeta],
   );
 
   const handleBackFromOrigin = useCallback(() => {
-    const prevOrigin = originStack.at(-1);
-    setOriginStack((prev) => prev.slice(0, -1));
-    if (!prevOrigin) {
-      const fallback = lastListViewRef.current;
-      const parsed = parsePath(window.location.pathname);
-      if (parsed?.kind === 'card' || parsed?.kind === 'compare') {
-        window.history.pushState({}, '', '/');
-      }
-      setView(fallback);
+    if (navOrigin?.canHistoryBack) {
+      window.history.back();
       return;
     }
-    if (prevOrigin.view === 'card' && prevOrigin.cardPath) {
-      window.history.pushState({ card: true }, '', prevOrigin.cardPath);
-      setCardPagePath(prevOrigin.cardPath);
-      setView('card');
-      return;
-    }
-    if (prevOrigin.view === 'compare' && prevOrigin.compare) {
-      const url = prevOrigin.compare.pathB
-        ? comparePathFromCardPaths(prevOrigin.compare.pathA, prevOrigin.compare.pathB, prevOrigin.compare.scenarioId)
-        : null;
-      if (url) window.history.pushState({ compare: true }, '', url);
-      setCompareState(prevOrigin.compare);
-      setView('compare');
-      return;
-    }
+    const fallback = lastListViewRef.current;
     const parsed = parsePath(window.location.pathname);
-    if (parsed?.kind === 'card' || parsed?.kind === 'compare') {
-      window.history.pushState({}, '', '/');
+    if (parsed?.kind === 'card' || parsed?.kind === 'compare' || parsed?.kind === 'compare_pick') {
+      window.history.pushState({ fpView: fallback, fpOrigin: null }, '', '/');
     }
-    setView(prevOrigin.view);
-  }, [originStack]);
+    setNavOrigin(null);
+    setView(fallback);
+  }, [navOrigin]);
 
   /** Leaves the card or compare page for Ask or Explore, giving the address back to `/`. */
   const changeView = useCallback((next: AppView) => {
     if (next === 'chat' || next === 'hub') {
       lastListViewRef.current = next;
-      setOriginStack([]);
+      setNavOrigin(null);
       const parsed = parsePath(window.location.pathname);
-      if (parsed?.kind === 'card' || parsed?.kind === 'compare') window.history.pushState({}, '', '/');
+      if (parsed?.kind === 'card' || parsed?.kind === 'compare' || parsed?.kind === 'compare_pick') {
+        window.history.pushState({ fpView: next, fpOrigin: null }, '', '/');
+      }
     }
     setView(next);
   }, []);
 
   useEffect(() => {
-    const onPop = () => {
+    const onPop = (event: PopStateEvent) => {
+      const st = event.state as { fpView?: AppView; fpOrigin?: { label: string; threadTopic?: string; canHistoryBack?: boolean } | null } | null;
       const address = parsePath(window.location.pathname);
       if (address?.kind === 'card') {
         setCardPagePath(window.location.pathname);
+        setNavOrigin(st?.fpOrigin ?? null);
         setView('card');
+      } else if (address?.kind === 'compare_pick') {
+        setCompareState({ pathA: addressPath(address.a) });
+        setNavOrigin(st?.fpOrigin ?? null);
+        setView('compare');
       } else if (address?.kind === 'compare') {
         const params = new URLSearchParams(window.location.search);
         setCompareState({
@@ -1392,9 +1398,12 @@ const App: React.FC = () => {
           pathB: addressPath(address.b),
           scenarioId: params.get('scenario') || undefined,
         });
+        setNavOrigin(st?.fpOrigin ?? null);
         setView('compare');
       } else {
-        setView(prev => (prev === 'card' || prev === 'compare' ? lastListViewRef.current : prev));
+        setNavOrigin(null);
+        const restored = st?.fpView === 'chat' || st?.fpView === 'hub' ? st.fpView : lastListViewRef.current;
+        setView(prev => (prev === 'card' || prev === 'compare' ? restored : prev));
       }
     };
     window.addEventListener('popstate', onPop);
@@ -1506,7 +1515,8 @@ const App: React.FC = () => {
   }, [handleNewConversation, handleAskAboutDossier]);
 
 
-  // "Continue in Ask" from standalone Compare: opens a fresh conversation with both cards loaded.
+  // "Continue in Ask" from standalone Compare: carries both cards (without silently saving them to
+  // the user's saved list) plus the full question and tactical reading into a fresh conversation.
   const handleContinueCompareInChat = useCallback(
     (cardA: PlayerProfile, cardB: PlayerProfile, question: string, analysis?: ComparisonAnalysis) => {
       handleNewConversation();
@@ -1514,20 +1524,37 @@ const App: React.FC = () => {
       const stampedB = preserveOrStamp(cardB, Date.now());
       setAllProfiles([stampedA, stampedB]);
       setActiveProfile(stampedA);
-      setGlobalDossiers((prev) => {
-        const updated = [stampedA, stampedB].reduce(fileCard, prev);
-        saveGlobalDossiers(updated);
-        return updated;
-      });
-      const introLines = [
+      recordRecentCard(stampedA);
+      recordRecentCard(stampedB);
+
+      const samePlayer = isSamePlayerPair(stampedA, stampedB);
+      const labelA = comparisonSideLabel(stampedA, samePlayer);
+      const labelB = comparisonSideLabel(stampedB, samePlayer);
+      const parts: string[] = [
         `Comparing **${cardReference(stampedA)}** and **${cardReference(stampedB)}**.`,
-        analysis?.verdict ? `\n\n> ${analysis.verdict}` : '',
-      ].join('');
+      ];
+      if (question.trim()) parts.push(`**Question:** ${question.trim()}`);
+      if (analysis) {
+        parts.push(analysis.verdict);
+        for (const sec of analysis.sections) {
+          parts.push(`### ${sec.heading}`);
+          if (sec.prose) {
+            parts.push(sec.prose);
+          } else {
+            if (sec.sideA) parts.push(`- **${labelA}:** ${sec.sideA}`);
+            if (sec.sideB) parts.push(`- **${labelB}:** ${sec.sideB}`);
+          }
+        }
+        if (analysis.closing?.summary) {
+          parts.push(`**${analysis.closing.heading}:** ${analysis.closing.summary}`);
+        }
+      }
+
       setMessages([
         {
           id: `cmp-${Date.now()}`,
           sender: 'ai',
-          content: introLines,
+          content: parts.join('\n\n'),
           timestamp: Date.now(),
           cards: [toChatDossierRef(stampedA), toChatDossierRef(stampedB)],
         },
@@ -1536,9 +1563,12 @@ const App: React.FC = () => {
         id: Date.now(),
         text: question ? `Following up on ${stampedA.basicInfo.name} vs ${stampedB.basicInfo.name}: ` : '',
       });
-      setOriginStack([]);
+      setNavOrigin(null);
       lastListViewRef.current = 'chat';
-      if (parsePath(window.location.pathname)?.kind === 'compare') window.history.pushState({}, '', '/');
+      const parsed = parsePath(window.location.pathname);
+      if (parsed?.kind === 'compare' || parsed?.kind === 'compare_pick') {
+        window.history.pushState({ fpView: 'chat', fpOrigin: null }, '', '/');
+      }
       setView('chat');
     },
     [handleNewConversation],
@@ -1663,6 +1693,7 @@ const App: React.FC = () => {
           isOpen={isConversationsOpen} 
           onClose={() => setIsConversationsOpen(false)} 
           conversations={conversations}
+          replyingConversationId={isLoading || turnsInFlight > 0 ? activeConversationId : null}
           activeConversationId={activeConversationId}
           onSelectConversation={handleSelectConversation}
           onNewConversation={handleNewConversation}
@@ -1701,9 +1732,9 @@ const App: React.FC = () => {
               <Suspense fallback={null}>
               <CardPage
                 path={cardPagePath}
-                backLabel={originStack.at(-1)?.label}
-                onBack={originStack.length > 0 ? handleBackFromOrigin : undefined}
-                threadTopic={originStack.at(-1)?.threadTopic}
+                backLabel={navOrigin?.label}
+                onBack={navOrigin ? handleBackFromOrigin : undefined}
+                threadTopic={navOrigin?.threadTopic}
                 onNavigate={openCardPage}
                 onCompare={(a, b, scenarioId) => openComparePage(a, b, scenarioId)}
                 onAsk={handleCardPageAsk}
@@ -1716,7 +1747,7 @@ const App: React.FC = () => {
             </div>
           )}
 
-          {/* Standalone Compare (`/compare/<specA>/vs/<specB>`), layered over Ask & Explore */}
+          {/* Standalone Compare (`/compare/<specA>` or `/compare/<specA>/vs/<specB>`), layered over Ask & Explore */}
           {view === 'compare' && compareState && (
             <div className={`absolute inset-0 z-40 flex flex-col transition-[padding] duration-500 ease-ios-ease ${showPanel ? 'md:pl-[450px]' : ''} ${isConversationsOpen ? 'md:pr-[350px]' : ''}`}>
               <Suspense fallback={null}>
@@ -1725,8 +1756,8 @@ const App: React.FC = () => {
                 pathB={compareState.pathB}
                 initialScenarioId={compareState.scenarioId}
                 initialJudgment={compareState.judgment}
-                backLabel={originStack.at(-1)?.label}
-                onBack={originStack.length > 0 ? handleBackFromOrigin : undefined}
+                backLabel={navOrigin?.label}
+                onBack={navOrigin ? handleBackFromOrigin : undefined}
                 onChangePair={(nextA, nextB, nextScenario) => openComparePage(nextA, nextB, nextScenario, { replace: false })}
                 onOpenCard={(cardUrl) => openCardPage(cardUrl)}
                 onContinueInChat={handleContinueCompareInChat}

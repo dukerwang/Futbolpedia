@@ -196,6 +196,8 @@ const pathOutputs = (): Record<string, string> => {
  * the two were identical. A deliberate change to a builder updates its hash here.
  */
 const PINS: Record<string, string> = {
+  // 2026-12-29: player_record carries passing, crossing and defending for a whole league season, and the rater names only skills its evidence covers (researchRules, chatTools, raterRules, raterTools).
+  // 2026-12-28: researchRules, chatTools and raterTools distinguish fantasy assists from official competition totals.
   // 2026-12-25: chat modes read `<reference_cards>` as neutral reference records, keep strict card-quote accuracy, and form independent evidence-backed judgment; `player_qa` and `debate_or_verdict` answer from the reasons on a card where it has them.
   "chat head_to_head": 'fb2127515e9cff6796a329254bde7d4101e6434b60ece7d497cbdaa465e76da0',
   "chat archive": 'd73b7880f0eacce29f9d1156716d30ddc02b8ec627a527770962ee7a6df6f5cd',
@@ -208,7 +210,7 @@ const PINS: Record<string, string> = {
   "chat gaffa": 'e7e09f9465d7c4b92aef4f9e4b71f604115bfec4f1a36457269737635d55ea9a', // 2026-12-15: the league tools: moves, clubs and scores
   // 2026-12-17: a moved Overall is checked by the locked-ladder calibration panel; 2026-12-25: other cards travel in `<reference_cards>`.
   "challenge": '1df708e75ebc8262be4c56da3d9452b3fcbb201ef4d613116884e0259adf0674',
-  "researchRules": 'ba8611d03c47933064fc8cbec97467e2a456a5cce06aef8755b6bfb199c96a79', // 2026-12-25: evaluating whether a card itself is right requires checking outside the card's own text
+  "researchRules": '66e6b97b1fefe383b894abb2d6428c980caab282b3e5ba1aafc591b4ff4358a2', // 2026-12-25: evaluating whether a card itself is right requires checking outside the card's own text
   "lockedDossiers": '3ffe99ef18557cdb462c8ba157a36603189bd3f41db0476f8a20db8cbe37992f',
   "referenceCards": '267fbab5545086786f04769fe2a355be6e93776ddf44dc2ced38d34179e9764b', // 2026-12-26: a new fact can reopen a rating; 2026-12-25: chat's neutral reference block, answering for a rating from the reasons on its card (rating path keeps lockedDossiers unchanged)
   "savedDossiers": '97c351563c4a3e9f56e9f25df0be73f1876c69dab353401289bc837383d491ee',
@@ -216,11 +218,11 @@ const PINS: Record<string, string> = {
   "savedArchive": '5a8a8e5a33893fd8c4ccd22894c0c1a2fd2d8e34abe71f7372c62445aabc2177',
   "situation": '0a16f39cc2cd5c6afd7922721b5611c26fc96110ccce354387303a6ff9547d22',
   "gaffaReasoning": 'cfa2be2077619ba41ada9bc5d010d02b211cc819d24deff8ac1e273ae4850540', // 2026-12-15: value against the league's fees, points in context, a trade on both horizons
-  "chatTools": 'c5e37625884296a52b16c11fdc0fc0d834f7dc622e5a8d5d6e082d4eef773019', // 2026-12-25: look_up_dossier & show_dossier point to <reference_cards> and drop forced-consistency wording
+  "chatTools": '2ba8582ea5aeb874c215a4bea21deb3a615a445266fbff2c767a79b78571a970', // 2026-12-25: look_up_dossier & show_dossier point to <reference_cards> and drop forced-consistency wording
   // 2026-12-18: Light editorial Card v2 schema & rater prompt; 2026-12-19: weakness `whereItShows` renamed to `situations`, and evidenceBrief notes injury/rotation-shortened seasons; 2026-12-20: add `potentialRationale` and ladder-grounded Potential calibration; 2026-12-24: drop generic team-impact/club/league padding and use the last 18 to 24 months on current-form cards with thin current-season minutes; 2026-12-25: 18-to-24-month evidence briefs without team trophies and no offside/pressing-foul weakness noise.
-  "raterRules": 'b9452b365f71ced8d8e8f58a75e0c392e840c5dc6e63d202c3bfa9fa2d292ab3',
-  // 2026-12-24: STRENGTH_ITEM_SCHEMA.impact and WEAKNESS_ITEM_SCHEMA.cost are now optional and drop forced team/league padding and sample phrases; 2026-12-25: evidenceBrief covers 18-to-24-month level without team trophies; 2026-12-29: add optional `leadMoment` to card synthesis schema.
-  "raterTools": '92d6a5318cdb48fbb751e8be9e154b359ad6a4f619ee127f96e957c6052cb7c8',
+  "raterRules": 'c11554b7e28a745932a53dc0afe79fb12654ecd685fc1c370ebf9536a5543308',
+  // 2026-12-24: STRENGTH_ITEM_SCHEMA.impact and WEAKNESS_ITEM_SCHEMA.cost are now optional and drop forced team/league padding and sample phrases; 2026-12-25: evidenceBrief covers 18-to-24-month level without team trophies; 2026-12-29: get_player_season names defending/GK figures + add optional `leadMoment` to card synthesis schema.
+  "raterTools": 'a281f0f89009d3644551e748e2cf08490ca7a1256db98e626610d00cffea469d',
 };
 
 await test('rating-path card serialization is untouched while chat and challenge use neutral headers', () => {

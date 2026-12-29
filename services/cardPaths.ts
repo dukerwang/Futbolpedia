@@ -5,8 +5,9 @@ import { cardEdition, getDossierEvaluationDate, toBasePlayerSlug } from './dossi
  * Futbolpedia's shareable addresses, read the same way in the browser and on the server:
  * `/p/<player>` (the player's default card), `/p/<player>/prime`, `/p/<player>/era/<YYYY-YY>`,
  * `/p/<player>/season/<YYYY-YY>`, `/p/<player>/<YYYY-MM-DD>` (one earlier rating),
- * `/compare/<specA>/vs/<specB>` (two cards side by side), `/vs/<code>` (a shared comparison),
- * and `/c/<code>` (a shared conversation). Pure: no reads, no clock unless one is passed in.
+ * `/compare/<specA>` (Compare with first player chosen), `/compare/<specA>/vs/<specB>`
+ * (two cards side by side), and `/c/<code>` (a shared conversation). Pure: no reads, no clock
+ * unless one is passed in.
  */
 
 export type CardAddressEdition = 'default' | 'prime' | 'era' | 'season' | 'dated';
@@ -25,7 +26,7 @@ export type ParsedAddress =
   | { kind: 'card'; address: CardAddress; canonical: boolean }
   | { kind: 'chat'; code: string; canonical: boolean }
   | { kind: 'compare'; a: CardAddress; b: CardAddress; canonical: boolean }
-  | { kind: 'shared_compare'; code: string; canonical: boolean }
+  | { kind: 'compare_pick'; a: CardAddress; canonical: boolean }
   | null;
 
 /** A current card stays its player's default card for this long after its evaluation date. */
@@ -67,6 +68,16 @@ export function decodeCompareSpec(spec: string): CardAddress | null {
   return null;
 }
 
+export function comparePickPath(a: CardAddress): string {
+  return `/compare/${encodeCompareSpec(a)}`;
+}
+
+export function comparePickPathFromCardPath(pathA: string): string | null {
+  const pa = parsePath(pathA);
+  if (pa?.kind !== 'card') return null;
+  return comparePickPath(pa.address);
+}
+
 export function comparePath(a: CardAddress, b: CardAddress, scenario?: string): string {
   const base = `/compare/${encodeCompareSpec(a)}/vs/${encodeCompareSpec(b)}`;
   return scenario ? `${base}?scenario=${encodeURIComponent(scenario)}` : base;
@@ -78,8 +89,6 @@ export function comparePathFromCardPaths(pathA: string, pathB: string, scenario?
   if (pa?.kind !== 'card' || pb?.kind !== 'card') return null;
   return comparePath(pa.address, pb.address, scenario);
 }
-
-export const sharedComparePath = (code: string): string => `/vs/${code.toUpperCase()}`;
 
 /**
  * Reads an address. `canonical` is false when the address only differs from its canonical form
@@ -100,9 +109,11 @@ export function parsePath(pathname: string): ParsedAddress {
     const code = parts[1].toUpperCase();
     return { kind: 'chat', code, canonical: raw === `/c/${code}` };
   }
-  if (parts[0] === 'vs' && parts.length === 2 && CODE_RE.test(parts[1])) {
-    const code = parts[1].toUpperCase();
-    return { kind: 'shared_compare', code, canonical: raw === `/vs/${code}` };
+  if (parts[0] === 'compare' && parts.length === 2) {
+    const a = decodeCompareSpec(parts[1]);
+    if (!a) return null;
+    const canon = comparePickPath(a);
+    return { kind: 'compare_pick', a, canonical: raw === canon };
   }
   if (parts[0] === 'compare' && parts.length === 4 && parts[2].toLowerCase() === 'vs') {
     const a = decodeCompareSpec(parts[1]);
