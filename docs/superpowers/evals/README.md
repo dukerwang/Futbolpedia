@@ -220,7 +220,7 @@ Each needs approval before a real run and reads `EVAL_GEMINI_API_KEY`.
 | Script | What it does |
 | --- | --- |
 | `npx tsx scripts/smoke-model.ts <model-id> --out r.json` | A handful of live calls to compare models. Prints its real usage. |
-| `npx tsx scripts/eval-ladder-rating.ts --dry-run --players "A,B"` | Prices the ladder rating eval. Nothing is published. |
+| `npx tsx scripts/eval-ladder-rating.ts --dry-run --players "A,B"` | Prices the ladder rating eval. Nothing is published. With `SUPABASE_SECRET_KEY` it reads the stored knowledge base, as the live rater does, and never writes to it. `--ladder-check` scores each player again with every second rung three points too high, then too low, to show how far a rating follows mistakes in the ladder. |
 | `npx tsx scripts/build-ladders.ts --dry-run` | Prices the baseline builder for `constants/ratingLadders.ts`. |
 | `npx tsx scripts/recalibrate-ladder.ts` | Recalibrates the library in stages. `--backup` and `--mode placements --apply` call no model and need `SUPABASE_SECRET_KEY`. See Library Recalibration in [background-jobs.md](../../architecture/background-jobs.md). |
 
