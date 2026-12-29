@@ -515,7 +515,7 @@ export interface FigureGateOptions {
 }
 
 const MINUTE_CONDITION_LEAD =
-  /\b(?:final|last|closing|opening|first|next|remaining|extra|over|across|through|for|after|within|past|around|about|beyond|every|per|all|full|whole|entire|into)\s+(?:(?:the|a|an)\s+)?(?:(?:final|last|closing|opening|first|next|remaining|extra)\s+)?$/i;
+  /\b(?:final|last|closing|opening|first|next|remaining|extra|over|across|through|for|after|before|until|till|within|past|around|about|beyond|every|per|all|full|whole|entire|into|passes?|lasts?|reaches?|hits?|survives?|sustains?|endures?|holds?\s+up\s+for|goes?|runs?|up\s+to)\s+(?:(?:the|a|an)\s+)?(?:(?:final|last|closing|opening|first|next|remaining|extra)\s+)?$/i;
 const MINUTE_CONDITION_TAIL = /^\s+(?:left|remaining|to\s+(?:go|play)|into\b|later\b|on\s+the\s+clock\b)/i;
 const MINUTE_STAT_CONTEXT =
   /\b(?:played|logged|clocked|total(?:ed|led)|accumulated|averaged|appeared|this\s+season|last\s+season|all\s+competitions|in\s+his\s+career)\b/i;

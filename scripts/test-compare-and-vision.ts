@@ -184,10 +184,43 @@ assert.doesNotMatch(
   }),
   /\/99|\b91\b|\b94\b|all-time scale/i,
 );
+// Input scrub must leave ordinary football numbers and distances untouched.
 assert.equal(
-  dropRatingMentionSentences('Pedri wins the ball cleanly. Alpha rates 91 and Beta 88. World-class touch and elite vision.'),
+  scrubRatingLanguage('His potential 20-goal seasons stand out when he stands at 90 metres from goal.', {
+    overall: 90,
+    potential: 94,
+  }),
+  'His potential 20-goal seasons stand out when he stands at 90 metres from goal.',
+);
+assert.equal(
+  dropRatingMentionSentences(
+    'Pedri wins the ball cleanly. Alpha rates 91 and Beta 88. Alpha is a 91 to me, Beta an 88. World-class touch and elite vision.',
+  ),
   'Pedri wins the ball cleanly. World-class touch and elite vision.',
 );
+// Ordinary sentences pairing "overall", "potential", or "rates" with match-condition minutes must survive gateCompareOutput.
+for (const safeSentence of [
+  'Overall, I would take Pedri over 90 minutes.',
+  'Pedri has the potential to change a game after 70 minutes.',
+  'Overall, Pedri holds up better once the game passes 60 minutes.',
+  'Xavi rates higher for me, but Pedri lasts 90 minutes.',
+  'Overall, Pedri is a 90-minute player who dictates the 80th minute.',
+]) {
+  const res = gateCompareOutput(
+    {
+      mode: 'selection',
+      question: 'Who starts?',
+      verdict: safeSentence,
+      sections: [],
+      closing: { heading: 'What Would Change My Pick?', summary: 'Give him support and Xavi takes over.', flipsPick: true },
+      nextConditions: [],
+      analysisVersion: 'test',
+    },
+    pedri,
+    xavi,
+  );
+  assert.equal(res.verdict, safeSentence, `ordinary sentence must survive output gate: ${safeSentence}`);
+}
 const blind = toBlindTacticalDossier(leakyProseCard);
 assert.equal((blind as any).ratings, undefined);
 assert.equal((blind as any).attributes, undefined);

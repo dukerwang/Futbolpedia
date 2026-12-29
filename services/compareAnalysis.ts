@@ -93,12 +93,44 @@ const TIER_PHRASES = [
 ].sort((a, b) => b.length - a.length);
 
 const TIER_LABEL_RE = new RegExp(`\\b(?:${TIER_PHRASES.map(escapeRe).join('|')})\\b`, 'gi');
-const RATING_NUM_RE =
-  /\b(?:(?:overall|ovr|potential|pot|rating|rated|rates)\s*(?:of\s*|at\s*|as\s*|is\s*|[:=]\s*)?\d{2}(?:\/99)?|\d{2}(?:\/99)?\s*(?:-|–)?\s*(?:rated|ovr|overall|potential|out\s+of\s+99)|\d{2}\/99|(?:a|an)\s+\d{2}(?:\/99)?\s+(?:card|rating|player)|(?:sits|stands)\s+at\s+\d{2}(?:\/99)?(?:\s+on\s+the\s+all-time\s+scale)?|ceiling\s+(?:is|of|at)\s+\d{2}(?:\/99)?)\b/gi;
+
+/**
+ * Lookahead rejecting numbers immediately followed by an ordinal suffix, percentage/unit,
+ * hyphenated compound ("20-goal", "90-minute"), or a counted football/measurement noun so
+ * ordinary prose ("over 90 minutes", "potential 20-goal seasons", "stands at 90 metres") is never
+ * misclassified as a player rating.
+ */
+const NON_RATING_NUM_TAIL =
+  '(?!\\d|\\.\\d)(?!(?:st|nd|rd|th)\\b|\\s*(?:%|m\\b|cm\\b|kg\\b|km\\b|lbs?\\b|per\\s?cent\\b|[-–](?:goal|assist|minute|min|yard|yd|metre|meter|foot|ft|match|game|season|year|man|player|touch|pass|shot|cap|point|win|loss|draw))|\\s+(?:minutes?|mins?|seconds?|secs?|hours?|yards?|yds?|metres?|meters?|feet|ft|miles?|goals?|assists?|appearances?|apps?|starts?|matches?|games?|seasons?|years?|caps?|points?|pts?|shots?|passes?|dribbles?|tackles?|interceptions?|saves?|touches?|crosses?|duels?|chances?|titles?|trophies?|honours?|awards?|finals?|wins?|draws?|losses?|defeats?|clean\\s+sheets?|fouls?|recoveries?|clearances?|blocks?|pressures?|players?|defenders?|midfielders?|forwards?|strikers?|times?|percent|per\\s?cent|percentile)\\b)';
+
+const RATING_NUM_RE = new RegExp(
+  `\\b(?:` +
+    `(?:overall|ovr|potential|pot|rating|rated|rates)\\s*(?:of\\s*|at\\s*|as\\s*|is\\s*|[:=]\\s*)?(?:[6-9]\\d|\\d{2}\\/99)(?:\\/99)?${NON_RATING_NUM_TAIL}` +
+    `|[6-9]\\d(?:\\/99)?\\s*(?:-|–)?\\s*(?:rated|ovr|overall|potential|out\\s+of\\s+99)\\b` +
+    `|\\d{2}\\/99\\b` +
+    `|(?:a|an)\\s+[6-9]\\d(?:\\/99)?\\s+(?:card|rating|player)\\b` +
+    `|(?:sits|stands)\\s+at\\s+[6-9]\\d(?:\\/99)?${NON_RATING_NUM_TAIL}(?:\\s+on\\s+the\\s+all-time\\s+scale\\b)?` +
+    `|ceiling\\s+(?:is|of|at)\\s+[6-9]\\d(?:\\/99)?${NON_RATING_NUM_TAIL}` +
+  `)`,
+  'gi',
+);
 
 /** Matches explicit rating numbers or scale phrases in Compare output so a sentence guessing ratings is dropped. */
-const OUTPUT_RATING_SENTENCE_RE =
-  /\b(?:(?:overall|ovr|potential|pot|rating|rated|rates)\s*(?:of|at|as|is|[:=])?\s*\d{2}(?:\/99)?|(?:overall|ovr|potential|pot|rating|rated|rates)\b[^.!?]{0,40}\b[6-9]\d(?:\/99)?|\d{2}(?:\/99)?\s*(?:-|–)?\s*(?:rated|ovr|overall|potential|out\s+of\s+99)|\d{2}\/99|(?:a|an)\s+[6-9]\d\s+(?:card|rating|player)|(?:sits|stands)\s+at\s+[6-9]\d(?:\/99)?|ceiling\s+(?:is|of|at)\s+[6-9]\d(?:\/99)?|on\s+the\s+all-time\s+scale)\b/i;
+const OUTPUT_RATING_SENTENCE_RE = new RegExp(
+  `\\b(?:` +
+    `(?:overall|ovr|potential|pot|rating|rated|rates)\\s*(?:of|at|as|is|around|near|[:=])?\\s*(?:[6-9]\\d|\\d{2}\\/99)(?:\\/99)?${NON_RATING_NUM_TAIL}` +
+    `|(?:rating|ovr|overall|potential|pot)\\b[^,.;:!?]{0,24}\\b(?:is|at|of|around|near|a|an|:)\\s+[6-9]\\d(?:\\/99)?${NON_RATING_NUM_TAIL}` +
+    `|rates?\\s+(?:him\\s+|them\\s+|at\\s+|around\\s+|as\\s+(?:a|an)\\s+)?[6-9]\\d(?:\\/99)?${NON_RATING_NUM_TAIL}` +
+    `|[6-9]\\d(?:\\/99)?\\s*(?:-|–)?\\s*(?:rated|ovr|overall|potential|out\\s+of\\s+99)\\b` +
+    `|\\d{2}\\/99\\b` +
+    `|(?:is|was|as|like|around)\\s+(?:a|an)\\s+[6-9]\\d(?:\\/99)?${NON_RATING_NUM_TAIL}` +
+    `|(?:a|an)\\s+[6-9]\\d(?:\\/99)?\\s+(?:card|rating|player)\\b` +
+    `|(?:sits|stands)\\s+at\\s+[6-9]\\d(?:\\/99)?${NON_RATING_NUM_TAIL}` +
+    `|ceiling\\s+(?:is|of|at)\\s+[6-9]\\d(?:\\/99)?${NON_RATING_NUM_TAIL}` +
+    `|on\\s+the\\s+all-time\\s+scale\\b` +
+  `)`,
+  'i',
+);
 
 /**
  * Removes rating numerals ("91-rated", "Rated at 91/99", "Overall 96", "sits at 91 on the all-time
@@ -114,7 +146,7 @@ export function scrubRatingLanguage(
   if (ownNums.length > 0) {
     const nums = ownNums.map(String).join('|');
     const ownScaleRe = new RegExp(
-      `\\b(?:(?:sits|stands|grades?|marks?|peaked|peaks|projects?|projected|ceiling|floor|scale|tier|bracket|band)\\s+(?:is\\s+|of\\s+|at\\s+|around\\s+|to\\s+)?(?:${nums})(?:\\/99)?|(?:${nums})(?:\\/99)?\\s+(?:on\\s+the\\s+all-time\\s+scale|all-time\\s+scale|ceiling|overall|potential))\\b`,
+      `\\b(?:(?:sits|stands|grades?|marks?|peaked|peaks|projects?|projected|ceiling|floor|scale|tier|bracket|band)\\s+(?:is\\s+|of\\s+|at\\s+|around\\s+|to\\s+)?(?:${nums})(?:\\/99)?${NON_RATING_NUM_TAIL}|(?:${nums})(?:\\/99)?\\s+(?:on\\s+the\\s+all-time\\s+scale|all-time\\s+scale|ceiling|overall|potential)\\b)`,
       'gi',
     );
     out = out.replace(ownScaleRe, '');
