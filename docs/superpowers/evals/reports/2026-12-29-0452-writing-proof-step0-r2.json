@@ -1,0 +1,423 @@
+{
+  "compareResults": [
+    {
+      "id": "pedri-vs-iniesta-press",
+      "title": "Pedri vs. Iniesta — Escaping pressure",
+      "mode": "selection",
+      "slugA": "pedri",
+      "slugB": "prime-andres-iniesta",
+      "question": "A marker is closing directly on his back in a tight press. Who do you want receiving the ball?",
+      "nameA": "Pedri",
+      "editionA": "Current Form (December 2026)",
+      "nameB": "Andrés Iniesta",
+      "editionB": "Prime Zenith (2010-13)",
+      "seconds": 4.737,
+      "words": 296,
+      "analysis": {
+        "mode": "selection",
+        "question": "A marker is closing directly on his back in a tight press. Who do you want receiving the ball?",
+        "verdict": "With a defender tight on his back in a crowded press, I want prime Iniesta receiving that ball. Both players turn out of trouble effortlessly and neither relies on muscle to survive it, but Iniesta holds a slight edge when a marker is physically leaning in, dropping his shoulder to unbalance the tackle and slipping the ball across his body in the same heartbeat.",
+        "sections": [
+          {
+            "heading": "How they deal with the touch",
+            "sideA": "Pedri solves the press mostly before the ball arrives, checking his shoulder early and cushioning his first touch straight into the gap away from the marker. Once the defender lunges at that space, he glides past with a subtle hip drop or bounces a quick one-touch wall pass to keep the move breathing.",
+            "sideB": "Iniesta is even more comfortable letting the contact arrive first, getting low to shield the ball and waiting until the marker commits his weight. A quick side-to-side shift from foot to foot takes him clean past the challenge, often carrying two defenders out of the picture at once."
+          },
+          {
+            "heading": "What happens after the turn",
+            "prose": "Once they shake the first man, both look to thread vertical passes into runners rather than settling for safe sideways recycling. The difference is in timing and carry: Pedri usually releases the disguised pass earlier to keep the rhythm moving, while Iniesta is willing to hold it a fraction longer, drawing another opponent in before slipping the ball through the gap that just opened. In a pure knockout-pressure squeeze where every lane looks shut, that patience under contact is hard to match."
+          }
+        ],
+        "closing": {
+          "heading": "What would change my pick?",
+          "summary": "If the question shifts from escaping a tight back-to-goal press to dictating buildup deeper alongside a holding midfielder over ninety minutes, the pick flips to Pedri. He naturally drops deeper to organize the tempo and moves the ball earlier to keep the whole team connected against a high press.",
+          "flipsPick": true
+        },
+        "nextConditions": [
+          "Who do you want dropping beside the holding midfielder to break a high press over 90 minutes?",
+          "The game opens up into a chaotic final 20 minutes with tired legs — who picks the better pass?"
+        ],
+        "analysisVersion": "compare-v2-proof"
+      },
+      "usage": {
+        "calls": 1,
+        "inputTokens": 2779,
+        "outputTokens": 512,
+        "thinkingTokens": 0,
+        "cachedTokens": 0,
+        "searches": 0,
+        "cacheHits": 0
+      }
+    },
+    {
+      "id": "pedri-vs-xavi-possession",
+      "title": "Pedri vs. Xavi — Controlling possession",
+      "mode": "stylistic",
+      "slugA": "pedri",
+      "slugB": "prime-xavi-hernandez",
+      "question": "How do they control possession and run a game differently?",
+      "nameA": "Pedri",
+      "editionA": "Current Form (December 2026)",
+      "nameB": "Xavi Hernández",
+      "editionB": "Prime Zenith (2008-11)",
+      "seconds": 4.448,
+      "words": 334,
+      "analysis": {
+        "mode": "stylistic",
+        "question": "How do they control possession and run a game differently?",
+        "verdict": "Both players run a football match by checking their shoulders early, staying calm under pressure, and letting the ball do the work instead of relying on pace or power. The real difference is how they shape the game: Xavi controls it by keeping everyone locked into short, steady passing triangles that move the whole opponent from side to side, while Pedri is more willing to drift into open pockets, drop deep or slip forward, and undo a press with one soft first touch and a disguised pass.",
+        "sections": [
+          {
+            "heading": "How they bend a press",
+            "sideA": "Pedri invites pressure onto his hips, cushions the ball straight away from the lunging defender, and glides into the space behind him. He often drops right beside the holding midfielder to help break the first line before darting back up into the gaps between midfield and defense.",
+            "sideB": "Xavi preferred to stop the press before it even started by keeping the ball moving in crisp, short exchanges. When a marker did get close, he tucked his compact body over the ball, spun in a tight circle to shield it, and simply reset the angle until the next triangle opened up."
+          },
+          {
+            "heading": "Where their passes look",
+            "prose": "Both are masters at hiding where the ball is going until the last split second, slipping low passes between defenders who thought the lane was closed. Xavi's game was built on constant repetition—speeding play up with one-touch wall passes or slowing it down with calm sideways circulation until the whole block tired out and left a gap. Pedri shares that patience, but he leans a little more on quick vertical links in tight central corridors, turning congested pockets into sudden chances for runners while letting his forwards finish the moves."
+          }
+        ],
+        "closing": {
+          "heading": "Where you notice the difference most",
+          "summary": "You notice the difference most when a game gets stretched and teammates stop holding perfect spacing. Xavi looked at his absolute sharpest when the whole team moved in sync around his triangles, quietly suffocating the match; Pedri looks slightly more at home drifting wherever the ball needs him, improvising his way out of tight spots on the move."
+        },
+        "nextConditions": [
+          "Which one would you pick to break down a stubborn low block defending the edge of its own box?",
+          "How do their weaknesses compare when the ball turns over and opponents counterattack into open midfield space?"
+        ],
+        "analysisVersion": "compare-v2-proof"
+      },
+      "usage": {
+        "calls": 1,
+        "inputTokens": 2860,
+        "outputTokens": 540,
+        "thinkingTokens": 0,
+        "cachedTokens": 0,
+        "searches": 0,
+        "cacheHits": 0
+      }
+    },
+    {
+      "id": "neuer-vs-buffon-high-line",
+      "title": "Neuer vs. Buffon — Defending a high line",
+      "mode": "selection",
+      "slugA": "manuel-neuer--prime--2016-05-21",
+      "slugB": "gianluigi-buffon--prime--2006-07-09",
+      "question": "Your centre-backs are pushed up to the halfway line and the opposition plays balls in behind. Who starts in goal?",
+      "nameA": "Manuel Neuer",
+      "editionA": "Prime Zenith (2013-16)",
+      "nameB": "Gianluigi Buffon",
+      "editionB": "Prime Zenith (2003-06)",
+      "seconds": 3.883,
+      "words": 282,
+      "analysis": {
+        "mode": "selection",
+        "question": "Your centre-backs are pushed up to the halfway line and the opposition plays balls in behind. Who starts in goal?",
+        "verdict": "With your centre-backs camped on the halfway line, Manuel Neuer starts every time. Gianluigi Buffon is the gold standard once a striker gets inside the box, and both keepers are fearless coming for high crosses, but Neuer alone treats the forty yards behind a high line as his own territory.",
+        "sections": [
+          {
+            "heading": "Living thirty yards off the line",
+            "sideA": "Neuer reads the pass over the top before the midfielder even hits it, stepping out early to head clearances away or slide through on the run. He turns a dangerous ball in behind into a routine recycle instead of a footrace for his defenders.",
+            "sideB": "Buffon prefers to hold his ground inside the penalty area, trusting his footwork and reflexes to deal with whatever actually reaches the box. Behind a halfway-line defence, that leaves his centre-backs sprinting back on their own to cover open grass."
+          },
+          {
+            "heading": "When the ball finally drops",
+            "prose": "Once an attacker beats the line and gets a shot off, Buffon's calm footwork and vice-grip handling make him almost impossible to beat cleanly, and he barely gives up a rebound. Neuer handles those moments differently, charging out to spread himself wide and take the angle away before the forward can settle. Both are commanding in the air on crosses and set pieces, so the real split is simply where they want to stop the attack: Neuer kills it before it becomes a chance, while Buffon waits on the line and trusts his hands to save it."
+          }
+        ],
+        "closing": {
+          "heading": "What would change my pick?",
+          "summary": "If you drop the defensive line twenty yards deeper and invite a team to pepper your box with crosses and close-range shots, the choice flips straight to Buffon. In a siege where a keeper has to stay busy between the posts and hold onto everything, nobody beats his poise and handling.",
+          "flipsPick": true
+        },
+        "nextConditions": [
+          "Your team is defending a one-goal lead deep inside its own half for the final twenty minutes—does Buffon take the shirt?",
+          "The opposition presses aggressively on every back-pass and forces your keeper to start attacks under pressure—how wide is the gap between them?"
+        ],
+        "analysisVersion": "compare-v2-proof"
+      },
+      "usage": {
+        "calls": 1,
+        "inputTokens": 2885,
+        "outputTokens": 445,
+        "thinkingTokens": 0,
+        "cachedTokens": 0,
+        "searches": 0,
+        "cacheHits": 0
+      }
+    },
+    {
+      "id": "messi-prime-vs-current",
+      "title": "Prime Messi vs. Late-Career Messi — Evolution of responsibility",
+      "mode": "evolution",
+      "slugA": "prime-lionel-messi",
+      "slugB": "lionel-messi",
+      "question": "How did his responsibility, movement, and decision-making change between these two editions?",
+      "nameA": "Lionel Messi",
+      "editionA": "Prime Zenith (2010-12)",
+      "nameB": "Lionel Messi",
+      "editionB": "Current Form (December 2026)",
+      "seconds": 7.422,
+      "words": 326,
+      "analysis": {
+        "mode": "evolution",
+        "question": "How did his responsibility, movement, and decision-making change between these two editions?",
+        "verdict": "Between 2010-12 and 2026-27, Lionel Messi shifted from a central destroyer who ran straight through defenses to a patient playmaker who controls the tempo from quieter spots. At Barcelona he carried both the scoring and creative load right in the middle of the pitch; at 39 with Inter Miami he lets the game breathe, picks his moments, and hurts teams with the pass as often as the run.",
+        "sections": [
+          {
+            "heading": "Movement and Physical Output",
+            "sideA": "In 2010-12 he lived between the opponent's midfield and back line, dropping deep to pull centre-backs out before bursting straight past them with rapid, tight touches. Even then he saved energy on turnovers, yet once on the half-turn he had the speed to leave entire midfields behind.",
+            "sideB": "At 39 he walks through long stretches of the game, saving himself for decisive moments in the final third rather than chasing balls over open grass. Starting on the right or drifting inside, he uses timing and a calm first touch instead of straight-line pace to find space."
+          },
+          {
+            "heading": "Responsibility and Decision-Making",
+            "prose": "Earlier on, Messi was the focal point of Barcelona's rehearsed rotations, slicing through crowded areas himself and finishing with minimal backlift from almost anywhere near the box. By 2026-27, his choices are noticeably more selective: rather than forcing solo runs through traffic, he checks the pitch before the ball arrives, slows the play down, and trusts disguised passes and chipped switches to unlock deep defenses. Because he rarely tracks back or covers his flank out of possession, his teammates carry the defensive running while he handles the final-third judgment."
+          }
+        ],
+        "closing": {
+          "heading": "What stayed with him",
+          "summary": "What stayed with him is the core instinct that always separated him: the soft first touch to kill a hard pass, the balance to stay upright through contact, and the eye for a disguised pass that freezes a back line. Whether exploding past defenders in 2012 or walking into a pocket of space in 2026, he still finishes calmly with very little room and still sees the decisive opening a beat before everyone else."
+        },
+        "nextConditions": [
+          "Which version would you rather have when your team is defending a narrow lead and needs to break on the counter over long distances?",
+          "Against a deep, narrow back five with no space in the middle, how do the two versions' ways of opening the game compare?"
+        ],
+        "analysisVersion": "compare-v2-proof"
+      },
+      "usage": {
+        "calls": 1,
+        "inputTokens": 2867,
+        "outputTokens": 522,
+        "thinkingTokens": 758,
+        "cachedTokens": 0,
+        "searches": 0,
+        "cacheHits": 0
+      }
+    },
+    {
+      "id": "scholes-young-vs-prime",
+      "title": "Young Scholes (1998-99) vs. Prime Scholes (2001-04) — Early years to prime",
+      "mode": "evolution",
+      "slugA": "paul-scholes--season_snapshot--1999-05-26",
+      "slugB": "prime-paul-scholes",
+      "question": "What already looks familiar in the younger edition, and how did his midfield responsibility change by his prime?",
+      "nameA": "Paul Scholes",
+      "editionA": "Season (1998-99)",
+      "nameB": "Paul Scholes",
+      "editionB": "Prime Zenith (2001-04)",
+      "seconds": 6.147,
+      "words": 291,
+      "analysis": {
+        "mode": "evolution",
+        "question": "What already looks familiar in the younger edition, and how did his midfield responsibility change by his prime?",
+        "verdict": "Even in 1998-99, almost every Scholes trademark is already there: the quick glance before the ball arrives, the crisp touch into space, the flat switch across the pitch, and the late arrival at the edge of the box. What changes by 2001-04 is how much of the game runs through him, shifting from a dynamic runner beside a ball-winner to the team's main creative hub and tempo setter.",
+        "sections": [
+          {
+            "heading": "What Changed in Responsibility",
+            "sideA": "At 24, Scholes plays with direct, urgent forward intent, bouncing quick one-twos before surging into the penalty area. He scores 11 goals in the treble season as part of a balanced pair rather than the sole organizer.",
+            "sideB": "By his prime, he moves further up into the pocket as Manchester United's primary playmaker, setting the rhythm with short recycling before picking the pass that opens the pitch. His knack for reading defenders' movement sharpens into a 20-goal season in 2002-03."
+          },
+          {
+            "heading": "What Already Looks Familiar",
+            "prose": "Watching both versions side by side, the way he sees the pitch barely changes. He still takes the ball on the half-turn to slip past an incoming marker, still drives flat diagonal passes before the defense can slide across, and still catches center-backs looking the wrong way when he arrives late in the box. Even the flaws carry straight through: arriving half a beat late into a recovery tackle, diving in clumsily, and needing a disciplined partner behind him whenever play breaks fast through midfield."
+          }
+        ],
+        "closing": {
+          "heading": "What stayed with him",
+          "summary": "What stayed with Scholes from 1998-99 into his 2001-04 peak was his pure ball-striking, his calm first touch under pressure, and his timing around the area. The real growth was authority: he traded some of the young runner's urgency for full control of the tempo, carrying far more creative weight without ever losing the habits—good or reckless—that defined him."
+        },
+        "nextConditions": [
+          "Which version would you pick if United were chasing a tight game against a deep back five?",
+          "How would their differences show up if they had to share midfield with an attacking partner instead of a dedicated ball-winner?"
+        ],
+        "analysisVersion": "compare-v2-proof"
+      },
+      "usage": {
+        "calls": 1,
+        "inputTokens": 2879,
+        "outputTokens": 554,
+        "thinkingTokens": 453,
+        "cachedTokens": 0,
+        "searches": 0,
+        "cacheHits": 0
+      }
+    }
+  ],
+  "poolResults": [
+    {
+      "id": "pedri-crowded-midfield",
+      "title": "Pedri — Crowded Midfield Pool (pick up to 3 from 8)",
+      "slugs": [
+        "prime-andres-iniesta",
+        "prime-xavi-hernandez",
+        "prime-david-silva",
+        "prime-luka-modric",
+        "prime-thiago-alcantara",
+        "prime-kevin-de-bruyne",
+        "jude-bellingham",
+        "bukayo-saka"
+      ],
+      "maxPicks": 3,
+      "seconds": 8.622,
+      "selection": {
+        "picks": [
+          {
+            "candidateId": "prime-andres-iniesta",
+            "action": "Escaping tight traps",
+            "contrast": "Both slip away from markers in crowded pockets without using physical power. Iniesta more often carries the ball right through the crowd, while Pedri cushions his first touch to move it on earlier."
+          },
+          {
+            "candidateId": "prime-xavi-hernandez",
+            "action": "Checking his shoulder",
+            "contrast": "Both scan the pitch constantly before receiving and set the rhythm of possession with short passes. Xavi stays more rooted orchestrating from deeper, while Pedri drifts freely into higher pockets to combine."
+          },
+          {
+            "candidateId": "prime-david-silva",
+            "action": "Hiding the pass",
+            "contrast": "Both pause in the half-space just long enough to pull defenders out of line before slipping a pass through. Silva lived higher up near the box, whereas Pedri drops deeper to help build play."
+          }
+        ],
+        "passedOver": [
+          {
+            "candidateId": "prime-luka-modric",
+            "reason": "His tempo control and press-resistant turns overlap heavily with Xavi and Iniesta, while his defining box-to-box running and outside-of-the-boot switches fit a slightly different rhythm."
+          },
+          {
+            "candidateId": "prime-thiago-alcantara",
+            "reason": "He shares Pedri's soft first touch under pressure, but operates much deeper as a ball-winning pivot who rarely pushes into the final third to create assists."
+          },
+          {
+            "candidateId": "prime-kevin-de-bruyne",
+            "reason": "He drives attacks through direct running, early whipped crosses, and shooting from distance rather than the tight-space combinations and patient tempo setting that define Pedri."
+          },
+          {
+            "candidateId": "jude-bellingham",
+            "reason": "He plays a more physical, box-crashing role built on riding tackles and arriving late to score rather than quietly controlling the flow of midfield play."
+          },
+          {
+            "candidateId": "bukayo-saka",
+            "reason": "He operates in a different zone and job as a wide right winger beating full-backs along the touchline rather than dictating play from central midfield."
+          }
+        ]
+      },
+      "usage": {
+        "calls": 1,
+        "inputTokens": 8261,
+        "outputTokens": 563,
+        "thinkingTokens": 1187,
+        "cachedTokens": 0,
+        "searches": 0,
+        "cacheHits": 0
+      }
+    },
+    {
+      "id": "pedri-weak-pool",
+      "title": "Pedri — Mismatched Pool (expect 0 picks from 3)",
+      "slugs": [
+        "jude-bellingham",
+        "bukayo-saka",
+        "erling-haaland"
+      ],
+      "maxPicks": 3,
+      "seconds": 5.244,
+      "selection": {
+        "picks": [
+          {
+            "candidateId": "jude-bellingham",
+            "action": "Escaping tight pressure",
+            "contrast": "Both take the ball in traffic with a marker close behind. Pedri softens his touch and glides past with a feint, while Bellingham shields the ball and powers straight through midfield."
+          }
+        ],
+        "passedOver": [
+          {
+            "candidateId": "bukayo-saka",
+            "reason": "Saka shares an eye for quick wall passes, but he lives out on the right touchline isolating full-backs rather than setting the tempo in central midfield."
+          },
+          {
+            "candidateId": "erling-haaland",
+            "reason": "Haaland is a specialist striker focused on running in behind and finishing inside the box, a completely different job from Pedri's midfield playmaking."
+          }
+        ]
+      },
+      "usage": {
+        "calls": 1,
+        "inputTokens": 3951,
+        "outputTokens": 220,
+        "thinkingTokens": 773,
+        "cachedTokens": 0,
+        "searches": 0,
+        "cacheHits": 0
+      }
+    }
+  ],
+  "leadResults": [
+    {
+      "slug": "pedri",
+      "name": "Pedri",
+      "edition": "Current Form (December 2026)",
+      "seconds": 2.448,
+      "words": 44,
+      "leadMoment": "He has already glanced over both shoulders before the pass leaves his teammate's foot. A slight drop of the hip sends the marker lunging at empty grass, and one soft touch takes him into space, already looking for the disguised pass through the middle.",
+      "usage": {
+        "calls": 1,
+        "inputTokens": 1336,
+        "outputTokens": 74,
+        "thinkingTokens": 0,
+        "cachedTokens": 0,
+        "searches": 0,
+        "cacheHits": 0
+      }
+    },
+    {
+      "slug": "manuel-neuer--prime--2016-05-21",
+      "name": "Manuel Neuer",
+      "edition": "Prime Zenith (2013-16)",
+      "seconds": 1.59,
+      "words": 41,
+      "leadMoment": "A long ball drops behind the defenders, and Neuer is already thirty yards out, sliding in to clear or nodding it calmly into midfield. Before the striker has even gathered stride, the danger is gone and Bayern are moving forward again.",
+      "usage": {
+        "calls": 1,
+        "inputTokens": 1432,
+        "outputTokens": 63,
+        "thinkingTokens": 0,
+        "cachedTokens": 0,
+        "searches": 0,
+        "cacheHits": 0
+      }
+    },
+    {
+      "slug": "gianluigi-buffon--prime--2006-07-09",
+      "name": "Gianluigi Buffon",
+      "edition": "Prime Zenith (2003-06)",
+      "seconds": 3.477,
+      "words": 43,
+      "leadMoment": "A striker winds up from twelve yards, expecting to test him, only to find Buffon already planted in the line of fire after two quiet side-steps. The shot hits his gloves and dies straight in his chest, leaving no rebound and no fuss.",
+      "usage": {
+        "calls": 1,
+        "inputTokens": 1348,
+        "outputTokens": 74,
+        "thinkingTokens": 443,
+        "cachedTokens": 0,
+        "searches": 0,
+        "cacheHits": 0
+      }
+    },
+    {
+      "slug": "prime-andres-iniesta",
+      "name": "Andrés Iniesta",
+      "edition": "Prime Zenith (2010-13)",
+      "seconds": 2.245,
+      "words": 48,
+      "leadMoment": "Two defenders close in on the left corner of the box, leaving nowhere to go. He waits until the tackle commits, shifts the ball from one foot to the other in a blink, and glides past both into open grass before sliding a pass straight through the middle.",
+      "usage": {
+        "calls": 1,
+        "inputTokens": 1341,
+        "outputTokens": 76,
+        "thinkingTokens": 0,
+        "cachedTokens": 0,
+        "searches": 0,
+        "cacheHits": 0
+      }
+    }
+  ]
+}

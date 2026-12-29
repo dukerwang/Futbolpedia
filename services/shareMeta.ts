@@ -163,6 +163,33 @@ export function chatMeta(page: ChatPage, origin: string): string {
   });
 }
 
+/** Link-preview meta tags for `/compare/<specA>/vs/<specB>` or `/compare/<specA>`. */
+export function compareMeta(
+  cardA: PlayerProfile,
+  cardB: PlayerProfile | null,
+  canonicalPath: string,
+  origin: string,
+): string {
+  const edA = describeCardEdition(cardA).label.split(' · ')[0];
+  if (!cardB) {
+    return tagBlock({
+      title: `Compare ${cardA.basicInfo.name} (${edA}) · Futbolpedia`,
+      description: `Compare ${cardA.basicInfo.name} against any player or edition on Futbolpedia.`,
+      canonical: absolute(CANONICAL_ORIGIN, canonicalPath),
+      image: absolute(origin, cardImagePath(cardA) ?? DEFAULT_IMAGE_PATH),
+    });
+  }
+  const edB = describeCardEdition(cardB).label.split(' · ')[0];
+  const title = `${cardA.basicInfo.name} vs. ${cardB.basicInfo.name} · Futbolpedia`;
+  const description = `Compare ${cardA.basicInfo.name} (${edA}) and ${cardB.basicInfo.name} (${edB}) on real match situations and attributes on Futbolpedia.`;
+  return tagBlock({
+    title,
+    description,
+    canonical: absolute(CANONICAL_ORIGIN, canonicalPath),
+    image: absolute(origin, DEFAULT_IMAGE_PATH),
+  });
+}
+
 /** A missing card or chat: the default tags, kept out of search results. */
 export function notFoundMeta(path: string, origin: string, player?: string): string {
   const name = player ? player.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') : '';
