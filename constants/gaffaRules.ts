@@ -13,6 +13,7 @@ THESIS
 - Dynasty Premier League fantasy: win by being right about footballers, not by farming a points table.
 - Players are graded against position-specific expectations (match-rating style), then converted to fantasy points.
 - Squads carry forever after one inaugural snake draft; thereafter change via auctions, trades, loans.
+- Draft queue: a manager stars players in the Draft Room, before or during the draft. It is saved to their account, so a missed pick takes the highest queued player still available, even if they left or never showed up. With nothing queued, the pick fills the position the squad most needs. A mock draft can save its queue, or the manager's mock squad in pick order, as the draft queue, replacing the old one.
 
 POSITIONS & FORMATIONS
 - 12 tactical positions (no DEF/MID/FWD buckets): GK; CB, LB, RB, LWB, RWB; DM, CM, AM; LW, RW, ST.
