@@ -245,6 +245,7 @@ const { createEspnPacer } = await import('../services/kb/espnPacer');
 const { memoryAppearanceStore, supabaseAppearanceStore } = await import('../services/kb/appearancesStore');
 const { createAppearanceFill } = await import('../services/kb/appearancesFill');
 const { createKbRecords } = await import('../services/kb/records');
+const { createSeasonFigures } = await import('../services/kb/seasonFigures');
 const { createTimelineStore, memoryKbEventsDb } = await import('../services/kb/timelineStore');
 const { createTeamStrengthReader } = await import('../services/kb/teamStrengthRoute');
 const { supabaseTeamStrengthStore } = await import('../services/kb/teamStrengthStore');
@@ -294,17 +295,18 @@ const kb = createKbStore({
 const evalAppearances = storedKb ? overlayAppearanceStore(supabaseAppearanceStore(storedKb)) : memoryAppearanceStore();
 const teamStrength = storedKb ? createTeamStrengthReader({ store: supabaseTeamStrengthStore(storedKb), teams: () => live.teams() }) : null;
 const observations = storedKb ? createObservationsStore(supabaseObservationsDb(storedKb)) : null;
+const evalPacer = createEspnPacer({
+  getJson: async (url) => {
+    const res = await realFetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Futbolpedia-eval/3.5)', Accept: 'application/json' },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+    return res.json();
+  },
+});
 const evalFill = createAppearanceFill({
-  pacer: createEspnPacer({
-    getJson: async (url) => {
-      const res = await realFetch(url, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Futbolpedia-eval/3.5)', Accept: 'application/json' },
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
-      return res.json();
-    },
-  }),
+  pacer: evalPacer,
   store: evalAppearances,
   teams: () => live.teams(),
 });
@@ -314,6 +316,7 @@ const evalRecords = createKbRecords({
   identity: async (name, hint) => (await kb.whoIs(name, hint)).result,
   fillClub: (club, deadline) => evalFill.fillClub(club, deadline),
   wikipedia: (name, title) => pastSeasons.playerArticle(name, title),
+  seasonFigures: createSeasonFigures({ pacer: evalPacer }),
 });
 const timeline = createTimelineStore({
   kb,
