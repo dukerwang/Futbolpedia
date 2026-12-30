@@ -414,18 +414,36 @@ const extractComparedPlayersFast = (
   return resolved.length >= 2 ? [...new Set(resolved)] : null;
 };
 
+export interface ClassifyTurnGaffaContext {
+  clubName?: string;
+  leagueName?: string;
+  otherClubs?: string[];
+  /** Explicit Gaffa club/league management question: never historical even if a rival club name has a year or historic cue. */
+  isClubQuery?: boolean;
+}
+
 export interface ClassifyTurnParams {
   message: string;
   history: ChatMessage[];
   conversationDossiers: PlayerProfile[];
   hasImage: boolean;
+  gaffaClub?: ClassifyTurnGaffaContext;
 }
 
 /** Applies deterministic timeframe cues (`requestedSeason`, `requestedEra`, `wantsCurrentForm`, `isHistorical`). */
-const applyTimeframe = (route: TurnRoute, rawMessage: string): TurnRoute => {
+const applyTimeframe = (route: TurnRoute, rawMessage: string, gaffaClub?: ClassifyTurnGaffaContext): TurnRoute => {
   const message = rawMessage.trim();
-  const requestedSeason = pastSeasonIn(message);
   const wantsCurrentForm = hasCurrentFormCue(message);
+  if (gaffaClub?.isClubQuery) {
+    return {
+      ...route,
+      requestedSeason: null,
+      requestedEra: null,
+      wantsCurrentForm,
+      isHistorical: false,
+    };
+  }
+  const requestedSeason = pastSeasonIn(message);
   // A named version of the player ("PSG Neymar") is an era card; a season or "current" says more.
   const requestedEra =
     route.intent === 'single_dossier' && !requestedSeason && !wantsCurrentForm
@@ -455,7 +473,7 @@ export async function classifyTurn(params: ClassifyTurnParams): Promise<TurnRout
  */
 export function classifyTurnFast(params: ClassifyTurnParams): TurnRoute | null {
   const base = classifyTurnFastBase(params);
-  return base ? applyTimeframe(base, params.message) : null;
+  return base ? applyTimeframe(base, params.message, params.gaffaClub) : null;
 }
 
 function classifyTurnFastBase(params: ClassifyTurnParams): TurnRoute | null {
@@ -689,6 +707,15 @@ export async function classifyTurnWithModel(params: ClassifyTurnParams): Promise
     .join('\n');
 
   try {
+    const gaffaContextLine = params.gaffaClub
+      ? `\n- Connected Gaffa fantasy club: The user manages "${params.gaffaClub.clubName || 'a club'}"${
+          params.gaffaClub.leagueName ? ` in "${params.gaffaClub.leagueName}"` : ''
+        } on Gaffa (a current-season Premier League dynasty fantasy game).${
+          params.gaffaClub.otherClubs?.length
+            ? ` Other clubs in their league: ${params.gaffaClub.otherClubs.join(', ')}.`
+            : ''
+        } Fantasy club names in this league (even ones containing years or historic references) are rival managers' Gaffa clubs, NOT real-world or historical teams—do NOT set isHistorical to true or add them to targetClubs for a Gaffa club name.`
+      : '';
     const prompt = `Classify the user's football scouting message into a structured TurnRoute.
 
 Context:
@@ -698,7 +725,7 @@ Context:
         ? conversationDossiers[conversationDossiers.length - 1].basicInfo.name
         : 'None'
     }
-- Image attached: ${hasImage}
+- Image attached: ${hasImage}${gaffaContextLine}
 ${recentTurns ? `- Recent conversation turns:\n${recentTurns}` : ''}
 
 Intent rules:
@@ -773,7 +800,7 @@ User message: "${trimmed}"`;
       route.analyticalMode = 'debate_or_verdict';
     }
 
-    return applyTimeframe(route, trimmed);
+    return applyTimeframe(route, trimmed, params.gaffaClub);
   } catch (e) {
     console.warn('[TurnRouter] Structured classifier fallback:', e);
     const candidateName = extractCandidatePlayerName(trimmed);
@@ -802,6 +829,7 @@ User message: "${trimmed}"`;
         wantsRegeneration,
       }),
       trimmed,
+      params.gaffaClub,
     );
   }
 }
