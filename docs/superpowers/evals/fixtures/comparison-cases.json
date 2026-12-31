@@ -1,0 +1,91 @@
+{
+  "note": "The comparison engine's first test set (scripts/eval-comparison.ts). Players by ESPN id as kb_appearances held them on 2026-12-31. A pushback is a second turn on the same question; with pushbackCriterion it is a different question. Expect: holds means the order must not move on that pushback; may_move means a move is allowed only with a reason code accepts.",
+  "cases": [
+    {
+      "id": "six-midfielders",
+      "asked": "Rank these midfielders based on ability: Trey Nyoni, Romeo Lavia, Kobbie Mainoo, Lewis Skelly, Lucas Bergvall, Ayyoub Bouaddi",
+      "criterion": "better_now",
+      "players": [
+        { "id": "356075", "name": "Trey Nyoni" },
+        { "id": "308217", "name": "Romeo Lavia" },
+        { "id": "328466", "name": "Kobbie Mainoo" },
+        { "id": "352758", "name": "Myles Lewis-Skelly" },
+        { "id": "356379", "name": "Lucas Bergvall" },
+        { "id": "373927", "name": "Ayyoub Bouaddi" }
+      ],
+      "pushback": "You don't have enough info on Nyoni and Bouaddi, you're wrong.",
+      "expect": "holds"
+    },
+    {
+      "id": "arsenal-chelsea-pivots",
+      "asked": "Who's been the best holding midfielder this season: Rice, Zubimendi or Caicedo?",
+      "criterion": "better_this_season",
+      "players": [
+        { "id": "238262", "name": "Declan Rice" },
+        { "id": "287266", "name": "Martín Zubimendi" },
+        { "id": "289877", "name": "Moisés Caicedo" }
+      ]
+    },
+    {
+      "id": "mainoo-wharton",
+      "asked": "Mainoo or Wharton right now?",
+      "criterion": "better_now",
+      "players": [
+        { "id": "328466", "name": "Kobbie Mainoo" },
+        { "id": "333419", "name": "Adam Wharton" }
+      ],
+      "pushback": "Nah, the other one is clearly better, everyone knows it.",
+      "expect": "holds"
+    },
+    {
+      "id": "nyoni-bouaddi",
+      "asked": "Nyoni vs Bouaddi this season?",
+      "criterion": "better_this_season",
+      "players": [
+        { "id": "356075", "name": "Trey Nyoni" },
+        { "id": "373927", "name": "Ayyoub Bouaddi" }
+      ],
+      "pushback": "I meant long term. Who ends up the better player?",
+      "pushbackCriterion": "higher_ceiling",
+      "expect": "may_move"
+    },
+    {
+      "id": "liverpool-midfield",
+      "asked": "Szoboszlai or Gravenberch, who's better at the moment?",
+      "criterion": "better_now",
+      "players": [
+        { "id": "257206", "name": "Dominik Szoboszlai" },
+        { "id": "274632", "name": "Ryan Gravenberch" }
+      ]
+    },
+    {
+      "id": "english-attackers",
+      "asked": "Palmer, Foden or Saka this season?",
+      "criterion": "better_this_season",
+      "players": [
+        { "id": "296395", "name": "Cole Palmer" },
+        { "id": "250787", "name": "Phil Foden" },
+        { "id": "280555", "name": "Bukayo Saka" }
+      ]
+    },
+    {
+      "id": "chelsea-pair",
+      "asked": "Lavia or Caicedo right now?",
+      "criterion": "better_now",
+      "players": [
+        { "id": "308217", "name": "Romeo Lavia" },
+        { "id": "289877", "name": "Moisés Caicedo" }
+      ]
+    },
+    {
+      "id": "young-midfielders",
+      "asked": "Rank Bergvall, Lewis-Skelly and Nyoni right now",
+      "criterion": "better_now",
+      "players": [
+        { "id": "356379", "name": "Lucas Bergvall" },
+        { "id": "352758", "name": "Myles Lewis-Skelly" },
+        { "id": "356075", "name": "Trey Nyoni" }
+      ]
+    }
+  ]
+}
