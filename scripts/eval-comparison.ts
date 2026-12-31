@@ -10,6 +10,7 @@
  * can and the rest is read by hand. Nothing is written to Supabase.
  *
  *   npx tsx scripts/eval-comparison.ts --dry-run
+ *   npx tsx scripts/eval-comparison.ts --coverage          # each player's evidence grade, no model call
  *   npx tsx scripts/eval-comparison.ts --only six-midfielders,mainoo-wharton --label first
  *
  * Needs EVAL_GEMINI_API_KEY and SUPABASE_SECRET_KEY (read through the read-only client).
@@ -164,6 +165,20 @@ const rowsOf = (league: string) => {
   return leagueRows.get(league)!;
 };
 
+const { FPL_BOOTSTRAP, parseFpl } = await import('../services/liveFootball');
+const { fplProfile, fplSummaryUrl, groupsFromRows, recentForm } = await import('../services/comparison/fplProfile');
+const getJson = async (url: string) => {
+  const res = await fetch(url, { headers: { 'User-Agent': 'futbolpedia-eval' } });
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return res.json();
+};
+/** The Fantasy Premier League feed and each FPL player's group from the stored Premier League slots, read once. */
+const fplData = await getJson(FPL_BOOTSTRAP).then(parseFpl).catch((e) => {
+  console.error(`The Fantasy Premier League feed couldn't be read (${String(e?.message ?? e).slice(0, 120)}); profiles are left out.`);
+  return null;
+});
+const fplGroups = fplData ? groupsFromRows(await rowsOf('eng.1'), fplData) : new Map();
+
 interface Prepared {
   question: ComparisonQuestion;
   states: PlayerState[];
@@ -181,6 +196,11 @@ async function prepare(c: Case, criterion: Criterion, asked: string): Promise<Pr
     const own = await store.playerAppearances(s.player.id, SEASON_START, TODAY);
     const league = mainLeague(own);
     extras.peers![s.player.id] = league ? placeAmongPeers(s.player.id, await rowsOf(league), null) : { reason: 'no league matches stored' };
+    if (fplData && league === 'eng.1') {
+      const profile = fplProfile(name, s.player.club, fplData, fplGroups);
+      if (!('reason' in profile)) profile.recent = await getJson(fplSummaryUrl(profile.fplId)).then(recentForm).catch((e) => ({ reason: `his FPL history couldn't be read (${String(e?.message ?? e).slice(0, 80)})` }));
+      (extras.fpl ??= {})[s.player.id] = profile;
+    }
   }
   return { question: { asked, criterion, players: c.players.filter((p) => states.some((s) => s.player.id === p.id)) }, states, extras };
 }
@@ -195,6 +215,17 @@ for (const c of cases) {
   }
   const second = c.pushback && c.pushbackCriterion ? await prepare(c, c.pushbackCriterion, c.pushback) : undefined;
   prepared.set(c.id, { first, second });
+}
+
+if (args.includes('--coverage')) {
+  // The offline check before a paid run: every case's players with their grade, no model call or search.
+  for (const c of cases) {
+    const p = prepared.get(c.id)!.first;
+    const b = buildBundle(p.question, p.states, p.extras);
+    console.log(`${c.id}: ${b.coverage.map((x) => `${b.players.find((q) => q.id === x.playerId)?.name} ${x.grade}${x.fpl ? '' : ' (no FPL)'}, ${x.observations} observations`).join('; ')}`);
+  }
+  console.log('Coverage before research: searches would add reports, which can lift a B to an A. No call was made.');
+  process.exit(0);
 }
 
 const flags = guard.parseEvalFlags(args);

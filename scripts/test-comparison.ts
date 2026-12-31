@@ -23,6 +23,8 @@ import { readCritique } from '../services/comparison/critique';
 import { applyCritique, checkRevision, findingsToRevise, precheck, replyLength } from '../services/comparison/publish';
 import { assessComparison, researchedBundle } from '../services/comparison/assess';
 import { readDigest, researchPlayers, type SearchFn } from '../services/comparison/research';
+import { fplLines, fplProfile, groupsFromRows, matchFplPlayer, recentForm, type FplProfile } from '../services/comparison/fplProfile';
+import { parseFpl } from '../services/liveFootball';
 import { gateUnsupportedFigures } from '../services/figureGate';
 import { COMPARISON_CRITIC_SYSTEM, COMPARISON_VERDICT_SYSTEM } from '../prompts/comparisonPrompt';
 
@@ -186,6 +188,8 @@ await test('a digest reads into dated reports with their publishers', () => {
   assert.equal(reports.length, 2);
   assert.deepEqual(reports[0], { date: '2026-12-28', publisher: 'The Athletic', text: 'He has started to dictate the tempo from the base of midfield.' });
   assert.equal(reports[1].publisher, 'BBC Sport');
+  const bold = readDigest('- **[2026-12-29] Sky Sports** — He was moved into midfield and kept the ball well under pressure.');
+  assert.deepEqual(bold[0], { date: '2026-12-29', publisher: 'Sky Sports', text: 'He was moved into midfield and kept the ball well under pressure.' });
 });
 
 await test('research searches the thinnest players only, and refuses a digest with no sources', async () => {
@@ -216,6 +220,98 @@ await test('the researched bundle carries the reports and drops the no-observati
   assert.equal(research.searched.length, 2);
   assert.equal(b.items.filter((i) => i.kind === 'report').length, 2);
   assert.equal(b.items.filter((i) => /no observation or report/.test(i.text)).length, 0);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Fantasy Premier League profiles
+
+/** A built FPL feed: Liverpool, Northside and 14 central midfielders with 900+ minutes, plus Nyoni. */
+const fplJson = {
+  teams: [{ id: 12, name: 'Liverpool' }, { id: 1, name: 'Northside' }],
+  elements: [
+    { id: 400, first_name: 'Trey', second_name: 'Nyoni', web_name: 'Nyoni', team: 12, element_type: 3, minutes: 723, starts: 6, goals_scored: 1, assists: 0, clean_sheets: 0, tackles: 9, clearances_blocks_interceptions: 7, recoveries: 41, expected_goals: '0.60', expected_assists: '0.40', creativity: '150.2', threat: '80.0', influence: '120.0' },
+    { id: 401, first_name: 'Test', second_name: 'Player', web_name: 'Player', team: 1, element_type: 3, minutes: 900, starts: 10, goals_scored: 0, assists: 0, clean_sheets: 0, tackles: 30, clearances_blocks_interceptions: 20, recoveries: 70, expected_goals: '0.50', expected_assists: '0.30', creativity: '90.0', threat: '40.0', influence: '100.0' },
+    ...Array.from({ length: 14 }, (_, i) => ({ id: 500 + i, first_name: 'Peer', second_name: `Number${i}`, web_name: `Number${i}`, team: 1, element_type: 3, minutes: 1000 + i * 50, starts: 12, goals_scored: 1, assists: 1, clean_sheets: 0, tackles: 10 + i * 2, clearances_blocks_interceptions: 8 + i, recoveries: 40 + i * 3, expected_goals: String(0.5 + i * 0.1), expected_assists: String(0.3 + i * 0.1), creativity: String(100 + i * 20), threat: String(50 + i * 10), influence: '100' })),
+    { id: 600, first_name: 'Big', second_name: 'Striker', web_name: 'Striker', team: 1, element_type: 4, minutes: 1500, starts: 17, goals_scored: 12, assists: 2, clean_sheets: 0, tackles: 5, clearances_blocks_interceptions: 3, recoveries: 20, expected_goals: '10.0', expected_assists: '2.0', creativity: '200', threat: '900', influence: '500' },
+  ],
+};
+const fpl = parseFpl(fplJson)!;
+const peerRows: KbAppearance[] = [
+  ...nyoniRows.filter((r) => r.competition === 'eng.1'),
+  ...Array.from({ length: 14 }, (_, i) => ({ ...otherRows[0], playerId: `p${i}`, name: `Peer Number${i}`, matchId: `m${i}`, slot: 'CM-L' })),
+  { ...otherRows[0], playerId: 's1', name: 'Big Striker', matchId: 'ms', slot: 'F' },
+];
+
+await test('the FPL feed reads creativity, threat and influence', () => {
+  const n = fpl.players.find((p) => p.id === 400)!;
+  assert.equal(n.creativity, 150.2);
+  assert.equal(n.threat, 80);
+  assert.equal(n.influence, 120);
+});
+
+await test('a stored player pairs with his FPL player by club and name; groups come from his starting slots', () => {
+  assert.equal(matchFplPlayer('Trey Nyoni', 'Liverpool', fpl)!.id, 400);
+  assert.equal(matchFplPlayer('Trey Nyoni', 'Northside', fpl)!.id, 400, 'a name with two words still finds him across the league');
+  assert.equal(matchFplPlayer('Nobody Here', 'Liverpool', fpl), null);
+  const groups = groupsFromRows(peerRows, fpl);
+  assert.equal(groups.get(400), 'midfielder');
+  assert.equal(groups.get(505), 'midfielder');
+  assert.equal(groups.get(600), 'forward');
+});
+
+await test('Nyoni: per-90s from the FPL feed, placed among central midfielders with 900 minutes', () => {
+  const profile = fplProfile('Trey Nyoni', 'Liverpool', fpl, groupsFromRows(peerRows, fpl)) as FplProfile;
+  assert.ok(!('reason' in profile));
+  assert.equal(profile.minutes, 723);
+  assert.equal(profile.group, 'midfielder');
+  assert.equal(profile.groupFrom, 'slots');
+  assert.equal(profile.rates.defensive_actions!.toFixed(2), '7.10');
+  assert.equal(profile.rates.recoveries!.toFixed(2), '5.10');
+  const pool = profile.pool as { size: number; places: { metric: string; percentile: number }[] };
+  assert.equal(pool.size, 15, 'the 14 peers and the built player, not the striker');
+  assert.ok(pool.places.find((p) => p.metric === 'defensive_actions'));
+});
+
+await test('too few minutes or no match gives a reason, never a profile', () => {
+  const thin = parseFpl({ ...fplJson, elements: fplJson.elements.map((e) => (e.id === 400 ? { ...e, minutes: 300 } : e)) })!;
+  assert.match((fplProfile('Trey Nyoni', 'Liverpool', thin, new Map()) as { reason: string }).reason, /300 Premier League minutes/);
+  assert.match((fplProfile('Nobody Here', 'Liverpool', fpl, new Map()) as { reason: string }).reason, /no Fantasy Premier League player/);
+});
+
+await test('recent form reads the last 5 matches with minutes from the history feed, leaving out missing fields', () => {
+  const history = Array.from({ length: 7 }, (_, i) => ({ kickoff_time: `2026-12-${String(10 + i * 3).padStart(2, '0')}T15:00:00Z`, minutes: i === 6 ? 0 : 90, tackles: 2, clearances_blocks_interceptions: 1, recoveries: 6, expected_goals: '0.10', expected_assists: '0.05', creativity: '20.0', threat: '10.0' }));
+  const r = recentForm({ history }) as any;
+  assert.equal(r.matches, 5);
+  assert.equal(r.minutes, 450);
+  assert.equal(r.to, '2026-12-25', 'the match with no minutes is skipped');
+  assert.equal(r.rates.defensive_actions.toFixed(1), '9.0');
+  const noTackles = recentForm({ history: history.map(({ tackles, ...h }) => h) }) as any;
+  assert.equal(noTackles.rates.tackles, undefined);
+  assert.equal(noTackles.rates.defensive_actions, undefined);
+  assert.match((recentForm({ history: history.slice(0, 2) }) as { reason: string }).reason, /2 Premier League matches/);
+});
+
+await test('the profile reads as evidence the figure gate accepts, and says what free data cannot measure', () => {
+  const profile = fplProfile('Trey Nyoni', 'Liverpool', fpl, groupsFromRows(peerRows, fpl)) as FplProfile;
+  const lines = fplLines('Trey Nyoni', '2026-27', profile);
+  assert.match(lines[0].text, /7\.10 defensive actions per 90/);
+  assert.match(lines[1].text, /among 15 other Premier League central and defensive midfielders with at least 900 minutes/);
+  assert.equal(lines.at(-1)!.kind, 'gap');
+  assert.match(lines.at(-1)!.text, /passes, pass accuracy, progressive passes or carries, duels or dribbles/);
+  const b = buildBundle(question, [nyoni, other], { fpl: { [P.id]: profile } });
+  const right = 'Nyoni makes 7.10 defensive actions per 90 in the league.';
+  assert.equal(gateUnsupportedFigures(right, evidenceText(b)).text, right);
+  assert.equal(b.coverage.find((c) => c.playerId === P.id)!.fpl, true);
+  assert.match(bundlePrompt(b), /an FPL profile; grade B/);
+});
+
+await test('coverage grades: A with measured play and 3 observations or reports, B without them, C when thin', () => {
+  const reports = Array.from({ length: 3 }, (_, i) => ({ text: `He pressed well in the match number ${i}.`, publisher: 'Example', date: '2026-12-20' }));
+  const a = buildBundle(question, [nyoni, other], { reports: { [P.id]: reports } });
+  assert.equal(a.coverage.find((c) => c.playerId === P.id)!.grade, 'A');
+  assert.equal(a.coverage.find((c) => c.playerId === '9')!.grade, 'B');
+  const thin = compilePlayerState({ appearances: otherRows.slice(0, 2), clubMatches: northside.slice(0, 2), today: '2026-12-31' });
+  assert.equal(buildBundle(question, [nyoni, thin]).coverage.find((c) => c.playerId === '9')!.grade, 'C');
 });
 
 // ---------------------------------------------------------------------------------------------

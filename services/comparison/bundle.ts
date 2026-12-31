@@ -1,5 +1,6 @@
 import { competitionLabel, type PercentileReading } from '../kb/appearances';
 import type { Observation } from '../kb/observations';
+import { fplLines, type FplProfile } from './fplProfile';
 import { linesIn, stateLines, type MatchLine, type PlayerState } from '../kb/playerState';
 
 /**
@@ -66,7 +67,10 @@ export interface Coverage {
   observations: number;
   /** Search reports. */
   reports: number;
+  /** Whether a Fantasy Premier League profile with per-90s is in the evidence. */
+  fpl: boolean;
   clubMatchesKnown: boolean;
+  grade: Grade;
   /** Fewer than `THIN_APPEARANCES` appearances, or none with figures, or no club matches. */
   thin: boolean;
 }
@@ -101,7 +105,16 @@ export interface BundleExtras {
   peers?: Record<string, PercentileReading | { reason: string } | null | undefined>;
   /** Search reports by player id (`research.ts`). */
   reports?: Record<string, Report[] | null | undefined>;
+  /** Fantasy Premier League profiles by player id (`fplProfile.ts`); null or absent when not read. */
+  fpl?: Record<string, FplProfile | { reason: string } | null | undefined>;
 }
+
+/**
+ * A: measured play (an FPL profile, or per-90s from box scores) and at least 3 observations or
+ * reports. B: measured play without them. C: neither, or too few appearances.
+ */
+export type Grade = 'A' | 'B' | 'C';
+export const OBSERVED_FOR_A = 3;
 
 /** Below this many minutes with figures, a per-90 rate isn't given: it would swing on one match. */
 export const RATE_MIN_MINUTES = 270;
@@ -181,6 +194,8 @@ export function buildBundle(question: ComparisonQuestion, states: PlayerState[],
     for (const line of rateLines(state)) add({ playerId: state.player.id, ...line });
     const peers = extras.peers?.[state.player.id];
     if (peers) add({ playerId: state.player.id, ...peerLine(name, peers) });
+    const fpl = extras.fpl?.[state.player.id];
+    if (fpl) for (const line of fplLines(name, state.season, fpl)) add({ playerId: state.player.id, ...line });
     for (const r of extras.reports?.[state.player.id] ?? []) {
       add({ playerId: state.player.id, kind: 'report', text: `${r.publisher}${r.date ? `, ${r.date}` : ''}, reported about ${name}: ${r.text}`, source: r.publisher, date: r.date });
     }
@@ -192,14 +207,20 @@ export function buildBundle(question: ComparisonQuestion, states: PlayerState[],
     if (!seen.length && !reported) add({ playerId: state.player.id, kind: 'gap', text: `Not known or not settled: no observation or report of how ${name} plays is in this evidence, so nothing here describes his style, technique or physique.` });
     const appearances = state.all.appearances;
     const boxScores = state.all.stats.goals.covered;
+    const hasFpl = Boolean(fpl && !('reason' in fpl));
+    const measured = hasFpl || rateLines(state).some((l) => l.kind === 'record');
+    const thin = appearances < THIN_APPEARANCES || boxScores === 0 || !state.clubMatchesKnown;
+    const grade: Grade = thin || !measured ? 'C' : seen.length + reported >= OBSERVED_FOR_A ? 'A' : 'B';
     coverage.push({
       playerId: state.player.id,
       appearances,
       boxScores,
       observations: seen.length,
       reports: reported,
+      fpl: hasFpl,
       clubMatchesKnown: state.clubMatchesKnown,
-      thin: appearances < THIN_APPEARANCES || boxScores === 0 || !state.clubMatchesKnown,
+      thin,
+      grade,
     });
   }
   const dates = states.map((s) => s.asOf).filter((d): d is string => Boolean(d)).sort();
@@ -223,7 +244,7 @@ export function bundlePrompt(bundle: Bundle): string {
     '<coverage>',
     ...bundle.coverage.map(
       (c) =>
-        `${nameOf(c.playerId)}: ${c.appearances} appearances, ${c.boxScores} with figures, ${c.observations} observations, ${c.reports} reports${c.clubMatchesKnown ? '' : ", club's matches not stored"}${c.thin ? ' (thin)' : ''}`,
+        `${nameOf(c.playerId)}: ${c.appearances} appearances, ${c.boxScores} with figures, ${c.observations} observations, ${c.reports} reports, ${c.fpl ? 'an FPL profile' : 'no FPL profile'}${c.clubMatchesKnown ? '' : ", club's matches not stored"}; grade ${c.grade}${c.thin ? ' (thin)' : ''}`,
     ),
     '</coverage>',
     '<evidence>',

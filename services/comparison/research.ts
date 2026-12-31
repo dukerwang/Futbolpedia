@@ -46,12 +46,14 @@ export function researchQuery(t: ResearchTarget): string {
 }
 
 const MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December';
-const POINT = new RegExp(`^\\s*(?:[-*•]\\s*)?\\[(\\d{4}-\\d{2}-\\d{2}|(?:${MONTHS}) \\d{4}|undated)\\]\\s*([^:]{1,80}?)\\s*[:,–-]\\s+(.+)$`, 'i');
+const POINT = new RegExp(`^\\s*(?:[-*•]\\s*)?\\[(\\d{4}-\\d{2}-\\d{2}|(?:${MONTHS}) \\d{4}|undated)\\]\\s*([^:]{1,80}?)\\s*[:,–—-]\\s+(.+)$`, 'i');
 
 /** The digest's dated points: "[YYYY-MM-DD] Publisher: what it says". Points with no date or publisher are dropped. */
 export function readDigest(text: string): Report[] {
   const out: Report[] = [];
-  for (const line of text.split('\n')) {
+  for (const raw of text.split('\n')) {
+    // Digests often bold the date and publisher; the markers aren't part of either.
+    const line = raw.replace(/\*\*|__/g, '');
     const m = line.match(POINT);
     if (!m) continue;
     const body = m[3].trim();
