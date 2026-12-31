@@ -22,7 +22,7 @@ import { readVerdict, readClaim, buildVerdictPrompt, type ComparisonCall } from 
 import { readCritique } from '../services/comparison/critique';
 import { applyCritique, checkRevision, findingsToRevise, precheck, replyLength } from '../services/comparison/publish';
 import { assessComparison, researchedBundle } from '../services/comparison/assess';
-import { readDigest, researchPlayers, type SearchFn } from '../services/comparison/research';
+import { REPORTS_FRESH_DAYS, mergeReports, readDigest, researchPlayers, type KeptReports, type ReportCache, type SearchFn } from '../services/comparison/research';
 import { fplLines, fplProfile, groupsFromRows, matchFplPlayer, recentForm, type FplProfile } from '../services/comparison/fplProfile';
 import { parseFpl } from '../services/liveFootball';
 import { gateUnsupportedFigures } from '../services/figureGate';
@@ -212,6 +212,33 @@ await test('research searches the thinnest players only, and refuses a digest wi
   assert.equal(r.reports['9'], undefined);
   assert.equal(r.searched.find((s) => s.id === '9')!.problem, 'no grounding sources');
   assert.equal((await researchPlayers([{ id: P.id, name: 'x', club: 'y', season: 'z', observations: 0 }], search, 0)).searched.length, 0);
+});
+
+await test('research keeps each player\'s points between questions, reuses fresh ones, and adds new ones to the old', async () => {
+  const store = new Map<string, KeptReports>();
+  const reports: ReportCache = { get: async (id) => store.get(id), set: async (id, k) => void store.set(id, k) };
+  let searches = 0;
+  const search: SearchFn = async () => {
+    searches++;
+    return {
+      text: ['- [2026-12-30] Example: He has grown into the double pivot in recent weeks.', '- [2026-12-29] Other: He keeps the ball well when pressed in tight spaces.', '- [2026-12-28] Third: He breaks lines with his passing more than most.'].join('\n'),
+      sources: ['https://example.org'],
+    };
+  };
+  const target = [{ id: P.id, name: 'Trey Nyoni', club: 'Liverpool', season: '2026-27', observations: 0 }];
+  const first = await researchPlayers(target, search, undefined, { reports, today: '2026-12-31' });
+  assert.equal(first.searched.length, 1);
+  assert.equal(store.get(P.id)!.reports.length, 3);
+  const again = await researchPlayers(target, search, undefined, { reports, today: '2027-01-10' });
+  assert.equal(searches, 1, 'fresh kept points stand in for a search');
+  assert.deepEqual(again.kept, [{ id: P.id, reports: 3, searchedOn: '2026-12-31' }]);
+  assert.equal(again.reports[P.id].length, 3);
+  const later = await researchPlayers(target, search, undefined, { reports, today: `2027-01-${String(1 + REPORTS_FRESH_DAYS).padStart(2, '0')}` });
+  assert.equal(searches, 2, 'stale points are searched again');
+  assert.equal(later.kept.length, 0);
+  assert.equal(store.get(P.id)!.reports.length, 3, 'the same points found again are kept once');
+  const merged = mergeReports([{ date: '2026-11-01', publisher: 'Old', text: 'He was used as a number ten in November.' }], [{ date: '2026-12-30', publisher: 'New', text: 'He has moved deeper this month.' }]);
+  assert.deepEqual(merged.map((r) => r.publisher), ['New', 'Old']);
 });
 
 await test('the researched bundle carries the reports and drops the no-observation gap', async () => {

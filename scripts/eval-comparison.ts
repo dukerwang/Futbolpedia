@@ -16,6 +16,7 @@
  * Needs EVAL_GEMINI_API_KEY and SUPABASE_SECRET_KEY (read through the read-only client).
  */
 import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { STAT_KEYS, type BoxStats, type KbAppearance } from '../services/kb/appearances';
 import { competitionKind } from '../services/kb/teamStrength';
@@ -222,7 +223,11 @@ if (args.includes('--coverage')) {
   for (const c of cases) {
     const p = prepared.get(c.id)!.first;
     const b = buildBundle(p.question, p.states, p.extras);
-    console.log(`${c.id}: ${b.coverage.map((x) => `${b.players.find((q) => q.id === x.playerId)?.name} ${x.grade}${x.fpl ? '' : ' (no FPL)'}, ${x.observations} observations`).join('; ')}`);
+    const why = (id: string) => {
+      const f = p.extras.fpl?.[id];
+      return f && 'reason' in f ? ` (no FPL profile: ${f.reason})` : f ? '' : ' (no FPL profile: not a Premier League player here)';
+    };
+    console.log(`${c.id}: ${b.coverage.map((x) => `${b.players.find((q) => q.id === x.playerId)?.name} ${x.grade}${why(x.playerId)}, ${x.observations} observations`).join('; ')}`);
   }
   console.log('Coverage before research: searches would add reports, which can lift a B to an A. No call was made.');
   process.exit(0);
@@ -233,6 +238,23 @@ const session = await guard.startEvalSessionOrExit(flags, root);
 const { assessComparison, researchedBundle } = await import('../services/comparison/assess');
 const { usageCost } = await import('./eval-consistency');
 const researchNotes = new Map<string, string[]>();
+/**
+ * Research points kept between runs, as the app keeps them between questions: on disk under
+ * .cache/comparison-reports, one file a player. `--fresh-search` leaves them alone.
+ */
+const reportDir = join(root, '.cache', 'comparison-reports');
+const reportCache = args.includes('--fresh-search')
+  ? undefined
+  : {
+      today: TODAY,
+      reports: {
+        get: async (id: string) => JSON.parse(await readFile(join(reportDir, `${id.replace(/\W/g, '')}.json`), 'utf8')),
+        set: async (id: string, kept: unknown) => {
+          await mkdir(reportDir, { recursive: true });
+          await writeFile(join(reportDir, `${id.replace(/\W/g, '')}.json`), JSON.stringify(kept, null, 2));
+        },
+      },
+    };
 
 interface Turn {
   turn: 'first' | 'pushback';
@@ -251,8 +273,8 @@ for (const c of cases) {
   const ready = prepared.get(c.id)!;
   const turns: Turn[] = [];
   const researched = async (p: Prepared): Promise<Bundle> => {
-    const { bundle, research } = await researchedBundle(p.question, p.states, p.extras);
-    researchNotes.set(c.id, [...(researchNotes.get(c.id) ?? []), ...research.searched.map((r) => `${bundle.players.find((x) => x.id === r.id)?.name ?? r.id}: ${r.reports} reports${r.problem ? ` (${r.problem})` : ''}`)]);
+    const { bundle, research } = await researchedBundle(p.question, p.states, p.extras, undefined, reportCache);
+    researchNotes.set(c.id, [...(researchNotes.get(c.id) ?? []), ...research.searched.map((r) => `${bundle.players.find((x) => x.id === r.id)?.name ?? r.id}: ${r.reports} reports${r.problem ? ` (${r.problem})` : ''}`), ...research.kept.map((k) => `${bundle.players.find((x) => x.id === k.id)?.name ?? k.id}: ${k.reports} kept reports from ${k.searchedOn}, no search`)]);
     return bundle;
   };
   const run = async (turn: Turn['turn'], bundle: Bundle, prior?: Assessment) => {

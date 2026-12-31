@@ -1,14 +1,14 @@
 import type { PermanentStore } from '../historyFootball';
 import { publisherDomain, type CitedLink } from './citations';
 import { extractObservations, type ObservationSubject } from './observations';
-import { FEED_INTERVAL_MS, MAX_ITEMS_PER_FEED, OBSERVATION_FEEDS, canonicalLink, feedFor, feedOrder, itemPlayers, parseFeed, type ObservationFeed } from './observationFeeds';
+import { FEED_INTERVAL_MS, MAX_ITEMS_PER_FEED, MAX_MATCH_ITEMS_PER_FEED, OBSERVATION_FEEDS, canonicalLink, feedFor, feedOrder, isMatchCoverage, itemPlayers, parseFeed, type ObservationFeed } from './observationFeeds';
 import type { PageFetcher } from './observationsFetch';
 import type { ObservationsStore } from './observationsStore';
 
 /**
  * The observations job. Each hourly pass reads the allowlisted publishers' feeds that are due (each
  * at most every `FEED_INTERVAL_MS`, asked for conditionally), queues the articles whose title or
- * description names a player with a card in full, then reads a few queued articles through the
+ * description names a player in scope in full and a few match reports and ratings pages, then reads a few queued articles through the
  * polite fetcher, extracts the excerpts by code and stores them. No model is called and no search is
  * made.
  *
@@ -131,15 +131,21 @@ export function createObservationsJob(options: {
       feedStates.set(feed.url, next);
       await options.cache?.set(feedKey(feed.url), next).catch(() => {});
       if (!('xml' in got)) continue;
-      let queued = 0;
+      let named = 0;
+      let matches = 0;
       for (const item of parseFeed(got.xml, today())) {
-        if (queued >= MAX_ITEMS_PER_FEED) break;
+        if (named >= MAX_ITEMS_PER_FEED && matches >= MAX_MATCH_ITEMS_PER_FEED) break;
         const link = canonicalLink(item.link, feed);
-        if (!link || queue.has(link) || !itemPlayers(item, players).length || (await readRecently(link))) continue;
+        if (!link || queue.has(link)) continue;
+        // An article that names a player in scope first; else match coverage, whose sentences about
+        // players in scope extraction keeps.
+        const kind = itemPlayers(item, players).length ? 'named' : isMatchCoverage(item) ? 'match' : null;
+        if (!kind || (kind === 'named' ? named >= MAX_ITEMS_PER_FEED : matches >= MAX_MATCH_ITEMS_PER_FEED) || (await readRecently(link))) continue;
         enqueue(link, item.published ? Date.parse(`${item.published}T12:00:00Z`) : now());
-        queued++;
+        if (kind === 'named') named++;
+        else matches++;
       }
-      report.queuedFromFeeds += queued;
+      report.queuedFromFeeds += named + matches;
     }
   }
 

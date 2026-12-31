@@ -2,7 +2,7 @@ import { roleName, type PlayerState } from '../kb/playerState';
 import { buildBundle, type Bundle, type BundleExtras, type ComparisonQuestion } from './bundle';
 import { critiqueVerdict, type Critique, type Finding } from './critique';
 import { applyCritique, checkRevision, findingsToRevise, precheck, type Decision, type RevisionCheck } from './publish';
-import { researchPlayers, type ResearchResult, type SearchFn } from './research';
+import { researchPlayers, type ResearchResult, type SearchFn, type ReportCache } from './research';
 import { defaultComparisonCall, formVerdict, type ComparisonCall, type PriorTurn, type Verdict } from './verdict';
 
 /**
@@ -49,6 +49,7 @@ export async function researchedBundle(
   states: PlayerState[],
   extras: BundleExtras = {},
   search?: SearchFn,
+  cache?: { reports: ReportCache; today: string },
 ): Promise<{ bundle: Bundle; research: ResearchResult }> {
   const targets = states.map((s) => {
     const league = s.competitions.find((c) => c.kind === 'league') ?? s.competitions[0];
@@ -62,7 +63,7 @@ export async function researchedBundle(
       role: role ? roleName(role) : null,
     };
   });
-  const research = await researchPlayers(targets, search);
+  const research = await researchPlayers(targets, search, undefined, cache);
   return { bundle: buildBundle(question, states, { ...extras, reports: { ...research.reports, ...(extras.reports ?? {}) } }), research };
 }
 

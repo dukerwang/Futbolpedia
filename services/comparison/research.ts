@@ -5,7 +5,10 @@ import type { Report } from './bundle';
  * plays gets one dated web search, thinnest first, up to `MAX_SEARCHES`. The digest's points come
  * back as reports, each with its publisher and date, and go into the bundle as their own kind. A
  * report can inform how a scout reads a player; it never vouches for a figure, which must still
- * come from the match rows. Nothing is stored: no model writes into the knowledge base.
+ * come from the match rows. No model writes into the knowledge base: a digest is the model's
+ * paraphrase, so it never becomes an observation. With a `ReportCache`, each player's points are
+ * kept apart, as reports with their publisher and date, for `REPORTS_FRESH_DAYS`; a player whose kept
+ * reports are fresh and enough is not searched again, and new points join the kept ones.
  */
 
 export const MAX_SEARCHES = 8;
@@ -64,19 +67,71 @@ export function readDigest(text: string): Report[] {
   return out;
 }
 
+/** How long kept reports stand in for a search: form changes within weeks. */
+export const REPORTS_FRESH_DAYS = 21;
+/** Reports kept a player at most, newest first. */
+export const MAX_KEPT_REPORTS = 12;
+
+export interface KeptReports {
+  /** The day the last search for him was made, YYYY-MM-DD. */
+  searchedOn: string;
+  reports: Report[];
+}
+
+/** Where each player's research points are kept between questions, by player id. */
+export interface ReportCache {
+  get(playerId: string): Promise<KeptReports | undefined>;
+  set(playerId: string, kept: KeptReports): Promise<void>;
+}
+
+const daysBetween = (a: string, b: string) => (Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000;
+
+/** Kept and new points together: one point a publisher and text, newest first, at most `MAX_KEPT_REPORTS`. */
+export function mergeReports(kept: Report[], found: Report[]): Report[] {
+  const seen = new Set<string>();
+  const key = (r: Report) => `${r.publisher.toLowerCase()}|${r.text.toLowerCase().replace(/\W+/g, ' ').trim()}`;
+  return [...found, ...kept]
+    .filter((r) => (seen.has(key(r)) ? false : (seen.add(key(r)), true)))
+    .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
+    .slice(0, MAX_KEPT_REPORTS);
+}
+
 export interface ResearchResult {
   reports: Record<string, Report[]>;
   /** Players searched, and why any search came back empty. */
   searched: { id: string; query: string; reports: number; problem?: string }[];
+  /** Players whose kept reports stood in for a search, with how many. */
+  kept: { id: string; reports: number; searchedOn: string }[];
 }
 
-/** Searches the players with the least observed, at most `max`, in parallel. */
-export async function researchPlayers(targets: ResearchTarget[], search: SearchFn = defaultSearch, max = MAX_SEARCHES): Promise<ResearchResult> {
+/**
+ * Searches the players with the least observed, at most `max`, in parallel. With a cache, a player
+ * whose kept reports are fresh and number at least `OBSERVED_ENOUGH` with his observations is read
+ * from it, and every search's points are kept.
+ */
+export async function researchPlayers(
+  targets: ResearchTarget[],
+  search: SearchFn = defaultSearch,
+  max = MAX_SEARCHES,
+  cache?: { reports: ReportCache; today: string },
+): Promise<ResearchResult> {
+  const reports: Record<string, Report[]> = {};
+  const kept: ResearchResult['kept'] = [];
+  const held = new Map<string, KeptReports>();
+  for (const t of targets) {
+    if (t.observations >= OBSERVED_ENOUGH || !cache) continue;
+    const k = await cache.reports.get(t.id).catch(() => undefined);
+    if (!k || !Array.isArray(k.reports)) continue;
+    held.set(t.id, k);
+    if (daysBetween(k.searchedOn, cache.today) <= REPORTS_FRESH_DAYS && k.reports.length + t.observations >= OBSERVED_ENOUGH) {
+      reports[t.id] = k.reports.slice(0, MAX_REPORTS);
+      kept.push({ id: t.id, reports: reports[t.id].length, searchedOn: k.searchedOn });
+    }
+  }
   const wanted = targets
-    .filter((t) => t.observations < OBSERVED_ENOUGH)
+    .filter((t) => t.observations < OBSERVED_ENOUGH && !reports[t.id])
     .sort((a, b) => a.observations - b.observations)
     .slice(0, max);
-  const reports: Record<string, Report[]> = {};
   const searched = await Promise.all(
     wanted.map(async (t) => {
       const query = researchQuery(t);
@@ -85,12 +140,14 @@ export async function researchPlayers(targets: ResearchTarget[], search: SearchF
         // A digest with no grounding is the model's own prose, not a source.
         if (r.error || !r.text || !r.sources.length) return { id: t.id, query, reports: 0, problem: r.error ?? (!r.text ? 'nothing found' : 'no grounding sources') };
         const found = readDigest(r.text);
-        reports[t.id] = found;
+        const all = cache ? mergeReports(held.get(t.id)?.reports ?? [], found) : found;
+        reports[t.id] = all.slice(0, MAX_REPORTS);
+        if (cache) await cache.reports.set(t.id, { searchedOn: cache.today, reports: all }).catch(() => {});
         return { id: t.id, query, reports: found.length, ...(found.length ? {} : { problem: 'no dated points in the digest' }) };
       } catch (e: any) {
         return { id: t.id, query, reports: 0, problem: String(e?.message ?? e).slice(0, 120) };
       }
     }),
   );
-  return { reports, searched };
+  return { reports, searched, kept };
 }
