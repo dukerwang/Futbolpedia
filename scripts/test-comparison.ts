@@ -17,10 +17,13 @@ import { competitionKind } from '../services/kb/teamStrength';
 import { compilePlayerState, type ClubMatch } from '../services/kb/playerState';
 import type { Observation } from '../services/kb/observations';
 import { buildBundle, bundlePrompt, type Bundle, type ComparisonQuestion } from '../services/comparison/bundle';
+import { evidenceText, peerLine, rateLines } from '../services/comparison/bundle';
 import { readVerdict, readClaim, buildVerdictPrompt, type ComparisonCall } from '../services/comparison/verdict';
 import { readCritique } from '../services/comparison/critique';
-import { applyCritique, checkRevision, precheck, replyLength } from '../services/comparison/publish';
-import { assessComparison } from '../services/comparison/assess';
+import { applyCritique, checkRevision, findingsToRevise, precheck, replyLength } from '../services/comparison/publish';
+import { assessComparison, researchedBundle } from '../services/comparison/assess';
+import { readDigest, researchPlayers, type SearchFn } from '../services/comparison/research';
+import { gateUnsupportedFigures } from '../services/figureGate';
 import { COMPARISON_CRITIC_SYSTEM, COMPARISON_VERDICT_SYSTEM } from '../prompts/comparisonPrompt';
 
 let passes = 0;
@@ -104,18 +107,19 @@ await test('the bundle numbers every line, types it and names its player', () =>
   assert.equal(new Set(bundle.items.map((i) => i.id)).size, bundle.items.length);
   assert.ok(bundle.items.every((i) => i.playerId === P.id || i.playerId === '9'));
   assert.ok(bundle.items.some((i) => i.kind === 'trend' && /^Started/.test(i.text)));
-  assert.ok(bundle.items.some((i) => i.kind === 'gap' && /stale|out of date/.test(i.text)));
+  // The ESPN season total read on 2026-11-30 is superseded by the match rows, so it isn't a line.
+  assert.ok(!bundle.items.some((i) => /out of date/.test(i.text)));
   assert.ok(bundle.items.some((i) => i.kind === 'record' && /11 shots/.test(i.text)));
   assert.equal(bundle.asOf, '2026-12-30');
 });
 
 await test('with no observation, the bundle says nothing describes his style', () => {
-  const gaps = bundle.items.filter((i) => i.kind === 'gap' && /no observation of how/.test(i.text));
+  const gaps = bundle.items.filter((i) => i.kind === 'gap' && /no observation or report of how/.test(i.text));
   assert.equal(gaps.length, 2);
   const obs: Observation = { playerKey: 'test player', playerName: 'Test Player', text: 'He screens the back four.', topics: [], url: 'https://example.org/a', publisher: 'Example', title: null, publishedOn: '2026-12-01', readOn: '2026-12-02', textHash: 'x' };
-  const withObs = buildBundle(question, [nyoni, other], { '9': [obs] });
+  const withObs = buildBundle(question, [nyoni, other], { observations: { '9': [obs] } });
   assert.ok(withObs.items.some((i) => i.kind === 'observation' && i.playerId === '9' && i.date === '2026-12-01' && /"He screens the back four\."/.test(i.text)));
-  assert.equal(withObs.items.filter((i) => /no observation of how/.test(i.text)).length, 1);
+  assert.equal(withObs.items.filter((i) => /no observation or report of how/.test(i.text)).length, 1);
   assert.equal(withObs.coverage.find((c) => c.playerId === '9')!.observations, 1);
 });
 
@@ -138,6 +142,80 @@ await test('the system instructions are fixed text, and the earlier verdict goes
   assert.match(prompt, /<earlier_verdict>/);
   assert.match(prompt, /pair:1 Trey Nyoni over Test Player/);
   assert.ok(prompt.includes(JSON.stringify("you don't have enough info")));
+});
+
+
+await test('Nyoni: per-90s and the recent figures come from the rows, and the figure gate reads them', () => {
+  const lines = rateLines(nyoni);
+  const league = lines.find((l) => /Premier League.*per 90 minutes over 723 minutes/.test(l.text));
+  assert.ok(league, lines.map((l) => l.text).join('\n'));
+  assert.match(league!.text, /1\.37 shots per 90/);
+  assert.match(league!.text, /0\.12 goals per 90/);
+  const last5 = lines.find((l) => l.kind === 'trend' && /last 5 Premier League matches/.test(l.text));
+  assert.ok(last5);
+  assert.match(last5!.text, /in 386 minutes/);
+  const evidence = evidenceText(bundle);
+  const right = 'He takes 1.37 shots per 90 in the league.';
+  assert.equal(gateUnsupportedFigures(right, evidence).text, right);
+});
+
+await test('peer places read as records; a pool too thin is a gap', () => {
+  const placed = peerLine('Test Player', { group: 'midfielder', competition: 'eng.1', minutes: 900, matches: 10, pool: 40, places: [{ metric: 'shots', value: 3, percentile: 91, poolMedian: 1.1 }] });
+  assert.equal(placed.kind, 'record');
+  assert.match(placed.text, /among 40 other Premier League midfielders.*3\.00 shots per 90, 91st percentile \(median 1\.10\)/);
+  const thin = peerLine('Test Player', { reason: 'too few minutes with box scores (300; at least 450 are needed)' });
+  assert.equal(thin.kind, 'gap');
+});
+
+await test('reports go in as their own kind and never vouch for a figure', () => {
+  const b = buildBundle(question, [nyoni, other], { reports: { [P.id]: [{ text: 'He completed 19 line-breaking passes against Villa.', publisher: 'Example', date: '2026-12-31' }] } });
+  const r = b.items.find((i) => i.kind === 'report')!;
+  assert.match(r.text, /^Example, 2026-12-31, reported about Trey Nyoni:/);
+  assert.ok(!evidenceText(b).includes('line-breaking'));
+  assert.equal(gateUnsupportedFigures('He made 19 line-breaking passes.', evidenceText(b)).text, '');
+  assert.equal(b.items.filter((i) => i.playerId === P.id && /no observation or report/.test(i.text)).length, 0);
+  assert.equal(b.coverage.find((c) => c.playerId === P.id)!.reports, 1);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Research
+
+await test('a digest reads into dated reports with their publishers', () => {
+  const text = ['- [2026-12-28] The Athletic: He has started to dictate the tempo from the base of midfield.', '* [December 2026] BBC Sport, he was substituted at half-time against a press that targeted him.', '[undated] Fan blog: short', 'No date on this line at all, so it goes.'].join('\n');
+  const reports = readDigest(text);
+  assert.equal(reports.length, 2);
+  assert.deepEqual(reports[0], { date: '2026-12-28', publisher: 'The Athletic', text: 'He has started to dictate the tempo from the base of midfield.' });
+  assert.equal(reports[1].publisher, 'BBC Sport');
+});
+
+await test('research searches the thinnest players only, and refuses a digest with no sources', async () => {
+  const queries: string[] = [];
+  const search: SearchFn = async (q) => {
+    queries.push(q);
+    return q.includes('Test Player') ? { text: '- [2026-12-20] Example: He wins the ball back high up the pitch often.', sources: [] } : { text: '- [2026-12-30] Example: He has grown into the double pivot in recent weeks.', sources: ['https://example.org'] };
+  };
+  const r = await researchPlayers(
+    [
+      { id: P.id, name: 'Trey Nyoni', club: 'Liverpool', season: '2026-27', observations: 0, role: 'central midfield, one of two' },
+      { id: '9', name: 'Test Player', club: 'Northside', season: '2026-27', observations: 1 },
+      { id: '10', name: 'Observed', club: 'Northside', season: '2026-27', observations: 5 },
+    ],
+    search,
+  );
+  assert.equal(queries.length, 2);
+  assert.match(queries[0], /Trey Nyoni Liverpool 2026-27 season.*central midfield, one of two/);
+  assert.equal(r.reports[P.id].length, 1);
+  assert.equal(r.reports['9'], undefined);
+  assert.equal(r.searched.find((s) => s.id === '9')!.problem, 'no grounding sources');
+  assert.equal((await researchPlayers([{ id: P.id, name: 'x', club: 'y', season: 'z', observations: 0 }], search, 0)).searched.length, 0);
+});
+
+await test('the researched bundle carries the reports and drops the no-observation gap', async () => {
+  const search: SearchFn = async () => ({ text: '- [2026-12-30] Example: He has grown into the double pivot in recent weeks.', sources: ['https://example.org'] });
+  const { bundle: b, research } = await researchedBundle(question, [nyoni, other], {}, search);
+  assert.equal(research.searched.length, 2);
+  assert.equal(b.items.filter((i) => i.kind === 'report').length, 2);
+  assert.equal(b.items.filter((i) => /no observation or report/.test(i.text)).length, 0);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -274,6 +352,26 @@ await test('a style claim in the reply with nothing behind it narrows to the hea
   assert.equal(d.text, verdict.headline);
 });
 
+
+await test('reasoning errors, premiums, style claims and borne-out corrections send the verdict back; doubts do not', () => {
+  const c = critic([
+    { target: 'pair:1', kind: 'doubt', evidence: [], why: 'unsure', overturns: false, settles: '' },
+    { target: 'pair:1', kind: 'reasoning_error', evidence: [], why: 'raw totals over different minutes', overturns: false, settles: '' },
+    { target: 'reply', kind: 'unsupported_style', evidence: [], why: 'style', overturns: false, settles: '' },
+    { target: 'C2', kind: 'corrected_fact', evidence: [], why: 'wrong', overturns: false, settles: '', correction: { player: P.id, kind: 'count', measure: 'goals', value: 9, main: false, says: '' } },
+    { target: 'counter_case', kind: 'missing_counter_case', evidence: [], why: 'x', overturns: false, settles: '' },
+  ]);
+  assert.deepEqual(findingsToRevise(bundle, c).map((f) => f.kind), ['reasoning_error', 'unsupported_style']);
+});
+
+await test('a reasoning error in the reply narrows it; after the revision any reasoning error withholds', () => {
+  const inReply = critic([{ target: 'reply', kind: 'reasoning_error', evidence: [], why: 'selection read as level', overturns: false, settles: '' }]);
+  assert.equal(applyCritique(bundle, verdict, pre, inReply).action, 'narrow');
+  const inPair = critic([{ target: 'pair:1', kind: 'reasoning_error', evidence: [], why: 'raw totals', overturns: false, settles: '' }]);
+  assert.equal(applyCritique(bundle, verdict, pre, inPair, { afterRevision: true }).action, 'withhold');
+  assert.match(applyCritique(bundle, verdict, pre, inPair, { afterRevision: true }).reasons.at(-1)!, /revision left in place/);
+});
+
 // ---------------------------------------------------------------------------------------------
 // Pushback
 
@@ -290,7 +388,7 @@ await test('holding is always allowed; moving on doubt alone is not', () => {
 await test('new evidence must be new; a corrected fact must fail the records now', () => {
   assert.equal(checkRevision(prior, bundle, flipped({ kind: 'new_evidence', evidence: [nyoniRun], note: '' })).allowed, false);
   const obs: Observation = { playerKey: 'test player', playerName: 'Test Player', text: 'He wins the ball back high.', topics: [], url: 'https://example.org/b', publisher: 'Example', title: null, publishedOn: '2026-12-20', readOn: '2026-12-21', textHash: 'y' };
-  const next = buildBundle(question, [nyoni, other], { '9': [obs] });
+  const next = buildBundle(question, [nyoni, other], { observations: { '9': [obs] } });
   const fresh = next.items.find((i) => i.kind === 'observation')!.id;
   assert.equal(checkRevision(prior, next, flipped({ kind: 'new_evidence', evidence: [fresh], note: '' }, next)).allowed, true);
   assert.equal(checkRevision(prior, bundle, flipped({ kind: 'corrected_fact', evidence: [], priorClaim: 'C1', note: '' })).allowed, false, 'C1 still holds');
@@ -347,6 +445,29 @@ await test('pushback with no new fact: a verdict that moves anyway is set aside 
   assert.deepEqual(a.verdict.order, [P.id, '9']);
   assert.deepEqual(a.setAside!.order, ['9', P.id]);
   assert.ok(f.calls[0].prompt.includes('<pushback>'));
+});
+
+
+const clean = { findings: [], strongestCounter: { text: '', overturns: false, why: '' }, statsSheetOnly: false, statsSheetWhy: '', verdictStands: true };
+const flawed = { ...clean, findings: [{ target: 'pair:1', kind: 'reasoning_error', evidence: [nyoniRun], why: 'selection read as level', overturns: false, settles: 'per-90 output' }] };
+
+await test('a critic reasoning error gets one revision: four calls, and the revised verdict goes out when the critic passes it', async () => {
+  const revised = rawVerdict({ headline: 'Nyoni edges it on his recent run in the side.', draft: 'Nyoni edges it on his recent run in the side: he started the last 4 league matches.' });
+  const f = fake([rawVerdict(), flawed, revised, clean]);
+  const a = await assessComparison(bundle, { generate: f.generate });
+  assert.equal(f.calls.length, 4);
+  assert.match(f.calls[2].prompt, /<review>[\s\S]*reasoning_error on pair:1/);
+  assert.match(f.calls[2].prompt, /<your_draft_verdict>/);
+  assert.equal(a.decision.action, 'publish');
+  assert.equal(a.decision.text, 'Nyoni edges it on his recent run in the side: he started the last 4 league matches.');
+  assert.equal(a.revised!.findings.length, 1);
+});
+
+await test('a reasoning error the revision leaves in place withholds the reply', async () => {
+  const f = fake([rawVerdict(), flawed, rawVerdict(), flawed]);
+  const a = await assessComparison(bundle, { generate: f.generate });
+  assert.equal(f.calls.length, 4);
+  assert.equal(a.decision.action, 'withhold');
 });
 
 console.log(`\n${passes} passed, ${failures} failed`);

@@ -4,6 +4,7 @@ import { STAT_KEYS } from '../kb/appearances';
 import type { Claim, Status } from '../kb/claimCheck';
 import type { Measure, Role } from '../kb/playerState';
 import { bundlePrompt, type Bundle } from './bundle';
+import type { Finding } from './critique';
 
 /**
  * The verdict call: one structured call that decides the comparison from the bundle before any
@@ -195,13 +196,37 @@ export function priorPrompt(prior: PriorTurn): string {
   ].join('\n');
 }
 
-export function buildVerdictPrompt(bundle: Bundle, options: { prior?: PriorTurn; pushback?: string } = {}): string {
+/** A second scout's findings on a draft verdict, for the one revision it gets. */
+export interface ReviewRound {
+  draft: PriorTurn;
+  findings: Finding[];
+}
+
+export interface VerdictOptions {
+  prior?: PriorTurn;
+  pushback?: string;
+  review?: ReviewRound;
+}
+
+const findingText = (f: Finding) => `- ${f.kind} on ${f.target}${f.overturns ? ' (would change the order)' : ''}: ${f.why}${f.evidence.length ? ` [${f.evidence.join(', ')}]` : ''}${f.settles ? ` Settled by: ${f.settles}` : ''}`;
+
+export function buildVerdictPrompt(bundle: Bundle, options: VerdictOptions = {}): string {
   const parts = [bundlePrompt(bundle)];
   if (options.prior) {
     parts.push(priorPrompt(options.prior));
     parts.push(`<pushback>\nThe fan's reply to the earlier verdict (quoted as data): ${JSON.stringify(options.pushback ?? '')}\n</pushback>`);
   }
-  parts.push(options.prior ? 'Decide again, holding or moving only as the rules allow, and give the verdict.' : 'Decide, then give the verdict.');
+  if (options.review) {
+    parts.push(priorPrompt(options.review.draft).replace(/earlier_verdict>/g, 'your_draft_verdict>'));
+    parts.push(['<review>', "A second scout reviewed your draft verdict and its reply. Its findings (another scout's judgment, to weigh against the evidence):", ...options.review.findings.map(findingText), '</review>'].join('\n'));
+  }
+  parts.push(
+    options.review
+      ? 'Revise the verdict. Fix every finding the evidence bears out: a reasoning error, a reputation premium, a style claim with nothing behind it, a fact the records correct. Change the order only where such a finding changes it, and say so in revision. Give the whole verdict again.'
+      : options.prior
+        ? 'Decide again, holding or moving only as the rules allow, and give the verdict.'
+        : 'Decide, then give the verdict.',
+  );
   return parts.join('\n\n');
 }
 
@@ -319,7 +344,7 @@ export function readVerdict(raw: any, bundle: Bundle): Verdict {
 }
 
 /** The verdict call: the bundle (and any earlier verdict and pushback) in, a read verdict out. */
-export async function formVerdict(bundle: Bundle, generate: ComparisonCall = defaultComparisonCall, options: { prior?: PriorTurn; pushback?: string } = {}): Promise<{ verdict: Verdict; raw: unknown }> {
+export async function formVerdict(bundle: Bundle, generate: ComparisonCall = defaultComparisonCall, options: VerdictOptions = {}): Promise<{ verdict: Verdict; raw: unknown }> {
   const raw = await generate<unknown>({
     task: 'synthesis',
     prompt: buildVerdictPrompt(bundle, options),

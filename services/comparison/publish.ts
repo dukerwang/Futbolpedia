@@ -117,8 +117,24 @@ function correctionHolds(bundle: Bundle, f: Finding): boolean {
   return Boolean(state && checkClaim(state, f.correction.claim).verdict === 'supported');
 }
 
-/** The precheck's decision with the critic's findings applied. */
-export function applyCritique(bundle: Bundle, verdict: Verdict, pre: Decision, critique: Critique): Decision {
+/**
+ * Findings that send the verdict back for its one revision: a reasoning error or reputation premium
+ * wherever it sits, a style claim with nothing behind it, and a correction the records bear out.
+ * Doubts and missing counter-cases don't.
+ */
+export function findingsToRevise(bundle: Bundle, critique: Critique): Finding[] {
+  return critique.findings.filter((f) =>
+    f.kind === 'reasoning_error' || f.kind === 'reputation_premium' || f.kind === 'unsupported_style' ? true : f.kind === 'corrected_fact' ? correctionHolds(bundle, f) : false,
+  );
+}
+
+/**
+ * The precheck's decision with the critic's findings applied. With `afterRevision`, the verdict has
+ * had its one revision, so a reasoning error, reputation premium or borne-out correction the critic
+ * still finds withholds the reply whether or not it changes the order: the reasoning that would go
+ * out is wrong.
+ */
+export function applyCritique(bundle: Bundle, verdict: Verdict, pre: Decision, critique: Critique, options: { afterRevision?: boolean } = {}): Decision {
   if (pre.action === 'withhold') return pre;
   const out: Decision = { ...pre, reasons: [...pre.reasons], findingsActedOn: [], findingsSetAside: [] };
   let withhold = false;
@@ -131,10 +147,10 @@ export function applyCritique(bundle: Bundle, verdict: Verdict, pre: Decision, c
       case 'corrected_fact':
         if (!correctionHolds(bundle, f)) {
           out.findingsSetAside.push({ finding: f, why: "the records don't bear out the correction" });
-        } else if (f.overturns) {
+        } else if (f.overturns || options.afterRevision) {
           withhold = true;
           out.findingsActedOn.push(f);
-          out.reasons.push(`the critic corrected a fact the order rests on (${f.target}): ${f.why}`);
+          out.reasons.push(`the critic corrected a fact${f.overturns ? ' the order rests on' : ''} (${f.target}): ${f.why}`);
         } else {
           narrow = true;
           out.findingsActedOn.push(f);
@@ -143,10 +159,14 @@ export function applyCritique(bundle: Bundle, verdict: Verdict, pre: Decision, c
         break;
       case 'reasoning_error':
       case 'reputation_premium':
-        if (f.overturns) {
+        if (f.overturns || options.afterRevision) {
           withhold = true;
           out.findingsActedOn.push(f);
-          out.reasons.push(`the critic found a ${f.kind.replace('_', ' ')} that changes the order (${f.target}): ${f.why}`);
+          out.reasons.push(`the critic found a ${f.kind.replace('_', ' ')}${f.overturns ? ' that changes the order' : options.afterRevision ? ' that the revision left in place' : ''} (${f.target}): ${f.why}`);
+        } else if (f.target === 'reply') {
+          narrow = true;
+          out.findingsActedOn.push(f);
+          out.reasons.push(`the critic found a ${f.kind.replace('_', ' ')} in the reply: ${f.why}`);
         } else out.findingsSetAside.push({ finding: f, why: "it doesn't change the order" });
         break;
       case 'unsupported_style':

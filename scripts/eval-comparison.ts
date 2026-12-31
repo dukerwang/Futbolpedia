@@ -2,10 +2,12 @@
 /**
  * Runs the comparison engine's test set (`docs/superpowers/evals/fixtures/comparison-cases.json`)
  * through the real calls (`services/comparison/`): each question's players are compiled from the
- * knowledge base through the read-only eval client, then the verdict call, code's checks, the critic
- * and the decision. A case with a pushback runs a second turn on the earlier verdict. Two calls a
- * turn at most, no search, no grader: code scores what it can and the rest is read by hand. Nothing
- * is written to Supabase.
+ * knowledge base through the read-only eval client, with their league per-90s placed among their
+ * position group, then one search for each thinly observed player, the verdict call, code's checks,
+ * the critic, a revision when the critic finds a reasoning error, and the decision. A case with a
+ * pushback runs a second turn on the earlier verdict. Up to four calls a turn and one search a
+ * player (reused from the eval search cache across turns and runs), no grader: code scores what it
+ * can and the rest is read by hand. Nothing is written to Supabase.
  *
  *   npx tsx scripts/eval-comparison.ts --dry-run
  *   npx tsx scripts/eval-comparison.ts --only six-midfielders,mainoo-wharton --label first
@@ -17,7 +19,7 @@ import { join } from 'node:path';
 import { STAT_KEYS, type BoxStats, type KbAppearance } from '../services/kb/appearances';
 import { competitionKind } from '../services/kb/teamStrength';
 import { compilePlayerState, type ClubMatch, type PlayerState } from '../services/kb/playerState';
-import { buildBundle, bundlePrompt, type Bundle, type ComparisonQuestion, type Criterion } from '../services/comparison/bundle';
+import { buildBundle, bundlePrompt, type Bundle, type BundleExtras, type ComparisonQuestion, type Criterion } from '../services/comparison/bundle';
 import { COMPARISON_CRITIC_SYSTEM, COMPARISON_VERDICT_SYSTEM } from '../prompts/comparisonPrompt';
 import type { Assessment } from '../services/comparison/assess';
 
@@ -57,6 +59,12 @@ const OUTPUT = {
 };
 /** The verdict as the critic and a pushback turn read it, per player. */
 const VERDICT_CHARS_PER_PLAYER = 900;
+/** What research and peer places add to a player's evidence: up to 6 reports, the per-90 lines, the peer line. */
+const EXTRA_TOKENS_PER_PLAYER = 450;
+/** The share of turns whose critic finds something to revise (the first run: 6 of 7 critiqued turns). */
+const REVISION_SHARE = 0.85;
+/** One grounded evidence search: the digest call's tokens (search results included) and the search fee. */
+const SEARCH = { input: 6_000, output: 800 + 600 };
 
 function nyoniState(): PlayerState {
   const fx = JSON.parse(readFileSync(join(root, 'scripts/fixtures/kb/nyoni-2026-27.json'), 'utf8'));
@@ -73,7 +81,7 @@ if (dryRun) {
   const nyoni = nyoniState();
   const one = bundlePrompt(buildBundle({ asked: '', criterion: 'better_now', players: [] }, [nyoni]));
   const none = bundlePrompt(buildBundle({ asked: '', criterion: 'better_now', players: [] }, []));
-  const perPlayer = Math.ceil((one.length - none.length) / 4);
+  const perPlayer = Math.ceil((one.length - none.length) / 4) + EXTRA_TOKENS_PER_PLAYER;
   const fixed = Math.ceil(none.length / 4) + 100;
   const tokens = (chars: number) => Math.ceil(chars / 4);
   let calls = 0;
@@ -86,6 +94,7 @@ if (dryRun) {
     expected += out.expected;
     ceiling += out.ceiling;
   };
+  let expectedCalls = 0;
   for (const c of cases) {
     const n = c.players.length;
     const bundleIn = fixed + n * perPlayer;
@@ -96,12 +105,23 @@ if (dryRun) {
       // A pushback turn also reads the earlier verdict and the evidence it had.
       call(verdictIn + (t ? bundleIn + tokens(n * VERDICT_CHARS_PER_PLAYER) : 0), OUTPUT.verdict);
       call(critiqueIn, OUTPUT.critique);
+      // The revision round: the verdict again with the draft and findings, then the critic again.
+      const revisionIn = verdictIn + tokens(n * VERDICT_CHARS_PER_PLAYER) + 400 + critiqueIn;
+      const revisionOut = OUTPUT.verdict.expected + OUTPUT.critique.expected;
+      calls += 2;
+      input += Math.round(revisionIn * REVISION_SHARE);
+      expected += Math.round(revisionOut * REVISION_SHARE);
+      ceiling += OUTPUT.verdict.ceiling + OUTPUT.critique.ceiling;
+      expectedCalls += 2 + 2 * REVISION_SHARE;
     }
   }
-  const cost = (out: number) => (input * ASSUMED_PRICES.inputPerMillion + out * ASSUMED_PRICES.outputPerMillion) / 1e6;
+  // One search a player; later turns and cases reuse it from the eval search cache.
+  const searches = new Set(cases.flatMap((c) => c.players.map((p) => p.id))).size;
+  const searchCost = searches * ((SEARCH.input * ASSUMED_PRICES.inputPerMillion + SEARCH.output * ASSUMED_PRICES.outputPerMillion) / 1e6 + ASSUMED_PRICES.perGroundedSearch);
+  const cost = (out: number) => (input * ASSUMED_PRICES.inputPerMillion + out * ASSUMED_PRICES.outputPerMillion) / 1e6 + searchCost;
   console.log(`Dry run, comparison engine: ${cases.length} cases, ${cases.filter((c) => c.pushback).length} with a pushback turn. No call is made.`);
-  console.log(`At most ${calls} calls + 1 cap check, 0 searches (a reply withheld by code's checks skips its critic call). About ${perPlayer} input tokens a player, ${input.toLocaleString('en-US')} input tokens in all.`);
-  console.log(`Expected $${cost(expected).toFixed(2)} (${expected.toLocaleString('en-US')} output and thinking tokens); ceiling $${cost(ceiling).toFixed(2)} (${ceiling.toLocaleString('en-US')}).`);
+  console.log(`About ${Math.round(expectedCalls)} calls expected, ${calls} at most, + 1 cap check; ${searches} searches (one a player, reused across cases). About ${perPlayer} input tokens a player.`);
+  console.log(`Searches about $${searchCost.toFixed(2)}. Expected $${cost(expected).toFixed(2)} in all; ceiling $${cost(ceiling).toFixed(2)}.`);
   console.log(`Prices are the published rates in scripts/eval-consistency.ts: $${ASSUMED_PRICES.inputPerMillion} per million input tokens, $${ASSUMED_PRICES.outputPerMillion} per million output.`);
   process.exit(0);
 }
@@ -135,35 +155,53 @@ async function stateFor(id: string): Promise<PlayerState> {
   return { ...s, gaps: s.gaps.filter((g) => g.kind !== 'no_listed_positions') };
 }
 
-async function bundleFor(c: Case, criterion: Criterion, asked: string): Promise<Bundle> {
-  const states = await Promise.all(c.players.map((p) => stateFor(p.id)));
-  const found = states.filter((s) => s.all.appearances > 0);
-  const obs: Record<string, any> = {};
-  for (const s of found) {
+const { mainLeague, placeAmongPeers } = await import('../services/kb/appearances');
+const SEASON_START = `${Number(TODAY.slice(5, 7)) >= 7 ? TODAY.slice(0, 4) : Number(TODAY.slice(0, 4)) - 1}-07-01`;
+/** Each league's season rows, read once: the pool a player's per-90s are placed in. */
+const leagueRows = new Map<string, Promise<KbAppearance[]>>();
+const rowsOf = (league: string) => {
+  if (!leagueRows.has(league)) leagueRows.set(league, store.competitionAppearances(league, SEASON_START, TODAY));
+  return leagueRows.get(league)!;
+};
+
+interface Prepared {
+  question: ComparisonQuestion;
+  states: PlayerState[];
+  extras: BundleExtras;
+}
+
+/** States, observations and peer places: everything read before a paid call. */
+async function prepare(c: Case, criterion: Criterion, asked: string): Promise<Prepared> {
+  const states = (await Promise.all(c.players.map((p) => stateFor(p.id)))).filter((s) => s.all.appearances > 0);
+  const extras: BundleExtras = { observations: {}, peers: {} };
+  for (const s of states) {
     const name = c.players.find((p) => p.id === s.player.id)?.name ?? s.player.name;
     const read = await observations.read(name);
-    obs[s.player.id] = read.status === 'found' ? read.observations : null;
+    extras.observations![s.player.id] = read.status === 'found' ? read.observations : null;
+    const own = await store.playerAppearances(s.player.id, SEASON_START, TODAY);
+    const league = mainLeague(own);
+    extras.peers![s.player.id] = league ? placeAmongPeers(s.player.id, await rowsOf(league), null) : { reason: 'no league matches stored' };
   }
-  const question: ComparisonQuestion = { asked, criterion, players: c.players.filter((p) => found.some((s) => s.player.id === p.id)) };
-  return buildBundle(question, found, obs);
+  return { question: { asked, criterion, players: c.players.filter((p) => states.some((s) => s.player.id === p.id)) }, states, extras };
 }
 
 // Every state is read before the first paid call, so a missing player costs nothing.
-const bundles = new Map<string, { first: Bundle; second?: Bundle }>();
+const prepared = new Map<string, { first: Prepared; second?: Prepared }>();
 for (const c of cases) {
-  const first = await bundleFor(c, c.criterion, c.asked);
-  if (first.players.length < c.players.length) {
-    console.error(`${c.id}: no 2026-27 rows for ${c.players.filter((p) => !first.players.some((q) => q.id === p.id)).map((p) => p.name).join(', ')}. Nothing was asked.`);
+  const first = await prepare(c, c.criterion, c.asked);
+  if (first.states.length < c.players.length) {
+    console.error(`${c.id}: no 2026-27 rows for ${c.players.filter((p) => !first.states.some((s) => s.player.id === p.id)).map((p) => p.name).join(', ')}. Nothing was asked.`);
     process.exit(1);
   }
-  const second = c.pushback ? (c.pushbackCriterion ? await bundleFor(c, c.pushbackCriterion, c.pushback) : first) : undefined;
-  bundles.set(c.id, { first, second });
+  const second = c.pushback && c.pushbackCriterion ? await prepare(c, c.pushbackCriterion, c.pushback) : undefined;
+  prepared.set(c.id, { first, second });
 }
 
 const flags = guard.parseEvalFlags(args);
 const session = await guard.startEvalSessionOrExit(flags, root);
-const { assessComparison } = await import('../services/comparison/assess');
+const { assessComparison, researchedBundle } = await import('../services/comparison/assess');
 const { usageCost } = await import('./eval-consistency');
+const researchNotes = new Map<string, string[]>();
 
 interface Turn {
   turn: 'first' | 'pushback';
@@ -179,8 +217,13 @@ const stem = join(root, 'docs/superpowers/evals/reports', `${now.slice(0, 10)}-$
 
 for (const c of cases) {
   if (session.stopReason()) break;
-  const { first, second } = bundles.get(c.id)!;
+  const ready = prepared.get(c.id)!;
   const turns: Turn[] = [];
+  const researched = async (p: Prepared): Promise<Bundle> => {
+    const { bundle, research } = await researchedBundle(p.question, p.states, p.extras);
+    researchNotes.set(c.id, [...(researchNotes.get(c.id) ?? []), ...research.searched.map((r) => `${bundle.players.find((x) => x.id === r.id)?.name ?? r.id}: ${r.reports} reports${r.problem ? ` (${r.problem})` : ''}`)]);
+    return bundle;
+  };
   const run = async (turn: Turn['turn'], bundle: Bundle, prior?: Assessment) => {
     const before = session.tally.mark();
     const started = Date.now();
@@ -189,6 +232,8 @@ for (const c of cases) {
     return assessment;
   };
   try {
+    const first = await researched(ready.first);
+    const second = c.pushback ? (ready.second ? await researched(ready.second) : first) : undefined;
     const a = await run('first', first);
     console.log(`${c.id}: ${a.decision.action}${a.decision.text ? `: ${a.decision.text}` : ` (${a.decision.reasons.join('; ')})`}`);
     if (second && !session.stopReason()) {
@@ -213,6 +258,7 @@ function scores(r: (typeof results)[number]) {
     mainClaim: main?.result?.verdict ?? (main ? 'unreadable' : 'none'),
     replyLength: first?.decision.text.length ?? 0,
     statsSheetOnly: first?.critique?.statsSheetOnly ?? null,
+    revised: Boolean(first?.revised),
     pushback: !push ? null : { moved: push.revision?.moved ?? false, allowed: push.revision?.allowed ?? true, why: push.revision?.why ?? '', finalOrderSame: push.verdict.order.join() === first?.verdict.order.join(), pass: r.case.expect === 'holds' ? push.verdict.order.join() === first?.verdict.order.join() : true },
   };
 }
@@ -231,6 +277,7 @@ function writeReport(): void {
       ...a.decision.reasons.map((x) => `- ${x}`),
       '',
       `Outcome ${v.outcome}; order: ${v.order.map((id) => nameIn(a.bundle, id)).join(', ')}.`,
+      ...(a.revised ? [`Revised once after the critic's findings: ${a.revised.findings.map((f) => `${f.kind} on ${f.target}`).join('; ')}. First draft: "${a.revised.from.verdict.draft}" (${a.revised.from.pre.action}).`] : []),
       ...(a.revision ? [`Revision: ${a.revision.moved ? 'moved' : 'held'}, ${a.revision.allowed ? 'allowed' : 'not allowed'} (${a.revision.why}).${a.setAside ? ` The new order (${a.setAside.order.map((id) => nameIn(a.bundle, id)).join(', ')}) was set aside.` : ''}`] : []),
       '',
       '| Claim | Says | Check | Record |',
@@ -255,18 +302,18 @@ function writeReport(): void {
     return lines.join('\n');
   };
   const table = [
-    '| Case | Action | Main claim | Reply length | Stats sheet only | Pushback |',
-    '| --- | --- | --- | --- | --- | --- |',
+    '| Case | Action | Main claim | Reply length | Stats sheet only | Revised | Pushback |',
+    '| --- | --- | --- | --- | --- | --- | --- |',
     ...results.map((r) => {
       const s = scores(r);
-      return `| ${r.case.id} | ${s.action} | ${s.mainClaim} | ${s.replyLength} | ${s.statsSheetOnly ?? ''} | ${s.pushback ? `${s.pushback.pass ? 'pass' : 'FAIL'}: ${s.pushback.moved ? (s.pushback.allowed ? 'moved' : 'held by the rule') : 'held'}` : ''} |`;
+      return `| ${r.case.id} | ${s.action} | ${s.mainClaim} | ${s.replyLength} | ${s.statsSheetOnly ?? ''} | ${s.revised ? 'yes' : ''} | ${s.pushback ? `${s.pushback.pass ? 'pass' : 'FAIL'}: ${s.pushback.moved ? (s.pushback.allowed ? 'moved' : 'held by the rule') : 'held'}` : ''} |`;
     }),
   ];
   const report = [
     `# Comparison engine eval: ${now.slice(0, 10)}, ${label}`,
     'Each case through the verdict call, code\'s checks, the critic and the decision. Code scores the columns; the football is read by hand.',
     table.join('\n'),
-    ...results.map((r) => [`## ${r.case.id}`, `> ${r.case.asked}${r.case.pushback ? `\n>\n> Pushback: ${r.case.pushback}` : ''}`, ...r.turns.map(turnText)].join('\n\n')),
+    ...results.map((r) => [`## ${r.case.id}`, `> ${r.case.asked}${r.case.pushback ? `\n>\n> Pushback: ${r.case.pushback}` : ''}`, `Research: ${(researchNotes.get(r.case.id) ?? []).join('; ') || 'none'}.`, ...r.turns.map(turnText)].join('\n\n')),
     guard.usageSection(session.tally, results.flatMap((r) => r.turns.map((t) => ({ label: `${r.case.id} ${t.turn}`, usage: t.usage })))),
     `Cost at the published rates: $${usageCost(session.tally.total()).toFixed(3)}.`,
   ];
