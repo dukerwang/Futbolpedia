@@ -8,7 +8,7 @@
  *   npx tsx scripts/test-figure-gate.ts
  */
 import assert from 'node:assert/strict';
-import { expandTables, findFigures, gateUnsupportedFigures, isSupported, matchesSlot, qualifierNear, scopeOf, seasonsIn } from '../services/figureGate';
+import { expandTables, findFigures, gateUnsupportedFigures, isSupported, matchesSlot, qualifierNear, scopeOf, seasonsIn, sentences } from '../services/figureGate';
 import { formatClubReport, type ClubMatch, type LiveClubReport } from '../services/liveFootball';
 import type { FplPlayer } from '../services/liveFootball';
 import { SEGMENT_MARK } from '../services/replyBlocks/segmentGate';
@@ -465,6 +465,24 @@ test('the second half of a season label is not a count', () => {
 test('the length of a match is not a tally', () => {
   assert.deepEqual(findFigures('He covers ground across all 90 minutes, the full 120 minutes too.'), []);
   assert.deepEqual(findFigures('He has played 90 minutes this season.').map((c) => c.value), ['90']);
+});
+
+test('an abbreviation\'s stop does not end a sentence', () => {
+  assert.deepEqual(sentences('He plays as a No. 8 or No. 10 this season. He is quick.'), ['He plays as a No. 8 or No. 10 this season.', 'He is quick.']);
+  assert.deepEqual(sentences('Arsenal vs. Spurs at St. James\' Park. Mr. Smith spoke.'), ["Arsenal vs. Spurs at St. James' Park.", 'Mr. Smith spoke.']);
+  // "No." is an abbreviation only before a number.
+  assert.deepEqual(sentences('He said no. Then he left.'), ['He said no.', 'Then he left.']);
+  // Whitespace inside a sentence is its own, so the gate finds it again in the reply.
+  assert.deepEqual(sentences('He wears No.  7 now. Fine.'), ['He wears No.  7 now.', 'Fine.']);
+});
+
+test('a cut takes the whole sentence around "No. 8 or No. 10", leaving no half of it', () => {
+  const reply = 'He has started as a No. 8 or No. 10 and scored 3 goals in them. He is improving.';
+  const out = gateUnsupportedFigures(reply, 'Premier League this season: 1 goal.');
+  assert.equal(out.text, 'He is improving.');
+  assert.ok(!out.text.includes('No.'));
+  // Supported, it stays whole.
+  assert.equal(gateUnsupportedFigures(reply, 'Premier League this season: 3 goals.').text, reply);
 });
 
 console.log(`${passes} passed, ${failures} failed`);

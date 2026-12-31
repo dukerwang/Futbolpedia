@@ -626,8 +626,35 @@ function introducedBy(shapes: Shape[], i: number): number[] {
   return found;
 }
 
-/** Sentences of a paragraph or list item: a stop followed by a space ends one, so "8.4" stays whole. */
-const sentences = (line: string): string[] => line.split(/(?<=[.!?])\s+(?=\S)/);
+/**
+ * A stop that ends an abbreviation, not a sentence: "No. 8", "vs. Spurs", "St. James' Park",
+ * "Mr. Smith". "No." counts only before a number, so "He said no. Then" still splits.
+ */
+const ABBREVIATION_END = /(?:^|[\s(“"'‘])(?:vs|v|St|Mr|Mrs|Ms|Dr|Jr|Sr|Nos?)\.$/i;
+const continuesAfter = (before: string, after: string): boolean => {
+  const end = before.match(ABBREVIATION_END);
+  if (!end) return false;
+  return /^\s*nos?\.$/i.test(end[0]) ? /^\d/.test(after) : true;
+};
+
+/**
+ * Sentences of a paragraph or list item: a stop followed by a space ends one, so "8.4" stays
+ * whole, and an abbreviation's stop doesn't, so "as a No. 8 or No. 10" is one sentence. Each
+ * sentence is the line's own text, whitespace inside it kept, so `segmentReply` finds it again.
+ */
+export function sentences(line: string): string[] {
+  const out: string[] = [];
+  const stop = /(?<=[.!?])\s+(?=\S)/g;
+  let start = 0;
+  for (let m = stop.exec(line); m; m = stop.exec(line)) {
+    const after = m.index + m[0].length;
+    if (continuesAfter(line.slice(start, m.index), line.slice(after))) continue;
+    out.push(line.slice(start, m.index));
+    start = after;
+  }
+  out.push(line.slice(start));
+  return out;
+}
 
 interface Unit {
   text: string;
