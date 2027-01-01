@@ -63,7 +63,7 @@ const skeletonOf = (b: ReplyBlock): React.ReactNode => {
         case 'ranking':
             return <RankingSkeleton title={b.hint?.title} rows={b.hint?.rows} />;
         default:
-            return <div aria-busy="true" aria-label="Loading" className="h-24 border border-cream-300 dark:border-charcoal-border bg-cream-100/50 dark:bg-charcoal-surface/50 animate-pulse" />;
+            return <div aria-busy="true" aria-label="Loading" className="h-24 rounded-xl border border-cream-300 dark:border-charcoal-border bg-cream-100/50 dark:bg-charcoal-surface/50 motion-safe:animate-pulse" />;
     }
 };
 
@@ -93,7 +93,7 @@ export const ReplyBody: React.FC<ReplyBodyProps> = ({ message, isNew, isError, o
         return (
             <>
                 {leading.map(b => renderOne(b, true))}
-                <div role="alert" className="flex flex-col sm:flex-row sm:items-center gap-3 border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3">
+                <div role="alert" className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3">
                     <span className="material-symbols-outlined text-[20px] text-amber-600 dark:text-amber-400 shrink-0">report</span>
                     <p className="flex-1 text-sm font-sans leading-relaxed text-charcoal/80 dark:text-cream-200/85 break-words">
                         {text || 'Something went wrong while preparing this report.'}
@@ -102,7 +102,7 @@ export const ReplyBody: React.FC<ReplyBodyProps> = ({ message, isNew, isError, o
                         <button
                             type="button"
                             onClick={() => onRetry(message.id)}
-                            className="shrink-0 self-start sm:self-auto min-h-9 px-3 flex items-center gap-1.5 bg-charcoal dark:bg-cream-200 text-cream-50 dark:text-charcoal text-[11px] font-sans font-bold uppercase tracking-widest hover:opacity-90 transition-opacity"
+                            className="shrink-0 self-start sm:self-auto min-h-9 px-3 flex items-center gap-1.5 bg-charcoal dark:bg-cream-200 text-cream-50 dark:text-charcoal rounded-lg text-[13px] font-sans font-semibold hover:opacity-90 transition-opacity"
                         >
                             <span className="material-symbols-outlined text-[16px]">refresh</span>
                             Retry

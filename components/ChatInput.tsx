@@ -60,7 +60,6 @@ interface ChatInputProps {
     mentions?: Mention[],
   ) => void;
   isLoading: boolean;
-  loadingMessage: string;
   /** The Gaffa club control, beside the attach and mention buttons. */
   gaffaControl?: React.ReactNode;
   /** Text to put in the box, ready for the user to finish (a new `id` applies it again). */
@@ -83,7 +82,6 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   sharedEntry,
   onSendMessage,
   isLoading,
-  loadingMessage,
   gaffaControl,
   draft,
   localCards,
@@ -315,7 +313,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             <button
               type="button"
               onClick={challenge.onEnd}
-              className="ml-auto shrink-0 flex items-center gap-1 min-h-8 px-2 text-[11px] font-sans font-bold uppercase tracking-widest text-charcoal/60 dark:text-cream-400 hover:text-red-600 dark:hover:text-red-400"
+              className="ml-auto shrink-0 flex items-center gap-1 min-h-8 px-2 text-[12.5px] font-sans font-medium text-charcoal/65 dark:text-cream-400 hover:text-red-600 dark:hover:text-red-400"
             >
               <span aria-hidden="true" className="material-symbols-outlined text-[14px]">close</span>
               End
@@ -380,9 +378,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             aria-activedescendant={pickerOpen && highlighted !== null ? `mention-suggestions-row-${highlighted}` : undefined}
             className={`relative block w-full bg-transparent text-charcoal dark:text-cream-50 placeholder-charcoal/40 dark:placeholder-cream-400/30 caret-emerald-600 dark:caret-emerald-400 border-none focus:ring-0 resize-none max-h-40 sm:max-h-48 overflow-y-auto scrollbar-hide outline-none ${FIELD_TEXT}`}
             placeholder={
-              isLoading
-                ? loadingMessage
-                : sharedEntry ? 'Ask a follow-up…'
+              sharedEntry
+                ? 'Ask a follow-up…'
                 : typeof window !== 'undefined' && window.innerWidth < 640
                     ? 'Ask, or type @ for a dossier'
                     : 'Ask anything, or type @ to bring in a dossier'
@@ -426,13 +423,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             aria-label={isLoading ? 'Working' : 'Send message'}
             className="flex items-center justify-center size-11 sm:size-10 bg-charcoal dark:bg-emerald-500 text-cream-50 hover:bg-black dark:hover:bg-emerald-400 transition-all group disabled:opacity-50"
           >
-            {isLoading ? (
-              <div className="size-4 border-2 border-white/50 border-t-white rounded-full animate-spin" />
-            ) : (
-              <span className="material-symbols-outlined text-[20px] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform">
-                arrow_forward
-              </span>
-            )}
+            <span aria-hidden="true" className="material-symbols-outlined text-[20px] group-enabled:group-hover:translate-x-0.5 transition-transform">
+              arrow_forward
+            </span>
           </button>
         </div>
       </div>

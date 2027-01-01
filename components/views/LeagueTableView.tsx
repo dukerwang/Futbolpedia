@@ -114,7 +114,7 @@ const FormStrip: React.FC<{ form: string | null }> = ({ form }) => {
   );
 };
 
-const HEAD_CELL = `${CAPTION_TEXT} font-bold`;
+const HEAD_CELL = CAPTION_TEXT;
 
 export const LeagueTableView: React.FC<{ data: TableViewData }> = ({ data }) => {
   const [expanded, setExpanded] = useState(false);
@@ -144,7 +144,7 @@ export const LeagueTableView: React.FC<{ data: TableViewData }> = ({ data }) => 
           </colgroup>
           <thead>
             <tr className={`${HEAD_H} border-b border-cream-300 dark:border-charcoal-border`}>
-              <th scope="col" className={`${HEAD_CELL} pl-3 text-left font-bold`}>
+              <th scope="col" className={`${HEAD_CELL} pl-3 text-left`}>
                 <span className="sr-only">Position</span>
                 <span aria-hidden="true">#</span>
               </th>
@@ -215,9 +215,9 @@ export const LeagueTableView: React.FC<{ data: TableViewData }> = ({ data }) => 
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
-          className={`sm:hidden ${FOOT_H} w-full flex items-center justify-center gap-1.5 border-t border-cream-300 dark:border-charcoal-border text-[11px] font-sans font-bold uppercase tracking-widest text-charcoal/60 dark:text-cream-400/70`}
+          className={`sm:hidden ${FOOT_H} w-full flex items-center justify-center gap-1.5 border-t border-cream-300 dark:border-charcoal-border text-[12.5px] font-sans font-medium text-charcoal/65 dark:text-cream-400/80`}
         >
-          {expanded ? 'Fold table' : `Show all ${data.rows.length} clubs`}
+          {expanded ? 'Fold Table' : `Show All ${data.rows.length} Clubs`}
           <span aria-hidden="true" className={`material-symbols-outlined text-[16px] leading-none transition-transform duration-200 ease-out ${expanded ? 'rotate-180' : ''}`}>
             expand_more
           </span>

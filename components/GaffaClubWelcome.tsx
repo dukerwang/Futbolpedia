@@ -21,21 +21,21 @@ export function gaffaSuggestions(bag: GaffaContextBag | null): Suggestion[] {
   const out: Suggestion[] = [];
   if (bag?.connected) {
     const alert = computeGaffaClubAlerts(bag).find((a) => a.prompt && a.severity !== 'info');
-    if (alert?.prompt) out.push({ icon: 'priority_high', label: 'Needs attention', prompt: alert.prompt });
+    if (alert?.prompt) out.push({ icon: 'priority_high', label: 'Needs Attention', prompt: alert.prompt });
     if (bag.lineup?.starters?.length) {
       const gw = bag.matchup?.gameweek ? `Gameweek ${bag.matchup.gameweek}` : 'saved';
       const opp = bag.matchup?.opponent_club_name ? ` against ${bag.matchup.opponent_club_name}` : '';
-      out.push({ icon: 'groups', label: 'Lineup check', prompt: `Check my ${gw} XI and bench cover${opp}. Who should start?` });
+      out.push({ icon: 'groups', label: 'Lineup Check', prompt: `Check my ${gw} XI and bench cover${opp}. Who should start?` });
     }
     if ((bag.open_auctions?.length ?? 0) > 0 || (bag.open_listings?.some((l) => !l.yours) ?? false)) {
-      out.push({ icon: 'gavel', label: 'Live market', prompt: 'Which live auctions or listings are worth bidding on for my squad?' });
+      out.push({ icon: 'gavel', label: 'Live Market', prompt: 'Which live auctions or listings are worth bidding on for my squad?' });
     }
     if ((bag.free_agents?.length ?? 0) > 0) {
-      out.push({ icon: 'person_add', label: 'Free agents', prompt: 'Which free agent would most improve my weakest starting slot, and what would he cost?' });
+      out.push({ icon: 'person_add', label: 'Free Agents', prompt: 'Which free agent would most improve my weakest starting slot, and what would he cost?' });
     }
   }
   if (out.length < 3) {
-    out.push({ icon: 'shield', label: 'Squad read', prompt: 'Where is my squad strongest and weakest right now?' });
+    out.push({ icon: 'shield', label: 'Squad', prompt: 'Where is my squad strongest and weakest right now?' });
   }
   return out.slice(0, 3);
 }
@@ -73,11 +73,11 @@ export const GaffaClubWelcome: React.FC<{
             type="button"
             onClick={() => onSuggestion(sg.prompt)}
             disabled={disabled}
-            className="btn-new-chat text-left flex items-start gap-3 px-4 py-3 border border-charcoal/10 dark:border-cream-400/15 bg-cream-50/60 dark:bg-charcoal-surface/60 hover:border-charcoal/30 dark:hover:border-cream-400/35 disabled:opacity-40 select-text"
+            className="btn-new-chat text-left flex items-start gap-3 px-4 py-3 rounded-xl border border-charcoal/10 dark:border-cream-400/15 bg-cream-50/60 dark:bg-charcoal-surface/60 hover:border-charcoal/30 dark:hover:border-cream-400/35 disabled:opacity-40 select-text"
           >
             <span className="material-symbols-outlined text-[20px] text-emerald-600 dark:text-emerald-400 mt-0.5">{sg.icon}</span>
             <span className="min-w-0">
-              <span className="block text-[10px] font-sans font-bold uppercase tracking-widest text-charcoal/50 dark:text-cream-400/60">{sg.label}</span>
+              <span className="block text-[12px] font-sans font-medium text-charcoal/65 dark:text-cream-400/80">{sg.label}</span>
               <span className="block font-serif italic text-[15px] leading-snug text-charcoal/85 dark:text-cream-100/85">{sg.prompt}</span>
             </span>
           </button>

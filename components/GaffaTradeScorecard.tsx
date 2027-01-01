@@ -29,7 +29,7 @@ function VerdictScale({ verdict }: { verdict: GaffaTradeVerdict }) {
           />
         ))}
       </div>
-      <div className="mt-1 flex justify-between text-[9px] font-sans font-bold uppercase tracking-widest text-charcoal/40 dark:text-cream-400/45">
+      <div className="mt-1 flex justify-between text-[11px] font-sans text-charcoal/65 dark:text-cream-400/80">
         <span>Hold</span>
         <span>Take</span>
       </div>
@@ -42,16 +42,16 @@ const SCORE_CELLS: Array<{
   hint: string;
   key: 'replacement' | 'coverage' | 'cash_deployable' | 'starter_leverage';
 }> = [
-  { label: 'Replacement', hint: 'Higher → take', key: 'replacement' },
-  { label: 'Coverage', hint: 'Higher → take', key: 'coverage' },
-  { label: 'Cash', hint: 'Higher → take', key: 'cash_deployable' },
-  { label: 'Leverage', hint: 'Higher → hold', key: 'starter_leverage' },
+  { label: 'Replacement', hint: 'Higher means take', key: 'replacement' },
+  { label: 'Coverage', hint: 'Higher means take', key: 'coverage' },
+  { label: 'Cash', hint: 'Higher means take', key: 'cash_deployable' },
+  { label: 'Leverage', hint: 'Higher means hold', key: 'starter_leverage' },
 ];
 
 function ScoreTicks({ value }: { value: number }) {
   const n = Math.max(1, Math.min(5, Math.round(value)));
   return (
-    <div className="flex gap-0.5" aria-hidden="true">
+    <div className="mt-1.5 flex gap-0.5" aria-hidden="true">
       {[1, 2, 3, 4, 5].map((i) => (
         <span
           key={i}
@@ -78,15 +78,15 @@ function ScoreCell({
   return (
     <div className="min-w-0">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[10px] font-sans font-bold uppercase tracking-widest text-charcoal/50 dark:text-cream-400/50">
+        <span className="text-[12px] font-sans font-medium text-charcoal/65 dark:text-cream-400/80">
           {label}
         </span>
-        <span className="font-serif text-sm text-charcoal dark:text-cream-100 tabular-nums">
+        <span className="font-serif text-sm text-charcoal dark:text-cream-100 [font-variant-numeric:lining-nums_tabular-nums]">
           {value}/5
         </span>
       </div>
       <ScoreTicks value={value} />
-      <p className="mt-1 text-[10px] font-sans uppercase tracking-wide text-charcoal/40 dark:text-cream-400/40">
+      <p className="mt-1 text-[11px] font-sans text-charcoal/65 dark:text-cream-400/80">
         {hint}
       </p>
     </div>
@@ -107,21 +107,21 @@ export const GaffaTradeScorecardView: React.FC<{ card: GaffaTradeScorecard }> = 
   ].filter((n) => n.text);
 
   return (
-    <div className="border border-cream-300 dark:border-charcoal-border bg-cream-50/60 dark:bg-charcoal-surface/60 px-3.5 py-3 sm:px-4">
+    <div className="rounded-xl border border-cream-300 dark:border-charcoal-border bg-cream-50/60 dark:bg-charcoal-surface/60 px-3.5 py-3 sm:px-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="text-[10px] font-sans font-bold uppercase tracking-widest text-charcoal/50 dark:text-cream-400/50">
-            Trade lock
+          <span className="text-[13px] font-sans font-semibold text-charcoal dark:text-cream-100">
+            Trade Verdict
           </span>
           {card.involved_slots && card.involved_slots.length > 0 && (
-            <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 bg-charcoal/5 dark:bg-cream-400/10 text-charcoal/60 dark:text-cream-300/70">
+            <span className="text-[12px] font-sans text-charcoal/65 dark:text-cream-400/80">
               {card.involved_slots.join(' / ')}
             </span>
           )}
         </div>
         <span className="font-serif italic text-charcoal dark:text-cream-100">
           {VERDICT_LABEL[card.verdict]}
-          <span className="not-italic font-sans text-[11px] uppercase tracking-wider text-charcoal/45 dark:text-cream-400/45 ml-2">
+          <span className="not-italic font-sans text-[12px] text-charcoal/65 dark:text-cream-400/80 ml-2">
             {card.confidence} confidence
           </span>
         </span>
@@ -158,7 +158,7 @@ export const GaffaTradeScorecardView: React.FC<{ card: GaffaTradeScorecard }> = 
               key={n.label}
               className="text-[13px] font-sans font-light leading-relaxed text-charcoal/75 dark:text-cream-200/75"
             >
-              <span className="font-sans text-[10px] font-bold uppercase tracking-widest text-charcoal/45 dark:text-cream-400/45 mr-2">
+              <span className="font-semibold text-charcoal dark:text-cream-100 mr-1.5">
                 {n.label}
               </span>
               {n.text}
@@ -169,8 +169,8 @@ export const GaffaTradeScorecardView: React.FC<{ card: GaffaTradeScorecard }> = 
 
       {card.what_would_flip ? (
         <p className="mt-3 text-[13px] font-sans font-light leading-relaxed text-charcoal/75 dark:text-cream-200/75">
-          <span className="font-sans text-[10px] font-bold uppercase tracking-widest text-charcoal/45 dark:text-cream-400/45 mr-2">
-            Would flip
+          <span className="font-semibold text-charcoal dark:text-cream-100 mr-1.5">
+            What would change it
           </span>
           {card.what_would_flip}
         </p>

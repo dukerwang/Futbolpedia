@@ -32,10 +32,10 @@ export const InkLabel: React.FC<InkLabelProps> = ({ ink, name, when, title, size
   const s = SIZE[size];
   const layout = wrap ? 'flex-wrap gap-y-0.5' : compact ? 'shrink-0 max-w-[65%]' : '';
   const whenClass = wrap
-    ? `whitespace-nowrap font-mono ${s.when}`
+    ? `whitespace-nowrap tabular-nums ${s.when}`
     : compact
       ? `truncate ${s.text}`
-      : `shrink-0 font-mono ${s.when}`;
+      : `shrink-0 tabular-nums ${s.when}`;
   const mark = <span aria-hidden="true" className={`shrink-0 rotate-45 rounded-[1px] ${s.mark} ${INK_DOT[ink]}`} />;
   const label = <span className={`font-medium ${s.text} ${compact || wrap ? 'shrink-0 whitespace-nowrap' : 'truncate'} ${INK_TEXT[ink]}`}>{name}</span>;
   return (

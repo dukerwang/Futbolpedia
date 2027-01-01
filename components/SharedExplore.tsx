@@ -3,6 +3,8 @@ import type { ChatMessage } from '../types';
 import { fetchCardOutlines, type CardOutline } from '../services/cardClient';
 import { sharedPlayers, sharedTopic, sharedIsGaffa, relatedQuestions } from '../services/sharedExplore';
 import { positionCodes } from '../constants/ratingTiers';
+import { overallText } from './hub/editionInk';
+import { VersionLabel } from './views/viewParts';
 
 interface Props {
   messages: ChatMessage[];
@@ -17,7 +19,7 @@ function PlayerLink({ card, onOpenCard, compact }: {
   const { basicInfo: player, ratings, version, path } = card;
   if (!path) return null;
   const current = version?.type === 'current' || card.isCurrentRating;
-  const edition = current ? 'Current form' : version?.label || 'Player card';
+  const edition = current ? 'Current Form' : version?.label || 'Player card';
   return (
     <a href={path}
       aria-label={`Open ${player.name}’s player card, ${edition}, ${ratings.overall} overall`}
@@ -28,20 +30,17 @@ function PlayerLink({ card, onOpenCard, compact }: {
       }}
       className="group block bg-cream-50 dark:bg-charcoal-surface text-charcoal dark:text-cream-50 rounded-2xl border border-charcoal/15 dark:border-charcoal-border px-4 py-3 @[960px]:px-5 @[960px]:py-4 transition-colors hover:border-emerald-700 dark:hover:border-emerald-400 focus-visible:outline-2 focus-visible:outline-emerald-700 dark:focus-visible:outline-emerald-400">
       <div className="flex items-center justify-between gap-2 mb-2">
-        <span className="font-mono uppercase tracking-[.14em] text-[10px] font-medium text-emerald-700 dark:text-emerald-400">{edition}</span>
+        <VersionLabel label={edition} />
         <span aria-hidden="true" className="material-symbols-outlined text-[18px] text-emerald-700 dark:text-emerald-400 group-hover:translate-x-0.5 transition-transform">arrow_outward</span>
       </div>
       <div className="flex items-center gap-4">
-        <div className="text-center shrink-0">
-          <div className="font-serif font-bold text-[38px] leading-none text-emerald-700 dark:text-emerald-400 [font-variant-numeric:lining-nums]">{ratings.overall}</div>
-          <div className="mt-1 font-mono text-[10px] tracking-[.12em] text-charcoal/70 dark:text-cream-400">OVR</div>
-        </div>
+        <div className={`shrink-0 font-serif font-extrabold text-[40px] leading-none tracking-[-0.03em] [font-variant-numeric:lining-nums_tabular-nums] ${overallText(ratings.overall)}`}>{ratings.overall}</div>
         <div className="min-w-0">
           <h3 className="font-serif text-[22px] leading-tight font-bold break-words">{player.name}</h3>
-          <p className="text-xs mt-1 text-charcoal/70 dark:text-cream-400">{[player.club, positionCodes(player.position), current && ratings.potential > 0 && ratings.potential + ' POT'].filter(Boolean).join(' · ')}</p>
+          <p className="text-xs mt-1 text-charcoal/70 dark:text-cream-400">{[player.club, positionCodes(player.position), current && ratings.potential > 0 && `Potential ${ratings.potential}`].filter(Boolean).join(' · ')}</p>
         </div>
       </div>
-      {card.archetype && <p className="text-[13px] text-emerald-700 dark:text-emerald-400 mt-2 leading-snug">{card.archetype}</p>}
+      {card.archetype && <p className="font-serif italic text-[14px] text-emerald-700 dark:text-emerald-400 mt-2 leading-snug">{card.archetype}</p>}
       {!compact && card.keyAttributes.length > 0 && (
         <dl className="hidden @[960px]:grid gap-1.5 mt-3 pt-3 border-t border-charcoal/15 dark:border-charcoal-border text-[13px]">
           {card.keyAttributes.slice(0, 3).map(a => (
@@ -78,7 +77,7 @@ export function SharedExplore({ messages, gaffa, onOpenCard, onAsk }: Props) {
       )}
       {library && questions.length > 0 && (
         <section className="order-4 min-w-0">
-          <h2 className="text-[11px] font-bold tracking-[.16em] uppercase text-emerald-700 dark:text-emerald-400 mb-2">Related questions</h2>
+          <h2 className="font-serif font-bold text-[18px] leading-tight mb-3">Related Questions</h2>
           {questions.map(q => (
             <button type="button" key={q} onClick={() => onAsk(q)}
               className="flex items-center gap-3 py-3 text-left text-[14px] leading-snug border-t border-charcoal/15 dark:border-charcoal-border w-full hover:text-emerald-700 dark:hover:text-emerald-400 focus-visible:outline-emerald-500">

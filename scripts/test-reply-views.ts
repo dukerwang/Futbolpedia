@@ -4,8 +4,8 @@
  * (top four, bottom three, a neighbour either side of a highlighted club, no gap that hides a
  * single row, small groups left whole), a highlighted club is marked, the comparison draws the
  * card's own attribute groups and takes the goalkeeper cases apart, a ranking offers Scout only
- * for a player with no card and only when the surface can queue one, version pills take the
- * card's tone, and every skeleton says it is pending. Drawn from the gallery's fixtures with
+ * for a player with no card and only when the surface can queue one, versions take the library's
+ * ink, and every skeleton says it is pending. Drawn from the gallery's fixtures with
  * static markup. No network, no model.
  *
  * Usage:
@@ -18,7 +18,7 @@ import { LeagueTableSkeleton, LeagueTableView, keptRows, tableSkeletonProps } fr
 import { ComparisonSkeleton, ComparisonView } from '../components/views/ComparisonView';
 import { RankingSkeleton, RankingView } from '../components/views/RankingView';
 import { PitchBlockView, PitchSkeleton } from '../components/views/PitchBlockView';
-import { clubKey, signed, versionPillOf } from '../components/views/viewParts';
+import { clubKey, signed, versionPartsOf } from '../components/views/viewParts';
 import { isCardedEntry } from '../components/views/viewData';
 import * as fx from '../components/views/fixtures';
 
@@ -67,7 +67,7 @@ test('highlighted clubs are marked, and a name matches however the feed spells i
 test('a folded phone table says how many rows each gap hides and offers the full table', () => {
   const out = html(React.createElement(LeagueTableView, { data: fx.tableLeague }));
   assert.match(out, /· · ·\s+12 more/);
-  assert.match(out, /Show all 20 clubs/);
+  assert.match(out, /Show All 20 Clubs/);
   // Every row is in the markup (folded ones are `hidden sm:table-row`), so desktop shows the whole table.
   assert.equal(count(out, /\bh-8\b/g), 20);
   assert.equal(count(out, /hidden sm:table-row/g), 12);
@@ -75,7 +75,7 @@ test('a folded phone table says how many rows each gap hides and offers the full
 
 test('small groups and a feed with no form: no footer, no form column, dashes for gaps', () => {
   const small = html(React.createElement(LeagueTableView, { data: fx.tableSmallGroups }));
-  assert.doesNotMatch(small, /Show all/);
+  assert.doesNotMatch(small, /Show All/);
   assert.match(small, /Group A/);
   assert.match(small, /Group B/);
   const bare = html(React.createElement(LeagueTableView, { data: fx.tableNoForm }));
@@ -135,12 +135,12 @@ test('names open their cards only when the surface can open one', () => {
   assert.doesNotMatch(without, /Open Pedri/);
 });
 
-test('different versions each wear a pill; the same version is named once in the caption', () => {
+test('different versions are each named; the same version is named once in the caption', () => {
   const same = html(React.createElement(ComparisonView, { data: fx.comparisonOutfield }));
   assert.match(same, /Comparison · Current Form/);
   const mixed = html(React.createElement(ComparisonView, { data: fx.comparisonVersions }));
-  assert.match(mixed, /Prime · 2008–11/);
-  assert.match(mixed, /Current · Nov 2026/);
+  assert.match(mixed, />Prime<.*>2008–11</);
+  assert.match(mixed, />Current Form<.*>Nov 2026</);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -186,13 +186,13 @@ test('the pitch keeps the figure inside the frame, with one caption', () => {
   assert.match(out, /or Merino/);
 });
 
-test('version pills take the tone of the card header', () => {
-  assert.deepEqual(versionPillOf('Current Form (Nov 2026)'), { tone: 'emerald', text: 'Current · Nov 2026' });
-  assert.deepEqual(versionPillOf('Prime Zenith (2003-06)'), { tone: 'amber', text: 'Prime · 2003–06' });
-  assert.deepEqual(versionPillOf('Season (2015-16)'), { tone: 'amber', text: 'Season · 2015–16' });
-  assert.equal(versionPillOf('Paris Saint-Germain era (2017-20)')?.tone, 'blue');
-  assert.equal(versionPillOf(''), null);
-  assert.equal(versionPillOf(undefined), null);
+test('versions take the ink and wording of the library', () => {
+  assert.deepEqual(versionPartsOf('Current Form (November 2026)'), { ink: 'current', name: 'Current Form', when: 'Nov 2026' });
+  assert.deepEqual(versionPartsOf('Prime Zenith (2003-06)'), { ink: 'prime', name: 'Prime', when: '2003–06' });
+  assert.deepEqual(versionPartsOf('Season (2015-16)'), { ink: 'season', name: 'Season', when: '2015–16' });
+  assert.deepEqual(versionPartsOf('Paris Saint-Germain era (2017-20)'), { ink: 'era', name: 'Paris Saint-Germain Era', when: '2017–20' });
+  assert.equal(versionPartsOf(''), null);
+  assert.equal(versionPartsOf(undefined), null);
 });
 
 test('every skeleton says it is pending, and draws no figures', () => {

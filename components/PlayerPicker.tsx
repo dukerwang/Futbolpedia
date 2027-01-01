@@ -58,11 +58,11 @@ export const PlayerPicker: React.FC<PlayerPickerProps> = ({
       }`}
     >
       <div className="flex items-center justify-between px-4 pt-2.5 pb-1.5 border-b border-charcoal/10 dark:border-cream-400/10">
-        <span className="text-[10px] font-sans font-bold uppercase tracking-widest text-charcoal/50 dark:text-cream-400/60">
+        <span className="text-[12px] font-sans font-medium text-charcoal/65 dark:text-cream-400/80">
           {title}
         </span>
         {searching && (
-          <span className="text-[10px] font-sans text-charcoal/40 dark:text-cream-400/50">Loading shared cards…</span>
+          <span className="text-[12px] font-sans text-charcoal/65 dark:text-cream-400/80">Loading shared cards…</span>
         )}
       </div>
       <ul
@@ -103,7 +103,7 @@ export const PlayerPicker: React.FC<PlayerPickerProps> = ({
                   {row.label}
                 </span>
                 {row.hint && (
-                  <span className="shrink-0 text-[10px] font-sans font-bold uppercase tracking-widest text-charcoal/40 dark:text-cream-400/50">
+                  <span className="shrink-0 text-[12px] font-sans font-medium text-charcoal/65 dark:text-cream-400/80">
                     {row.hint}
                   </span>
                 )}

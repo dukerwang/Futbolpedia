@@ -1,34 +1,38 @@
 import React, { useState } from 'react';
-import { pillClass, type PillTone } from '../pills';
+import { InkLabel } from '../EditionLabel';
+import type { EditionInk } from '../hub/editionInk';
 import { clubKey } from './viewData';
 
 /** Small pieces the views share. Pure: nothing here reads a service. */
 
-/** "2013-14" and "2013/14" as "2013–14", the way the card pills write a season. */
-export const formatWindow = (text: string): string => text.replace(/(\d{4})\s*[-/–]\s*(\d{2,4})/g, '$1–$2');
+/** "2013-14" and "2013/14" as "2013–14", and "December 2026" as "Dec 2026", the way cards write them. */
+export const formatWindow = (text: string): string =>
+  text
+    .replace(/(\d{4})\s*[-/–]\s*(\d{2,4})/g, '$1–$2')
+    .replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*(?= \d{4}\b)/g, '$1');
 
 /**
  * A card's `version.label` ("Current Form (Nov 2026)", "Prime Zenith (2003-06)", "Season (2015-16)",
- * "PSG era (2017-20)") as the same pill the card header wears: its tone and a short text.
+ * "PSG era (2017-20)") read into the parts the library's edition label draws: its ink, the
+ * version's name and the window it covers.
  */
-export function versionPillOf(label: string | undefined | null): { tone: PillTone; text: string } | null {
+export function versionPartsOf(label: string | undefined | null): { ink: EditionInk; name: string; when: string } | null {
   const raw = label?.trim();
   if (!raw) return null;
   const match = raw.match(/^(.*?)\s*\((.*)\)\s*$/);
   const name = (match ? match[1] : raw).trim();
-  const window = match ? formatWindow(match[2].trim()) : '';
-  const join = (head: string) => (window ? `${head} · ${window}` : head);
-  if (/^current\b/i.test(name)) return { tone: 'emerald', text: join('Current') };
-  if (/^prime\b/i.test(name)) return { tone: 'amber', text: join('Prime') };
-  if (/^season\b/i.test(name)) return { tone: 'amber', text: join('Season') };
-  if (/\bera\b/i.test(name)) return { tone: 'blue', text: join(name) };
-  return { tone: 'neutral', text: join(name) };
+  const when = match ? formatWindow(match[2].trim()) : '';
+  if (/^current\b/i.test(name)) return { ink: 'current', name: 'Current Form', when };
+  if (/^prime\b/i.test(name)) return { ink: 'prime', name: 'Prime', when };
+  if (/^season\b/i.test(name)) return { ink: 'season', name: 'Season', when };
+  if (/\bera\b/i.test(name)) return { ink: 'era', name: name.replace(/\bera$/, 'Era'), when };
+  return { ink: 'older', name, when };
 }
 
-export const VersionPill: React.FC<{ label: string | undefined | null }> = ({ label }) => {
-  const pill = versionPillOf(label);
-  if (!pill) return null;
-  return <span className={pillClass(pill.tone, 'xs')}>{pill.text}</span>;
+/** A card's version, written the way the library writes it. */
+export const VersionLabel: React.FC<{ label: string | undefined | null; className?: string }> = ({ label, className }) => {
+  const parts = versionPartsOf(label);
+  return parts ? <InkLabel {...parts} size="xs" className={className} /> : null;
 };
 
 export { clubKey };
@@ -54,7 +58,7 @@ export const ScoutAction: React.FC<{ name: string; onScoutName?: (name: string) 
         setSent(true);
         onScoutName(name);
       }}
-      className="group/scout shrink-0 inline-flex items-center gap-1 min-h-9 pl-2 pr-1 -mr-1 text-[11px] font-sans font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-400 disabled:text-charcoal/45 dark:disabled:text-cream-400/55"
+      className="group/scout shrink-0 inline-flex items-center gap-1 min-h-9 pl-2 pr-1 -mr-1 text-[13px] font-sans font-semibold text-emerald-700 dark:text-emerald-400 disabled:text-charcoal/65 dark:disabled:text-cream-400/80"
     >
       {sent ? 'On the desk' : 'Scout'}
       <span

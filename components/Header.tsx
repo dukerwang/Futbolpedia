@@ -50,7 +50,6 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
             <div className="hidden sm:flex flex-col">
                 <h1 className="text-charcoal dark:text-cream-50 text-xl font-serif font-bold tracking-tight leading-none">Futbolpedia</h1>
-                <span className="text-[10px] text-cream-800 dark:text-cream-400 uppercase tracking-[0.2em] mt-0.5">Analysis Tool</span>
             </div>
         </button>
         
@@ -67,7 +66,7 @@ export const Header: React.FC<HeaderProps> = ({
                 aria-label={scoutBusy > 0 ? `Scout, rating ${scoutBusy}` : 'Scout: rate a player'}
             >
                 <span aria-hidden="true" className="material-symbols-outlined text-[19px] block">person_search</span>
-                <span aria-hidden="true" className="text-[11px] font-sans font-bold uppercase tracking-widest">Scout</span>
+                <span aria-hidden="true" className="text-[13.5px] font-sans font-semibold">Scout</span>
                 {scoutBusy > 0 && (
                     <span className="absolute -top-1.5 -right-1.5 flex size-[18px] items-center justify-center">
                         <span aria-hidden="true" className="absolute inset-0 rounded-full border-2 border-emerald-500/30 border-t-emerald-500 motion-safe:animate-spin" />

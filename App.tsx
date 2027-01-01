@@ -1592,7 +1592,6 @@ const App: React.FC = () => {
                         sharedEntry={Boolean(sharedMessageIds)}
                         onSendMessage={handleSendMessage}
                         isLoading={isLoading}
-                        loadingMessage={loadingMessage}
                         gaffaControl={
                           <GaffaClubChip
                             connected={Boolean(gaffaGrant)}
