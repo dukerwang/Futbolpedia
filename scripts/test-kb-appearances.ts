@@ -41,6 +41,7 @@ import {
 import { memoryAppearanceStore, supabaseAppearanceStore, type AppearanceStore } from '../services/kb/appearancesStore';
 import { KEEP_SEASONS_BACK, createAppearanceFill, currentSeasonNumber, seasonNumberLabel, seasonNumberSettled } from '../services/kb/appearancesFill';
 import { KB_DB_CEILING_BYTES, ceilingFromEnv, createSizeGuard } from '../services/kb/sizeGuard';
+import { retotalSeason } from '../services/kb/retotal';
 import { PAUSE_AFTER, PAUSE_MS, createEspnPacer } from '../services/kb/espnPacer';
 import { createKbRecords, parseMetrics, readPercentileWindow } from '../services/kb/records';
 import { createSeasonFigures, describeSeasonFigures, readSeasonFigures } from '../services/kb/seasonFigures';
@@ -536,6 +537,79 @@ await test('the hourly fill reads the recent scoreboards, then club seasons, and
   assert.equal(again.filter((u) => u.includes('/summary?')).length, 0, 'read and skipped-for-good matches are not fetched again');
   assert.equal(again.filter((u) => u.includes('scoreboard?dates=20261121')).length, 0, 'a finished day is kept');
   assert.ok(again.every((u) => !u.includes('/teams/359/schedule?season=2026')), 'a schedule in progress is reused for a week');
+});
+
+await test('a server replaced before its totals leaves the match unread, and the next server reads and adds it up', async () => {
+  // The live host replaces the server often, losing its memory and disk. Here the first server dies
+  // while it adds up the season, after reading the match: that match must not count as read.
+  const clock = fakeClock();
+  const { getJson, asked } = fakeEspn();
+  const store = memoryAppearanceStore();
+  let died!: () => void;
+  const dying = new Promise<void>((resolve) => (died = resolve));
+  const first = createAppearanceFill({
+    pacer: createEspnPacer({ getJson, cache: memoryCache(), now: clock.now, sleep: clock.sleep }),
+    store: { ...store, writeSeasons: () => (died(), new Promise<void>(() => {})) },
+    teams: async () => [ARSENAL, NEWCASTLE],
+    leagues: ENG1,
+    cache: memoryCache(),
+    now: clock.now,
+    log: () => {},
+  });
+  void first.tick();
+  await dying;
+  assert.deepEqual([...(await store.readMatches(['401879232']))], [], 'not marked read before its totals are written');
+  assert.deepEqual(await store.readSeasons({ espnId: '238262' }), []);
+  const next = createAppearanceFill({
+    pacer: createEspnPacer({ getJson, cache: memoryCache(), now: clock.now, sleep: clock.sleep }),
+    store,
+    teams: async () => [ARSENAL, NEWCASTLE],
+    leagues: ENG1,
+    cache: memoryCache(),
+    now: clock.now,
+    log: () => {},
+  });
+  const done = await next.tick();
+  assert.equal(done!.matches, 1);
+  assert.equal(asked.filter((u) => u.endsWith('summary?event=401879232')).length, 2, 'read again by the next server');
+  assert.deepEqual([...(await store.readMatches(['401879232']))], ['401879232']);
+  const rice = await store.readSeasons({ espnId: '238262' });
+  assert.deepEqual(rice.map((r) => [r.season, r.competition, r.frozen, r.stats.appearances.value]), [['2026-27', 'eng.1', false, 1]]);
+});
+
+await test("a new match re-adds the club's whole season, so totals an earlier server missed are caught up", async () => {
+  const clock = fakeClock();
+  const { getJson } = fakeEspn();
+  const p = parsed('401879232');
+  // An earlier match of Rice's is stored and marked read, but its totals were never written.
+  const earlier = p.appearances.filter((a) => a.clubId === '359').map((a) => ({ ...a, matchId: '900', date: '2026-11-08' }));
+  const store = memoryAppearanceStore();
+  await store.writeMatch({ ...p.match, id: '900', date: '2026-11-08', appearances: earlier.length }, earlier, '2026-11-09');
+  const fill = createAppearanceFill({ pacer: createEspnPacer({ getJson, now: clock.now, sleep: clock.sleep }), store, teams: async () => [ARSENAL, NEWCASTLE], leagues: ENG1, now: clock.now, log: () => {} });
+  await fill.tick();
+  const rice = (await store.readSeasons({ espnId: '238262' })).find((r) => r.competition === 'eng.1')!;
+  assert.equal(rice.stats.appearances.value, 2, 'the stored match and the new one');
+  assert.equal(rice.readOn, TODAY);
+});
+
+await test('the catch-up adds open club seasons up again from their stored matches, counting before it writes', async () => {
+  const p = parsed('401879232');
+  const store = memoryAppearanceStore();
+  await store.writeMatch(p.match, p.appearances, TODAY);
+  const stale = seasonRowsFrom(p.appearances.filter((a) => a.clubId === '359'), '2026-11-01', TODAY, false);
+  const riceKey = 'espn:238262';
+  const stored = stale.map((r) => ({ playerKey: r.playerKey, club: r.club, competition: r.competition, appearances: r.playerKey === riceKey ? 0 : r.stats.appearances.value, minutes: r.stats.minutes?.value ?? null }));
+  const counted = await retotalSeason({ store, label: '2026-27', clubs: ['359', '361', '359'], stored, today: TODAY, apply: false });
+  const arsenal = p.appearances.filter((a) => a.clubId === '359').length;
+  const newcastle = p.appearances.filter((a) => a.clubId === '361').length;
+  assert.deepEqual(counted, { label: '2026-27', clubSeasons: 2, rows: arsenal + newcastle, added: newcastle, changed: 1, same: arsenal - 1, written: 0 });
+  assert.deepEqual(await store.readSeasons({ espnId: '238262' }), [], 'counting writes nothing');
+  const stopped = await retotalSeason({ store, label: '2026-27', clubs: ['359', '361'], stored, today: TODAY, apply: true, mayWrite: async () => false });
+  assert.equal(stopped.written, 0, 'over the ceiling, nothing is written');
+  const applied = await retotalSeason({ store, label: '2026-27', clubs: ['359', '361'], stored, today: TODAY, apply: true, mayWrite: async () => true });
+  assert.equal(applied.written, arsenal + newcastle);
+  const rice = await store.readSeasons({ espnId: '238262' });
+  assert.deepEqual(rice.map((r) => [r.season, r.frozen, r.stats.appearances.value, r.readOn]), [['2026-27', false, 1, TODAY]]);
 });
 
 await test('the fill stops when the day is spent and carries on later; settled seasons are frozen and never read again', async () => {

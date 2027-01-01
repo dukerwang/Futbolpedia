@@ -1,6 +1,6 @@
 import { ESPN_SITE, ESPN_STANDINGS, LIVE_LEAGUES, findClub, type EspnTeam, type LiveLeague } from '../liveFootball';
 import type { PermanentStore } from '../historyFootball';
-import { parseListedMatches, parseMatchSummary, seasonRowsFrom, SEASON_SETTLE_DAYS, type ListedMatch } from './appearances';
+import { parseListedMatches, parseMatchSummary, seasonRowsFrom, seasonSettled, SEASON_SETTLE_DAYS, type KbAppearance, type KbMatch, type ListedMatch } from './appearances';
 import type { AppearanceStore } from './appearancesStore';
 import type { EspnPacer, Lane } from './espnPacer';
 import { createSizeGuard, type SizeGuard } from './sizeGuard';
@@ -19,6 +19,13 @@ import { parseSeasonClubs, seasonEndDate, seasonLabel, seasonOfDate } from './te
  *   with a stored snapshot), then every club in a covered league. A club's schedule gives its
  *   matches in every competition; a match two clubs in scope played is read once.
  * A tool that misses reads one club's season in progress through on the demand lane (`fillClub`).
+ *
+ * A match of a season still open is marked read (its `kb_matches` row) only once the club seasons it
+ * touched are added up with it, a list or a club at a time (`commit`). The live host replaces the
+ * server long before a pass ends, so totals left for the end of a pass were never written, and the
+ * next server took the stored matches as done. Cut short now, a pass leaves those matches unread and
+ * the next one reads and adds them up again. A settled season's match is written as it is read and
+ * added up once its club season is whole, which every pass checks again.
  *
  * Per-match rows are kept for the season in progress and the one before it (`KEEP_SEASONS_BACK`),
  * which the 12-month window and percentiles read. An older club season's rows are deleted once it
@@ -96,6 +103,25 @@ export const seasonNumberLabel = (league: string, n: number): string => (CALENDA
 export const seasonNumberSettled = (league: string, n: number, today: string): boolean =>
   addDays(CALENDAR_LEAGUES.has(league) ? `${n}-12-31` : seasonEndDate(n), SEASON_SETTLE_DAYS) < today;
 
+/**
+ * A club season's rows as its appearances add up: the stored ones and any read but not yet stored
+ * (`pending`). Only that club's half, with that season's label, counts.
+ */
+export async function clubSeasonRows(
+  store: Pick<AppearanceStore, 'clubSeasonAppearances'>,
+  clubId: string,
+  label: string,
+  today: string,
+  complete: boolean,
+  pending: KbAppearance[] = [],
+): Promise<ReturnType<typeof seasonRowsFrom>> {
+  const byKey = new Map<string, KbAppearance>();
+  for (const r of [...(await store.clubSeasonAppearances(clubId, label)), ...pending]) {
+    if (r.clubId === clubId && r.season === label) byKey.set(`${r.playerId}|${r.matchId}`, r);
+  }
+  return byKey.size ? seasonRowsFrom([...byKey.values()], today, today, complete) : [];
+}
+
 export function createAppearanceFill(options: {
   pacer: EspnPacer;
   store: AppearanceStore;
@@ -156,10 +182,14 @@ export function createAppearanceFill(options: {
     failed: number;
     /** Club seasons a read touched: `${clubId}|${label}`. */
     touched: Set<string>;
+    /** Matches of open seasons read but not yet marked read: written by `commit`, after their totals. */
+    pending: { match: KbMatch; rows: KbAppearance[] }[];
+    /** Season rows written. */
+    seasonRows: number;
     /** Why writing stopped mid-pass. */
     stopped?: string;
   }
-  const newCounts = (): Counts => ({ matches: 0, appearances: 0, skipped: 0, failed: 0, touched: new Set() });
+  const newCounts = (): Counts => ({ matches: 0, appearances: 0, skipped: 0, failed: 0, touched: new Set(), pending: [], seasonRows: 0 });
   /** Matches written since the size was last read, by this process. */
   let sinceCheck = 0;
 
@@ -194,9 +224,12 @@ export function createAppearanceFill(options: {
       }
     }
     const rows = scope ? reading.appearances.filter((a) => scope.has(a.clubId)) : reading.appearances;
-    await store.writeMatch({ ...reading.match, appearances: rows.length }, rows, today());
-    counts.matches++;
-    counts.appearances += rows.length;
+    const match = { ...reading.match, appearances: rows.length };
+    if (seasonSettled(match.season, today())) {
+      await store.writeMatch(match, rows, today());
+      counts.matches++;
+      counts.appearances += rows.length;
+    } else counts.pending.push({ match, rows });
     labels?.add(reading.match.season);
     counts.touched.add(`${reading.match.homeId}|${reading.match.season}`);
     counts.touched.add(`${reading.match.awayId}|${reading.match.season}`);
@@ -213,13 +246,34 @@ export function createAppearanceFill(options: {
     return out;
   }
 
-  /** A club season's rows, rewritten from its stored appearances. */
-  async function addUpClubSeason(clubId: string, label: string, complete: boolean): Promise<number> {
-    const rows = await store.clubSeasonAppearances(clubId, label);
-    if (!rows.length) return 0;
-    const seasons = seasonRowsFrom(rows.filter((r) => r.clubId === clubId), today(), today(), complete);
-    await store.writeSeasons(seasons);
+  /** A club season's rows, rewritten from its stored appearances and any read but not yet stored. */
+  async function addUpClubSeason(clubId: string, label: string, complete: boolean, pending: KbAppearance[] = []): Promise<number> {
+    const seasons = await clubSeasonRows(store, clubId, label, today(), complete, pending);
+    if (seasons.length) await store.writeSeasons(seasons);
     return seasons.length;
+  }
+
+  /** Adds up the open club seasons a read touched, with what it read. */
+  async function addUpTouched(counts: Counts): Promise<void> {
+    const pending = counts.pending.flatMap((p) => p.rows);
+    for (const key of [...counts.touched]) {
+      const [clubId, label] = key.split('|');
+      if (!(await kept(`kb-app:complete:v1:${clubId}:${label}`))) counts.seasonRows += await addUpClubSeason(clubId, label, false, pending);
+      counts.touched.delete(key);
+    }
+  }
+
+  /**
+   * Adds up what a read touched, then marks its open seasons' matches read. In this order, a server
+   * replaced in between leaves the matches unread, and the next pass reads and adds them up again.
+   */
+  async function commit(counts: Counts): Promise<void> {
+    await addUpTouched(counts);
+    for (const { match, rows } of counts.pending.splice(0)) {
+      await store.writeMatch(match, rows, today());
+      counts.matches++;
+      counts.appearances += rows.length;
+    }
   }
 
   async function schedule(clubId: string, n: number, settled: boolean, lane: Lane): Promise<ListedMatch[] | { halt: Halt } | null> {
@@ -295,14 +349,13 @@ export function createAppearanceFill(options: {
     const started = now();
     const counts = newCounts();
     let halt: Halt | null = null;
-    let seasonRows = 0;
     let clubSeasons = 0;
     let pruned = 0;
     const day = today();
     const finish = async (): Promise<FillSummary> => {
-      // Seasons in progress the scoreboards or demand touched are added up so far.
-      if (halt !== 'full') await addUpTouched();
-      const out: FillSummary = { matches: counts.matches, appearances: counts.appearances, skipped: counts.skipped, failed: counts.failed, seasonRows, clubSeasons, pruned, halted: halt, ...(counts.stopped ? { stopped: counts.stopped } : {}), seconds: Math.round((now() - started) / 1000) };
+      // What was read and not yet committed is added up and marked read; over the ceiling, it's dropped and read again later.
+      if (halt !== 'full') await commit(counts);
+      const out: FillSummary = { matches: counts.matches, appearances: counts.appearances, skipped: counts.skipped, failed: counts.failed, seasonRows: counts.seasonRows, clubSeasons, pruned, halted: halt, ...(counts.stopped ? { stopped: counts.stopped } : {}), seconds: Math.round((now() - started) / 1000) };
       const why = halt === 'budget' ? "today's backfill requests are spent" : halt === 'paused' ? 'ESPN stopped answering' : halt === 'full' ? counts.stopped : null;
       log(
         `[kb] appearances: ${out.matches} matches read (${out.appearances} appearances, ${out.skipped} skipped, ${out.failed} failed), ${out.clubSeasons} club seasons whole, ${out.seasonRows} season rows, ${out.pruned} old match rows pruned, ${out.seconds} s${why ? `; stopped: ${why}` : ''}`,
@@ -328,15 +381,6 @@ export function createAppearanceFill(options: {
       log(`[kb] appearances: stopped, ${size.reason}${pruned ? `; ${pruned} old match rows pruned` : ''}`);
       return { matches: 0, appearances: 0, skipped: 0, failed: 0, seasonRows: 0, clubSeasons: 0, pruned, halted: 'full', stopped: size.reason, seconds: Math.round((now() - started) / 1000) };
     }
-
-    /** Adds up the open seasons touched so far, so a pass cut short by a restart keeps them current. */
-    const addUpTouched = async (): Promise<void> => {
-      for (const key of [...counts.touched]) {
-        const [clubId, label] = key.split('|');
-        if (!(await kept(`kb-app:complete:v1:${clubId}:${label}`))) seasonRows += await addUpClubSeason(clubId, label, false);
-        counts.touched.delete(key);
-      }
-    };
 
     // 1. The recent days' scoreboards.
     const nowScope = only ? null : await scopeFor(0);
@@ -370,10 +414,9 @@ export function createAppearanceFill(options: {
             return finish();
           }
         }
+        await commit(counts);
       }
     }
-
-    await addUpTouched();
 
     // 2. Club seasons, clubs asked about first.
     /** Reads one club season; returns why the fill has to stop, or null. */
@@ -400,19 +443,20 @@ export function createAppearanceFill(options: {
         const r = await readMatch(m, 'backfill', counts, scope && new Set([...scope, clubId]), labels);
         if (r !== 'ok') return r;
       }
-      // Whole when nothing finished is left unread; a settled one is then kept for good.
-      if ((await unread(list)).length) return null;
-      if (settled) {
+      // A settled season is whole when nothing finished is left unread, and is then kept for good.
+      // Its matches were written as they were read; an open season's are committed below.
+      if (settled && !(await unread(list)).length) {
         // Its halves read in earlier passes, perhaps for the opponent, may carry another label.
         for (const l of await store.clubSeasonLabels(clubId, list.map((m) => m.id))) labels.add(l);
         for (const l of labels) {
-          seasonRows += await addUpClubSeason(clubId, l, true);
+          counts.seasonRows += await addUpClubSeason(clubId, l, true);
           counts.touched.delete(`${clubId}|${l}`);
         }
         await keep(`kb-app:complete:v1:${clubId}:${label}`, true, null);
         clubSeasons++;
         if (old) pruned += await prune(clubId, labels);
-      } else if (todo.length) counts.touched.add(`${clubId}|${label}`);
+      }
+      await commit(counts);
       return null;
     };
     const priority = only ? [] : await firstClubs();
@@ -525,13 +569,8 @@ export function createAppearanceFill(options: {
       read += batch.length;
       if (results.some((r) => r !== 'ok')) break;
     }
-    const label = seasonNumberLabel(club.league, n);
     if (counts.stopped) return { read: counts.matches, left: Math.max(0, todo.length - read), status: 'failed', reason: `no new matches are being stored (${counts.stopped})` };
-    if (counts.matches) await addUpClubSeason(club.id, label, false);
-    for (const key of counts.touched) {
-      const [clubId, l] = key.split('|');
-      if (clubId !== club.id || l !== label) await addUpClubSeason(clubId, l, false);
-    }
+    await commit(counts);
     const left = Math.max(0, todo.length - read);
     return { read: counts.matches, left, status: left ? 'partial' : 'done' };
   }
