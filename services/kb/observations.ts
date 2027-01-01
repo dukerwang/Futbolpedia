@@ -450,6 +450,27 @@ export function textHash(text: string): string {
   return pass(0x811c9dc5) + pass(0x050c5d1f);
 }
 
+/** A player's rating beside his name: "7/10", "7 out of 10", "(7)", "- 7". */
+const RATING = /(?:\b\d{1,2}(?:\.\d)?\s*(?:\/\s*10|out of 10)\b|\(\s*\d{1,2}(?:\.\d)?\s*\)|[-–—:]\s*\d{1,2}(?:\.\d)?\s*$)/i;
+const LABEL_MAX_WORDS = 8;
+
+/**
+ * What a block does to the section a sentence belongs to: undefined when it is prose; a player when
+ * it is a short heading naming exactly him, or a short line with his name and his rating; null when it
+ * is any other heading, which ends the section. The page's own title never opens one.
+ */
+function sectionLabel(
+  block: { text: string; heading?: boolean },
+  names: (s: string) => ObservationSubject[],
+  title: string | null,
+): ObservationSubject | null | undefined {
+  const short = wordCount(block.text) <= LABEL_MAX_WORDS;
+  if (!block.heading && !(short && RATING.test(block.text))) return undefined;
+  if (!short || (title && block.text.trim() === title.trim())) return null;
+  const named = names(block.text);
+  return named.length === 1 ? named[0] : null;
+}
+
 const PRONOUN_OPENING = /^["'‘“]?(He|His|Him)\b/;
 const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length;
 
@@ -506,13 +527,26 @@ export function extractObservations(
     });
   };
 
+  // A ratings page or a "players to watch" piece heads each section with one player's name: a short
+  // heading, or a short line with his rating. Sentences under it that name nobody are about him.
+  let section: ObservationSubject | null = null;
   for (const block of readable.blocks) {
+    const label = sectionLabel(block, names, meta.title);
+    if (label !== undefined) {
+      section = label;
+      continue;
+    }
     if (block.heading) continue;
     const sentences = splitSentences(block.text);
     for (let i = 0; i < sentences.length; i++) {
       const sentence = sentences[i];
       if (wordCount(sentence) < MIN_SENTENCE_WORDS || sentence.endsWith('?')) continue;
       const named = names(sentence);
+      if (named.length === 0 && section) {
+        const topics = topicsOf(sentence);
+        if (topics.length) keep(section, sentence, topics);
+        continue;
+      }
       if (named.length !== 1) continue; // a sentence about two players says whose trait it is only by grammar
       const subject = named[0];
       const topics = topicsOf(sentence);

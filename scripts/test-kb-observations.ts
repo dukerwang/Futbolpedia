@@ -43,7 +43,7 @@ import {
   supabaseObservationsDb,
 } from '../services/kb/observationsStore';
 import { createObservationsJob } from '../services/kb/observationsJob';
-import { FEED_INTERVAL_MS, OBSERVATION_FEEDS, canonicalLink, feedFor, feedOrder, itemPlayers, parseFeed } from '../services/kb/observationFeeds';
+import { FEED_INTERVAL_MS, OBSERVATION_FEEDS, canonicalLink, feedFor, feedOrder, isMatchCoverage, itemPlayers, parseFeed } from '../services/kb/observationFeeds';
 import { observationsHandler } from '../services/kb/observationsRoute';
 import { MAX_OBSERVATION_READS, OBSERVATIONS_DECLARATION, formatObservations, runObservations } from '../services/kb/observationsTool';
 import { createProxyLimiter } from '../services/rateLimiter';
@@ -137,6 +137,22 @@ await test('a ratings page: surnames under full-name headings, a following "He" 
   const text = pageText(RATINGS);
   assert.ok(!/Help us verify|LiveTickets/.test(observations.map((o) => o.text).join(' ')));
   for (const o of observations) assert.ok(text.includes(o.text));
+});
+
+await test('a ratings section: sentences under a player\'s heading or rating line that name nobody are about him', () => {
+  const filler = '<p>The home side had the better of a scrappy first half, and the second was little better as the rain came down and both coaches made changes that slowed the game further.</p>'.repeat(3);
+  const page = `<html lang="en"><head><title>Northgate player ratings vs Riverside</title></head><body><article>
+<h1>Northgate player ratings vs Riverside</h1>${filler}
+<h3>Teo Marlowe - 8/10</h3><p>Led the line superbly and pressed the centre-backs into mistakes all afternoon long. Took his goal well.</p>
+<p>Bram Okonedo (6)</p><p>Commanded his area and claimed crosses without a single error under pressure all game.</p>
+<h2>Substitutes</h2><p>The replacements pressed high and won the ball back quickly for the home side late on.</p>
+</article></body></html>`;
+  const { observations } = extractObservations(page, { url: 'https://ratings.example/n', readOn: READ_ON }, subjects('Teo Marlowe', 'Bram Okonedo'));
+  const by = (name: string) => observations.filter((o) => o.playerName === name).map((o) => o.text);
+  assert.deepEqual(by('Teo Marlowe'), ['Led the line superbly and pressed the centre-backs into mistakes all afternoon long.']);
+  assert.deepEqual(by('Bram Okonedo'), ['Commanded his area and claimed crosses without a single error under pressure all game.']);
+  assert.ok(!observations.some((o) => /replacements/.test(o.text)), 'another heading ends the section');
+  assert.ok(!observations.some((o) => /home side had the better/.test(o.text)), "the page's title opens no section");
 });
 
 await test('a name counts in full; a surname only when the article names him in full and nobody else shares it', () => {
@@ -628,6 +644,16 @@ await test('a feed is read into items: RSS with CDATA and Atom, dated, links on 
   assert.equal(canonicalLink('https://elsewhere.example/a.html', TEST_FEED), null, 'a feed never sends us to another site');
 });
 
+await test('match coverage is recognised by its title or description: a scoreline, ratings, a report or a tactical review', () => {
+  const item = (title: string, description = '') => ({ link: 'https://x.example/a', title, description, published: null });
+  assert.ok(isMatchCoverage(item('Northgate player ratings vs Riverside')));
+  assert.ok(isMatchCoverage(item('Riverside stay bottom', 'Riverside 3-2 Harbour City: the comeback came too late')));
+  assert.ok(isMatchCoverage(item('Five things we learned from the derby')));
+  assert.ok(isMatchCoverage(item('Tactical analysis: how Northgate pressed')));
+  assert.ok(!isMatchCoverage(item('Northgate agree fee for winger', 'The club will pay up front')));
+  assert.ok(!isMatchCoverage(item('Marlowe rated 8/10 by fans')), 'a rating is not a scoreline');
+});
+
 await test('an item is about a player only when its title, else its description, names him in full or by his known-as name', () => {
   const players = subjects('Teo Marlowe', 'Jory Castellane', 'Sami Rautio', 'Neymar Jr', 'Ben Ashdown');
   const named = parseFeed(FEED_XML, READ_ON).map((i) => itemPlayers(i, players).map((p) => p.name));
@@ -671,7 +697,8 @@ await test('feeds are read with conditional GETs, at most once per interval, and
     });
   const job = make();
   const first = await job.pass();
-  assert.deepEqual([first.feedsRead, first.queuedFromFeeds, job.status().queued], [1, 1, 1]);
+  // The Marlowe feature names him; the Riverside 3-2 Harbour City report is match coverage.
+  assert.deepEqual([first.feedsRead, first.queuedFromFeeds, job.status().queued], [1, 2, 2]);
   await job.pass();
   assert.equal(etags.length, 1, 'not read again inside its interval');
   web.advance(FEED_INTERVAL_MS + 1);
@@ -701,13 +728,14 @@ await test('the job reads feed articles once, extracts by code and stores; a fee
     log: (l) => lines.push(l),
   });
   const report = await job.pass();
-  assert.deepEqual([report.feedsRead, report.queuedFromFeeds, report.read, report.written], [1, 1, 1, 3]);
+  assert.deepEqual([report.feedsRead, report.queuedFromFeeds, report.read, report.written], [1, 2, 1, 3]); // the match report is not served here
   assert.equal(report.skipped['feed ai_opt_out'], 1);
   assert.ok(!web.requests.some((r) => r.url === 'https://closed.example.com/feed'));
-  assert.match(lines[0], /\[kb\] observations: 1 feeds read, 1 articles queued; read 1 pages, 3 excerpts, 3 new rows; skipped feed ai_opt_out 1; 0 queued/);
+  assert.match(lines[0], /\[kb\] observations: 1 feeds read, 2 articles queued; read 1 pages, 3 excerpts, 3 new rows; skipped .*feed ai_opt_out 1.*; 0 queued/);
   assert.deepEqual(db.rows.map((r) => [r.player_name, r.publisher, r.published_on]), Array(3).fill(['Teo Marlowe', 'Example Sport Daily', '2026-11-29']));
   assert.ok(db.rows.some((r) => r.excerpt === 'Marlowe leads the line, and also the press.' && r.topics.includes('pressing')));
-  assert.ok(!web.requests.some((r) => /castellane|rautio|harbour-city/.test(r.url)), 'only articles about players in scope are fetched');
+  assert.ok(!web.requests.some((r) => /castellane|rautio/.test(r.url)), 'only articles about players in scope, or match reports, are fetched');
+  assert.ok(web.requests.some((r) => /riverside-harbour-city/.test(r.url)), 'the match report is read for whoever it covers');
   web.advance(FEED_INTERVAL_MS + 1);
   const again = await job.pass();
   assert.equal(again.read, 0);
@@ -728,8 +756,8 @@ await test('a spent budget keeps articles queued; with no players in scope nothi
     log: () => {},
   });
   const report = await job.pass();
-  assert.deepEqual([report.feedsRead, report.queuedFromFeeds, report.skipped.budget], [1, 2, 1]);
-  assert.equal(job.status().queued, 2, 'the article that met the cap and the one after it wait');
+  assert.deepEqual([report.feedsRead, report.queuedFromFeeds, report.skipped.budget], [1, 3, 1]);
+  assert.equal(job.status().queued, 3, 'the article that met the cap and the ones after it wait');
 
   let fetched = 0;
   const idle = createObservationsJob({

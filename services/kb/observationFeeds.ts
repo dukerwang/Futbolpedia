@@ -6,8 +6,9 @@ import { decodeEntities, fullyNamedIn, readDate, type ObservationSubject } from 
  * crawler out. The fetcher still reads each site's robots.txt before every use, so a publisher that
  * changes its mind is skipped from then on. Pure, apart from the list itself.
  *
- * A feed item is queued only when its title (else its description) names a player with a card by
- * his full or known-as name, so a shared surname never matches. Cited publisher domains only order
+ * A feed item is queued when its title (else its description) names a player in scope by his full
+ * or known-as name, so a shared surname never matches, or when it is match coverage (a report,
+ * ratings or a tactical review), a few a feed read. Cited publisher domains only order
  * which feeds are read first; nothing here crawls per player.
  */
 
@@ -70,6 +71,19 @@ export function parseFeed(xml: string, today: string): FeedItem[] {
     });
   }
   return out;
+}
+
+/**
+ * Match coverage: reports, player ratings and tactical reviews. Their titles name clubs, not
+ * players, yet they hold most of what is written about how a player played, so they are queued too,
+ * a few a feed read, and extraction keeps only the sentences about players in scope.
+ */
+const MATCH_COVERAGE = /\b(?:player ratings|ratings|match report|talking points|things we learned|lessons learned|tactical (?:analysis|review|breakdown)|analysis)\b|\b\d{1,2}\s?[-–]\s?\d{1,2}\b(?!\s*(?:\/|out of)\s*10)/i;
+/** Match-coverage items queued from one read of one feed, on top of the items that name a player. */
+export const MAX_MATCH_ITEMS_PER_FEED = 5;
+
+export function isMatchCoverage(item: FeedItem): boolean {
+  return MATCH_COVERAGE.test(item.title) || MATCH_COVERAGE.test(item.description);
 }
 
 /** Tracking parameters a link carries from a feed, dropped so one article has one address. */

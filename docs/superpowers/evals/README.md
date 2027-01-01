@@ -16,6 +16,10 @@ stops at the first 429, saves answers without grading unless you ask, and report
 | Card critique | `--set card-critique` | One saved card fixture (`fixtures/kevin-schade-card.json`, 80 OVR / 83 POT) asked across three framings (neutral, low nudge, high nudge) × 3 runs each = 9 single-turn answers, no grader. Reports unasked own numbers or tier bands and misquoted card figures, with every answer saved verbatim so lean is read by hand. |
 | Conversations | `--conversations` | Multi-turn cases. With `--grade`, graded for conduct. |
 
+The comparison engine has its own runner, `scripts/eval-comparison.ts`, on its own set
+(`fixtures/comparison-cases.json`): two calls a turn, no search, no grader, `--dry-run` to price it and
+`--only` to pick cases. See `docs/architecture/comparison.md`.
+
 The bridge check, which rates last season against each current card, is a separate script with its
 own plan: [current-vs-season-bridge.md](current-vs-season-bridge.md).
 

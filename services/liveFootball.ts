@@ -416,6 +416,10 @@ export interface FplPlayer {
   xgc?: number | null;
   xg: number | null;
   xa: number | null;
+  /** FPL's own indices from Opta data: creativity (chance-making and the passes before them), threat (attacking positions), influence. */
+  creativity?: number | null;
+  threat?: number | null;
+  influence?: number | null;
 }
 
 export interface FplData {
@@ -463,6 +467,9 @@ export function parseFpl(json: any): FplData | null {
       xgc: optNum(p.expected_goals_conceded),
       xg: optNum(p.expected_goals),
       xa: optNum(p.expected_assists),
+      creativity: optNum(p.creativity),
+      threat: optNum(p.threat),
+      influence: optNum(p.influence),
     }));
   return { teams, players };
 }

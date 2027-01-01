@@ -11,6 +11,7 @@ This file holds what applies to every task. The detail for each part of the syst
 | A server route, sharing, visitor limits, `/admin`, an environment variable | `docs/architecture/server.md` |
 | Gaffa clubs in chat, Gaffa's panel, league value and points tools | `docs/architecture/gaffa-club.md` |
 | Club and era snapshots, team strength, identity, match records, timeline, observations | `docs/architecture/knowledge-base.md` |
+| The comparison engine: evidence bundle, verdict and critic calls, publish or withhold, pushback | `docs/architecture/comparison.md` |
 | XI predictions, scout's day, card review, library recalibration | `docs/architecture/background-jobs.md` |
 | Who manages a club, and any gate on coach names | `docs/architecture/managers.md` |
 | The hub, card pages, styling, browser state, the walkthrough | `docs/architecture/frontend.md` |
