@@ -29,6 +29,7 @@ import {
   saveShare,
   seasonDates,
   seasonOfSummary,
+  seasonSettled,
   withClubSeasons,
   seasonRowsFrom,
   twelveMonths,
@@ -39,7 +40,7 @@ import {
   type ParsedSummary,
 } from '../services/kb/appearances';
 import { memoryAppearanceStore, supabaseAppearanceStore, type AppearanceStore } from '../services/kb/appearancesStore';
-import { KEEP_SEASONS_BACK, createAppearanceFill, currentSeasonNumber, seasonNumberLabel, seasonNumberSettled } from '../services/kb/appearancesFill';
+import { KEEP_SEASONS_BACK, createAppearanceFill, currentSeasonNumber, openSeasonLabels, seasonNumberLabel, seasonNumberSettled } from '../services/kb/appearancesFill';
 import { KB_DB_CEILING_BYTES, ceilingFromEnv, createSizeGuard } from '../services/kb/sizeGuard';
 import { retotalSeason } from '../services/kb/retotal';
 import { PAUSE_AFTER, PAUSE_MS, createEspnPacer } from '../services/kb/espnPacer';
@@ -610,6 +611,38 @@ await test('the catch-up adds open club seasons up again from their stored match
   assert.equal(applied.written, arsenal + newcastle);
   const rice = await store.readSeasons({ espnId: '238262' });
   assert.deepEqual(rice.map((r) => [r.season, r.frozen, r.stats.appearances.value, r.readOn]), [['2026-27', false, 1, TODAY]]);
+});
+
+await test("after New Year a calendar-year league's last season stays open beside the new one until its late fixes are in", async () => {
+  assert.deepEqual(openSeasonLabels(['eng.1', 'usa.1', 'bra.1'], '2026-12-31'), ['2026-27', '2026']);
+  assert.deepEqual(openSeasonLabels(['eng.1', 'usa.1', 'bra.1'], '2027-01-02'), ['2026-27', '2027', '2026']);
+  assert.deepEqual(openSeasonLabels(['usa.1'], '2027-03-01'), ['2027', '2026'], 'open through its 60 settling days');
+  assert.deepEqual(openSeasonLabels(['usa.1'], '2027-03-02'), ['2027']);
+  assert.deepEqual(openSeasonLabels(['eng.1'], '2026-08-15'), ['2026-27', '2025-26'], 'the same holds for a season across two years');
+  // The hourly fill reads last year's calendar season on 2 January, open, and keeps its rows.
+  const clock = fakeClock(Date.parse('2027-01-02T12:00:00Z'));
+  const schedules: string[] = [];
+  const mls = [{ slug: 'usa.1', name: 'MLS', country: 'USA', aliases: [], clubs: true }];
+  const fill = createAppearanceFill({
+    pacer: createEspnPacer({
+      getJson: async (u) => {
+        const schedule = u.match(/\/teams\/(\d+)\/schedule\?season=(\d+)/);
+        if (schedule) schedules.push(schedule[2]);
+        if (u.includes('/usa.1/standings')) return { children: [{ standings: { entries: [{ team: { id: '9', displayName: 'Club 9' } }] } }] };
+        return schedule ? { events: [] } : u.includes('/scoreboard') ? { events: [] } : { children: [] };
+      },
+      now: clock.now,
+      sleep: clock.sleep,
+    }),
+    store: memoryAppearanceStore(),
+    teams: async () => [],
+    leagues: mls,
+    now: clock.now,
+    log: () => {},
+  });
+  await fill.tick();
+  assert.deepEqual(schedules, ['2027', '2026', '2025']);
+  assert.deepEqual([seasonNumberSettled('usa.1', 2026, '2027-01-02'), seasonSettled('2026', '2027-01-02'), seasonSettled('2026', '2027-03-02')], [false, false, true], "its matches are held until their totals are written, and it isn't frozen");
 });
 
 await test('the fill stops when the day is spent and carries on later; settled seasons are frozen and never read again', async () => {
