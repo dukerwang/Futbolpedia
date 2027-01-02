@@ -14,7 +14,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { supabaseUrl } from '../services/dossierCache';
 import { LIVE_LEAGUES } from '../services/liveFootball';
-import { currentSeasonNumber, seasonNumberLabel, seasonNumberSettled } from '../services/kb/appearancesFill';
+import { openSeasonLabels } from '../services/kb/appearancesFill';
 import { supabaseAppearanceStore } from '../services/kb/appearancesStore';
 import { retotalSeason, type StoredTotal } from '../services/kb/retotal';
 import { createSizeGuard } from '../services/kb/sizeGuard';
@@ -43,15 +43,9 @@ async function paged(query: () => any, what: string): Promise<any[]> {
   }
 }
 
-// The seasons still open in the leagues the fill covers: "2026-27", and "2026" for calendar leagues.
-const labels = [
-  ...new Set(
-    LIVE_LEAGUES.filter((l) => l.clubs)
-      .map((l) => ({ slug: l.slug, n: currentSeasonNumber(l.slug, today) }))
-      .filter(({ slug, n }) => !seasonNumberSettled(slug, n, today))
-      .map(({ slug, n }) => seasonNumberLabel(slug, n)),
-  ),
-];
+// Every season still open in the leagues the fill covers, a calendar-year league's last one included
+// until its late fixes are in.
+const labels = openSeasonLabels(LIVE_LEAGUES.filter((l) => l.clubs).map((l) => l.slug), today);
 
 let total = 0;
 for (const label of labels) {

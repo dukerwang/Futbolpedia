@@ -104,6 +104,19 @@ export const seasonNumberSettled = (league: string, n: number, today: string): b
   addDays(CALENDAR_LEAGUES.has(league) ? `${n}-12-31` : seasonEndDate(n), SEASON_SETTLE_DAYS) < today;
 
 /**
+ * The labels of every season still open in these leagues: the one in progress and, until its late
+ * fixes are in, the one before it. A calendar-year league's last season stays open for
+ * `SEASON_SETTLE_DAYS` after 31 December, beside the new one.
+ */
+export function openSeasonLabels(leagues: string[], today: string): string[] {
+  const labels = new Set<string>();
+  for (const league of leagues) {
+    for (let n = currentSeasonNumber(league, today); !seasonNumberSettled(league, n, today); n--) labels.add(seasonNumberLabel(league, n));
+  }
+  return [...labels];
+}
+
+/**
  * A club season's rows as its appearances add up: the stored ones and any read but not yet stored
  * (`pending`). Only that club's half, with that season's label, counts.
  */
