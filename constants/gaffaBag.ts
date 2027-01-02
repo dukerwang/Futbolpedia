@@ -7,7 +7,7 @@
 import type { GaffaContextBag } from '../types';
 
 /** Bump when the rules snapshot in `gaffaRules.ts` is refreshed from Gaffa's USER_GUIDE. */
-export const GAFFA_RULES_VERSION = '2026-12-29.2';
+export const GAFFA_RULES_VERSION = '2027-01-01.1';
 
 export function emptyGaffaContextBag(): GaffaContextBag {
   return {

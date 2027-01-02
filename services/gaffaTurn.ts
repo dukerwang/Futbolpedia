@@ -143,7 +143,7 @@ const proposesTrade = (message: string, bag: GaffaContextBag): boolean =>
   (/\d\s*m\b/i.test(message) || rosterPlayersNamed(message, bag.roster ?? []).length > 0);
 
 const RULES_CUES = [
-  /\b(oop|out[-\s]?of[-\s]?position|auto[-\s]?subs?|eligibility|formation lock|player lock|draw band|bench depth|injured reserve|club balance|release clause|severance|parachute fund|loan cap|scout'?s fee|fa floor|free[-\s]?agent floor|academy slots?|held player)\b/i,
+  /\b(oop|out[-\s]?of[-\s]?position|auto[-\s]?subs?|eligibility|formation lock|player lock|draw band|bench depth|injured reserve|club balance|release clause|severance|parachute fund|loan cap|scout'?s fee|fa floor|free[-\s]?agent floor|academy slots?|held player|negative points?|lose points?)\b/i,
   /\bhow\s+(does|do)\b[\s\S]{0,40}\b(gaffa|league|auction|bid|loan|trade|transfer day|scoring|points)\b/i,
   /\bwhat(?:'s| is) the rule\b/i,
   // Which substitute counts, asked without the word auto-sub.
