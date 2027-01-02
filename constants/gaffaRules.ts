@@ -55,12 +55,13 @@ CLUB FACILITIES
 SCORING (PHILOSOPHY — not math dump)
 - Each appearance → displayed rating roughly 1.0–10.0 (average PL starter ~6.5), built from match impact, creativity/threat, defensive work, clean sheets / goals conceded context, goals/assists, saves (GK), with a flex boost on the player's best role-relevant component.
 - Fantasy points come from a separate curve of that performance — not a flat "6 for a goal" table. No appearance/participation points.
-- Displayed rating ≤ 5.5 → 0.00 fantasy points. Zero is the floor (never negative).
+- Displayed rating 5.5 → 0.00 fantasy points. From 2026-27 GW20, ratings below 5.5 score negative points (−5 per rating point down to −10.00 at the 3.5 rating floor; earlier gameweeks floored at zero). Unused bench players never subtract from Bench Depth Bonus; only starters and auto-subs who come on can pull a team total down.
+- Goalkeepers run on the exact same rating-to-points curve as outfielders with no adjustment (from 2026-27 GW20; earlier gameweeks scaled keeper points by 0.84).
 - Curve is front-loaded: elite performances outweigh stacks of average ones.
 - Rare-feat bonus (hat-trick, 3+ assists, exceptional chance-creation) adds a small top-up (~3–5+).
-- Out-of-position (OOP) penalty: if a player's PRIMARY position is midfield/attack (DM, CM, AM, LW, RW, ST) and he is fielded in a DEFENSIVE slot (CB, LB, RB, LWB, RWB), he takes a 20% penalty to rating and points — even if also listed defensively. Does NOT apply in reverse (defender in midfield/attack is not penalised).
+- Out-of-position (OOP) penalty: if a player's PRIMARY position is midfield/attack (DM, CM, AM, LW, RW, ST) and he is fielded in a DEFENSIVE slot (CB, LB, RB, LWB, RWB), he takes a 20% penalty to rating and positive points — even if also listed defensively. Does NOT apply in reverse (defender in midfield/attack is not penalised).
 - Double gameweeks: both matches rate separately; points sum. A club with no match that gameweek has a bye: its players score nothing.
-- Red cards devastate the week via match impact / lost minutes — often near the zero threshold — without a separate flat −3 line item.
+- Red cards devastate the week: from 2026-27 GW20, a player sent off is judged on a full match, forfeits the flex boost, and usually finishes between −1 and −6 points (unless he had already scored or dominated most of the match first).
 - Do NOT explain sigmoid weights, ICT imputation, or private scoring engine internals unless the user explicitly asks how the math works.
 
 MATCHUPS & BENCH
